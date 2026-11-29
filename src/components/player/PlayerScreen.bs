@@ -1010,6 +1010,9 @@ sub onState()
     else if st = "playing"
         m.pauseClock = invalid
         if m.subsOn then m.subTimer.control = "start"
+    else if st = "stopped" or st = "finished" or st = "error"
+        ' (v1.7.3 S-2) no 10 Hz redraw of the last cue once the video stopped
+        m.subTimer.control = "stop"
     end if
     ' (PL-9: not under the "Are you still watching?" card, whose pause comes first)
     if st = "paused" and not m.still.visible then showOsd(false)
@@ -1209,6 +1212,7 @@ sub retryConverted(atSec as float)
     m.failed = false
     m.progressTimer.control = "stop"
     m.loadNote = "Converting the video for this Roku..."
+    clearSubText("convert")
     start(atSec, true)
 end sub
 
@@ -2014,7 +2018,16 @@ sub restartAt(atSec as float)
     m.failed = false
     m.progressTimer.control = "stop"
     m.watchdog.control = "stop"
+    clearSubText("restart")
     start(atSec, false)
+end sub
+
+' (v1.7.3 S-2) A restart: the last cue leaves the screen until the new stream plays (the cues stay loaded)
+sub clearSubText(why as string)
+    if m.subLayer = invalid then return
+    m.subTimer.control = "stop"
+    m.subLayer.clear = true
+    Log.line("Cove: subtitle restart clear (" + why + ")")
 end sub
 
 ' ---------------------------------------------------------------- keys, leaving
