@@ -64,3 +64,13 @@ sub test_v173_startSubLine()
     t_eq(Tracks_startSubLine(t, 3, "series"), "Cove: subtitle start ron/3 from series", "log line")
     t_eq(Tracks_startSubLine(t, -1, "off"), "Cove: subtitle start off from off", "off line")
 end sub
+
+sub test_v173_clockAt()
+    t_eq(Subs_clockAt(100.0, 0.5, 1.0, true, 1.0), 100.5, "between reports: anchor + elapsed")
+    t_eq(Subs_clockAt(100.0, 60.0, 1.0, true, 1.0), 101.5, "after a 60 s pause: capped at 1.5 x interval")
+    t_eq(Subs_clockAt(100.0, 0.4, 2.0, true, 1.0), 100.8, "speed 2x")
+    t_eq(Subs_clockAt(100.0, 5.0, 1.0, false, 1.0), 100.0, "paused / buffering: the anchor")
+    t_eq(Subs_clockAt(100.0, -1.0, 1.0, true, 1.0), 100.0, "negative elapsed: 0")
+    t_eq(Subs_clockAt(100.0, 3.0, 1.0, true, 0.0), 101.5, "interval unknown: 1.5 s cap")
+    t_eq(Subs_clockAt(10.0, 1.0, 1.0, true, 0.5), 10.75, "interval 0.5: 0.75 s cap")
+end sub

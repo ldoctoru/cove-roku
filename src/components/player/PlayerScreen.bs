@@ -176,6 +176,8 @@ sub resetState()
     m.audioSwitchId = ""    ' (v1.6 P5-12) an in-place audio switch waiting for its check
     m.loadBase = 0
     m.subPos = 0.0
+    ' (v1.7.3 S-1) no Mark left over from the previous title
+    m.subClock = invalid
     ' Subtitle delay (Subtitles menu), for this title only: a new title starts at 0
     m.subDelayMs = 0
     m.subLayer.delay = 0.0
@@ -771,8 +773,9 @@ end sub
 
 ' The Video node reports its position once a second: in between, add the time since that report
 sub onSubTick()
+    ' (v1.7.3 S-1) capped at 1.5 × the report interval (Subs.clockAt)
     p = m.subPos
-    if m.video.state = "playing" and m.subClock <> invalid then p = p + m.speed * m.subClock.TotalMilliseconds() / 1000.0
+    if m.subClock <> invalid then p = Subs.clockAt(m.subPos, m.subClock.TotalMilliseconds() / 1000.0, m.speed, m.video.state = "playing", m.video.notificationInterval)
     m.subLayer.position = p
 end sub
 
@@ -987,6 +990,14 @@ sub onState()
         startModeMark("", false)
     end if
     if st = "buffering" and m.started then showLoading(0, "")
+    ' (v1.7.3 S-1) the subtitle clock restarts from here, so a pause or a stall isn't added on top. Buffering
+    ' keeps the last anchor (a seek's target: the position may still be the old one until the seek lands)
+    if st = "playing" or st = "paused" or st = "buffering"
+        anchorAt = m.video.position
+        if st = "buffering" then anchorAt = m.subPos
+        syncSubClock(anchorAt)
+        if m.subsOn then Log.line("Cove: subtitle clock re-anchor " + st + " " + Util.toText(Int(anchorAt * 10) / 10.0))
+    end if
     if st = "playing" or st = "paused" then updateCenter()
     if st = "paused"
         if m.pauseClock = invalid then m.pauseClock = createObject("roTimespan")
