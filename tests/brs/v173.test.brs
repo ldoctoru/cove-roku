@@ -74,3 +74,24 @@ sub test_v173_clockAt()
     t_eq(Subs_clockAt(100.0, 3.0, 1.0, true, 0.0), 101.5, "interval unknown: 1.5 s cap")
     t_eq(Subs_clockAt(10.0, 1.0, 1.0, true, 0.5), 10.75, "interval 0.5: 0.75 s cap")
 end sub
+
+sub test_v173_subCacheKeyIdentity()
+    t = v173_tracks()
+    ro = Tracks_trackSig(Tracks_findSub(t, 3))
+    en = Tracks_trackSig(Tracks_findSub(t, 2))
+    k1 = Playback_subCacheKey("item1", "src1", 4, ro)
+    k2 = Playback_subCacheKey("item1", "src1", 4, en)
+    t_ok(k1 <> k2, "same index, another track (server renumbered): another key")
+    t_eq(k1, Playback_subCacheKey("item1", "src1", 4, ro), "same track: the same key")
+    t_eq(Playback_subCacheKey("item1", "src1", 4), "item1_src1_4", "no signature: old key")
+    t_ok(CreateObject("roRegex", "^[A-Za-z0-9_-]+$", "").isMatch(k1), "letters, digits, _ and - only")
+    t_ok(Playback_subSigHash("română|Română (SRT)|1") <> Playback_subSigHash("ron|Romanian (SRT)|1"), "non-ASCII hashes")
+end sub
+
+sub test_v173_subOrderWithout()
+    o = Playback_subOrderWithout(["a", "b", "a", "c"], "a")
+    t_eq(o.count(), 2, "every copy of the key removed")
+    t_eq(o[0], "b", "order kept")
+    t_eq(o[1], "c", "order kept 2")
+    t_eq(Playback_subOrderWithout(invalid, "a").count(), 0, "no order: empty")
+end sub
