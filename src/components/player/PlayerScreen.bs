@@ -517,50 +517,30 @@ sub onInfo(r as object)
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         chooseStartAudio()
         buildTools()
-        ' Not chosen on the details page: forced subtitles, or the language chosen for the previous episode
-        ' The series' subtitle language (series page pill, or the last choice made in the player for it):
-        ' "" = automatic (forced subtitles only), "off", or a language code
-        ' Settings → "Always load my subtitle language" wins over the series' language, as on the Mac
-        ' (also when the title was started from its details page: unless a subtitle was picked there by hand)
-        always = -1
+        ' (v1.7.3 T-1) The start subtitle, in the same order as the details page's pill (Tracks.startSub): the
+        ' language chosen earlier in this session, the series' choice ("off" stays off), Settings → Always load,
+        ' forced subtitles, the Roku's captions. A subtitle picked by hand on the details page wins.
         picked = m.top.item.options <> invalid and m.top.item.options.subPicked = true
-        ' a language chosen for this series on its page (or in the player) is more specific and wins
         seriesPref = ""
         if langKey() <> "" then seriesPref = Prefs.seriesSubLang(langKey())
-        if Prefs.subAlways() and not picked and seriesPref = "" and m.subLang = "" then always = Tracks.subForLanguage(m.tracks, Prefs.subLang())
         langs = []
         for each s in m.tracks.subs
             langs.push(s.language + "=" + s.label)
         end for
         Log.line("Cove: subtitles available: " + Util.join(langs, " | "))
-        if Prefs.subAlways() then Log.line("Cove: always load " + Util.toText(Prefs.subLang()) + " -> track " + Util.toText(always))
-        if always >= 0
-            m.opts.sub = always
-            m.opts.burn = not Tracks.findSub(m.tracks, always).isText
-            Log.line("Cove: subtitles in " + Util.toText(Prefs.subLang()) + " (Settings)")
-        else if m.top.item.options = invalid
-            pref = m.subLang
-            if pref = "" and langKey() <> "" then pref = Prefs.seriesSubLang(langKey())
-            if pref <> "off"
-                s = Tracks.defaultSub(m.tracks, pref)
-                if s >= 0
-                    m.opts.sub = s
-                    m.opts.burn = not Tracks.findSub(m.tracks, s).isText
-                end if
-            end if
+        if picked
+            Log.line(Tracks.startSubLine(m.tracks, m.opts.sub, "pick"))
+        else
+            alwaysLang = ""
+            if Prefs.subAlways() then alwaysLang = Prefs.subLang()
+            rokuLang = ""
+            if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, alwaysLang, rokuLang)
+            m.opts.sub = st.index
+            m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
+            Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
         end if
-        ' The Roku's captions are On (Settings → Accessibility → Captions) and nothing in Cove chose subtitles:
-        ' the language from Settings, else the Roku's caption language. Off in the player or on the series page,
-        ' or a choice on the details page, wins.
-        if m.opts.sub < 0 and not picked and seriesPref = "" and m.subLang = "" and Subs.rokuMode() = "On"
-            rs = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
-            Log.line("Cove: Roku captions on, " + Util.toText(Subs.rokuLanguage()) + " -> track " + Util.toText(rs))
-            ' (text ones only: burning one in would make the server convert the video)
-            if rs >= 0 and Tracks.findSub(m.tracks, rs).isText
-                m.opts.sub = rs
-                m.opts.burn = false
-            end if
-        else if m.opts.sub < 0 and Subs.rokuMode() = "Instant replay"
+        if m.opts.sub < 0 and Subs.rokuMode() = "Instant replay"
             rs = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
             if rs >= 0 and Tracks.findSub(m.tracks, rs).isText then m.replaySub = rs
             Log.line("Cove: Roku captions on instant replay -> track " + Util.toText(rs))

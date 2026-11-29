@@ -226,19 +226,72 @@ namespace Tracks
     ' Subtitles start off, except forced ones (foreign-language parts) or the language chosen before
     ' (external text first, then embedded text, then any; forced: external text first, then text)
     function defaultSub(t as object, preferLang as string) as integer
-        if preferLang <> ""
-            for pass = 0 to 2
-                for each s in t.subs
-                    if s.language = preferLang and subPassOk(s, pass) then return s.index
-                end for
-            end for
-        end if
+        hit = subByCode(t, preferLang)
+        if hit >= 0 then return hit
         for pass = 0 to 1
             for each s in t.subs
                 if s.forced and subPassOk(s, pass) then return s.index
             end for
         end for
         return -1
+    end function
+
+    ' (v1.7.3 T-2) The subtitle in a language code, 2/3-letter aware ("en" finds "eng", "rum" finds "ron"/"ro"):
+    ' external text first, then embedded text, then any. -1 for none (or code "")
+    function subByCode(t as object, code as string) as integer
+        codes = codesOfLanguage(code)
+        if codes.count() = 0 then return -1
+        for pass = 0 to 2
+            for each s in t.subs
+                if subPassOk(s, pass)
+                    for each c in codes
+                        if s.language = c then return s.index
+                    end for
+                end if
+            end for
+        end for
+        return -1
+    end function
+
+    ' (v1.7.3 T-1) The subtitle a title starts with, one order for the details page's pill and the player:
+    ' the language chosen earlier in this session (next episode), else the series' choice ("off" stays off, a
+    ' code: that language, else forced), else Settings → Always load (alwaysLang, "" = not set), else forced
+    ' subtitles, else the Roku's caption language (rokuLang, "" unless captions are On; text tracks only),
+    ' else off. { index, from: "session" | "series" | "pref" | "forced" | "roku" | "off" }
+    function startSub(t as object, sessionLang as string, seriesPref as string, alwaysLang as string, rokuLang as string) as object
+        pref = sessionLang
+        from = "session"
+        if pref = ""
+            pref = seriesPref
+            from = "series"
+        end if
+        if pref = "off" then return { index: -1, from: "off" }
+        if pref <> ""
+            hit = subByCode(t, pref)
+            if hit >= 0 then return { index: hit, from: from }
+        else if alwaysLang <> ""
+            hit = subForLanguage(t, alwaysLang)
+            if hit >= 0 then return { index: hit, from: "pref" }
+        end if
+        hit = defaultSub(t, "")
+        if hit >= 0 then return { index: hit, from: "forced" }
+        if pref = "" and rokuLang <> ""
+            hit = subForLanguage(t, rokuLang)
+            if hit >= 0 and findSub(t, hit).isText then return { index: hit, from: "roku" }
+        end if
+        return { index: -1, from: "off" }
+    end function
+
+    ' (v1.7.3) "Cove: subtitle start eng/3 from series" ("off" when no track)
+    function startSubLine(t as object, index as integer, from as string) as string
+        what = "off"
+        s = findSub(t, index)
+        if s <> invalid
+            lang = Util.toText(s.language)
+            if lang = "" then lang = "und"
+            what = lang + "/" + index.toStr()
+        end if
+        return "Cove: subtitle start " + what + " from " + from
     end function
 
     ' "external" / "embedded" (text) / "burned in", for the player's log line

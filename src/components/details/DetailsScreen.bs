@@ -582,21 +582,7 @@ sub showItem(it as object)
         m.tracks = Tracks.fromItem(it, m.opts.sourceId)
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         m.opts.startAudio = startAudioHere()
-        s = Tracks.defaultSub(m.tracks, "")
-        ' Settings → Always load my subtitle language (the Subtitles pill then shows it)
-        if Prefs.subAlways()
-            a = Tracks.subForLanguage(m.tracks, Prefs.subLang())
-            if a >= 0 then s = a
-        end if
-        ' (none chosen yet and the Roku's captions On: a text subtitle in the language, as the player does)
-        if s < 0 and Subs.rokuMode() = "On"
-            a = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
-            if a >= 0 and Tracks.findSub(m.tracks, a).isText then s = a
-        end if
-        if s >= 0
-            m.opts.sub = s
-            m.opts.burn = not Tracks.findSub(m.tracks, s).isText
-        end if
+        chooseStartSub()
     end if
     ' (BG-4) the account's settings (once per page): the audio language, so the Audio pill shows the track the
     ' player will start with even before the first playback, and (v1.5) whether the user is an administrator
@@ -1743,6 +1729,20 @@ sub openQualityList(anchor as object)
     openMenu("quality", "Quality", o, cur, anchor, invalid, 560)
 end sub
 
+' (v1.7.3 T-1) The Subtitles pill's start track, in the player's order (Tracks.startSub): an episode's series
+' choice ("off" stays off), Settings → Always load, forced subtitles, the Roku's captions
+sub chooseStartSub()
+    seriesPref = ""
+    if Util.toText(m.item.Type) = "Episode" and Util.toText(m.item.SeriesId) <> "" then seriesPref = Prefs.seriesSubLang(Util.toText(m.item.SeriesId))
+    alwaysLang = ""
+    if Prefs.subAlways() then alwaysLang = Prefs.subLang()
+    rokuLang = ""
+    if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+    st = Tracks.startSub(m.tracks, "", seriesPref, alwaysLang, rokuLang)
+    m.opts.sub = st.index
+    m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
+    Log.line(Tracks.startSubLine(m.tracks, st.index, st.from) + " (details pill)")
+end sub
 ' A choice from a track list, kept for this playback (as the old CC menu's choice): the player gets it in options
 sub applyTrackChoice(purpose as string, id as string)
     if purpose = "version"
@@ -1754,11 +1754,8 @@ sub applyTrackChoice(purpose as string, id as string)
         m.opts.burn = false
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         m.opts.startAudio = startAudioHere()
-        s = Tracks.defaultSub(m.tracks, "")
-        if s >= 0
-            m.opts.sub = s
-            m.opts.burn = not Tracks.findSub(m.tracks, s).isText
-        end if
+        m.opts.subPicked = false
+        chooseStartSub()
         showAbout(m.item)
     else if purpose = "audio"
         m.opts.audio = id.toInt()
