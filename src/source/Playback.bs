@@ -555,8 +555,10 @@ namespace Playback
     end function
 
     ' JSON for /Sessions/Playing, /Playing/Progress and /Playing/Stopped
-    function reportBody(s as object, positionSeconds as float, paused as boolean) as string
-        return formatJson({
+    ' (v1.8.1 T-4) with the server's stream Index of the audio track (left out when unknown, < 0) and of the
+    ' subtitle (-1 when off; also a burned-in one), as Emby and Jellyfin read them for Now Playing
+    function reportBody(s as object, positionSeconds as float, paused as boolean, audioIndex = -1 as integer, subIndex = -1 as integer) as string
+        body = {
             "ItemId": s.itemId,
             "MediaSourceId": s.mediaSourceId,
             "PlaySessionId": s.playSessionId,
@@ -564,7 +566,11 @@ namespace Playback
             "IsPaused": paused,
             "CanSeek": true,
             "PlayMethod": s.method
-        })
+        }
+        if audioIndex >= 0 then body["AudioStreamIndex"] = audioIndex
+        if subIndex < 0 then subIndex = -1
+        body["SubtitleStreamIndex"] = subIndex
+        return formatJson(body)
     end function
 
     ' The server's SRT version of a text subtitle (Cove draws it over the video). No token in the URL (it would
@@ -589,6 +595,12 @@ namespace Playback
         return "failed"
     end function
 
+    ' (v1.8.1 L-2) The whole track failed after its first part: one more try 5 s later for a network failure
+    ' (code < 0 that wasn't the long wait running out), before "couldn't be loaded"
+    function subRetryWhole(code as integer, timedOut as boolean, tried as boolean) as boolean
+        return code < 0 and not timedOut and not tried
+    end function
+
     ' (v1.3.1 E-10) The session's copy of a whole subtitle track: a key of letters, digits, _ and - only
     ' (v1.7.3 L-1) sig: the track's identity (Tracks.trackSig: language, label, external), hashed into the key, so
     ' an index the server gave to another track after adding a file never serves the old track's cues
@@ -605,6 +617,23 @@ namespace Playback
             h = (h * 33 + asc(sig.mid(i, 1))) mod 16777213
         end for
         return "t" + h.toStr()
+    end function
+
+    ' (v1.8.1 L-3) A restart (audio, quality, version) or the same subtitle again: what is kept of the load of
+    ' curKey for newKey: "loaded" (its cues are shown: no request), "in flight" (its download is still coming:
+    ' its answer is taken, nothing is asked again) or "" (another track or title, or the load failed: load it)
+    function subReuse(newKey as string, curKey as string, haveCues as boolean, fetching as boolean, failed as boolean, wholeInFlight as boolean) as string
+        if newKey = "" or newKey <> curKey then return ""
+        if haveCues then return "loaded"
+        if wholeInFlight or (fetching and not failed) then return "in flight"
+        return ""
+    end function
+
+    ' (v1.8.1 L-3) A subtitle answer is used when it belongs to the current load (gen), or when it is the whole
+    ' track of the same cache key, asked before a restart that kept that track
+    function subAnswerWanted(tagGen as integer, curGen as integer, part as string, tagKey as string, curKey as string) as boolean
+        if tagGen = curGen then return true
+        return part = "whole" and tagKey <> "" and tagKey = curKey
     end function
 
     ' (v1.7.3 L-4) The cache order without key (a forgotten copy must not evict the next one by the same key)
