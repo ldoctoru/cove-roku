@@ -1018,18 +1018,13 @@ function playTarget() as dynamic
     return m.item
 end function
 
-' A collection: the first title (in release order) not watched yet, else the first; only playable ones
-' (a series or a nested collection in it opens from the row instead)
+' A collection (v1.8, review8, Mac ccb51f6): the first film with a saved position (watched or not), else the
+' first not watched yet, else the first; only playable ones (a series or a nested collection in it opens from
+' the row instead). The Play key on a collection card uses the same rule (QuickPlay.pickTitle).
 function boxTarget() as dynamic
-    firstPlayable = invalid
-    for each c in m.boxList
-        k = Util.toText(c.Type)
-        if k = "Movie" or k = "Episode" or k = "Video" or k = "MusicVideo"
-            if firstPlayable = invalid then firstPlayable = c
-            if not Util.flag(c.UserData, "Played") then return c
-        end if
-    end for
-    return firstPlayable
+    at = QuickPlay.collectionPickIndex(m.boxList)
+    if at < 0 then return invalid
+    return m.boxList[at]
 end function
 
 ' The series' episode to play: the next one to watch, else the first of the loaded season
@@ -1532,7 +1527,10 @@ sub onUserAudio(r as object)
     if r.code <> 200 then Log.line("Cove: user settings -> " + Util.toText(r.code))
     if Tracks.serverAudioPref(m.top.server) = invalid then Tracks.rememberServerAudio(m.top.server, json)
     ' (v1.5 details) ⋯ More → Refresh Metadata for administrators only; (v1.5.2 CS-1) not under a kids limit
+    wasAdmin = m.isAdmin
     m.isAdmin = Ratings.effectiveAdmin(m.top.server, DetailsHead.isAdminUser(json))
+    ' (v1.8 #6) the About panel's file path is for admins only: redraw it once the answer says so
+    if m.isAdmin <> wasAdmin and m.item <> invalid then showAbout(m.item)
     if m.item = invalid or m.tracks = invalid then return
     t = Util.toText(m.item.Type)
     if t = "Series" or t = "BoxSet" then return
@@ -3175,30 +3173,44 @@ sub showAbout(it as object)
         lp = MediaInfo.dateText(it.UserData.LastPlayedDate, true)
         if lp <> "" then left_.push({ k: "Date Last Played", v: lp })
     end if
-    added = MediaInfo.dateText(it.DateCreated, true)
-    if added <> "" then left_.push({ k: "Date Added", v: added })
     right_ = []
-    if Util.toText(it.Type) <> "Series"
-        src = MediaInfo.findSource(it, Util.toText(m.opts.sourceId))
-        if src <> invalid
+    src = invalid
+    if Util.toText(it.Type) <> "Series" then src = MediaInfo.findSource(it, Util.toText(m.opts.sourceId))
+    ' (v1.8 #6, Mac About card) with a file, the date added rides on the File row; without one it stays here
+    if src = invalid
+        added = MediaInfo.dateText(it.DateCreated, true)
+        if added <> "" then left_.push({ k: "Date Added", v: added })
+    end if
+    pathShown = false
+    if src <> invalid
+        ' (v1.8 #6) the grey key-facts line first ("4K  ·  HDR10  ·  Dolby Atmos 7.1  ·  2h 14m  ·  58 GB")
+        facts = MediaInfo.keyFacts(src, it)
+        if facts <> "" then right_.push({ k: "", v: facts, grey: true })
+        vids = MediaInfo.streamsOfType(src, "Video")
+        if vids.count() > 0 then right_.push({ k: "Video", v: MediaInfo.videoLine(vids[0]) })
+        auds = MediaInfo.streamsOfType(src, "Audio")
+        if auds.count() > 0 then right_.push({ k: "Audio", v: trackLines(auds, 4) })
+        ' (Mac fc85700) subtitles: three, then "+N more"
+        subLines = []
+        for each st in MediaInfo.streamsOfType(src, "Subtitle")
+            subLines.push(MediaInfo.trackLine(st))
+        end for
+        if subLines.count() > 0 then right_.push({ k: "Subtitles", v: MediaInfo.collapseLines(subLines, 3) })
+        fileText = MediaInfo.fileLine(src, MediaInfo.dateText(it.DateCreated, false))
+        if fileText <> "" then right_.push({ k: "File", v: fileText })
+        ' (v1.8, Liviu: admins only) the file's path on the server, hidden for everyone else
+        if m.isAdmin
             path = Util.toText(src.Path)
             if path = "" then path = Util.toText(it.Path)
-            if path <> "" then right_.push({ k: "File", v: path })
-            fl = []
-            if Util.toText(src.Container) <> "" then fl.push(UCase(Util.toText(src.Container)))
-            sz = MediaInfo.sizeText(src.Size)
-            if sz <> "" then fl.push(sz)
-            br = MediaInfo.rateText(src.Bitrate)
-            if br <> "" then fl.push(br)
-            if fl.count() > 0 then right_.push({ k: "Container", v: Util.join(fl, " · ") })
-            vids = MediaInfo.streamsOfType(src, "Video")
-            if vids.count() > 0 then right_.push({ k: "Video", v: MediaInfo.videoLine(vids[0]) })
-            auds = MediaInfo.streamsOfType(src, "Audio")
-            if auds.count() > 0 then right_.push({ k: "Audio", v: trackLines(auds, 4) })
-            subStreams = MediaInfo.streamsOfType(src, "Subtitle")
-            if subStreams.count() > 0 then right_.push({ k: "Subtitles", v: trackLines(subStreams, 4) })
+            if path <> ""
+                right_.push({ k: "Path", v: path })
+                pathShown = true
+            end if
         end if
     end if
+    factsText = "none"
+    if src <> invalid and right_.count() > 0 and right_[0].k = "" then factsText = right_[0].v
+    Log.line("Cove: details about " + Util.toText(it.Id) + " facts " + factsText + ", path " + Util.toText(pathShown) + " (admin " + Util.toText(m.isAdmin) + ")")
     m.hasAbout = left_.count() > 0 or right_.count() > 0
     m.about.info = { left: left_, right: right_ }
 end sub

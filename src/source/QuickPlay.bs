@@ -93,18 +93,12 @@ namespace QuickPlay
         return firstAny
     end function
 
-    ' A collection (in release order): the first playable title not watched yet, else the first playable one
-    ' (a series or a nested collection in it is skipped, as on its details page)
+    ' A collection (in release order): (v1.8) the details page's Resume rule, collectionPickIndex (a series or a
+    ' nested collection in it is skipped, as on its details page)
     function pickTitle(list as dynamic) as dynamic
-        if type(list) <> "roArray" then return invalid
-        firstPlayable = invalid
-        for each c in list
-            if Util.isAA(c) and Util.toText(c.Id) <> "" and playKind(Util.toText(c.Type)) = "play" and Util.toText(c.Type) <> "Trailer"
-                if firstPlayable = invalid then firstPlayable = c
-                if not Util.flag(c.UserData, "Played") then return c
-            end if
-        end for
-        return firstPlayable
+        at = collectionPickIndex(list)
+        if at < 0 then return invalid
+        return list[at]
     end function
 
     ' The player's item for a movie / episode: { id, title, subtitle, start }; a trailer also gets trailer: true
@@ -217,6 +211,41 @@ namespace QuickPlay
             end if
         end for
         return out
+    end function
+
+    ' ---------------------------------------------------------------- v1.8 details
+
+    ' (v1.8, review8, Mac ccb51f6 CollectionPlay.resumeIndex) Which film of a collection Play / Resume starts: the
+    ' first playable one with a saved position (resumable: past 30 s with part left, watched or not), else the first
+    ' unwatched playable one, else the first playable one. The index in list; -1 when nothing is playable.
+    function collectionPickIndex(list as dynamic) as integer
+        if type(list) <> "roArray" then return -1
+        firstPlayable = -1
+        firstUnwatched = -1
+        for i = 0 to list.count() - 1
+            c = list[i]
+            if isCollectionPlayable(c)
+                if resumable(c) then return i
+                if firstPlayable < 0 then firstPlayable = i
+                if firstUnwatched < 0 and not Util.flag(c.UserData, "Played") then firstUnwatched = i
+            end if
+        end for
+        if firstUnwatched >= 0 then return firstUnwatched
+        return firstPlayable
+    end function
+
+    ' Items.showsResume without importing Items (MainScene uses QuickPlay): a saved position past 30 s and part
+    ' of the title left (tested equal in v18-details.test.brs)
+    function resumable(it as dynamic) as boolean
+        if not Util.isAA(it) or not Util.isAA(it.UserData) or it.UserData.PlaybackPositionTicks = invalid then return false
+        at = Util.toNumber(it.UserData.PlaybackPositionTicks) / 10000000
+        if at <= 30 then return false
+        total = Util.toNumber(it.RunTimeTicks) / 10000000
+        if total > 0 then return at / total < 1
+        pct = it.UserData.PlayedPercentage
+        if pct = invalid then return false
+        f = Util.toNumber(pct) / 100
+        return f > 0 and f < 1
     end function
 
 end namespace
