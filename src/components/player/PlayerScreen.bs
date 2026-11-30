@@ -35,6 +35,8 @@ sub init()
     m.subCacheKey = ""      ' the cache key of the subtitle load in use (startSubLoad)
     m.subLoadReplay = false ' (that load is the hidden instant-replay subtitle)
     m.subWhole = {}         ' (v1.8.1 L-3) whole-track downloads on their way, by cache key
+    m.subFailed = false
+    m.subAutoRetried = false ' (v1.8.1 L-2) the whole track was tried a second time after a network failure
     m.stillClock = invalid  ' since "Are you still watching?" showed (R-5)
     m.loaderArc = m.top.findNode("loaderArc")
     m.loaderPct = m.top.findNode("loaderPct")
@@ -850,6 +852,7 @@ sub startSubLoad(index as integer, forReplay as boolean)
     m.subIndex = index
     m.subFailed = false
     m.subLoadClock = createObject("roTimespan")
+    m.subAutoRetried = false
     m.subCacheKey = subKeyFor(index)
     m.subLoadReplay = forReplay
     Log.line("Cove: subtitle cache key " + m.subCacheKey)
@@ -879,7 +882,7 @@ sub startSubDownload(index as integer, forReplay as boolean)
 end sub
 
 ' One subtitle download: part "piece" (up to endSec), "whole" or "cache" (readFrom: the tmp:/ file)
-sub requestSubPart(part as string, index as integer, forReplay as boolean, endSec as float, readFrom as string)
+sub requestSubPart(part as string, index as integer, forReplay as boolean, endSec as float, readFrom as string, delayMs = 0 as integer)
     ' (v1.8.1 L-3) one whole download per track: the one on its way answers this load too (subAnswerWanted)
     if part = "whole" and readFrom = ""
         if m.subWhole.doesExist(m.subCacheKey)
@@ -892,6 +895,7 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
     t = createObject("roSGNode", "ApiTask")
     req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
     if part = "piece" then req.timeout = 120000
+    if delayMs > 0 then req.delay = delayMs
     if readFrom <> ""
         req.readFrom = readFrom
     else
@@ -953,8 +957,18 @@ sub onSubProbe(r as object)
         ' (no cues in these minutes yet, or the route is missing on an older server: the whole track)
         requestSubPart("whole", tg.index, false, -1.0, "")
     else if st = "keep"
+        ' (v1.8.1 L-2) a network failure: once more after 5 s, before the toast
+        if part = "whole" and Playback.subRetryWhole(r.code, Util.flag(r, "timedOut"), m.subAutoRetried)
+            m.subAutoRetried = true
+            Log.line("Cove: player subtitle whole track failed (" + Util.toText(r.code) + "), trying again in 5 s")
+            requestSubPart("whole", tg.index, false, -1.0, "", 5000)
+            updateSubNote()
+            return
+        end if
         ' (the rest failed: the first minutes stay)
         m.subFetching = false
+        ' (v1.8.1 L-2) the same track in the Subtitles menu tries the rest again
+        m.subFailed = true
         Log.line("Cove: player subtitle whole track failed (" + Util.toText(r.code) + "), keeping the first part")
         Toasts.notify("The rest of the subtitles couldn't be loaded", "info")
     else if st = "burnIn"
@@ -972,6 +986,16 @@ sub onSubProbe(r as object)
         Log.line("Cove: player subtitle timed out (" + Util.toText(r.code) + ") after " + Util.toText(ms) + " ms")
         Toasts.notify("Subtitles couldn't be loaded. Try again from the Subtitles menu.", "info")
     end if
+    updateSubNote()
+end sub
+
+' (v1.8.1 L-2) After "The rest of the subtitles couldn't be loaded": the whole track again, the first part stays
+sub retryWholeSub()
+    m.subFailed = false
+    m.subAutoRetried = false
+    m.subFetching = true
+    m.subLoadClock = createObject("roTimespan")
+    requestSubPart("whole", m.subIndex, false, -1.0, "")
     updateSubNote()
 end sub
 
@@ -2005,7 +2029,11 @@ sub onPicked(ev as object)
     else if c.purpose = "subs" and v = m.opts.sub and m.subFailed = true
         ' (v1.3.1 E-3) the same subtitle again after "Subtitles couldn't be loaded": try once more
         Log.line("Cove: player subtitle try again (track " + Util.toText(v) + ")")
-        loadTextSub()
+        if m.subsOn
+            retryWholeSub()
+        else
+            loadTextSub()
+        end if
     end if
     focusPlayer()
     Log.line("Cove: picked " + Util.toText(c.purpose) + " " + Util.toText(c.id) + " restart=" + Util.toText(restart))

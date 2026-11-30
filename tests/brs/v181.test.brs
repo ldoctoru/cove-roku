@@ -53,3 +53,18 @@ sub test_v181_reportBody_off_and_unknown()
     t_ok(b.AudioStreamIndex = invalid, "old callers: no audio")
     t_eq(b.MediaSourceId, "ms1", "source kept")
 end sub
+
+' ---- L-2: one automatic retry of the whole track after a network failure
+sub test_v181_subRetryWhole()
+    t_ok(Playback_subRetryWhole(-1, false, false), "network failure: try again in 5 s")
+    t_ok(not Playback_subRetryWhole(-1, true, false), "the long wait ran out: no second wait")
+    t_ok(not Playback_subRetryWhole(-1, false, true), "already tried once: the toast")
+    t_ok(not Playback_subRetryWhole(500, false, false), "a server error: no automatic retry")
+    t_ok(not Playback_subRetryWhole(200, false, false), "an answer without cues: no automatic retry")
+end sub
+
+sub test_v181_keep_allows_menu_retry()
+    ' the keep step (the first part stays) is the one the Subtitles menu retries from
+    t_eq(Playback_cueStep(-1, 0, false, true), "keep", "whole failed with cues shown: keep")
+    t_eq(Playback_cueStep(-1, 0, false, false), "failed", "nothing shown: failed")
+end sub
