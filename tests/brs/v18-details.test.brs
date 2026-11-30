@@ -65,10 +65,10 @@ sub test_v18_keyFacts()
         { Type: "Audio", Index: 2, Codec: "truehd", Profile: "TrueHD + Atmos", ChannelLayout: "7.1", IsDefault: true },
         { Type: "Subtitle", Index: 3, Codec: "srt" }
     ] }
-    t_eq(MediaInfo_keyFacts(src, { RunTimeTicks: 80400000000& }), "4K  ·  HDR10  ·  Dolby Atmos 7.1  ·  2h 14m  ·  58 GB", "every fact, default audio")
+    t_eq(MediaInfo_keyFacts(src), "4K  ·  HDR10  ·  Dolby Atmos 7.1  ·  58 GB", "every fact, default audio, no runtime")
     sdr = { MediaStreams: [{ Type: "Video", Width: 1920, Height: 1080, VideoRange: "SDR" }], RunTimeTicks: 28800000000& }
-    t_eq(MediaInfo_keyFacts(sdr, {}), "1080p  ·  48m", "SDR, no audio, no size, runtime from the source")
-    t_eq(MediaInfo_keyFacts(invalid, invalid), "", "nothing")
+    t_eq(MediaInfo_keyFacts(sdr), "1080p", "SDR, no audio, no size, runtime never shown")
+    t_eq(MediaInfo_keyFacts(invalid), "", "nothing")
 end sub
 
 sub test_v18_fileLineAndCollapse()
