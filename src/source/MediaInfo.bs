@@ -164,4 +164,191 @@ namespace MediaInfo
         return out
     end function
 
+    ' ================================================================ v1.8 details
+
+    ' (v1.8 #19, Mac 93d71f9) The Playback info title row: films "Name (2016)", episodes "Show  ·  S1:E3  ·  Name"
+    ' (the cards' S:E format; missing parts dropped), other videos the name; "" when nothing is known
+    function titleLine(it as dynamic) as string
+        if not Util.isAA(it) then return ""
+        nm = Util.toText(it.Name)
+        show = Util.toText(it.SeriesName)
+        if show <> "" or Util.toText(it.Type) = "Episode"
+            parts = []
+            if show <> "" then parts.push(show)
+            code = ""
+            if it.ParentIndexNumber <> invalid
+                code = "S" + Int(toNumber(it.ParentIndexNumber)).toStr()
+                if it.IndexNumber <> invalid then code = code + ":E" + Int(toNumber(it.IndexNumber)).toStr()
+            else if it.IndexNumber <> invalid
+                code = "E" + Int(toNumber(it.IndexNumber)).toStr()
+            end if
+            if code <> "" then parts.push(code)
+            if nm <> "" then parts.push(nm)
+            return Util.join(parts, "  ·  ")
+        end if
+        yr = Int(toNumber(it.ProductionYear))
+        if nm <> "" and yr > 0 and Util.toText(it.Type) = "Movie" then return nm + " (" + yr.toStr() + ")"
+        return nm
+    end function
+
+    ' (v1.8 #6, Mac AboutCard.keyFacts) The About card's grey first line: "4K  ·  HDR10  ·  Dolby Atmos 7.1  ·
+    ' 2h 14m  ·  58 GB", only the facts that exist, in this order ("" when none)
+    function keyFacts(src as dynamic, it as dynamic) as string
+        out = []
+        vids = streamsOfType(src, "Video")
+        if vids.count() > 0
+            res = resolutionText(vids[0].Width, vids[0].Height)
+            if res <> "" then out.push(res)
+            rg = rangeFact(vids[0])
+            if rg <> "" then out.push(rg)
+        end if
+        af = audioFact(defaultAudio(src))
+        if af <> "" then out.push(af)
+        ticks = invalid
+        if Util.isAA(it) then ticks = it.RunTimeTicks
+        if toNumber(ticks) <= 0 and Util.isAA(src) then ticks = src.RunTimeTicks
+        rt = runtimeText(ticks)
+        if rt <> "" then out.push(rt)
+        if Util.isAA(src)
+            sz = sizeShort(src.Size)
+            if sz <> "" then out.push(sz)
+        end if
+        return Util.join(out, "  ·  ")
+    end function
+
+    ' "4K" / "1080p" / "720p" / "SD" (the width settles cropped scope films), "" without a size
+    function resolutionText(width as dynamic, height as dynamic) as string
+        w = toNumber(width)
+        h = toNumber(height)
+        if w <= 0 and h <= 0 then return ""
+        if w >= 3200 or h >= 2000 then return "4K"
+        if w >= 1800 or h >= 1000 then return "1080p"
+        if w >= 1200 or h >= 700 then return "720p"
+        return "SD"
+    end function
+
+    ' The video range as the Mac names it: Dolby Vision / HDR10+ / HDR10 / HLG / HDR; "" for SDR and unknown
+    ' (Jellyfin VideoRangeType "DOVI", "HDR10Plus"; Emby VideoRange / ExtendedVideoType "DolbyVision")
+    function rangeFact(v as dynamic) as string
+        if not Util.isAA(v) then return ""
+        hay = LCase(Util.toText(v.VideoRangeType) + " " + Util.toText(v.VideoRange) + " " + Util.toText(v.ExtendedVideoType)).replace(" ", "")
+        if hay.instr("dolbyvision") >= 0 or hay.instr("dovi") >= 0 then return "Dolby Vision"
+        if hay.instr("hdr10+") >= 0 or hay.instr("hdr10plus") >= 0 then return "HDR10+"
+        if hay.instr("hdr10") >= 0 then return "HDR10"
+        if hay.instr("hlg") >= 0 then return "HLG"
+        if hay.instr("hdr") >= 0 then return "HDR"
+        return ""
+    end function
+
+    ' The default audio track (IsDefault), else the first one
+    function defaultAudio(src as dynamic) as dynamic
+        auds = streamsOfType(src, "Audio")
+        for each a in auds
+            if Util.flag(a, "IsDefault") then return a
+        end for
+        if auds.count() > 0 then return auds[0]
+        return invalid
+    end function
+
+    ' "Dolby Atmos 7.1" / "DTS-HD MA 5.1" / "AAC 2.0" (format, then channels)
+    function audioFact(a as dynamic) as string
+        if not Util.isAA(a) then return ""
+        parts = []
+        fm = audioFormatName(a)
+        if fm <> "" then parts.push(fm)
+        ch = channelText(a)
+        if ch <> "" then parts.push(ch)
+        return Util.join(parts, " ")
+    end function
+
+    ' Object formats first (Dolby Atmos, DTS:X), then the codec by its marketing name (Mac AboutCard.codecName)
+    function audioFormatName(a as dynamic) as string
+        if not Util.isAA(a) then return ""
+        hay = LCase(Util.toText(a.DisplayTitle) + " " + Util.toText(a.Title) + " " + Util.toText(a.Profile))
+        if hay.instr("atmos") >= 0 then return "Dolby Atmos"
+        if hay.instr("dts:x") >= 0 or hay.instr("dts-x") >= 0 or hay.instr("dtsx") >= 0 then return "DTS:X"
+        codec = LCase(Util.toText(a.Codec).trim())
+        prof = LCase(Util.toText(a.Profile))
+        if codec = "" then return ""
+        if codec = "truehd" then return "Dolby TrueHD"
+        if codec = "eac3" then return "Dolby Digital+"
+        if codec = "ac3" then return "Dolby Digital"
+        if codec = "dts"
+            if prof.instr("ma") >= 0 then return "DTS-HD MA"
+            if prof.instr("hr") >= 0 then return "DTS-HD HRA"
+            return "DTS"
+        end if
+        if codec = "aac" then return "AAC"
+        if codec = "flac" then return "FLAC"
+        if codec = "opus" then return "Opus"
+        if codec = "mp3" then return "MP3"
+        if codec = "vorbis" then return "Vorbis"
+        return UCase(codec)
+    end function
+
+    ' "5.1(side)" → "5.1", stereo → "2.0", mono → "1.0"; without a layout from Channels (8 → 7.1, 6 → 5.1)
+    function channelText(a as dynamic) as string
+        if not Util.isAA(a) then return ""
+        lay = LCase(Util.toText(a.ChannelLayout).trim())
+        cut = lay.instr("(")
+        if cut >= 0 then lay = lay.left(cut).trim()
+        if lay = "stereo" then return "2.0"
+        if lay = "mono" then return "1.0"
+        if lay <> "" and lay.instr(".") > 0 then return lay
+        n = Int(toNumber(a.Channels))
+        if n = 8 then return "7.1"
+        if n = 7 then return "6.1"
+        if n = 6 then return "5.1"
+        if n = 2 then return "2.0"
+        if n = 1 then return "1.0"
+        if n > 0 then return n.toStr() + " ch"
+        return ""
+    end function
+
+    ' Ticks → "2h 14m" / "2h" / "48m" ("" when missing)
+    function runtimeText(ticks as dynamic) as string
+        secs = toNumber(ticks) / 10000000
+        mins = Int(secs / 60 + 0.5)
+        if mins <= 0 then return ""
+        hh = mins \ 60
+        mm = mins mod 60
+        if hh = 0 then return mm.toStr() + "m"
+        if mm = 0 then return hh.toStr() + "h"
+        return hh.toStr() + "h " + mm.toStr() + "m"
+    end function
+
+    ' Bytes → "58 GB" / "4.2 GB" / "700 MB" ("" when missing)
+    function sizeShort(bytes as dynamic) as string
+        b = toNumber(bytes)
+        if b <= 0 then return ""
+        if b >= 10000000000# then return Int(b / 1000000000 + 0.5).toStr() + " GB"
+        if b >= 1000000000 then return formatOne(b / 1000000000) + " GB"
+        if b >= 1000000 then return Int(b / 1000000 + 0.5).toStr() + " MB"
+        return Int(b / 1000 + 0.5).toStr() + " KB"
+    end function
+
+    ' (Mac AboutCard.fileLine) "MKV  ·  58 GB  ·  Added Mar 12, 2025" (added: the date text, "" when unknown)
+    function fileLine(src as dynamic, added as string) as string
+        parts = []
+        if Util.isAA(src)
+            c = UCase(Util.toText(src.Container).trim())
+            if c <> "" then parts.push(c)
+            sz = sizeShort(src.Size)
+            if sz <> "" then parts.push(sz)
+        end if
+        if added <> "" then parts.push("Added " + added)
+        return Util.join(parts, "  ·  ")
+    end function
+
+    ' (Mac AboutCard.visibleLines) At most keep lines, then "+N more"
+    function collapseLines(lines as object, keep as integer) as object
+        if lines.count() <= keep then return lines
+        out = []
+        for i = 0 to keep - 1
+            out.push(lines[i])
+        end for
+        out.push("+" + (lines.count() - keep).toStr() + " more")
+        return out
+    end function
+
 end namespace
