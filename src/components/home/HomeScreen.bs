@@ -504,7 +504,8 @@ sub onHeroItems(ev as object)
     applyHeroes(nodes)
     ' (the hero came in where there was none: the rows make room for it unless they have the focus)
     if wasEmpty and m.state <> "rows" and m.state <> "error" then goTop(false)
-    if m.state = "hero" and m.heroes.count() > 0 and m.heroes[m.heroIndex].itemId <> before then speakHero(true)
+    ' (v1.8.2 H-1) a banner answering under another page stays quiet
+    if m.state = "hero" and m.heroes.count() > 0 and m.heroes[m.heroIndex].itemId <> before and m.top.isInFocusChain() then speakHero(true)
 end sub
 
 ' ---------------------------------------------------------------- banner refresh (v1.3.2)
@@ -781,7 +782,8 @@ end sub
 
 ' Audio Guide: the hero's focused button, with the title first when the hero (or its title) was just reached
 sub speakHero(withTitle as boolean)
-    if not Speak.isOn() or m.heroes.count() = 0 then return
+    ' (v1.8.2 H-1) only while Home is the page on top
+    if not Speak.isOn() or m.heroes.count() = 0 or not m.top.isInFocusChain() then return
     it = m.heroes[m.heroIndex]
     names = ["Play", "Add to Favorites", "More Information"]
     if it.itemType = "Series" then names[0] = "Open"
@@ -963,6 +965,19 @@ sub onItemFocused()
         return
     end if
     m.top.findNode("title").text = it.title
+    meta = it.heroMeta
+    if it.episode <> "" then meta = it.episode
+    m.top.findNode("meta").text = meta
+    lines = Util.wrapLines(it.overview, 88, 3)
+    for i = 0 to 2
+        line = ""
+        if i < lines.count() then line = lines[i]
+        m.top.findNode("ov" + i.toStr()).text = line
+    end for
+    ' (v1.8.2 H-1) a reload answering under another page (details after playback) moves the focus too: keep
+    ' the text current, but no speech, hint or backdrop while Home is hidden; onFocusChanged runs this again
+    ' when Home is back on top
+    if not m.top.isInFocusChain() then return
     maybeShowHint()
     if Speak.isOn()
         ' (the row's name when the focus moves to another row)
@@ -974,15 +989,6 @@ sub onItemFocused()
         end if
         Speak.say(text)
     end if
-    meta = it.heroMeta
-    if it.episode <> "" then meta = it.episode
-    m.top.findNode("meta").text = meta
-    lines = Util.wrapLines(it.overview, 88, 3)
-    for i = 0 to 2
-        line = ""
-        if i < lines.count() then line = lines[i]
-        m.top.findNode("ov" + i.toStr()).text = line
-    end for
     ' The backdrop follows only once the focus rests, so scrolling doesn't load every image
     m.pendingBackdrop = it.backdrop
     m.backdropTimer.control = "stop"
@@ -990,6 +996,8 @@ sub onItemFocused()
 end sub
 
 sub onBackdropTimer()
+    ' (v1.8.2 H-1) no image decoding on a hidden Home
+    if not m.top.isInFocusChain() or m.top.released = true then return
     if m.state = "rows" then showBackdrop(m.pendingBackdrop)
 end sub
 
