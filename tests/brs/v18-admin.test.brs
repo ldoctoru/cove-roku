@@ -141,3 +141,72 @@ sub test_adminTaskSections()
     t_eq(secs[2].tasks.count(), 2, "maintenance and Maintenance together")
     t_eq(secs[2].tasks[0].name, "Activity log cleanup", "by name inside a category")
 end sub
+
+' ---------------------------------------------------------------- Watch Activity
+
+function v18a_user(id as string, name as string, disabled as boolean) as object
+    return { id: id, name: name, disabled: disabled }
+end function
+
+function v18a_film(ud as object) as object
+    return { Items: [{ Id: "f1", Type: "Movie", RunTimeTicks: 72000000000&, DateCreated: "2025-03-12T10:00:00.0000000Z", UserData: ud }] }
+end function
+
+sub test_activityUsers()
+    us = Admin_usersOf([{ Id: "u1", Name: "Anna", Policy: { IsDisabled: false } }, { Id: "u2", Name: "Bob", Policy: { IsDisabled: true } }, { Name: "no id" }])
+    t_eq(us.count(), 2, "users with an id")
+    t_eq(us[1].disabled, true, "disabled from the policy")
+    t_eq(Admin_usersOf({ Items: [{ Id: "u3", Name: "Cleo" }] }).count(), 1, "an { Items } answer")
+    t_eq(Admin_usersOf(invalid).count(), 0, "no answer")
+    t_eq(Admin_isFolder("Series"), true, "series is a folder")
+    t_eq(Admin_isFolder("Episode"), false, "episode is not")
+end sub
+
+sub test_activityFilmStates()
+    u = v18a_user("u1", "Anna", false)
+    e = Admin_entryOf(v18a_film({ Played: true, PlayCount: 2, LastPlayedDate: "2026-11-30T10:00:00Z" }), u)
+    t_eq(Admin_rowText(e, false), "Anna  ·  Watched", "watched")
+    now = Dates_utcSecsOf("2026-11-30T12:00:00Z")
+    t_eq(Admin_lastText(e, now, 0), "2 h ago  ·  2 plays", "last played and plays")
+    t_eq(Admin_fullDate(e.added, 0), "Mar 12, 2025", "date added")
+    ' 2 h film, 47:56 in → 39%, 1:12:04 left
+    e = Admin_entryOf(v18a_film({ Played: false, PlaybackPositionTicks: 28760000000& }), v18a_user("u2", "Bob", false))
+    t_eq(Admin_rowText(e, false), "Bob  ·  39%  ·  1:12:04 left", "in progress")
+    e = Admin_entryOf(v18a_film({ Played: false, PlaybackPositionTicks: 28760000000&, PlayedPercentage: 42.5 }), v18a_user("u2", "Bob", false))
+    t_eq(Admin_rowText(e, false), "Bob  ·  42%  ·  1:12:04 left", "the server's percentage when sent")
+    e = Admin_entryOf(v18a_film({ Played: false, PlaybackPositionTicks: 0 }), v18a_user("u3", "Cleo", true))
+    t_eq(Admin_rowText(e, false), "Cleo  ·  Disabled  ·  Not started", "not started, disabled")
+    t_eq(Admin_lastText(e, now, 0), "", "never played: nothing on the right")
+    t_eq(Admin_entryOf({ Items: [] }, u), invalid, "the user can't see the item")
+    t_eq(Admin_entryOf(invalid, u), invalid, "no answer")
+end sub
+
+sub test_activitySeries()
+    u = v18a_user("u1", "Anna", false)
+    s = { Items: [{ Id: "s1", Type: "Series", RecursiveItemCount: 10, UserData: { Played: false, UnplayedItemCount: 6 } }] }
+    t_eq(Admin_rowText(Admin_entryOf(s, u), true), "Anna  ·  40%  ·  6 episodes left", "6 of 10 left")
+    s.Items[0].UserData.UnplayedItemCount = 1
+    t_eq(Admin_rowText(Admin_entryOf(s, u), true), "Anna  ·  90%  ·  1 episode left", "one left")
+    s.Items[0].UserData.UnplayedItemCount = 0
+    t_eq(Admin_rowText(Admin_entryOf(s, u), true), "Anna  ·  Watched", "none left: watched")
+    s.Items[0].UserData.UnplayedItemCount = 10
+    t_eq(Admin_rowText(Admin_entryOf(s, u), true), "Anna  ·  Not started", "all left: not started")
+end sub
+
+sub test_activitySortAndSummary()
+    now = Dates_utcSecsOf("2026-11-30T12:00:00Z")
+    list = []
+    list.push(Admin_entryOf(v18a_film({ Played: false }), v18a_user("u1", "zed", false)))
+    list.push(Admin_entryOf(v18a_film({ Played: false, PlaybackPositionTicks: 7200000000& }), v18a_user("u2", "Bob", false)))
+    list.push(Admin_entryOf(v18a_film({ Played: true, LastPlayedDate: "2026-11-29T12:00:00Z" }), v18a_user("u3", "Cleo", true)))
+    list.push(Admin_entryOf(v18a_film({ Played: false, PlaybackPositionTicks: 36000000000&, LastPlayedDate: "2026-11-30T11:00:00Z" }), v18a_user("u4", "Ann", false)))
+    list.push(Admin_entryOf(v18a_film({ Played: true }), v18a_user("u5", "dora", false)))
+    names = []
+    for each e in Admin_sortEntries(list, false)
+        names.push(e.name)
+    end for
+    t_eq(Util_join(names, ","), "dora,Ann,Bob,zed,Cleo", "watched, in progress (furthest first), not started, disabled last")
+    t_eq(Admin_summaryText(list, false, now, 0), "1/4 watched  ·  Last played 1 h ago by Ann", "counts over enabled users, latest play")
+    t_eq(Admin_failedNote(1), "1 user didn't answer in time.", "one failed")
+    t_eq(Admin_failedNote(3), "3 users didn't answer in time.", "several failed")
+end sub
