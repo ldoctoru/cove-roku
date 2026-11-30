@@ -292,6 +292,8 @@ sub reset(s as object)
     m.themeDirty = false
     ' (showHome sets it again; any other start-over screen is before or outside Home)
     m.homeReady = false
+    ' (v1.8.2 A-14) the stack is replaced: nobody reads the session push any more
+    if m.global.hasField("liveWantSessions") then m.global.liveWantSessions = false
     push(s)
     ' (v1.7 LIVE) another server / profile, or none: the live connection follows (a moment later)
     liveQueueSync()
@@ -2332,6 +2334,7 @@ sub liveInit()
     m.global.addFields({ liveSessions: {}, liveWantSessions: false, noticesCount: 0 })
     m.liveTask = invalid
     m.liveKey = ""
+    m.liveAuthKey = ""
     m.liveSuspended = false
     m.liveUnsupported = false
     m.liveOffLogged = false
@@ -2388,6 +2391,9 @@ sub liveSync()
     if want and m.liveTask <> invalid and key = m.liveKey then return
     liveStop()
     if not want or m.liveUnsupported then return
+    ' (v1.8.2 A-12) this sign-in was refused on the socket: no new socket for it (a new sign-in is a new key;
+    ' a resume tries again)
+    if key = m.liveAuthKey then return
     m.liveOffLogged = false
     t = createObject("roSGNode", "LiveTask")
     t.server = srv
@@ -2416,6 +2422,8 @@ sub liveStop()
     m.liveTask = invalid
     m.liveKey = ""
     m.global.liveSessions = {}
+    ' (v1.8.2 A-14) the next socket starts without the session push unless Now Playing is still on top
+    if not topIs("nowplaying") then m.global.liveWantSessions = false
 end sub
 
 sub onLiveState(ev as object)
@@ -2423,6 +2431,14 @@ sub onLiveState(ev as object)
     ' (no roWebSocket on this Roku OS: not asked again this session; polling as before. v1.7.1 LV-13: a server
     ' address with no socket says "noaddress" and only that server goes without)
     if st = "unsupported" then m.liveUnsupported = true
+    ' (v1.8.2 A-12) the socket's sign-in was refused: the task stopped retrying; the shared check decides
+    if st = "auth" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
+        key = m.liveKey
+        liveStop()
+        m.liveAuthKey = key
+        if m.server <> invalid then authExpired(Util.toText(m.server.id), Util.toText(m.server.userId), "live socket", false)
+        return
+    end if
     ' (v1.7.1 LV-1) the task stopped on an error: forget it, and try again in a minute
     if st = "failed" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
         liveStop()
@@ -2562,6 +2578,7 @@ end sub
 
 sub liveResume()
     m.liveSuspended = false
+    m.liveAuthKey = ""
     liveQueueSync()
     ' (after the resume's sign-in check)
     noticesSoon("resume", 4)
