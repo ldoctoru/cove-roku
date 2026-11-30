@@ -53,6 +53,8 @@ sub load()
     Log.line("Cove: home loading from " + Util.toText(Util.originOf(Util.toText(srv.url))))
     m.srv = srv
     m.h = Api.headers(srv, true)
+    ' v1.8 cards: Settings → Home → Layout → Card Text, read once per Home build
+    readCardText()
     uid = Util.toText(srv.userId)
     f = Items.fields()
     root = createObject("roSGNode", "ContentNode")
@@ -515,8 +517,13 @@ sub addRow(root as object, title as string, list as object, isLandscape as boole
     row = root.createChild("ContentNode")
     row.title = title
     row.addFields({ landscape: isLandscape })
+    ' v1.8 cards: wide rows with the text under the picture
+    under = isLandscape and homeCardsUnder()
+    if under then row.addFields({ textUnder: true })
     for each it in list
-        row.appendChild(Items.node(m.srv, it, isLandscape))
+        c = Items.node(m.srv, it, isLandscape)
+        if under then markTextUnder(c, it, "")
+        row.appendChild(c)
     end for
     addSeeAll(row, preset)
 end sub
@@ -548,6 +555,9 @@ sub addUpcomingRow(root as object, list as object, preset = invalid as dynamic)
     row = root.createChild("ContentNode")
     row.title = "Upcoming"
     row.addFields({ landscape: true })
+    ' v1.8 cards: "Tomorrow  ·  S1:E2  ·  Name" under the picture
+    under = homeCardsUnder()
+    if under then row.addFields({ textUnder: true })
     for each it in list
         c = Items.node(m.srv, it, true)
         air = Dates.airLabel(it.PremiereDate, today, monthFirst, tz)
@@ -561,6 +571,7 @@ sub addUpcomingRow(root as object, list as object, preset = invalid as dynamic)
         c.progress = 0.0
         c.timeLeft = ""
         c.resumeAt = 0.0
+        if under then markTextUnder(c, it, air)
         row.appendChild(c)
     end for
     addSeeAll(row, preset)
@@ -678,6 +689,8 @@ sub addSeeAll(row as object, preset as dynamic)
     if not Util.isAA(preset) or row.getChildCount() = 0 then return
     c = createObject("roSGNode", "ContentNode")
     c.addFields({ itemId: "", itemType: "SeeAll", collectionType: "", meta: "", heroMeta: "", chip: "", overview: "", backdrop: "", logo: "", progress: 0.0, landscape: row.landscape, favorite: false, played: false, unplayed: 0, timeLeft: "", resumeAt: 0.0, resumable: false, episode: "" })
+    ' v1.8 cards: the See All card keeps its row's picture height
+    if row.hasField("textUnder") and row.textUnder then c.addFields({ textUnder: true })
     preset.title = Util.toText(row.title)
     preset.landscape = row.landscape
     c.addFields({ kind: "seeall", seeAll: preset })
@@ -816,3 +829,25 @@ function firstIdOf(list as dynamic) as string
     if type(list) <> "roArray" or list.count() = 0 or not Util.isAA(list[0]) then return ""
     return Util.toText(list[0].Id)
 end function
+
+' ---------------------------------------------------------------- v1.8 cards
+
+' (v1.8 #1) Settings → Home → Layout → Card Text, read once per Home build (Prefs.cardTextUnder)
+sub readCardText()
+    m.cardsUnder = Prefs.cardTextUnder()
+    mode = "on"
+    if m.cardsUnder then mode = "under"
+    Log.line("Cove: home card text " + mode)
+end sub
+
+function homeCardsUnder() as boolean
+    return Util.flag(m, "cardsUnder")
+end function
+
+' A wide card with its text under the picture: the flag PosterItem draws by, and the grey line
+' (Items.cardSubline; Upcoming: the air date first and no time left)
+sub markTextUnder(c as object, it as object, air as string)
+    cardInfo = Items.cardFieldsOf(it, air)
+    if air <> "" then cardInfo.timeLeft = ""
+    c.addFields({ textUnder: true, subline: Items.cardSubline(cardInfo) })
+end sub

@@ -484,4 +484,54 @@ namespace Items
         return c
     end function
 
+    ' ---------------------------------------------------------------- v1.8 cards
+    ' (v1.8 #1, the Mac's HomeCardText) The wide Home cards' text under the picture: a bold title, then one grey
+    ' line. The line from plain fields { isEpisode, season, episode, name, timeLeft, year, airLabel } (all text):
+    '   episodes  "S2:E3  ·  Episode name  ·  23m left" (missing parts dropped; no time left, no "left" part)
+    '   films     "1h 12m left", or the year when there is no time left
+    '   upcoming  "Tomorrow  ·  S1:E2  ·  Name" (airLabel first)
+    function cardSubline(f as object) as string
+        parts = []
+        air = Util.toText(Util.field(f, "airLabel"))
+        if air <> "" then parts.push(air)
+        remain = Util.toText(Util.field(f, "timeLeft"))
+        if Util.flag(f, "isEpisode")
+            sn = Util.toText(Util.field(f, "season"))
+            en = Util.toText(Util.field(f, "episode"))
+            se = ""
+            if sn <> "" then se = "S" + sn
+            if en <> ""
+                if se <> "" then se = se + ":"
+                se = se + "E" + en
+            end if
+            if se <> "" then parts.push(se)
+            nm = Util.toText(Util.field(f, "name")).trim()
+            if nm <> "" then parts.push(nm)
+            if remain <> "" then parts.push(remain)
+        else if remain <> ""
+            parts.push(remain)
+        else
+            yr = Util.toText(Util.field(f, "year"))
+            if yr <> "" and yr <> "0" then parts.push(yr)
+        end if
+        return Util.join(parts, "  ·  ")
+    end function
+
+    ' The fields of cardSubline for a server item; the time left only when the card shows the resume ring
+    ' (showsResume, the Resume button's rule); airLabel for Upcoming cards ("" otherwise)
+    function cardFieldsOf(it as object, airLabel = "" as string) as object
+        remain = ""
+        if showsResume(it) then remain = timeLeft(it)
+        return {
+            isEpisode: Util.toText(it.Type) = "Episode",
+            season: Util.toText(it.ParentIndexNumber),
+            episode: Util.toText(it.IndexNumber),
+            name: Util.toText(it.Name),
+            timeLeft: remain,
+            year: Util.toText(it.ProductionYear),
+            airLabel: airLabel
+        }
+    end function
+    ' ---------------------------------------------------------------- end v1.8 cards
+
 end namespace
