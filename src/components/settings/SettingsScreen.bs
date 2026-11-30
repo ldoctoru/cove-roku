@@ -115,6 +115,7 @@ sub onServer()
     t.observeField("response", "onViews")
     m.libTask = t
     t.control = "RUN"
+    checkAdminV18()
 end sub
 
 sub onViews(ev as object)
@@ -980,6 +981,9 @@ sub useButton(r as object)
     else if id = "diagnostics"
         ' (v1.7 DIAG M-9) Settings → About → Diagnostics, over Settings
         openDiagnostics()
+    else if id = "manageServer"
+        ' (v1.8 admin) Settings → Connect → Manage Server: MainScene opens the page over Settings
+        m.top.action = { id: "manageServer" }
     else if id = "addProfile"
         guarded({ do: "addProfile" })
     else if id = "reset"
@@ -1432,3 +1436,46 @@ sub onDiagnosticsClosed()
     m.spokenKey = ""
     speakFocus()
 end sub
+
+' ---------------------------------------------------------------- v1.8 admin
+
+' Settings → Connect → Manage Server only for a server administrator (Policy.IsAdministrator of GET /Users/{id},
+' the session cache m.global.adminCache shared with the library pages; a profile with a kids limit never counts)
+sub checkAdminV18()
+    srv = m.top.server
+    m.v18Admin = false
+    if srv = invalid then return
+    key = Util.toText(srv.url) + "|" + Util.toText(srv.userId)
+    m.v18AdminKey = key
+    cache = invalid
+    if m.global.hasField("adminCache") then cache = m.global.adminCache
+    if Util.isAA(cache) and cache.doesExist(key)
+        m.v18Admin = Ratings.effectiveAdmin(srv, Util.flag(cache, key))
+        return
+    end if
+    t = createObject("roSGNode", "MissingArtTask")
+    t.server = srv
+    t.mode = "admin"
+    t.observeField("result", "onAdminV18")
+    m.v18AdminTask = t
+    t.control = "RUN"
+end sub
+
+sub onAdminV18(ev as object)
+    r = ev.getData()
+    m.v18AdminTask = invalid
+    srv = m.top.server
+    if srv = invalid or m.v18AdminKey <> Util.toText(srv.url) + "|" + Util.toText(srv.userId) then return
+    isAdmin = Util.flag(r, "isAdmin")
+    if Util.toNumber(r.code) = 200
+        if not m.global.hasField("adminCache") then m.global.addFields({ adminCache: {} })
+        cache = m.global.adminCache
+        if not Util.isAA(cache) or cache.count() >= 16 then cache = {}
+        cache[m.v18AdminKey] = isAdmin
+        m.global.adminCache = cache
+    end if
+    m.v18Admin = Ratings.effectiveAdmin(srv, isAdmin)
+    ' (the Connect tab shows the row as soon as the answer comes)
+    if m.v18Admin and m.tabList[m.tab].id = "connect" then draw()
+end sub
+' ---------------------------------------------------------------- end v1.8 admin

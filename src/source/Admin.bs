@@ -1,0 +1,374 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Dates.bs"
+
+' (v1.8 ADMIN) Server administration for administrators (Cove for macOS Sources/Admin/ServerAdmin.swift and
+' Sources/Shared/WatchActivity.swift): pure rules only, so they are tested without a server. The screens are
+' components/admin/ServerAdminScreen (Settings → Connect → Manage Server) and WatchActivityScreen (a details
+' page's ⋯ More → Watch Activity); the per-user requests run in tasks/AdminTask. Same endpoints on Emby and
+' Jellyfin: /System/Info, /Sessions, /ScheduledTasks, /ScheduledTasks/Running/{id}, /Library/Refresh,
+' /System/Restart, /Users, /Users/{uid}/Items?Ids=.
+namespace Admin
+
+    ' ---------------------------------------------------------------- admin flag
+
+    ' The key of m.global.adminCache (the same as MissingArt.adminKey, so library pages, Settings and the admin
+    ' pages share one answer per session)
+    function cacheKey(serverUrl as string, userId as string) as string
+        return serverUrl + "|" + userId
+    end function
+
+    ' true / false from the session cache, or invalid when not asked yet
+    function cachedFlag(cache as dynamic, key as string) as dynamic
+        if not Util.isAA(cache) or not cache.doesExist(key) then return invalid
+        return Util.flag(cache, key)
+    end function
+
+    ' ---------------------------------------------------------------- time texts
+
+    ' "1:12:04" / "12:04" (the Mac's WatchActivity.clock)
+    function clockText(secs as dynamic) as string
+        s = Int(Util.toNumber(secs) + 0.5)
+        if s < 0 then s = 0
+        h = s \ 3600
+        mins = (s \ 60) mod 60
+        sec = s mod 60
+        tail = Right("0" + sec.toStr(), 2)
+        if h > 0 then return h.toStr() + ":" + Right("0" + mins.toStr(), 2) + ":" + tail
+        return mins.toStr() + ":" + tail
+    end function
+
+    ' "Mar 12" in this year, else "Mar 12, 2025" (local date of a UTC time in seconds)
+    function dateText(utcSecs as dynamic, nowSecs as dynamic, tzOffset as integer) as string
+        d = Dates.civilFromDays(Int((utcSecs + tzOffset) / 86400))
+        now = Dates.civilFromDays(Int((nowSecs + tzOffset) / 86400))
+        s = Dates.monthAbbr(d.m) + " " + d.d.toStr()
+        if d.y <> now.y then s = s + ", " + d.y.toStr()
+        return s
+    end function
+
+    ' "just now", "5 min ago", "2 h ago", "3 d ago", then the date (the Mac's LastActive.ago)
+    function agoText(utcSecs as dynamic, nowSecs as dynamic, tzOffset as integer) as string
+        if utcSecs = invalid then return ""
+        s = nowSecs - utcSecs
+        if s < 0 then s = 0
+        if s < 60 then return "just now"
+        if s < 3600 then return Int(s / 60).toStr() + " min ago"
+        if s < 86400 then return Int(s / 3600).toStr() + " h ago"
+        if s < 7 * 86400 then return Int(s / 86400).toStr() + " d ago"
+        return dateText(utcSecs, nowSecs, tzOffset)
+    end function
+
+    ' Seconds since 1970 (UTC) of a server date, or invalid for none / Emby's "never" (year 0001)
+    function secsOf(iso as dynamic) as dynamic
+        s = Util.toText(iso)
+        if s = "" or s.left(4) = "0001" then return invalid
+        return Dates.utcSecsOf(s)
+    end function
+
+    ' ---------------------------------------------------------------- Manage Server: header
+
+    ' "Emby 4.8.10.0  ·  Linux" from GET /System/Info (the product from ProductName, else the server kind)
+    function infoLine(info as dynamic, isJellyfin as boolean) as string
+        product = "Emby"
+        if isJellyfin then product = "Jellyfin"
+        pn = LCase(Util.toText(Util.field(info, "ProductName")))
+        if pn.instr("jellyfin") >= 0
+            product = "Jellyfin"
+        else if pn.instr("emby") >= 0
+            product = "Emby"
+        end if
+        v = Util.toText(Util.field(info, "Version")).trim()
+        if v <> "" then product = product + " " + v
+        os = Util.toText(Util.field(info, "OperatingSystemDisplayName")).trim()
+        if os = "" then os = Util.toText(Util.field(info, "OperatingSystem")).trim()
+        if os <> "" then return product + "  ·  " + os
+        return product
+    end function
+
+    ' Sessions that are playing something right now (GET /Sessions), or -1 when the answer isn't a list
+    function streamCount(sessions as dynamic) as integer
+        if type(sessions) <> "roArray" then return -1
+        n = 0
+        for each s in sessions
+            if Util.isAA(Util.field(s, "NowPlayingItem")) then n = n + 1
+        end for
+        return n
+    end function
+
+    function streamsText(n as integer) as string
+        if n < 0 then return "Active streams unknown"
+        if n = 1 then return "1 active stream"
+        return n.toStr() + " active streams"
+    end function
+
+    ' The restart confirm's warning line (Mac confirmSheet)
+    function restartWarning(n as integer) as string
+        if n = 1 then return "1 stream is playing right now."
+        if n > 1 then return n.toStr() + " streams are playing right now."
+        return "No one is watching right now."
+    end function
+
+    ' The restart wait (Mac ServerRestartWait): "back" once the server answered after being seen down, or after
+    ' 20 s; "timeout" after 3 min; else "wait"
+    function restartStep(sawDown as boolean, isUp as boolean, elapsedSecs as integer) as string
+        if isUp and (sawDown or elapsedSecs >= 20) then return "back"
+        if elapsedSecs >= 180 then return "timeout"
+        return "wait"
+    end function
+
+    ' ---------------------------------------------------------------- Manage Server: scheduled tasks
+
+    ' One task of GET /ScheduledTasks → { id, name, category, hidden, state ("idle" / "running" / "cancelling"),
+    ' pct (0..100 while running), lastStatus, lastEnd (secs or invalid) }, or invalid without an Id
+    function taskOf(o as dynamic) as dynamic
+        id = Util.toText(Util.field(o, "Id"))
+        if id = "" then return invalid
+        name = Util.toText(Util.field(o, "Name"))
+        if name = "" then name = id
+        cat = Util.toText(Util.field(o, "Category")).trim()
+        if cat = "" then cat = "Other"
+        st = LCase(Util.toText(Util.field(o, "State")))
+        if st <> "running" and st <> "cancelling" then st = "idle"
+        pct = 0
+        if st <> "idle"
+            pct = Int(Util.toNumber(Util.field(o, "CurrentProgressPercentage")))
+            if pct < 0 then pct = 0
+            if pct > 100 then pct = 100
+        end if
+        t = { id: id, name: name, category: cat, hidden: Util.flag(o, "IsHidden"), state: st, pct: pct, lastStatus: "", lastEnd: invalid }
+        r = Util.field(o, "LastExecutionResult")
+        if Util.isAA(r)
+            t.lastStatus = Util.toText(r.Status)
+            t.lastEnd = secsOf(r.EndTimeUtc)
+        end if
+        return t
+    end function
+
+    function tasksOf(list as dynamic) as object
+        out = []
+        if type(list) <> "roArray" then return out
+        for each o in list
+            t = taskOf(o)
+            if t <> invalid and not t.hidden then out.push(t)
+        end for
+        return out
+    end function
+
+    ' "Running 42%" / "Stopping..." / "Idle  ·  Last: Completed 2 h ago" / "Idle  ·  Never run". A failed or
+    ' aborted run reads "Failed" (plain grey, no red)
+    function taskLine(t as object, nowSecs as dynamic, tzOffset as integer) as string
+        if t.state = "running" then return "Running " + t.pct.toStr() + "%"
+        if t.state = "cancelling" then return "Stopping..."
+        st = Util.toText(t.lastStatus)
+        if st = "" then return "Idle  ·  Never run"
+        low = LCase(st)
+        if low = "failed" or low = "aborted" then st = "Failed"
+        s = "Idle  ·  Last: " + st
+        if t.lastEnd <> invalid then s = s + " " + agoText(t.lastEnd, nowSecs, tzOffset)
+        return s
+    end function
+
+    ' The Mac's ServerTaskGrouping.commonNames: matched by name (lower-cased, contains), in this order
+    function commonRank(name as string) as integer
+        n = LCase(name)
+        common = ["scan media library", "refresh people", "download missing subtitles", "refresh guide", "refresh chapter images", "extract chapter images", "clean transcode"]
+        for i = 0 to common.count() - 1
+            if n.instr(common[i]) >= 0 then return i
+        end for
+        return -1
+    end function
+
+    ' The task list as shown (Mac ServerTaskGrouping.sections): [{ title, tasks }], "Common" first, then the
+    ' server's categories A→Z, each by name
+    function taskSections(tasks as object) as object
+        common = []
+        cats = {}
+        catNames = []
+        for each t in tasks
+            r = commonRank(t.name)
+            if r >= 0
+                t.rank = r
+                common.push(t)
+            else
+                k = LCase(t.category)
+                if not cats.doesExist(k)
+                    cats[k] = { title: t.category, tasks: [] }
+                    catNames.push(k)
+                end if
+                cats[k].tasks.push(t)
+            end if
+        end for
+        out = []
+        if common.count() > 0
+            common.sortBy("rank")
+            out.push({ title: "Common", tasks: common })
+        end if
+        catNames.sort("i")
+        for each k in catNames
+            sec = cats[k]
+            for each t in sec.tasks
+                t.sortKey = LCase(t.name)
+            end for
+            sec.tasks.sortBy("sortKey")
+            out.push(sec)
+        end for
+        return out
+    end function
+
+    ' Seconds to the next task refresh: 3 while something runs, else 15
+    function pollSecs(tasks as object) as integer
+        for each t in tasks
+            if t.state <> "idle" then return 3
+        end for
+        return 15
+    end function
+
+    ' ---------------------------------------------------------------- Watch Activity
+
+    ' Series, seasons, collections and other folders: watched / progress come from the unplayed count
+    function isFolder(itemType as dynamic) as boolean
+        t = Util.toText(itemType)
+        return t = "Series" or t = "Season" or t = "BoxSet" or t = "Folder" or t = "CollectionFolder" or t = "Playlist"
+    end function
+
+    ' GET /Users (a plain list; an { Items } answer too) → [{ id, name, disabled }]
+    function usersOf(json as dynamic) as object
+        list = json
+        if Util.isAA(json) then list = json.Items
+        out = []
+        if type(list) <> "roArray" then return out
+        for each o in list
+            id = Util.toText(Util.field(o, "Id"))
+            if id <> "" then out.push({ id: id, name: Util.toText(o.Name), disabled: Util.flag(Util.field(o, "Policy"), "IsDisabled") })
+        end for
+        return out
+    end function
+
+    ' One user's /Users/{uid}/Items?Ids= answer → the user's entry, or invalid when the user can't see the item
+    function entryOf(json as dynamic, user as object) as dynamic
+        it = invalid
+        if Util.isAA(json)
+            list = json.Items
+            if type(list) = "roArray"
+                if list.count() > 0 then it = list[0]
+            else if Util.toText(json.Id) <> ""
+                it = json
+            end if
+        end if
+        if not Util.isAA(it) then return invalid
+        ud = Util.field(it, "UserData")
+        e = { userId: user.id, name: user.name, disabled: user.disabled = true, played: Util.flag(ud, "Played"), plays: Int(Util.toNumber(Util.field(ud, "PlayCount"))), posSecs: Util.toNumber(Util.field(ud, "PlaybackPositionTicks")) / 10000000#, pct: invalid, unplayed: -1, total: -1, lastPlayed: secsOf(Util.field(ud, "LastPlayedDate")), favorite: Util.flag(ud, "IsFavorite"), runSecs: Util.toNumber(Util.field(it, "RunTimeTicks")) / 10000000#, added: secsOf(Util.field(it, "DateCreated")) }
+        if Util.field(ud, "PlayedPercentage") <> invalid then e.pct = Util.toNumber(ud.PlayedPercentage) + 0#
+        if Util.field(ud, "UnplayedItemCount") <> invalid then e.unplayed = Int(Util.toNumber(ud.UnplayedItemCount))
+        if Util.field(it, "RecursiveItemCount") <> invalid
+            e.total = Int(Util.toNumber(it.RecursiveItemCount))
+        else if Util.field(it, "ChildCount") <> invalid
+            e.total = Int(Util.toNumber(it.ChildCount))
+        end if
+        return e
+    end function
+
+    ' { rank (0 watched, 1 in progress, 2 not started), frac (0..1), text } (Mac WatchActivity.state + stateText):
+    ' "Watched", "Not started", "42%  ·  1:12:04 left", series "42%  ·  6 episodes left"
+    function stateOf(e as object, folder as boolean) as object
+        if e.played then return { rank: 0, frac: 1.0, text: "Watched" }
+        if folder
+            if e.total > 0 and e.unplayed >= 0
+                if e.unplayed = 0 then return { rank: 0, frac: 1.0, text: "Watched" }
+                f = 0#
+                if e.pct <> invalid and e.pct > 0 then f = e.pct / 100
+                if f <= 0 then f = 1 - e.unplayed / (e.total + 0#)
+                if f <= 0 then return { rank: 2, frac: 0.0, text: "Not started" }
+                if f > 0.999 then f = 0.999
+                remain = e.unplayed.toStr() + " episodes left"
+                if e.unplayed = 1 then remain = "1 episode left"
+                return { rank: 1, frac: f, text: pctText(f) + "  ·  " + remain }
+            end if
+            if e.pct <> invalid and e.pct > 0
+                f = e.pct / 100
+                if f > 0.999 then f = 0.999
+                return { rank: 1, frac: f, text: pctText(f) }
+            end if
+            return { rank: 2, frac: 0.0, text: "Not started" }
+        end if
+        if e.posSecs <= 0 then return { rank: 2, frac: 0.0, text: "Not started" }
+        f = 0#
+        if e.pct <> invalid
+            f = e.pct / 100
+        else if e.runSecs > 0
+            f = e.posSecs / e.runSecs
+        end if
+        if f < 0.001 then f = 0.001
+        if f > 0.999 then f = 0.999
+        s = pctText(f)
+        if e.runSecs > 0 then s = s + "  ·  " + clockText(e.runSecs - e.posSecs) + " left"
+        return { rank: 1, frac: f, text: s }
+    end function
+
+    function pctText(f as dynamic) as string
+        return Int(f * 100).toStr() + "%"
+    end function
+
+    ' A row's label: "Anna  ·  Watched" / "Bob  ·  Disabled  ·  Not started"
+    function rowText(e as object, folder as boolean) as string
+        s = e.name
+        if e.disabled then s = s + "  ·  Disabled"
+        return s + "  ·  " + stateOf(e, folder).text
+    end function
+
+    ' A row's right side: "2 h ago  ·  3 plays" (the last time this user played it, and the play count)
+    function lastText(e as object, nowSecs as dynamic, tzOffset as integer) as string
+        parts = []
+        if e.lastPlayed <> invalid then parts.push(agoText(e.lastPlayed, nowSecs, tzOffset))
+        if e.plays = 1
+            parts.push("1 play")
+        else if e.plays > 1
+            parts.push(e.plays.toStr() + " plays")
+        end if
+        return Util.join(parts, "  ·  ")
+    end function
+
+    ' The list order (Mac WatchActivity.sorted): enabled users first; watched, then in progress (furthest first),
+    ' then not started; then by name
+    function sortEntries(entries as object, folder as boolean) as object
+        keyed = []
+        for each e in entries
+            st = stateOf(e, folder)
+            dis = 0
+            if e.disabled then dis = 1
+            ' (one text key: disabled, rank, 1000 - per mille so the furthest comes first, the name)
+            k = dis.toStr() + st.rank.toStr() + Right("0000" + (1000 - Int(st.frac * 1000)).toStr(), 4) + LCase(e.name)
+            keyed.push({ k: k, e: e })
+        end for
+        keyed.sortBy("k")
+        out = []
+        for each x in keyed
+            out.push(x.e)
+        end for
+        return out
+    end function
+
+    ' The header line: "3/5 watched  ·  Last played 2 h ago by Anna" (counts over enabled users, as the Mac)
+    function summaryText(entries as object, folder as boolean, nowSecs as dynamic, tzOffset as integer) as string
+        watched = 0
+        total = 0
+        last = invalid
+        for each e in entries
+            if not e.disabled
+                total = total + 1
+                if stateOf(e, folder).rank = 0 then watched = watched + 1
+            end if
+            if e.lastPlayed <> invalid
+                if last = invalid
+                    last = e
+                else if e.lastPlayed > last.lastPlayed
+                    last = e
+                end if
+            end if
+        end for
+        s = watched.toStr() + "/" + total.toStr() + " watched"
+        if last <> invalid then s = s + "  ·  Last played " + agoText(last.lastPlayed, nowSecs, tzOffset) + " by " + last.name
+        return s
+    end function
+
+end namespace

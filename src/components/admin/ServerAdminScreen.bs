@@ -1,0 +1,330 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Api.bs"
+import "pkg:/source/Admin.bs"
+import "pkg:/source/Servers.bs"
+import "pkg:/source/Toasts.bs"
+import "pkg:/source/Log.bs"
+
+' (v1.8 ADMIN) Manage Server: see ServerAdminScreen.xml. Every request runs in its own ApiTask, which logs
+' "Cove: http <method> <path> <code> <ms>"; answers are tagged with the server id and dropped when stale.
+sub init()
+    m.top.findNode("bg").color = m.global.theme.bg
+    m.nameLabel = m.top.findNode("name")
+    m.infoLabel = m.top.findNode("info")
+    m.noteLabel = m.top.findNode("note")
+    m.list = m.top.findNode("list")
+    m.list.observeField("selected", "onRowSelected")
+    m.pollTimer = m.top.findNode("pollTimer")
+    m.pollTimer.observeField("fire", "loadTasks")
+    m.restartTimer = m.top.findNode("restartTimer")
+    m.restartTimer.observeField("fire", "pingServer")
+    m.top.observeField("focusedChild", "onFocusChanged")
+    m.tzOffset = Dates.localOffsetSecs()
+    m.tasks = []
+    m.tasksLoaded = false
+    m.tasksError = ""
+    m.streams = -1
+    m.infoJson = invalid
+    m.active = false
+    m.denied = false
+    m.taskBusy = false
+    m.restart = invalid         ' { clock (roTimespan), sawDown } while waiting for the server to come back
+    m.running = []              ' ApiTasks in flight (kept so they aren't freed)
+    m.dialogFor = ""
+    m.dialogTask = invalid
+    drawRows()
+end sub
+
+sub onServerSet()
+    if m.top.server = invalid then return
+    m.nameLabel.text = Util.toText(m.top.server.name)
+    loadAll()
+end sub
+
+' ---------------------------------------------------------------- requests
+
+sub sendAdmin(method as string, path as string, tag as object, timeoutMs = 15000 as integer)
+    srv = m.top.server
+    if srv = invalid then return
+    tag.serverId = Util.toText(srv.id)
+    t = createObject("roSGNode", "ApiTask")
+    t.request = { method: method, url: Util.toText(srv.url) + path, headers: Api.headers(srv, true), body: "", tag: tag, timeout: timeoutMs }
+    t.observeField("response", "onAdminAnswer")
+    ' (prune the finished ones)
+    keep = []
+    for each old in m.running
+        if old.state <> "done" and old.state <> "stop" then keep.push(old)
+    end for
+    keep.push(t)
+    m.running = keep
+    t.control = "RUN"
+end sub
+
+sub loadAll()
+    sendAdmin("GET", "/System/Info", { kind: "info" })
+    sendAdmin("GET", "/Sessions?ActiveWithinSeconds=960", { kind: "sessions" })
+    loadTasks()
+end sub
+
+sub loadTasks()
+    m.pollTimer.control = "stop"
+    if m.top.server = invalid or m.restart <> invalid or m.denied then return
+    if m.taskBusy then return
+    m.taskBusy = true
+    sendAdmin("GET", "/ScheduledTasks?IsHidden=false", { kind: "tasks" })
+end sub
+
+sub onAdminAnswer(ev as object)
+    r = ev.getData()
+    if not Util.isAA(r) then return
+    tag = r.tag
+    if not Util.isAA(tag) or m.top.server = invalid or Util.toText(tag.serverId) <> Util.toText(m.top.server.id) then return
+    kind = Util.toText(tag.kind)
+    code = Util.toNumber(r.code)
+    if (code = 401 or code = 403) and kind <> "ping"
+        m.denied = true
+        m.taskBusy = false
+        m.pollTimer.control = "stop"
+        m.noteLabel.text = "This page is for server administrators."
+        Log.line("Cove: manage server " + kind + " refused (" + Util.toText(code) + ")")
+        drawRows()
+        return
+    end if
+    if kind = "info"
+        if code = 200 and Util.isAA(r.json)
+            m.infoJson = r.json
+            n = Util.toText(r.json.ServerName)
+            if n <> "" then m.nameLabel.text = n
+        else
+            m.infoLabel.text = "Couldn't read the server info. " + Api.describeFailure(r)
+            return
+        end if
+        drawHeader()
+    else if kind = "sessions"
+        m.streams = -1
+        if code = 200 then m.streams = Admin.streamCount(r.json)
+        drawHeader()
+    else if kind = "tasks"
+        m.taskBusy = false
+        if code = 200 and type(r.json) = "roArray"
+            m.tasks = Admin.tasksOf(r.json)
+            m.tasksError = ""
+            Log.line("Cove: manage server tasks " + Util.toText(m.tasks.count()) + " next in " + Util.toText(Admin.pollSecs(m.tasks)) + " s")
+        else if not m.tasksLoaded or code > 0
+            m.tasksError = "Couldn't read the scheduled tasks. " + Api.describeFailure(r)
+        end if
+        m.tasksLoaded = true
+        drawRows()
+        schedulePoll()
+    else if kind = "scan"
+        if code >= 200 and code < 300
+            Toasts.notify("Library scan started", "check")
+        else
+            Toasts.notify("Couldn't start the library scan", "info")
+        end if
+        ' (the scan task shows as running)
+        soonPoll()
+    else if kind = "run" or kind = "stop"
+        if code < 200 or code >= 300
+            verb = "start"
+            if kind = "stop" then verb = "stop"
+            Toasts.notify("Couldn't " + verb + " " + Chr(34) + Util.toText(tag.name) + Chr(34), "info")
+        end if
+        soonPoll()
+    else if kind = "restart"
+        if code >= 200 and code < 300
+            m.restart = { clock: createObject("roTimespan"), sawDown: false }
+            m.pollTimer.control = "stop"
+            m.noteLabel.text = "Server restarting... waiting for it to come back."
+            Log.line("Cove: manage server restart accepted")
+            if m.active then m.restartTimer.control = "start"
+        else
+            m.noteLabel.text = "The server didn't accept the restart."
+        end if
+    else if kind = "ping"
+        onPing(code = 200)
+    end if
+end sub
+
+' The next task refresh: 3 s while one runs, else 15 s (only while the page is on top)
+sub schedulePoll()
+    m.pollTimer.control = "stop"
+    if not m.active or m.top.suspended or m.restart <> invalid or m.denied then return
+    m.pollTimer.duration = Admin.pollSecs(m.tasks)
+    m.pollTimer.control = "start"
+end sub
+
+sub soonPoll()
+    m.pollTimer.control = "stop"
+    if not m.active or m.restart <> invalid then return
+    m.pollTimer.duration = 1
+    m.pollTimer.control = "start"
+end sub
+
+' ---------------------------------------------------------------- restart wait (Mac ServerRestartWait)
+
+sub pingServer()
+    if m.restart = invalid
+        m.restartTimer.control = "stop"
+        return
+    end if
+    sendAdmin("GET", "/System/Info/Public", { kind: "ping" }, 3000)
+end sub
+
+sub onPing(isUp as boolean)
+    if m.restart = invalid then return
+    if not isUp then m.restart.sawDown = true
+    secs = Int(m.restart.clock.totalMilliseconds() / 1000)
+    st = Admin.restartStep(m.restart.sawDown, isUp, secs)
+    if st = "wait" then return
+    m.restartTimer.control = "stop"
+    m.restart = invalid
+    Log.line("Cove: manage server restart " + st + " after " + Util.toText(secs) + " s")
+    if st = "back"
+        m.noteLabel.text = "The server is back."
+        Toasts.notify("The server is back", "check")
+        loadAll()
+    else
+        m.noteLabel.text = "The server hasn't come back after 3 minutes. Check it on the machine it runs on."
+    end if
+end sub
+
+' ---------------------------------------------------------------- drawing
+
+sub drawHeader()
+    parts = []
+    if m.infoJson <> invalid then parts.push(Admin.infoLine(m.infoJson, Servers.isJellyfin(m.top.server)))
+    parts.push(Admin.streamsText(m.streams))
+    m.infoLabel.text = Util.join(parts, "  ·  ")
+end sub
+
+sub drawRows()
+    rows = []
+    if m.denied
+        rows.push({ kind: "note", id: "", label: "Your account can't manage this server. Sign in with an administrator account." })
+        m.list.rows = rows
+        return
+    end if
+    rows.push({ kind: "head", id: "h:lib", label: "Library" })
+    rows.push({ kind: "row", id: "scan", label: "Scan All Libraries", value: "" })
+    rows.push({ kind: "head", id: "h:tasks", label: "Scheduled Tasks" })
+    if not m.tasksLoaded
+        rows.push({ kind: "note", id: "", label: "Loading the scheduled tasks..." })
+    else if m.tasksError <> "" and m.tasks.count() = 0
+        rows.push({ kind: "note", id: "", label: m.tasksError })
+    else
+        now = createObject("roDateTime").asSeconds()
+        for each sec in Admin.taskSections(m.tasks)
+            rows.push({ kind: "head", id: "c:" + sec.title, label: sec.title })
+            for each t in sec.tasks
+                rows.push({ kind: "row", id: "task:" + t.id, label: t.name, value: Admin.taskLine(t, now, m.tzOffset) })
+            end for
+        end for
+        rows.push({ kind: "note", id: "", label: "OK on a task: run it now or stop it." })
+    end if
+    rows.push({ kind: "head", id: "h:server", label: "Server" })
+    rows.push({ kind: "row", id: "restart", label: "Restart Server", value: "" })
+    m.list.rows = rows
+end sub
+
+function taskById(id as string) as dynamic
+    for each t in m.tasks
+        if t.id = id then return t
+    end for
+    return invalid
+end function
+
+' ---------------------------------------------------------------- OK on a row
+
+sub onRowSelected()
+    sel = m.list.selected
+    if not Util.isAA(sel) or m.denied then return
+    id = Util.toText(sel.id)
+    if id = "scan"
+        askConfirm("scan", "Scan All Libraries?", ["The server looks for new, changed and removed files in every library."], ["Cancel", "Scan"])
+    else if id = "restart"
+        if m.restart <> invalid then return
+        askConfirm("restart", "Restart the server?", ["Everyone watching will be interrupted while the server restarts.", Admin.restartWarning(m.streams)], ["Cancel", "Restart"])
+    else if id.startsWith("task:")
+        t = taskById(id.mid(5))
+        if t = invalid then return
+        m.dialogTask = t
+        btns = ["Run", "Cancel"]
+        if t.state <> "idle" then btns = ["Stop", "Cancel"]
+        askConfirm("task", t.name, [Admin.taskLine(t, createObject("roDateTime").asSeconds(), m.tzOffset)], btns)
+    end if
+end sub
+
+sub askConfirm(purpose as string, title as string, lines as object, btns as object)
+    d = createObject("roSGNode", "StandardMessageDialog")
+    d.title = title
+    d.message = lines
+    d.buttons = btns
+    d.observeField("buttonSelected", "onConfirmButton")
+    d.observeField("wasClosed", "onConfirmClosed")
+    m.dialogFor = purpose
+    m.top.getScene().dialog = d
+end sub
+
+sub onConfirmButton(ev as object)
+    d = ev.getRoSGNode()
+    b = d.buttonSelected
+    label = ""
+    if b >= 0 and b < d.buttons.count() then label = d.buttons[b]
+    d.unobserveField("buttonSelected")
+    d.unobserveField("wasClosed")
+    d.close = true
+    m.list.setFocus(true)
+    purpose = m.dialogFor
+    m.dialogFor = ""
+    if purpose = "scan" and label = "Scan"
+        sendAdmin("POST", "/Library/Refresh", { kind: "scan" })
+    else if purpose = "restart" and label = "Restart"
+        sendAdmin("POST", "/System/Restart", { kind: "restart" })
+    else if purpose = "task" and m.dialogTask <> invalid
+        t = m.dialogTask
+        if label = "Run"
+            sendAdmin("POST", "/ScheduledTasks/Running/" + t.id, { kind: "run", name: t.name })
+        else if label = "Stop"
+            sendAdmin("DELETE", "/ScheduledTasks/Running/" + t.id, { kind: "stop", name: t.name })
+        end if
+    end if
+    m.dialogTask = invalid
+end sub
+
+sub onConfirmClosed(ev as object)
+    d = ev.getRoSGNode()
+    d.unobserveField("buttonSelected")
+    d.unobserveField("wasClosed")
+    m.dialogFor = ""
+    m.dialogTask = invalid
+    m.list.setFocus(true)
+end sub
+
+' ---------------------------------------------------------------- on top / left / suspended
+
+sub onFocusChanged()
+    if m.top.hasFocus() then m.list.setFocus(true)
+    setActive(m.top.isInFocusChain() and not m.top.suspended)
+end sub
+
+sub onSuspended()
+    setActive(m.top.isInFocusChain() and not m.top.suspended)
+end sub
+
+' The page is on top: tasks refresh (or the restart wait goes on); left or suspended: every timer stops.
+' (A confirm dialog over the page also counts as left: the list is refreshed when it closes.)
+sub setActive(isOn as boolean)
+    if isOn = m.active then return
+    m.active = isOn
+    if isOn
+        if m.restart <> invalid
+            m.restartTimer.control = "start"
+        else if m.tasksLoaded
+            loadTasks()
+        end if
+    else
+        m.pollTimer.control = "stop"
+        m.restartTimer.control = "stop"
+    end if
+end sub
