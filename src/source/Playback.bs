@@ -160,7 +160,9 @@ namespace Playback
         ' (v1.7.1, Liviu's device log) Start MKV Files as a Stream: EnableDirectPlay=false alone made Emby answer
         ' with a direct stream of the same MKV and no TranscodingUrl (error panel); without direct stream it
         ' gives its HLS stream, the video and audio still copied (stream copy stays allowed)
-        if not forceTranscode and Util.flag(opts, "remux") then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
+        ' (v1.8 fix 3c) not with a burned-in subtitle: that already asked for an encoded video, and a second
+        ' AllowVideoStreamCopy / EnableDirectStream reaches the server as "false,true"
+        if not forceTranscode and not burnsSub(opts) and Util.flag(opts, "remux") then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
         return q
     end function
 
@@ -588,9 +590,31 @@ namespace Playback
     end function
 
     ' (v1.3.1 E-10) The session's copy of a whole subtitle track: a key of letters, digits, _ and - only
-    function subCacheKey(itemId as string, sourceId as string, index as integer) as string
+    ' (v1.7.3 L-1) sig: the track's identity (Tracks.trackSig: language, label, external), hashed into the key, so
+    ' an index the server gave to another track after adding a file never serves the old track's cues
+    function subCacheKey(itemId as string, sourceId as string, index as integer, sig = "" as string) as string
         raw = itemId + "_" + sourceId + "_" + index.toStr()
+        if sig <> "" then raw = raw + "_" + subSigHash(sig)
         return createObject("roRegex", "[^A-Za-z0-9_-]", "").replaceAll(raw, "")
+    end function
+
+    ' (v1.7.3 L-1) A short, stable hash of a track signature (letters and digits only)
+    function subSigHash(sig as string) as string
+        h = 5381
+        for i = 0 to len(sig) - 1
+            h = (h * 33 + asc(sig.mid(i, 1))) mod 16777213
+        end for
+        return "t" + h.toStr()
+    end function
+
+    ' (v1.7.3 L-4) The cache order without key (a forgotten copy must not evict the next one by the same key)
+    function subOrderWithout(order as dynamic, key as string) as object
+        out = []
+        if type(order) <> "roArray" then return out
+        for each k in order
+            if k <> key then out.push(k)
+        end for
+        return out
     end function
 
     function subCacheFile(key as string) as string

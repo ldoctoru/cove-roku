@@ -582,21 +582,7 @@ sub showItem(it as object)
         m.tracks = Tracks.fromItem(it, m.opts.sourceId)
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         m.opts.startAudio = startAudioHere()
-        s = Tracks.defaultSub(m.tracks, "")
-        ' Settings → Always load my subtitle language (the Subtitles pill then shows it)
-        if Prefs.subAlways()
-            a = Tracks.subForLanguage(m.tracks, Prefs.subLang())
-            if a >= 0 then s = a
-        end if
-        ' (none chosen yet and the Roku's captions On: a text subtitle in the language, as the player does)
-        if s < 0 and Subs.rokuMode() = "On"
-            a = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
-            if a >= 0 and Tracks.findSub(m.tracks, a).isText then s = a
-        end if
-        if s >= 0
-            m.opts.sub = s
-            m.opts.burn = not Tracks.findSub(m.tracks, s).isText
-        end if
+        chooseStartSub()
     end if
     ' (BG-4) the account's settings (once per page): the audio language, so the Audio pill shows the track the
     ' player will start with even before the first playback, and (v1.5) whether the user is an administrator
@@ -1032,18 +1018,13 @@ function playTarget() as dynamic
     return m.item
 end function
 
-' A collection: the first title (in release order) not watched yet, else the first; only playable ones
-' (a series or a nested collection in it opens from the row instead)
+' A collection (v1.8, review8, Mac ccb51f6): the first film with a saved position (watched or not), else the
+' first not watched yet, else the first; only playable ones (a series or a nested collection in it opens from
+' the row instead). The Play key on a collection card uses the same rule (QuickPlay.pickTitle).
 function boxTarget() as dynamic
-    firstPlayable = invalid
-    for each c in m.boxList
-        k = Util.toText(c.Type)
-        if k = "Movie" or k = "Episode" or k = "Video" or k = "MusicVideo"
-            if firstPlayable = invalid then firstPlayable = c
-            if not Util.flag(c.UserData, "Played") then return c
-        end if
-    end for
-    return firstPlayable
+    at = QuickPlay.collectionPickIndex(m.boxList)
+    if at < 0 then return invalid
+    return m.boxList[at]
 end function
 
 ' The series' episode to play: the next one to watch, else the first of the loaded season
@@ -1546,7 +1527,10 @@ sub onUserAudio(r as object)
     if r.code <> 200 then Log.line("Cove: user settings -> " + Util.toText(r.code))
     if Tracks.serverAudioPref(m.top.server) = invalid then Tracks.rememberServerAudio(m.top.server, json)
     ' (v1.5 details) ⋯ More → Refresh Metadata for administrators only; (v1.5.2 CS-1) not under a kids limit
+    wasAdmin = m.isAdmin
     m.isAdmin = Ratings.effectiveAdmin(m.top.server, DetailsHead.isAdminUser(json))
+    ' (v1.8 #6) the About panel's file path is for admins only: redraw it once the answer says so
+    if m.isAdmin <> wasAdmin and m.item <> invalid then showAbout(m.item)
     if m.item = invalid or m.tracks = invalid then return
     t = Util.toText(m.item.Type)
     if t = "Series" or t = "BoxSet" then return
@@ -1743,6 +1727,20 @@ sub openQualityList(anchor as object)
     openMenu("quality", "Quality", o, cur, anchor, invalid, 560)
 end sub
 
+' (v1.7.3 T-1) The Subtitles pill's start track, in the player's order (Tracks.startSub): an episode's series
+' choice ("off" stays off), Settings → Always load, forced subtitles, the Roku's captions
+sub chooseStartSub()
+    seriesPref = ""
+    if Util.toText(m.item.Type) = "Episode" and Util.toText(m.item.SeriesId) <> "" then seriesPref = Prefs.seriesSubLang(Util.toText(m.item.SeriesId))
+    alwaysLang = ""
+    if Prefs.subAlways() then alwaysLang = Prefs.subLang()
+    rokuLang = ""
+    if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+    st = Tracks.startSub(m.tracks, "", seriesPref, alwaysLang, rokuLang)
+    m.opts.sub = st.index
+    m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
+    Log.line(Tracks.startSubLine(m.tracks, st.index, st.from) + " (details pill)")
+end sub
 ' A choice from a track list, kept for this playback (as the old CC menu's choice): the player gets it in options
 sub applyTrackChoice(purpose as string, id as string)
     if purpose = "version"
@@ -1754,11 +1752,8 @@ sub applyTrackChoice(purpose as string, id as string)
         m.opts.burn = false
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         m.opts.startAudio = startAudioHere()
-        s = Tracks.defaultSub(m.tracks, "")
-        if s >= 0
-            m.opts.sub = s
-            m.opts.burn = not Tracks.findSub(m.tracks, s).isText
-        end if
+        m.opts.subPicked = false
+        chooseStartSub()
         showAbout(m.item)
     else if purpose = "audio"
         m.opts.audio = id.toInt()
@@ -1946,6 +1941,11 @@ sub useMore(id as string)
     else if id = "refresh"
         leaveMenu()
         send("POST", DetailsHead.refreshPath(Util.toText(it.Id)), { kind: "refreshMeta", name: Util.toText(it.Name) })
+    else if id = "activity"
+        ' (v1.8 admin) ⋯ More → Watch Activity: MainScene opens the list; Back focuses Play again
+        leaveMenu()
+        ' (v1.8 fix 5a) heading: the Playback Info / card title line ("Show  ·  S7:E10  ·  Name", "Film (2016)")
+        m.top.openItem = { id: "activity", itemId: Util.toText(it.Id), itemType: Util.toText(it.Type), title: Util.toText(it.Name), seriesName: Util.toText(it.SeriesName), heading: MediaInfo.titleLine(it) }
     else
         leaveMenu()
     end if
@@ -3178,30 +3178,44 @@ sub showAbout(it as object)
         lp = MediaInfo.dateText(it.UserData.LastPlayedDate, true)
         if lp <> "" then left_.push({ k: "Date Last Played", v: lp })
     end if
-    added = MediaInfo.dateText(it.DateCreated, true)
-    if added <> "" then left_.push({ k: "Date Added", v: added })
     right_ = []
-    if Util.toText(it.Type) <> "Series"
-        src = MediaInfo.findSource(it, Util.toText(m.opts.sourceId))
-        if src <> invalid
+    src = invalid
+    if Util.toText(it.Type) <> "Series" then src = MediaInfo.findSource(it, Util.toText(m.opts.sourceId))
+    ' (v1.8 #6, Mac About card) with a file, the date added rides on the File row; without one it stays here
+    if src = invalid
+        added = MediaInfo.dateText(it.DateCreated, true)
+        if added <> "" then left_.push({ k: "Date Added", v: added })
+    end if
+    pathShown = false
+    if src <> invalid
+        ' (v1.8 #6) the grey key-facts line first ("4K  ·  HDR10  ·  Dolby Atmos 7.1  ·  2h 14m  ·  58 GB")
+        facts = MediaInfo.keyFacts(src)
+        if facts <> "" then right_.push({ k: "", v: facts, grey: true })
+        vids = MediaInfo.streamsOfType(src, "Video")
+        if vids.count() > 0 then right_.push({ k: "Video", v: MediaInfo.videoLine(vids[0]) })
+        auds = MediaInfo.streamsOfType(src, "Audio")
+        if auds.count() > 0 then right_.push({ k: "Audio", v: trackLines(auds, 4) })
+        ' (Mac fc85700) subtitles: three, then "+N more"
+        subLines = []
+        for each st in MediaInfo.streamsOfType(src, "Subtitle")
+            subLines.push(MediaInfo.trackLine(st))
+        end for
+        if subLines.count() > 0 then right_.push({ k: "Subtitles", v: MediaInfo.collapseLines(subLines, 3) })
+        fileText = MediaInfo.fileLine(src, MediaInfo.dateText(it.DateCreated, false))
+        if fileText <> "" then right_.push({ k: "File", v: fileText })
+        ' (v1.8, Liviu: admins only) the file's path on the server, hidden for everyone else
+        if m.isAdmin
             path = Util.toText(src.Path)
             if path = "" then path = Util.toText(it.Path)
-            if path <> "" then right_.push({ k: "File", v: path })
-            fl = []
-            if Util.toText(src.Container) <> "" then fl.push(UCase(Util.toText(src.Container)))
-            sz = MediaInfo.sizeText(src.Size)
-            if sz <> "" then fl.push(sz)
-            br = MediaInfo.rateText(src.Bitrate)
-            if br <> "" then fl.push(br)
-            if fl.count() > 0 then right_.push({ k: "Container", v: Util.join(fl, " · ") })
-            vids = MediaInfo.streamsOfType(src, "Video")
-            if vids.count() > 0 then right_.push({ k: "Video", v: MediaInfo.videoLine(vids[0]) })
-            auds = MediaInfo.streamsOfType(src, "Audio")
-            if auds.count() > 0 then right_.push({ k: "Audio", v: trackLines(auds, 4) })
-            subStreams = MediaInfo.streamsOfType(src, "Subtitle")
-            if subStreams.count() > 0 then right_.push({ k: "Subtitles", v: trackLines(subStreams, 4) })
+            if path <> ""
+                right_.push({ k: "Path", v: path })
+                pathShown = true
+            end if
         end if
     end if
+    factsText = "none"
+    if src <> invalid and right_.count() > 0 and right_[0].k = "" then factsText = right_[0].v
+    Log.line("Cove: details about " + Util.toText(it.Id) + " facts " + factsText + ", path " + Util.toText(pathShown) + " (admin " + Util.toText(m.isAdmin) + ")")
     m.hasAbout = left_.count() > 0 or right_.count() > 0
     m.about.info = { left: left_, right: right_ }
 end sub

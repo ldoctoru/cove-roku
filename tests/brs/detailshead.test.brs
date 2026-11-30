@@ -111,7 +111,7 @@ sub test_moreEntries()
     for each e in adm
         ids.push(e.id)
     end for
-    t_eq(Util_join(ids, ","), "addcoll,addlist,fav,watched,info,version,quality,gocoll,refresh", "admin, in two collections, two files")
+    t_eq(Util_join(ids, ","), "addcoll,addlist,fav,watched,info,version,quality,gocoll,refresh,activity", "admin, in two collections, two files")
     t_eq(adm[2].label, "Remove from Favorites", "remove favourite")
     t_eq(adm[3].label, "Mark Unplayed", "mark unplayed")
     t_eq(adm[7].label, "Go to Collections", "several collections")

@@ -176,6 +176,8 @@ sub resetState()
     m.audioSwitchId = ""    ' (v1.6 P5-12) an in-place audio switch waiting for its check
     m.loadBase = 0
     m.subPos = 0.0
+    ' (v1.7.3 S-1) no Mark left over from the previous title
+    m.subClock = invalid
     ' Subtitle delay (Subtitles menu), for this title only: a new title starts at 0
     m.subDelayMs = 0
     m.subLayer.delay = 0.0
@@ -517,50 +519,30 @@ sub onInfo(r as object)
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         chooseStartAudio()
         buildTools()
-        ' Not chosen on the details page: forced subtitles, or the language chosen for the previous episode
-        ' The series' subtitle language (series page pill, or the last choice made in the player for it):
-        ' "" = automatic (forced subtitles only), "off", or a language code
-        ' Settings → "Always load my subtitle language" wins over the series' language, as on the Mac
-        ' (also when the title was started from its details page: unless a subtitle was picked there by hand)
-        always = -1
+        ' (v1.7.3 T-1) The start subtitle, in the same order as the details page's pill (Tracks.startSub): the
+        ' language chosen earlier in this session, the series' choice ("off" stays off), Settings → Always load,
+        ' forced subtitles, the Roku's captions. A subtitle picked by hand on the details page wins.
         picked = m.top.item.options <> invalid and m.top.item.options.subPicked = true
-        ' a language chosen for this series on its page (or in the player) is more specific and wins
         seriesPref = ""
         if langKey() <> "" then seriesPref = Prefs.seriesSubLang(langKey())
-        if Prefs.subAlways() and not picked and seriesPref = "" and m.subLang = "" then always = Tracks.subForLanguage(m.tracks, Prefs.subLang())
         langs = []
         for each s in m.tracks.subs
             langs.push(s.language + "=" + s.label)
         end for
         Log.line("Cove: subtitles available: " + Util.join(langs, " | "))
-        if Prefs.subAlways() then Log.line("Cove: always load " + Util.toText(Prefs.subLang()) + " -> track " + Util.toText(always))
-        if always >= 0
-            m.opts.sub = always
-            m.opts.burn = not Tracks.findSub(m.tracks, always).isText
-            Log.line("Cove: subtitles in " + Util.toText(Prefs.subLang()) + " (Settings)")
-        else if m.top.item.options = invalid
-            pref = m.subLang
-            if pref = "" and langKey() <> "" then pref = Prefs.seriesSubLang(langKey())
-            if pref <> "off"
-                s = Tracks.defaultSub(m.tracks, pref)
-                if s >= 0
-                    m.opts.sub = s
-                    m.opts.burn = not Tracks.findSub(m.tracks, s).isText
-                end if
-            end if
+        if picked
+            Log.line(Tracks.startSubLine(m.tracks, m.opts.sub, "pick"))
+        else
+            alwaysLang = ""
+            if Prefs.subAlways() then alwaysLang = Prefs.subLang()
+            rokuLang = ""
+            if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, alwaysLang, rokuLang)
+            m.opts.sub = st.index
+            m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
+            Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
         end if
-        ' The Roku's captions are On (Settings → Accessibility → Captions) and nothing in Cove chose subtitles:
-        ' the language from Settings, else the Roku's caption language. Off in the player or on the series page,
-        ' or a choice on the details page, wins.
-        if m.opts.sub < 0 and not picked and seriesPref = "" and m.subLang = "" and Subs.rokuMode() = "On"
-            rs = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
-            Log.line("Cove: Roku captions on, " + Util.toText(Subs.rokuLanguage()) + " -> track " + Util.toText(rs))
-            ' (text ones only: burning one in would make the server convert the video)
-            if rs >= 0 and Tracks.findSub(m.tracks, rs).isText
-                m.opts.sub = rs
-                m.opts.burn = false
-            end if
-        else if m.opts.sub < 0 and Subs.rokuMode() = "Instant replay"
+        if m.opts.sub < 0 and Subs.rokuMode() = "Instant replay"
             rs = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
             if rs >= 0 and Tracks.findSub(m.tracks, rs).isText then m.replaySub = rs
             Log.line("Cove: Roku captions on instant replay -> track " + Util.toText(rs))
@@ -713,6 +695,10 @@ sub onStream(ev as object)
     t.unobserveField("error")
     m.playTask = invalid
     s.itemId = m.top.item.id
+    ' (v1.8 fix 3c) how this stream was asked for: Cove's MKV remux (setting) or its converted retry after an error
+    s.remux = Util.flag(m.opts, "remux") and not Playback.burnsSub(m.opts)
+    s.retry = m.retried
+    Log.line("Cove: play stream " + Util.toText(s.method) + " " + Util.toText(s.streamFormat) + " (remux " + Util.toText(s.remux) + ", retry " + Util.toText(s.retry) + ", reasons " + MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons") + ")")
     m.session = s
     if m.tracks <> invalid and m.tracks.sourceId <> "" and Util.toText(s.mediaSourceId) <> "" and Util.toText(s.mediaSourceId) <> m.tracks.sourceId then Log.line("Cove: player stream version differs from the track list's")
     playerMark("PlaybackInfo answered")
@@ -791,8 +777,9 @@ end sub
 
 ' The Video node reports its position once a second: in between, add the time since that report
 sub onSubTick()
+    ' (v1.7.3 S-1) capped at 1.5 × the report interval (Subs.clockAt)
     p = m.subPos
-    if m.video.state = "playing" and m.subClock <> invalid then p = p + m.speed * m.subClock.TotalMilliseconds() / 1000.0
+    if m.subClock <> invalid then p = Subs.clockAt(m.subPos, m.subClock.TotalMilliseconds() / 1000.0, m.speed, m.video.state = "playing", m.video.notificationInterval)
     m.subLayer.position = p
 end sub
 
@@ -823,7 +810,8 @@ sub startSubLoad(index as integer, forReplay as boolean)
     m.subIndex = index
     m.subFailed = false
     m.subLoadClock = createObject("roTimespan")
-    m.subCacheKey = Playback.subCacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), index)
+    m.subCacheKey = Playback.subCacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), index, Tracks.trackSig(Tracks.findSub(m.tracks, index)))
+    Log.line("Cove: subtitle cache key " + m.subCacheKey)
     cached = subCachePath(m.subCacheKey)
     if cached <> ""
         m.subUpTo = 0.0
@@ -986,6 +974,8 @@ sub forgetSubCache(key as string)
         c.delete(key)
         m.global.subCache = c
     end if
+    ' (v1.7.3 L-4) out of the eviction order too
+    if m.global.hasField("subCacheOrder") then m.global.subCacheOrder = Playback.subOrderWithout(m.global.subCacheOrder, key)
 end sub
 
 sub onPlayError(ev as object)
@@ -1007,6 +997,14 @@ sub onState()
         startModeMark("", false)
     end if
     if st = "buffering" and m.started then showLoading(0, "")
+    ' (v1.7.3 S-1) the subtitle clock restarts from here, so a pause or a stall isn't added on top. Buffering
+    ' keeps the last anchor (a seek's target: the position may still be the old one until the seek lands)
+    if st = "playing" or st = "paused" or st = "buffering"
+        anchorAt = m.video.position
+        if st = "buffering" then anchorAt = m.subPos
+        syncSubClock(anchorAt)
+        if m.subsOn then Log.line("Cove: subtitle clock re-anchor " + st + " " + Util.toText(Int(anchorAt * 10) / 10.0))
+    end if
     if st = "playing" or st = "paused" then updateCenter()
     if st = "paused"
         if m.pauseClock = invalid then m.pauseClock = createObject("roTimespan")
@@ -1016,6 +1014,9 @@ sub onState()
     else if st = "playing"
         m.pauseClock = invalid
         if m.subsOn then m.subTimer.control = "start"
+    else if st = "stopped" or st = "finished" or st = "error"
+        ' (v1.7.3 S-2) no 10 Hz redraw of the last cue once the video stopped
+        m.subTimer.control = "stop"
     end if
     ' (PL-9: not under the "Are you still watching?" card, whose pause comes first)
     if st = "paused" and not m.still.visible then showOsd(false)
@@ -1070,12 +1071,12 @@ end sub
 sub onVideoError()
     m.failed = true
     ' (the error texts can hold the stream URL with its api_key)
-    Log.line("Cove: video error " + Util.toText(m.video.errorCode) + " " + Util.redact(Util.toText(m.video.errorMsg)) + " | " + Util.redact(Util.toText(m.video.errorStr)) + " | " + Util.redact(formatJson(m.video.errorInfo)))
+    Log.line("Cove: video error " + videoErrorText())
     if m.session <> invalid then Log.line("Cove: was " + Util.toText(m.session.method) + " " + Util.toText(m.session.streamFormat))
     ' (v1.5.2 P5-7) the position can read 0 after an error: the last one seen, else the start
     atSec = Playback.errorResumeAt(m.video.position, m.subPos, m.startAt)
     if not m.retried
-        retryConverted(atSec)
+        retryConverted(atSec, "video error")
         return
     end if
     m.video.control = "stop"
@@ -1088,7 +1089,7 @@ sub onEarlyEnd()
     m.failed = true
     atSec = m.subPos
     if not m.retried
-        retryConverted(atSec)
+        retryConverted(atSec, "early end")
         return
     end if
     stopEncoding()
@@ -1135,7 +1136,7 @@ sub onWatchdog()
     Log.line("Cove: video didn't start within 45 s (state " + Util.toText(m.video.state) + ")")
     atSec = m.startAt
     if not m.retried
-        retryConverted(atSec)
+        retryConverted(atSec, "no start in 45 s")
         return
     end if
     m.video.control = "stop"
@@ -1204,7 +1205,11 @@ sub onErrorChoice(ev as object)
     focusPlayer()
 end sub
 
-sub retryConverted(atSec as float)
+sub retryConverted(atSec as float, why as string)
+    ' (v1.8 fix 3c) the cause and the decision on one line, with the Video node's error (redacted)
+    was = "none"
+    if m.session <> invalid then was = Util.toText(m.session.method) + " " + Util.toText(m.session.streamFormat) + " remux " + Util.toText(Util.flag(m.session, "remux"))
+    Log.line("Cove: play fallback (" + why + "): converted retry at " + Util.toText(Int(atSec)) + " s; was " + was + "; started " + Util.toText(m.started) + "; video " + videoErrorText())
     m.retried = true
     m.watchdog.control = "stop"
     ' (end the first session on the server too, as restartAt does: the retry starts a new PlaySessionId)
@@ -1215,6 +1220,7 @@ sub retryConverted(atSec as float)
     m.failed = false
     m.progressTimer.control = "stop"
     m.loadNote = "Converting the video for this Roku..."
+    clearSubText("convert")
     start(atSec, true)
 end sub
 
@@ -2020,7 +2026,16 @@ sub restartAt(atSec as float)
     m.failed = false
     m.progressTimer.control = "stop"
     m.watchdog.control = "stop"
+    clearSubText("restart")
     start(atSec, false)
+end sub
+
+' (v1.7.3 S-2) A restart: the last cue leaves the screen until the new stream plays (the cues stay loaded)
+sub clearSubText(why as string)
+    if m.subLayer = invalid then return
+    m.subTimer.control = "stop"
+    m.subLayer.clear = true
+    Log.line("Cove: subtitle restart clear (" + why + ")")
 end sub
 
 ' ---------------------------------------------------------------- keys, leaving
@@ -2518,8 +2533,8 @@ function toolSpeech(id as string) as string
     if id = "quality" then return "Quality: " + Tracks.qualityLabel(m.opts.maxBitrate)
     if id = "speed" then return "Speed: " + m.speedId + "x"
     if id = "info"
-        if m.pbInfo <> invalid then return "Hide playback info"
-        return "Playback info"
+        if m.pbInfo <> invalid then return "Hide Playback Info"
+        return "Playback Info"
     end if
     if id = "chapters" then return "Chapters"
     if id = "chapPrev" then return "Previous chapter"
@@ -3324,9 +3339,9 @@ sub addMenuExtras(opts as object)
     if chapterEntries().count() > 0 then opts.push({ id: "chapters", label: "Chapters" })
     opts.push({ id: "sleep", label: "Sleep timer: " + sleepLabel() })
     if m.pbInfo = invalid
-        opts.push({ id: "pbinfo", label: "Show playback info" })
+        opts.push({ id: "pbinfo", label: "Show Playback Info" })
     else
-        opts.push({ id: "pbinfo", label: "Hide playback info" })
+        opts.push({ id: "pbinfo", label: "Hide Playback Info" })
     end if
 end sub
 
@@ -3478,6 +3493,10 @@ end sub
 ' [{ k, v }]: play method, why converting, file, source / server video and audio, subtitles, what the Roku gets
 function playbackInfoLines() as object
     out = []
+    ' (v1.8 #19, Mac 93d71f9) what is playing, first: "Film (2016)" / "Show  ·  S1:E3  ·  Episode" (no request)
+    shown = MediaInfo.titleLine(m.info)
+    if shown = "" then shown = Util.toText(m.top.item.title)
+    if shown <> "" then out.push({ k: "Title", v: shown })
     s = m.session
     if s = invalid
         out.push({ k: "Play method", v: "Starting..." })
@@ -3489,8 +3508,11 @@ function playbackInfoLines() as object
     ti = invalid
     if m.pbServer <> invalid and m.pbServer.itemId = m.top.item.id and s.method <> "DirectPlay" then ti = m.pbServer.info
     why = ""
-    if ti <> invalid then why = MediaInfo.reasonsLabel(ti.TranscodeReasons)
-    if why = "" and s.method <> "DirectPlay" then why = MediaInfo.reasonsLabel(MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons"))
+    ' (v1.8 fix 3c) Cove's own MKV remux and its converted retry named as such (Emby calls both DirectPlayError)
+    remux = Util.flag(s, "remux")
+    retry = Util.flag(s, "retry")
+    if ti <> invalid then why = MediaInfo.whyConverting(ti.TranscodeReasons, remux, retry)
+    if why = "" and s.method <> "DirectPlay" then why = MediaInfo.whyConverting(MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons"), remux, retry)
     if why <> "" then out.push({ k: "Why transcoding", v: why })
     src = MediaInfo.findSource(m.info, Util.toText(s.mediaSourceId))
     if src <> invalid
@@ -3549,14 +3571,20 @@ function playbackInfoLines() as object
     if af <> "" then dec.push(af)
     if dec.count() > 0 then out.push({ k: "Roku decodes", v: Util.join(dec, " · ") })
     si = videoNodeObject("streamInfo")
+    seg = videoNodeObject("streamingSegment")
     if si <> invalid
-        ind = MediaInfo.rateText(si.streamBitrate)
+        ' (v1.8 fix 3b) the declared rate only when it isn't clearly below what really comes (MediaInfo.showIndicated)
+        ref = 0
+        if seg <> invalid then ref = MediaInfo.toNumber(seg.segBitrateBps)
+        if ref <= 0 and ti <> invalid then ref = MediaInfo.toNumber(ti.Bitrate)
+        if ref <= 0 and src <> invalid then ref = MediaInfo.toNumber(src.Bitrate)
+        ind = ""
+        if MediaInfo.showIndicated(si.streamBitrate, ref) then ind = MediaInfo.rateText(si.streamBitrate)
         if ind <> "" then out.push({ k: "Indicated", v: ind })
         net = MediaInfo.rateText(si.measuredBitrate)
         if net <> "" then out.push({ k: "Network", v: net })
         if Util.flag(si, "isUnderrun") then out.push({ k: "Buffer", v: "underrun" })
     end if
-    seg = videoNodeObject("streamingSegment")
     if seg <> invalid
         sg = MediaInfo.rateText(seg.segBitrateBps)
         segW = Int(MediaInfo.toNumber(seg.width))
@@ -4283,3 +4311,8 @@ sub onStreamsCheck(r as object)
     if m.picker <> invalid and Util.toText(m.picker.purpose) = "subs" then openSubsMenu()
     drawControls()
 end sub
+
+' (v1.8 fix 3c) The Video node's error fields for the log, redacted (they can hold the stream URL with api_key)
+function videoErrorText() as string
+    return "code " + Util.toText(m.video.errorCode) + " msg " + Util.redact(Util.toText(m.video.errorMsg)) + " | " + Util.redact(Util.toText(m.video.errorStr)) + " | " + Util.redact(formatJson(m.video.errorInfo))
+end function

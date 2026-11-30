@@ -28,6 +28,8 @@ sub init()
     m.liveAt = 0
     m.liveObserved = false
     m.cardKeys = ""
+    ' (v1.8 ADMIN) session ids whose poster source was logged
+    m.posterLogged = {}
 end sub
 
 sub observeLive(isOn as boolean)
@@ -118,9 +120,16 @@ sub showSessions(sessions as object)
             c.title = name
             if Util.toText(it.ProductionYear) <> "" then c.line2 = Util.toText(it.ProductionYear)
         end if
-        posterId = Util.toText(it.SeriesId)
-        if posterId = "" then posterId = Util.toText(it.Id)
-        c.hdPosterUrl = Items.imageUrl(srv, posterId, "Primary", "", 160)
+        ' (v1.8 ADMIN) the poster from the tags the session carries (an empty tag gave no URL: the empty grey box);
+        ' set only when it changed, so the 1.5 s pushes don't redraw it
+        pick = Items.sessionPoster(srv, it, 160)
+        if c.hdPosterUrl <> pick.url then c.hdPosterUrl = pick.url
+        sid = Util.toText(s.Id)
+        if not m.posterLogged.doesExist(sid)
+            if m.posterLogged.count() > 50 then m.posterLogged = {}
+            m.posterLogged[sid] = true
+            Log.line("Cove: nowplaying poster " + pick.source + " " + pick.id)
+        end if
         c.who = Util.toText(s.UserName)
         dev = Util.toText(s.DeviceName)
         if Util.toText(s.Client) <> "" then dev = dev + "  ·  " + Util.toText(s.Client)
