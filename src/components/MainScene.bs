@@ -93,6 +93,7 @@ sub init()
     initWhatsNew()
     ' (v1.7 LIVE) the live connection and the new-episode notices
     liveInit()
+    authInit()
     Clock.startupMark("MainScene init done")
     start()
 end sub
@@ -663,9 +664,8 @@ sub onHomeAction(ev as object)
     else if a.id = "signout"
         guardedAct(m.server, { do: "signout" })
     else if a.id = "expired"
-        m.server.token = ""
-        Servers.upsert(m.server)
-        openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
+        ' (Home already checked /Users/{id}: v1.8.2 A-11, the same path as every other screen)
+        if m.server <> invalid then authExpired(Util.toText(m.server.id), Util.toText(m.server.userId), "home", true)
     else if a.id = "open"
         openItem(a)
     else if a.id = "quickplay"
@@ -1092,6 +1092,15 @@ end sub
 
 ' Back from the player: refresh the details (new resume point) and, later, the home rows
 sub onPlayerDone(ev as object)
+    ' (v1.8.2 A-11) the sign-in was refused while the player was on top: sign in again now
+    if m.authAfterPlayer = true
+        m.authAfterPlayer = false
+        if m.server <> invalid and Util.toText(m.server.token) = ""
+            pop()
+            authSignIn("player closed")
+            return
+        end if
+    end if
     ' (before pop: a Home or library page right under the player reloads as it is shown)
     markStale()
     pl = ev.getRoSGNode()
@@ -1393,6 +1402,8 @@ sub dispatchResponse(r as object)
         end if
     else if kind = "resumeCheck"
         onResumeCheck(r)
+    else if kind = "authExpired"
+        onAuthExpiredCheck(r)
     else if kind = "qpItem"
         onQuickItem(r)
     else if kind = "qpSeries"
@@ -2728,3 +2739,79 @@ sub openWatchActivity(a as object)
     s.item = { id: Util.toText(a.itemId), type: Util.toText(a.itemType), title: Util.toText(a.title), seriesName: Util.toText(a.seriesName), heading: Util.toText(a.heading) }
 end sub
 ' ---------------------------------------------------------------- end v1.8 admin
+
+' ---------------------------------------------------------------- v1.8.2 A-11: a refused sign-in anywhere
+
+sub authInit()
+    m.authPendingKey = ""
+    m.authLastKey = ""
+    m.authLastAt = -1000
+    m.authAfterPlayer = false
+    m.global.addFields({ authRefused: {} })
+    m.global.observeField("authRefused", "onAuthRefused")
+end sub
+
+' A Task's request with this sign-in got 401 / 403 (Api.signalRefused): details, library, search, player start,
+' Now Playing and the rest all come here
+sub onAuthRefused()
+    d = m.global.authRefused
+    srv = m.server
+    if not Util.isAA(d) or srv = invalid then return
+    if Util.toText(d.origin) = "" or Util.toText(d.origin) <> Util.originOf(Util.toText(srv.url)) then return
+    authExpired(Util.toText(srv.id), Util.toText(srv.userId), "http " + Util.toText(d.code), false)
+end sub
+
+' The one entry point: checks GET /Users/{id} once (as Home does) unless the caller already did, then asks to
+' sign in again. Guarded so it fires once per server/profile: not while a check runs, not again within 60 s,
+' not before Home is up or while the sign-in / launch check is already handling it.
+sub authExpired(serverId as string, userId as string, source as string, verified as boolean)
+    srv = m.server
+    if srv = invalid or Util.toText(srv.id) <> serverId or Util.toText(srv.userId) <> userId then return
+    if Util.toText(srv.token) = "" or not m.homeReady then return
+    if topIs("signin") or topIs("connecting") then return
+    owner = homeOwnerKey(srv)
+    if verified
+        m.authPendingKey = ""
+        authConfirmed(source)
+        return
+    end if
+    ' (the launch's own check is still out: it decides)
+    if m.validating <> invalid then return
+    if not Api.authCheckDue(owner, m.authPendingKey, m.authLastKey, m.authLastAt, nowSecs()) then return
+    m.authPendingKey = owner
+    m.authLastKey = owner
+    m.authLastAt = nowSecs()
+    Log.line("Cove: sign-in refused (" + source + "): checking the sign-in")
+    request("GET", srv, "/Users/" + userId, true, "", { kind: "authExpired", serverId: serverId, userId: userId, source: source })
+end sub
+
+sub onAuthExpiredCheck(r as object)
+    owner = Util.toText(r.tag.serverId) + "/" + Util.toText(r.tag.userId)
+    if m.authPendingKey = owner then m.authPendingKey = ""
+    srv = m.server
+    if srv = invalid or homeOwnerKey(srv) <> owner
+        Log.line("Cove: ignored a sign-in check for another server or profile")
+        return
+    end if
+    Log.line("Cove: sign-in check -> " + Util.toText(r.code))
+    if r.code = 401 or r.code = 403 then authConfirmed(Util.toText(r.tag.source))
+end sub
+
+sub authConfirmed(source as string)
+    if m.server = invalid or Util.toText(m.server.token) = "" then return
+    Log.line("Cove: the saved sign-in no longer works (" + source + "): asking to sign in again")
+    m.server.token = ""
+    Servers.upsert(m.server)
+    ' (a film playing on: the sign-in comes when the player closes)
+    if topIs("player")
+        m.authAfterPlayer = true
+        return
+    end if
+    authSignIn(source)
+end sub
+
+sub authSignIn(source as string)
+    if m.server = invalid or topIs("signin") then return
+    Log.line("Cove: sign in again (" + source + ")")
+    openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
+end sub

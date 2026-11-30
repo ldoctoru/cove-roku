@@ -29,3 +29,35 @@ sub test_v182_writeText_result()
     t_eq(Util_readText("v182probe"), "yes", "read back")
     t_v182_clearRegistry()
 end sub
+
+' ---- A-11: a refused sign-in on any screen leads to one check
+sub test_v182_tokenInRequest()
+    t_ok(Api_tokenInRequest({ url: "http://s/Items", headers: { "Authorization": "MediaBrowser Client=""Cove"", Token=""abc""" } }), "MediaBrowser Token=")
+    t_ok(Api_tokenInRequest({ url: "http://s/Items", headers: { "X-Emby-Token": "abc" } }), "X-Emby-Token")
+    t_ok(Api_tokenInRequest({ url: "http://s/Videos/1/stream?api_key=abc", headers: {} }), "api_key in the URL")
+    t_ok(not Api_tokenInRequest({ url: "http://s/Users/AuthenticateByName", headers: { "X-Emby-Authorization": "MediaBrowser Client=""Cove""" } }), "sign-in request: no token")
+    t_ok(not Api_tokenInRequest({ url: "http://s/System/Info/Public" }), "no headers")
+    t_ok(not Api_tokenInRequest(invalid), "no request")
+end sub
+
+sub test_v182_authCheckDue()
+    t_ok(Api_authCheckDue("s/u", "", "", -1000, 100), "first refusal: check")
+    t_ok(not Api_authCheckDue("s/u", "s/u", "s/u", 100, 101), "a check already running: none")
+    t_ok(not Api_authCheckDue("s/u", "", "s/u", 100, 130), "checked 30 s ago: none")
+    t_ok(Api_authCheckDue("s/u", "", "s/u", 100, 161), "checked over a minute ago: check")
+    t_ok(Api_authCheckDue("s/v", "", "s/u", 100, 110), "another profile: check")
+    t_ok(Api_authCheckDue("s/u", "", "s/u", 200, 100), "clock went back: check")
+    t_ok(not Api_authCheckDue("", "", "", -1000, 100), "no owner")
+end sub
+
+' ---- A-12: a socket refused for its sign-in
+sub test_v182_socketAuthRefused()
+    t_ok(Api_socketAuthRefused(401, ""), "code 401")
+    t_ok(Api_socketAuthRefused(403, ""), "code 403")
+    t_ok(Api_socketAuthRefused(0, "HTTP/1.1 401 Unauthorized"), "reason 401")
+    t_ok(Api_socketAuthRefused(invalid, "Forbidden"), "reason Forbidden")
+    t_ok(Api_socketAuthRefused("", "handshake failed: 403"), "403 at the end")
+    t_ok(not Api_socketAuthRefused(1006, "connection reset"), "a network close")
+    t_ok(not Api_socketAuthRefused(0, "timeout after 14013 ms"), "digits inside a number")
+    t_ok(not Api_socketAuthRefused(invalid, invalid), "nothing")
+end sub
