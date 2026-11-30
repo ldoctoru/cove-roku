@@ -103,6 +103,10 @@ sub test_v182p_startNote()
     t_eq(Playback_startNote("convert"), "Converting the video for this Roku...", "converting says so")
     t_eq(Playback_startNote("remux"), "", "a remux isn't a conversion")
     t_eq(Playback_startNote("direct"), "", "plain start")
+    t_eq(Playback_startNote("direct", "Converting the video for this Roku..."), "", "an old Converting line goes")
+    t_eq(Playback_startNote("remux", "Converting the video for this Roku..."), "", "an old Converting line goes (remux)")
+    t_eq(Playback_startNote("direct", "The subtitles couldn't load as text. Adding them to the picture..."), "The subtitles couldn't load as text. Adding them to the picture...", "the burn-in line stays")
+    t_eq(Playback_startNote("convert", "x"), "Converting the video for this Roku...", "converting wins")
 end sub
 
 ' ---- P-5: the quality picked in the player for the next titles of the same session

@@ -24,6 +24,8 @@ sub init()
     m.errorPanel = m.top.findNode("errorPanel")
     m.errorPanel.observeField("chosen", "onErrorChoice")
     m.errorAt = 0.0
+    ' (v1.8.2 P-2) titles (item + version) of this player session that needed a server stream or a conversion
+    m.convertMemo = {}
     m.loader = m.top.findNode("loader")
     m.subLayer = m.top.findNode("subLayer")
     m.subTimer = m.top.findNode("subTimer")
@@ -567,7 +569,7 @@ sub onInfo(r as object)
         end if
     end if
     useQueue()
-    start(m.startAt, false)
+    startTitle(m.startAt)
 end sub
 
 ' The series' episodes: around this one only (adjacent), or the whole list (the Episodes panel, a rating limit)
@@ -1078,6 +1080,7 @@ sub onPlayError(ev as object)
         Log.line("Cove: play fallback (no way to play, asked " + m.reqMode + "): next " + nxt + ", automatic retry used " + Util.toText(m.nsRetried))
         if not m.nsRetried and nxt <> ""
             m.nsRetried = true
+            rememberMode(nxt)
             startInMode(m.startAt, nxt)
             return
         end if
@@ -1087,13 +1090,30 @@ sub onPlayError(ev as object)
     showPlayError(Util.toText(ev.getData()), m.startAt, "PlaybackInfo")
 end sub
 
+' (v1.8.2 P-2) This title's start or restart: converted (or as a server stream) again when it needed that
+' earlier in this player session, otherwise the usual request
+sub startTitle(atSec as float)
+    mode = Playback.rememberedMode(m.convertMemo, titleKey())
+    if mode <> "direct" then Log.line("Cove: play " + mode + " again (this title needed it earlier in this session)")
+    startInMode(atSec, mode)
+end sub
+
+function titleKey() as string
+    return Playback.convertKey(Util.toText(m.top.item.id), Util.toText(m.opts.sourceId))
+end function
+
+' (v1.8.2 P-2) Remember that this title needed a server stream / a conversion (kept for this player session)
+sub rememberMode(mode as string)
+    if mode = "remux" or mode = "convert" then m.convertMemo[titleKey()] = mode
+end sub
+
 ' (v1.8.2 P-1) A stream request in this mode: "convert" (forced conversion), "remux" (the server's stream,
 ' copied where it can) or "direct" (the usual request; Start MKV Files as a Stream still applies)
 sub startInMode(atSec as float, mode as string)
     if m.closing then return
     m.forceRemux = mode = "remux"
     if mode = "convert" then m.retried = true
-    m.loadNote = Playback.startNote(mode)
+    m.loadNote = Playback.startNote(mode, Util.toText(m.loadNote))
     start(atSec, mode = "convert")
 end sub
 
@@ -1303,7 +1323,7 @@ sub onErrorChoice(ev as object)
         Log.line("Cove: player error panel: Play Without Subtitles at " + Util.toText(Int(atSec)) + " s")
         Toasts.notify("Playing without subtitles", "info")
         drawControls()
-        start(atSec, false)
+        startTitle(atSec)
     else
         ' (converted, as the automatic retry; a failure again shows this panel again)
         ' (v1.8.2 P-1) an HTTP / network failure of PlaybackInfo: the same request again; "no way to play":
@@ -1314,6 +1334,7 @@ sub onErrorChoice(ev as object)
         if mode = "" then mode = "convert"
         m.retried = true
         Log.line("Cove: player error panel: Try Again at " + Util.toText(Int(atSec)) + " s (" + mode + ", was " + m.reqMode + ")")
+        rememberMode(mode)
         startInMode(atSec, mode)
     end if
     focusPlayer()
@@ -1333,9 +1354,10 @@ sub retryConverted(atSec as float, why as string)
     m.started = false
     m.failed = false
     m.progressTimer.control = "stop"
-    m.loadNote = "Converting the video for this Roku..."
     clearSubText("convert")
-    start(atSec, true)
+    ' (v1.8.2 P-2) later restarts of this title (audio, quality, version, burn-in, still watching) convert too
+    rememberMode("convert")
+    startInMode(atSec, "convert")
 end sub
 
 ' ---------------------------------------------------------------- skip intro / next episode
@@ -2142,12 +2164,14 @@ sub restartAt(atSec as float)
     stopEncoding()
     m.video.control = "stop"
     m.started = false
-    m.retried = false
+    ' (v1.8.2 P-2) a title that only plays converted keeps converting (its one automatic retry is used); the
+    ' loader line follows what this restart really asks for (startInMode)
+    if Playback.rememberedMode(m.convertMemo, titleKey()) <> "convert" then m.retried = false
     m.failed = false
     m.progressTimer.control = "stop"
     m.watchdog.control = "stop"
     clearSubText("restart")
-    start(atSec, false)
+    startTitle(atSec)
 end sub
 
 ' (v1.7.3 S-2) A restart: the last cue leaves the screen until the new stream plays (the cues stay loaded)
