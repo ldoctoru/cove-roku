@@ -695,6 +695,10 @@ sub onStream(ev as object)
     t.unobserveField("error")
     m.playTask = invalid
     s.itemId = m.top.item.id
+    ' (v1.8 fix 3c) how this stream was asked for: Cove's MKV remux (setting) or its converted retry after an error
+    s.remux = Util.flag(m.opts, "remux") and not Playback.burnsSub(m.opts)
+    s.retry = m.retried
+    Log.line("Cove: play stream " + Util.toText(s.method) + " " + Util.toText(s.streamFormat) + " (remux " + Util.toText(s.remux) + ", retry " + Util.toText(s.retry) + ", reasons " + MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons") + ")")
     m.session = s
     if m.tracks <> invalid and m.tracks.sourceId <> "" and Util.toText(s.mediaSourceId) <> "" and Util.toText(s.mediaSourceId) <> m.tracks.sourceId then Log.line("Cove: player stream version differs from the track list's")
     playerMark("PlaybackInfo answered")
@@ -1067,12 +1071,12 @@ end sub
 sub onVideoError()
     m.failed = true
     ' (the error texts can hold the stream URL with its api_key)
-    Log.line("Cove: video error " + Util.toText(m.video.errorCode) + " " + Util.redact(Util.toText(m.video.errorMsg)) + " | " + Util.redact(Util.toText(m.video.errorStr)) + " | " + Util.redact(formatJson(m.video.errorInfo)))
+    Log.line("Cove: video error " + videoErrorText())
     if m.session <> invalid then Log.line("Cove: was " + Util.toText(m.session.method) + " " + Util.toText(m.session.streamFormat))
     ' (v1.5.2 P5-7) the position can read 0 after an error: the last one seen, else the start
     atSec = Playback.errorResumeAt(m.video.position, m.subPos, m.startAt)
     if not m.retried
-        retryConverted(atSec)
+        retryConverted(atSec, "video error")
         return
     end if
     m.video.control = "stop"
@@ -1085,7 +1089,7 @@ sub onEarlyEnd()
     m.failed = true
     atSec = m.subPos
     if not m.retried
-        retryConverted(atSec)
+        retryConverted(atSec, "early end")
         return
     end if
     stopEncoding()
@@ -1132,7 +1136,7 @@ sub onWatchdog()
     Log.line("Cove: video didn't start within 45 s (state " + Util.toText(m.video.state) + ")")
     atSec = m.startAt
     if not m.retried
-        retryConverted(atSec)
+        retryConverted(atSec, "no start in 45 s")
         return
     end if
     m.video.control = "stop"
@@ -1201,7 +1205,11 @@ sub onErrorChoice(ev as object)
     focusPlayer()
 end sub
 
-sub retryConverted(atSec as float)
+sub retryConverted(atSec as float, why as string)
+    ' (v1.8 fix 3c) the cause and the decision on one line, with the Video node's error (redacted)
+    was = "none"
+    if m.session <> invalid then was = Util.toText(m.session.method) + " " + Util.toText(m.session.streamFormat) + " remux " + Util.toText(Util.flag(m.session, "remux"))
+    Log.line("Cove: play fallback (" + why + "): converted retry at " + Util.toText(Int(atSec)) + " s; was " + was + "; started " + Util.toText(m.started) + "; video " + videoErrorText())
     m.retried = true
     m.watchdog.control = "stop"
     ' (end the first session on the server too, as restartAt does: the retry starts a new PlaySessionId)
@@ -2525,8 +2533,8 @@ function toolSpeech(id as string) as string
     if id = "quality" then return "Quality: " + Tracks.qualityLabel(m.opts.maxBitrate)
     if id = "speed" then return "Speed: " + m.speedId + "x"
     if id = "info"
-        if m.pbInfo <> invalid then return "Hide playback info"
-        return "Playback info"
+        if m.pbInfo <> invalid then return "Hide Playback Info"
+        return "Playback Info"
     end if
     if id = "chapters" then return "Chapters"
     if id = "chapPrev" then return "Previous chapter"
@@ -3331,9 +3339,9 @@ sub addMenuExtras(opts as object)
     if chapterEntries().count() > 0 then opts.push({ id: "chapters", label: "Chapters" })
     opts.push({ id: "sleep", label: "Sleep timer: " + sleepLabel() })
     if m.pbInfo = invalid
-        opts.push({ id: "pbinfo", label: "Show playback info" })
+        opts.push({ id: "pbinfo", label: "Show Playback Info" })
     else
-        opts.push({ id: "pbinfo", label: "Hide playback info" })
+        opts.push({ id: "pbinfo", label: "Hide Playback Info" })
     end if
 end sub
 
@@ -3500,8 +3508,11 @@ function playbackInfoLines() as object
     ti = invalid
     if m.pbServer <> invalid and m.pbServer.itemId = m.top.item.id and s.method <> "DirectPlay" then ti = m.pbServer.info
     why = ""
-    if ti <> invalid then why = MediaInfo.reasonsLabel(ti.TranscodeReasons)
-    if why = "" and s.method <> "DirectPlay" then why = MediaInfo.reasonsLabel(MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons"))
+    ' (v1.8 fix 3c) Cove's own MKV remux and its converted retry named as such (Emby calls both DirectPlayError)
+    remux = Util.flag(s, "remux")
+    retry = Util.flag(s, "retry")
+    if ti <> invalid then why = MediaInfo.whyConverting(ti.TranscodeReasons, remux, retry)
+    if why = "" and s.method <> "DirectPlay" then why = MediaInfo.whyConverting(MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons"), remux, retry)
     if why <> "" then out.push({ k: "Why transcoding", v: why })
     src = MediaInfo.findSource(m.info, Util.toText(s.mediaSourceId))
     if src <> invalid
@@ -3560,14 +3571,20 @@ function playbackInfoLines() as object
     if af <> "" then dec.push(af)
     if dec.count() > 0 then out.push({ k: "Roku decodes", v: Util.join(dec, " · ") })
     si = videoNodeObject("streamInfo")
+    seg = videoNodeObject("streamingSegment")
     if si <> invalid
-        ind = MediaInfo.rateText(si.streamBitrate)
+        ' (v1.8 fix 3b) the declared rate only when it isn't clearly below what really comes (MediaInfo.showIndicated)
+        ref = 0
+        if seg <> invalid then ref = MediaInfo.toNumber(seg.segBitrateBps)
+        if ref <= 0 and ti <> invalid then ref = MediaInfo.toNumber(ti.Bitrate)
+        if ref <= 0 and src <> invalid then ref = MediaInfo.toNumber(src.Bitrate)
+        ind = ""
+        if MediaInfo.showIndicated(si.streamBitrate, ref) then ind = MediaInfo.rateText(si.streamBitrate)
         if ind <> "" then out.push({ k: "Indicated", v: ind })
         net = MediaInfo.rateText(si.measuredBitrate)
         if net <> "" then out.push({ k: "Network", v: net })
         if Util.flag(si, "isUnderrun") then out.push({ k: "Buffer", v: "underrun" })
     end if
-    seg = videoNodeObject("streamingSegment")
     if seg <> invalid
         sg = MediaInfo.rateText(seg.segBitrateBps)
         segW = Int(MediaInfo.toNumber(seg.width))
@@ -4294,3 +4311,8 @@ sub onStreamsCheck(r as object)
     if m.picker <> invalid and Util.toText(m.picker.purpose) = "subs" then openSubsMenu()
     drawControls()
 end sub
+
+' (v1.8 fix 3c) The Video node's error fields for the log, redacted (they can hold the stream URL with api_key)
+function videoErrorText() as string
+    return "code " + Util.toText(m.video.errorCode) + " msg " + Util.redact(Util.toText(m.video.errorMsg)) + " | " + Util.redact(Util.toText(m.video.errorStr)) + " | " + Util.redact(formatJson(m.video.errorInfo))
+end function

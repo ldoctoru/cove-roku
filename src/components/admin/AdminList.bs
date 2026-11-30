@@ -7,6 +7,7 @@ sub init()
     m.items = m.top.findNode("items")
     m.fRow = rowFont(false, 28)
     m.fHead = rowFont(true, 22)
+    m.fSub = rowFont(false, 21)
     m.fNote = rowFont(false, 24)
     m.nodes = []
     m.rowData = []
@@ -79,6 +80,11 @@ sub onRows()
         if k = "head"
             n.h = 60
             n.lab = rowLabel(g, UCase(Util.toText(r.label)), 8, 18, w - 16, 36, m.fHead, t.text2)
+        else if k = "sub"
+            ' (v1.8 fix 4a/b) a heading inside a section (a task category): the name as the server sends it,
+            ' smaller, not bold, dimmer and indented, so it reads as part of the section above
+            n.h = 50
+            n.lab = rowLabel(g, Util.toText(r.label), 28, 14, w - 36, 32, m.fSub, t.text3)
         else if k = "note"
             lines = Util.wrapLines(Util.toText(r.label), 110, 4)
             n.h = 8 + lines.count() * 32
@@ -135,6 +141,14 @@ end sub
 sub scrollToFocus()
     if m.focus < 0 or m.focus >= m.nodes.count()
         m.items.translation = [0, 0]
+        m.scrollY = 0
+        ys = []
+        hs = []
+        for each nd in m.nodes
+            ys.push(nd.y)
+            hs.push(nd.h)
+        end for
+        m.clip.clippingRect = [0, 0, m.top.listWidth, Util.wholeRowsHeight(ys, hs, 0, m.top.listHeight)]
         return
     end if
     n = m.nodes[m.focus]
@@ -146,6 +160,14 @@ sub scrollToFocus()
     if n.y + n.h > m.scrollY + h then m.scrollY = n.y + n.h - h
     if m.scrollY < 0 then m.scrollY = 0
     m.items.translation = [0, -m.scrollY]
+    ' (v1.8 fix 5c) only whole rows: the clip ends under the last row that fits (no half row at the bottom)
+    ys = []
+    hs = []
+    for each nd in m.nodes
+        ys.push(nd.y)
+        hs.push(nd.h)
+    end for
+    m.clip.clippingRect = [0, 0, m.top.listWidth, Util.wholeRowsHeight(ys, hs, m.scrollY, h)]
 end sub
 
 sub publishFocus()

@@ -301,6 +301,7 @@ sub onContent()
         sub2 = ""
         if c.hasField("subline") then sub2 = Util.toText(c.subline)
         us = m.top.findNode("underSub")
+        if c.hasField("subParts") and c.hasField("subNameAt") then sub2 = fitSubline(us, c.subParts, c.subNameAt, sub2)
         us.text = sub2
         us.visible = sub2 <> ""
     end if
@@ -564,4 +565,27 @@ function textUnderOf(c as dynamic) as boolean
     if not (c.hasField("landscape") and c.landscape) then return false
     if c.hasField("kind") and (c.kind = "episode" or c.kind = "library" or c.kind = "person") then return false
     return true
+end function
+
+' (v1.8 fix 1) The grey line under a wide card, fitted to the label's width by measuring: only the episode name
+' is shortened with "…" (Util.fitLine), so "S7:E10  ·  The Luminous Fi…  ·  12m left" keeps its time left.
+function fitSubline(us as object, parts as dynamic, nameAt as dynamic, full as string) as string
+    if type(parts) <> "roArray" or Util.toNumber(nameAt) < 0 or full = "" then return full
+    at = Int(Util.toNumber(nameAt))
+    avail = us.width
+    if avail <= 0 then return full
+    budget = full.len()
+    text = full
+    for attempt = 0 to 7
+        us.width = 0
+        us.text = text
+        bw = us.boundingRect().width
+        if bw <= avail then exit for
+        nextBudget = Int(budget * avail / bw) - 1
+        if nextBudget >= budget then nextBudget = budget - 2
+        budget = nextBudget
+        text = Util.fitLine(parts, at, "  ·  ", budget)
+    end for
+    us.width = avail
+    return text
 end function

@@ -12,6 +12,18 @@ namespace MediaInfo
         return Int(b / 1000).toStr() + " kbps"
     end function
 
+    ' (v1.8 fix 3b) The Roku's streamInfo.streamBitrate ("Indicated") is the playlist's declared rate, often a
+    ' placeholder far below what really comes (128 kbps on a 7 Mbps HLS copy). Show it only when there is nothing
+    ' to compare it with or when it is at least 25 % of the measured reference (segment, else server stream, else
+    ' file bitrate).
+    function showIndicated(indicated as dynamic, reference as dynamic) as boolean
+        ind = toNumber(indicated)
+        if ind <= 0 then return false
+        ref = toNumber(reference)
+        if ref <= 0 then return true
+        return ind * 4 >= ref
+    end function
+
     ' Bytes → "4.2 GB" / "700 MB"
     function sizeText(bytes as dynamic) as string
         b = toNumber(bytes)
@@ -129,6 +141,40 @@ namespace MediaInfo
             end for
             if words <> "" then out.push(words)
         end for
+        return Util.join(out, ", ")
+    end function
+
+    ' (v1.8 fix 3c) "Why transcoding" for the Playback Info. Emby answers a request with EnableDirectPlay=false and
+    ' EnableDirectStream=false with TranscodeReasons=DirectPlayError, which is also how Cove asks for its own
+    ' remux of an MKV (Settings → Playback → Start MKV Files as a Stream, on by default): that start is no
+    ' error, so the reason names the setting. After Cove's converted retry (a real playback error) it says so.
+    function whyConverting(reasons as dynamic, remux as boolean, retried as boolean) as string
+        list = []
+        if type(reasons) = "roArray"
+            list = reasons
+        else if Util.toText(reasons) <> ""
+            list = Util.toText(reasons).split(",")
+        end if
+        rest = []
+        hadError = false
+        for each r in list
+            t = Util.toText(r).trim()
+            if LCase(t) = "directplayerror"
+                hadError = true
+            else if t <> ""
+                rest.push(t)
+            end if
+        end for
+        out = []
+        if retried
+            out.push("Playback error on this Roku (converted retry)")
+        else if remux
+            out.push("Start MKV Files as a Stream (setting)")
+        else if hadError
+            out.push("Direct play error")
+        end if
+        more = reasonsLabel(rest)
+        if more <> "" then out.push(more)
         return Util.join(out, ", ")
     end function
 
