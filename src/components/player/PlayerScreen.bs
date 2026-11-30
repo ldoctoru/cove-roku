@@ -32,6 +32,9 @@ sub init()
     m.subFetching = false
     m.subUpTo = -1.0
     m.subsOn = false        ' cues loaded (the subtitle timer runs only while they are and the video plays)
+    m.subCacheKey = ""      ' the cache key of the subtitle load in use (startSubLoad)
+    m.subLoadReplay = false ' (that load is the hidden instant-replay subtitle)
+    m.subWhole = {}         ' (v1.8.1 L-3) whole-track downloads on their way, by cache key
     m.stillClock = invalid  ' since "Are you still watching?" showed (R-5)
     m.loaderArc = m.top.findNode("loaderArc")
     m.loaderPct = m.top.findNode("loaderPct")
@@ -748,6 +751,8 @@ end sub
 
 ' The chosen text subtitle (if any): download it as SRT and draw it
 sub loadTextSub()
+    ' (v1.8.1 L-3) the same track after a restart: its cues or its download on the way are kept
+    if reuseSubLoad() then return
     clearSubs()
     m.subLayer.visible = true
     m.replayReady = false
@@ -761,6 +766,41 @@ sub loadTextSub()
     if sub_ = invalid or not sub_.isText or m.opts.burn then return
     startSubLoad(sub_.index, false)
 end sub
+
+' (v1.8.1 L-3) A restart for another audio track, quality or version keeps the subtitle loaded (or on its way)
+' for the same track: no new download, no blank cues. True when nothing has to be loaded.
+function reuseSubLoad() as boolean
+    if m.session = invalid or m.subLayer = invalid then return false
+    index = -1
+    forReplay = false
+    sub_ = Tracks.findSub(m.tracks, m.opts.sub)
+    if m.opts.sub < 0 and m.replaySub >= 0
+        index = m.replaySub
+        forReplay = true
+    else if sub_ <> invalid and sub_.isText and not m.opts.burn
+        index = sub_.index
+    end if
+    if index < 0 then return false
+    key = subKeyFor(index)
+    cur = Util.toText(m.subCacheKey)
+    if m.subLoadReplay <> forReplay then cur = ""
+    how = Playback.subReuse(key, cur, m.subsOn, m.subFetching, m.subFailed, m.subWhole.doesExist(key))
+    if how = "" then return false
+    Log.line("Cove: subtitle reuse " + key + " (" + how + ")")
+    if how = "in flight" and not m.subFetching and not forReplay
+        ' (turned off and on again while the whole track was coming: wait for it)
+        m.subFailed = false
+        m.subUpTo = 0.0
+        m.subFetching = true
+    end if
+    updateSubNote()
+    return true
+end function
+
+' The session cache key of one subtitle track of the stream playing
+function subKeyFor(index as integer) as string
+    return Playback.subCacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), index, Tracks.trackSig(Tracks.findSub(m.tracks, index)))
+end function
 
 sub clearSubs()
     if m.subLayer = invalid then return
@@ -810,7 +850,8 @@ sub startSubLoad(index as integer, forReplay as boolean)
     m.subIndex = index
     m.subFailed = false
     m.subLoadClock = createObject("roTimespan")
-    m.subCacheKey = Playback.subCacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), index, Tracks.trackSig(Tracks.findSub(m.tracks, index)))
+    m.subCacheKey = subKeyFor(index)
+    m.subLoadReplay = forReplay
     Log.line("Cove: subtitle cache key " + m.subCacheKey)
     cached = subCachePath(m.subCacheKey)
     if cached <> ""
@@ -839,6 +880,14 @@ end sub
 
 ' One subtitle download: part "piece" (up to endSec), "whole" or "cache" (readFrom: the tmp:/ file)
 sub requestSubPart(part as string, index as integer, forReplay as boolean, endSec as float, readFrom as string)
+    ' (v1.8.1 L-3) one whole download per track: the one on its way answers this load too (subAnswerWanted)
+    if part = "whole" and readFrom = ""
+        if m.subWhole.doesExist(m.subCacheKey)
+            Log.line("Cove: subtitle reuse " + m.subCacheKey + " (in flight)")
+            return
+        end if
+        m.subWhole[m.subCacheKey] = true
+    end if
     sourceId = Util.toText(m.session.mediaSourceId)
     t = createObject("roSGNode", "ApiTask")
     req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
@@ -862,8 +911,12 @@ sub onSubProbe(r as object)
     tg = r.tag
     ' (a whole track saved in tmp:/ is kept for the session, also when its answer is no longer wanted)
     if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
-    if Util.toNumber(tg.gen) <> m.subGen or tg.itemId <> m.top.item.id or m.closing then return
     part = Util.toText(tg.part)
+    if part = "whole" then m.subWhole.delete(Util.toText(tg.cacheKey))
+    ' (v1.8.1 L-3) a whole track asked before a restart that kept the same track still counts
+    if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return
+    isReplay = tg.replay = true
+    if Util.toNumber(tg.gen) <> m.subGen then isReplay = m.subLoadReplay
     n = 0
     if r.cues <> invalid then n = r.cues.count()
     ms = 0
@@ -872,10 +925,10 @@ sub onSubProbe(r as object)
     ' (the tmp:/ copy is gone: download it again)
     if part = "cache" and n = 0
         forgetSubCache(Util.toText(tg.cacheKey))
-        startSubDownload(tg.index, tg.replay = true)
+        startSubDownload(tg.index, isReplay)
         return
     end if
-    if tg.replay = true
+    if isReplay
         ' (the instant-replay subtitle: kept hidden; nothing to fall back to if it fails)
         if m.opts.sub >= 0 or n = 0 then return
         m.subLayer.visible = false

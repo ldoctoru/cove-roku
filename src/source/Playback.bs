@@ -607,6 +607,23 @@ namespace Playback
         return "t" + h.toStr()
     end function
 
+    ' (v1.8.1 L-3) A restart (audio, quality, version) or the same subtitle again: what is kept of the load of
+    ' curKey for newKey: "loaded" (its cues are shown: no request), "in flight" (its download is still coming:
+    ' its answer is taken, nothing is asked again) or "" (another track or title, or the load failed: load it)
+    function subReuse(newKey as string, curKey as string, haveCues as boolean, fetching as boolean, failed as boolean, wholeInFlight as boolean) as string
+        if newKey = "" or newKey <> curKey then return ""
+        if haveCues then return "loaded"
+        if wholeInFlight or (fetching and not failed) then return "in flight"
+        return ""
+    end function
+
+    ' (v1.8.1 L-3) A subtitle answer is used when it belongs to the current load (gen), or when it is the whole
+    ' track of the same cache key, asked before a restart that kept that track
+    function subAnswerWanted(tagGen as integer, curGen as integer, part as string, tagKey as string, curKey as string) as boolean
+        if tagGen = curGen then return true
+        return part = "whole" and tagKey <> "" and tagKey = curKey
+    end function
+
     ' (v1.7.3 L-4) The cache order without key (a forgotten copy must not evict the next one by the same key)
     function subOrderWithout(order as dynamic, key as string) as object
         out = []
