@@ -412,6 +412,45 @@ namespace Servers
         return out
     end function
 
+    ' ---------------------------------------------------------------- v1.8.2 A-10: a saved server at a new address
+
+    ' A saved server answered at another address (typed, or found on the network):
+    '   "same"  the same origin: nothing moves
+    '   "move"  no saved sign-in to protect: the new address is saved and the profiles sign in there
+    '   "ask"   saved sign-ins: the user confirms the move first, then the saved sign-in is checked there
+    '           (the server Id is public, so a device answering with it is not proof)
+    function addressMovePlan(oldUrl as string, newUrl as string, anySignIn as boolean) as string
+        if Util.originOf(oldUrl) = Util.originOf(newUrl) then return "same"
+        if not anySignIn then return "move"
+        return "ask"
+    end function
+
+    ' The check at the new address (GET /Users/{id} with the saved token, after the user confirmed the move):
+    '   "keep"        accepted, and the user belongs to the same server: everyone stays signed in
+    '   "signout"     refused (401 / 403) or another server's Id: every profile signs in again there
+    '   "unverified"  no usable answer (network, timeout, 5xx, 404): nothing changes, the old address stays
+    function addressMoveResult(savedId as string, answeredId as string, code as integer) as string
+        if code = 401 or code = 403 then return "signout"
+        if code < 200 or code >= 300 then return "unverified"
+        if answeredId <> "" and answeredId <> savedId then return "signout"
+        return "keep"
+    end function
+
+    ' The saved server answers at newUrl and accepted its sign-in there: the address moves, every token stays
+    ' (the user's own name for the server too)
+    function moveAddress(server as object) as boolean
+        list = all()
+        for each s in list
+            if Util.toText(s.id) = Util.toText(server.id)
+                s.url = Util.toText(server.url)
+                if Util.toText(server.type) <> "" then s.type = Util.toText(server.type)
+                if Util.toText(server.version) <> "" then s.version = Util.toText(server.version)
+                return saveAll(list)
+            end if
+        end for
+        return false
+    end function
+
     ' (LAN discovery, DiscoveryTask) { Address: "http://192.168.1.20:8096", Id, Name } → { id, name, address } or
     ' invalid. Any device on the network can answer, so only a plain http(s)://host[:port] address with safe
     ' characters is kept, with an optional base path (C2-9: Jellyfin's Address includes its BaseUrl, "/jellyfin").
