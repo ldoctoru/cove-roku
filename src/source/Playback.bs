@@ -555,8 +555,10 @@ namespace Playback
     end function
 
     ' JSON for /Sessions/Playing, /Playing/Progress and /Playing/Stopped
-    function reportBody(s as object, positionSeconds as float, paused as boolean) as string
-        return formatJson({
+    ' (v1.8.1 T-4) with the server's stream Index of the audio track (left out when unknown, < 0) and of the
+    ' subtitle (-1 when off; also a burned-in one), as Emby and Jellyfin read them for Now Playing
+    function reportBody(s as object, positionSeconds as float, paused as boolean, audioIndex = -1 as integer, subIndex = -1 as integer) as string
+        body = {
             "ItemId": s.itemId,
             "MediaSourceId": s.mediaSourceId,
             "PlaySessionId": s.playSessionId,
@@ -564,7 +566,11 @@ namespace Playback
             "IsPaused": paused,
             "CanSeek": true,
             "PlayMethod": s.method
-        })
+        }
+        if audioIndex >= 0 then body["AudioStreamIndex"] = audioIndex
+        if subIndex < 0 then subIndex = -1
+        body["SubtitleStreamIndex"] = subIndex
+        return formatJson(body)
     end function
 
     ' The server's SRT version of a text subtitle (Cove draws it over the video). No token in the URL (it would

@@ -2010,6 +2010,8 @@ sub onPicked(ev as object)
     focusPlayer()
     Log.line("Cove: picked " + Util.toText(c.purpose) + " " + Util.toText(c.id) + " restart=" + Util.toText(restart))
     drawControls()
+    ' (v1.8.1 T-4) an audio switch in place or a subtitle on / off / change: the server hears it at once
+    if not restart and m.started and (c.purpose = "audio" or c.purpose = "subs") then report("/Sessions/Playing/Progress", m.video.state = "paused" and not m.pausedByPicker)
     if restart
         restartAt(m.video.position)
     else
@@ -3055,7 +3057,10 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
     if isIntro() then return
     if atSec < 0 then atSec = m.video.position
     if atSec > 0 then m.lastPos = atSec
-    fire("POST", path, Playback.reportBody(s, m.lastPos, paused))
+    ' (v1.8.1 T-4) with the audio and subtitle tracks playing (-1: subtitles off), for the server's Now Playing
+    subIndex = -1
+    if m.opts <> invalid then subIndex = m.opts.sub
+    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex))
 end sub
 
 ' ---------------------------------------------------------------- requests

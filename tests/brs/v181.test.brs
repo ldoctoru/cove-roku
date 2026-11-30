@@ -23,3 +23,33 @@ sub test_v181_subAnswerWanted()
     t_ok(not Playback_subAnswerWanted(2, 3, "whole", "k1", "k2"), "another track's whole: dropped")
     t_ok(not Playback_subAnswerWanted(2, 3, "whole", "", ""), "no key: dropped")
 end sub
+
+' ---- T-4: progress reports carry the audio and subtitle tracks
+function t_v181_session() as object
+    return { itemId: "i1", mediaSourceId: "ms1", playSessionId: "ps1", method: "DirectPlay" }
+end function
+
+sub test_v181_reportBody_tracks()
+    b = ParseJson(Playback_reportBody(t_v181_session(), 62.5, false, 1, 4))
+    t_eq(b.AudioStreamIndex, 1, "audio index")
+    t_eq(b.SubtitleStreamIndex, 4, "subtitle index")
+    t_eq(b.ItemId, "i1", "item kept")
+    t_eq(b.PlayMethod, "DirectPlay", "method kept")
+    t_eq(b.PositionTicks, 620000000&, "position in ticks")
+    t_ok(b.IsPaused = false, "not paused")
+    raw = Playback_reportBody(t_v181_session(), 0, true, 1, 4)
+    t_ok(raw.instr(chr(34) + "AudioStreamIndex" + chr(34)) >= 0, "key case kept: AudioStreamIndex")
+    t_ok(raw.instr(chr(34) + "SubtitleStreamIndex" + chr(34)) >= 0, "key case kept: SubtitleStreamIndex")
+end sub
+
+sub test_v181_reportBody_off_and_unknown()
+    b = ParseJson(Playback_reportBody(t_v181_session(), 10, false, 2, -1))
+    t_eq(b.SubtitleStreamIndex, -1, "subtitles off: -1")
+    b = ParseJson(Playback_reportBody(t_v181_session(), 10, false, -1, -5))
+    t_ok(b.AudioStreamIndex = invalid, "no audio track known: left out")
+    t_eq(b.SubtitleStreamIndex, -1, "any negative subtitle: -1")
+    b = ParseJson(Playback_reportBody(t_v181_session(), 10, false))
+    t_eq(b.SubtitleStreamIndex, -1, "old callers: subtitles off")
+    t_ok(b.AudioStreamIndex = invalid, "old callers: no audio")
+    t_eq(b.MediaSourceId, "ms1", "source kept")
+end sub
