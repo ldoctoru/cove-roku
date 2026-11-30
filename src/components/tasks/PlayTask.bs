@@ -22,6 +22,7 @@ sub work()
         r = Api.execute({ method: "POST", url: url, headers: Api.headers(srv, true), body: Playback.infoBody(caps, opts, Servers.isJellyfin(srv)), timeout: 30000 })
         Log.line("Cove: PlaybackInfo -> " + Util.toText(r.code))
         if r.code <> 200
+            m.top.errorKind = "http"
             m.top.error = "The server couldn't prepare this video. " + Api.describeFailure(r)
             return
         end if
@@ -36,6 +37,8 @@ sub work()
         if Util.flag(caps, "fourK") then opts.devMaxW = 3840
         s = Playback.streamFrom(srv, m.top.itemId, r.json, force, opts)
         if s = invalid
+            ' (v1.8.2 P-1) its own kind: the player asks again in another way instead of repeating this request
+            m.top.errorKind = "nostream"
             m.top.error = "The server offered no way to play this video on this Roku."
             return
         end if
@@ -43,6 +46,7 @@ sub work()
         m.top.stream = s
     catch e
         Log.line("Cove: PlayTask failed: " + Util.redact(Util.toText(e.message)))
+        m.top.errorKind = "http"
         m.top.error = "Couldn't start playback: " + Util.redact(Util.toText(e.message))
     end try
     ' (v1.7.1 NV6-2) the batched log lines left

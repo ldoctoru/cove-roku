@@ -162,8 +162,56 @@ namespace Playback
         ' gives its HLS stream, the video and audio still copied (stream copy stays allowed)
         ' (v1.8 fix 3c) not with a burned-in subtitle: that already asked for an encoded video, and a second
         ' AllowVideoStreamCopy / EnableDirectStream reaches the server as "false,true"
-        if not forceTranscode and not burnsSub(opts) and Util.flag(opts, "remux") then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
+        ' (v1.8.2 R-1) the same for every other request that can't use the file itself (another audio track
+        ' than the file's default on an MP4, a "remux" retry): EnableDirectPlay=false alone gave no conversion URL
+        if not forceTranscode and not burnsSub(opts) and noDirect then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
         return q
+    end function
+
+    ' (v1.8.2 P-1) How a stream request asks the server: "convert" (forced conversion), "remux" (no direct
+    ' play and no direct stream: the server's HLS stream, copied where the codecs fit; also a burned-in
+    ' subtitle or another audio track) or "direct" (the server picks, the file itself when it can)
+    function requestMode(forceTranscode as boolean, opts as object) as string
+        if forceTranscode then return "convert"
+        if noDirectOf(false, opts) then return "remux"
+        return "direct"
+    end function
+
+    ' (v1.8.2 P-1) The next request after "the server gave no way to play" for one made in lastMode: never
+    ' the same one again. direct -> remux -> convert -> remux; with a burned-in subtitle (which already asks
+    ' for an encoded video) direct/remux -> convert, and nothing different is left after convert ("")
+    function nextStartMode(lastMode as string, burns as boolean) as string
+        if lastMode = "direct" and not burns then return "remux"
+        if lastMode <> "convert" then return "convert"
+        if burns then return ""
+        return "remux"
+    end function
+
+    ' (v1.8.2 P-2) The player session's memory of titles that needed a stream or a conversion: one key per
+    ' title and version
+    function convertKey(itemId as string, sourceId as string) as string
+        return itemId + "|" + sourceId
+    end function
+
+    ' (v1.8.2 P-2) How this title starts: the mode remembered for it ("remux" / "convert"), else "direct"
+    function rememberedMode(memo as dynamic, key as string) as string
+        if not Util.isAA(memo) or key = "" then return "direct"
+        v = Util.toText(memo[key])
+        if v = "remux" or v = "convert" then return v
+        return "direct"
+    end function
+
+    ' (v1.8.2 P-2) The loader line for a start in this mode (only a forced conversion says "Converting")
+    function startNote(mode as string) as string
+        if mode = "convert" then return "Converting the video for this Roku..."
+        return ""
+    end function
+
+    ' (v1.8.2 P-5) The quality for a title started inside the player (next episode, Up Next, Previous /
+    ' Next, Episodes): the one picked in this player session, else the Settings default
+    function sessionBitrate(defaultBitrate as integer, sessionPick as dynamic) as integer
+        if sessionPick = invalid then return defaultBitrate
+        return Int(Util.toNumber(sessionPick))
     end function
 
     ' The stream to play from a PlaybackInfo answer → { url, streamFormat, method, mediaSourceId, playSessionId,

@@ -208,6 +208,11 @@ sub resetState()
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     m.playTask = invalid
     m.retried = false
+    ' (v1.8.2 P-1) how the last stream request asked ("direct" / "remux" / "convert"), a remux asked for after
+    ' "no way to play", and the one automatic retry for that answer
+    m.reqMode = "direct"
+    m.forceRemux = false
+    m.nsRetried = false
     m.started = false
     m.closing = false
     m.failed = false
@@ -645,8 +650,12 @@ sub start(startSeconds as float, forceTranscode as boolean)
     ' (v1.7.1 SP6-3) Settings → Playback → Start MKV Files as a Stream: an MKV file goes
     ' through the server's remux (HLS, video and audio copied), as for another audio track
     src = Playback.sourceOf(m.info, Util.toText(m.opts.sourceId))
-    m.opts.remux = not forceTranscode and Playback.wantsMkvStream(src, Playback.mkvStreamOn())
-    if m.opts.remux
+    m.opts.remux = not forceTranscode and (m.forceRemux = true or Playback.wantsMkvStream(src, Playback.mkvStreamOn()))
+    ' (v1.8.2 P-1) how this request asks, so a "no way to play" answer never leads to the same request again
+    m.reqMode = Playback.requestMode(forceTranscode, m.opts)
+    if m.forceRemux = true and not forceTranscode
+        Log.line("Cove: play remux (asked for after the server gave no way to play)")
+    else if m.opts.remux
         Log.line("Cove: play remux (mkv " + Playback.startMbit(Playback.sourceBitrate(src)) + " Mbit/s, Start MKV Files as a Stream on)")
         startMark("forced remux (setting)")
     end if
@@ -1062,7 +1071,30 @@ sub onPlayError(ev as object)
     t.unobserveField("error")
     m.playTask = invalid
     m.watchdog.control = "stop"
+    ' (v1.8.2 P-1) "the server offered no way to play": once, at once, ask in another way (a remux, then a
+    ' conversion), never the same request; a real HTTP / network failure goes to the panel as before
+    if Util.toText(t.errorKind) = "nostream"
+        nxt = Playback.nextStartMode(m.reqMode, Playback.burnsSub(m.opts))
+        Log.line("Cove: play fallback (no way to play, asked " + m.reqMode + "): next " + nxt + ", automatic retry used " + Util.toText(m.nsRetried))
+        if not m.nsRetried and nxt <> ""
+            m.nsRetried = true
+            startInMode(m.startAt, nxt)
+            return
+        end if
+        showPlayError(Util.toText(ev.getData()), m.startAt, "nostream")
+        return
+    end if
     showPlayError(Util.toText(ev.getData()), m.startAt, "PlaybackInfo")
+end sub
+
+' (v1.8.2 P-1) A stream request in this mode: "convert" (forced conversion), "remux" (the server's stream,
+' copied where it can) or "direct" (the usual request; Start MKV Files as a Stream still applies)
+sub startInMode(atSec as float, mode as string)
+    if m.closing then return
+    m.forceRemux = mode = "remux"
+    if mode = "convert" then m.retried = true
+    m.loadNote = Playback.startNote(mode)
+    start(atSec, mode = "convert")
 end sub
 
 sub onState()
@@ -1238,6 +1270,9 @@ sub showPlayError(text as string, atSec as float, why as string)
     m.errorWhy = why
     btns = [{ id: "retry", label: "Try Again" }]
     burned = m.opts.burn and m.opts.sub >= 0
+    ' (v1.8.2 P-1) no way to play and no other request left (a burned-in subtitle already converted): only
+    ' Play Without Subtitles, never the same request again
+    if why = "nostream" and burned and Playback.nextStartMode(m.reqMode, true) = "" then btns = []
     if burned then btns.push({ id: "nosubs", label: "Play Without Subtitles" })
     Log.line("Cove: player error panel (" + Util.toText(why) + ", subtitle burned in " + Util.toText(burned) + ") at " + Util.toText(Int(atSec)) + " s")
     m.errorPanel.message = text
@@ -1271,13 +1306,15 @@ sub onErrorChoice(ev as object)
         start(atSec, false)
     else
         ' (converted, as the automatic retry; a failure again shows this panel again)
-        ' (a PlaybackInfo failure: the same request again)
-        convert = m.errorWhy <> "PlaybackInfo"
+        ' (v1.8.2 P-1) an HTTP / network failure of PlaybackInfo: the same request again; "no way to play":
+        ' the next other request (remux / conversion), never the one that just failed
+        mode = "convert"
+        if m.errorWhy = "PlaybackInfo" then mode = m.reqMode
+        if m.errorWhy = "nostream" then mode = Playback.nextStartMode(m.reqMode, Playback.burnsSub(m.opts))
+        if mode = "" then mode = "convert"
         m.retried = true
-        m.loadNote = ""
-        if convert then m.loadNote = "Converting the video for this Roku..."
-        Log.line("Cove: player error panel: Try Again at " + Util.toText(Int(atSec)) + " s (converted " + Util.toText(convert) + ")")
-        start(atSec, convert)
+        Log.line("Cove: player error panel: Try Again at " + Util.toText(Int(atSec)) + " s (" + mode + ", was " + m.reqMode + ")")
+        startInMode(atSec, mode)
     end if
     focusPlayer()
 end sub
