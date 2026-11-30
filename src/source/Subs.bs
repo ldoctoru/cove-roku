@@ -10,40 +10,89 @@ import "pkg:/source/Prefs.bs"
 namespace Subs
 
     ' SRT text → [{ s: start seconds, e: end seconds, t: "line" or "line 1" + chr(10) + "line 2" }], by start
+    ' (v1.8.1 L-5) A cue starts only at a valid timing line (its number or WebVTT identifier just before it is
+    ' not text) and runs up to the next one: a blank line inside the text is a line break, a text line with
+    ' "-->" in it stays text. WebVTT NOTE / STYLE / REGION blocks after a blank line end the cue's text.
     function parseSrt(text as dynamic) as object
         cues = []
         if text = invalid or text = "" then return cues
         ' (<i>, <font ...>, {\an8} and other tags are dropped)
         tags = createObject("roRegex", "<[^>]*>|\{[^}]*\}", "")
+        ' (a UTF-8 byte order mark at the start)
+        if Asc(text) = 65279 then text = text.mid(1)
         lines = text.replace(chr(13), "").split(chr(10))
         n = lines.count()
         i = 0
         while i < n
             arrow = lines[i].instr("-->")
-            if arrow > 0
+            if arrow > 0 and isTiming(lines[i], arrow)
                 s = srtTime(lines[i].left(arrow))
                 e = srtTime(lines[i].mid(arrow + 3))
                 i++
                 buf = []
+                atTiming = false
                 while i < n
                     l = lines[i].trim()
-                    ' (a malformed file without a blank line: the next cue's timing line ends this one)
-                    if l = "" or l.instr("-->") > 0 then exit while
-                    l = tags.replaceAll(l, "").trim()
-                    if l <> "" then buf.push(l)
+                    arrow = l.instr("-->")
+                    if arrow > 0 and isTiming(l, arrow)
+                        atTiming = true
+                        exit while
+                    end if
+                    buf.push(l)
                     i++
+                    ' (a WebVTT comment or style block isn't text: skipped up to the next timing line)
+                    if l = "" and i < n and isVttBlock(lines[i]) then exit while
                 end while
-                ' (and its number, just before that timing line)
-                if i < n and lines[i].instr("-->") > 0 and buf.count() > 0
-                    if isNumber(buf.peek()) then buf.pop()
+                ' (the next cue's number or identifier: right before its timing line, after a blank line, or a
+                ' bare number in a file without blank lines)
+                if atTiming and buf.count() > 0
+                    last = buf.peek()
+                    if last <> "" and (isNumber(last) or (buf.count() >= 2 and buf[buf.count() - 2] = "")) then buf.pop()
                 end if
-                if buf.count() > 0 and e > s then cues.push({ s: s, e: e, t: Util.join(buf, chr(10)) })
+                out = []
+                for each l in buf
+                    if l <> "" then l = tags.replaceAll(l, "").trim()
+                    if l <> "" then out.push(l)
+                end for
+                if out.count() > 0 and e > s then cues.push({ s: s, e: e, t: Util.join(out, chr(10)) })
             else
                 i++
             end if
         end while
         cues.sortBy("s")
         return cues
+    end function
+
+    ' (v1.8.1 L-5) "00:01:02,500 --> 00:01:04,000 X1:10": a time on both sides of the arrow (at, zero-based)
+    function isTiming(row as string, at as integer) as boolean
+        if not isStamp(row.left(at).trim()) then return false
+        rest = row.mid(at + 3).trim().replace(chr(9), " ")
+        sp = rest.instr(" ")
+        if sp > 0 then rest = rest.left(sp)
+        return isStamp(rest)
+    end function
+
+    ' "00:01:02,500" / "01:02.500": digits with at least one ":" (and , or . before the milliseconds)
+    function isStamp(x as string) as boolean
+        if x.len() < 4 then return false
+        colon = false
+        for k = 1 to x.len()
+            ch = Asc(Mid(x, k, 1))
+            if ch = 58
+                colon = true
+            else if (ch < 48 or ch > 57) and ch <> 44 and ch <> 46
+                return false
+            end if
+        end for
+        first = Asc(x)
+        return colon and first >= 48 and first <= 57
+    end function
+
+    ' (v1.8.1 L-5) The first line of a WebVTT NOTE, STYLE or REGION block
+    function isVttBlock(row as string) as boolean
+        x = row.trim()
+        if x = "NOTE" or x = "STYLE" or x = "REGION" then return true
+        return x.left(5) = "NOTE " or x.left(5) = "NOTE" + chr(9)
     end function
 
     function isNumber(x as string) as boolean
