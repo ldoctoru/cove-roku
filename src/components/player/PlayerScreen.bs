@@ -26,6 +26,8 @@ sub init()
     m.errorAt = 0.0
     ' (v1.8.2 P-2) titles (item + version) of this player session that needed a server stream or a conversion
     m.convertMemo = {}
+    ' (v1.8.2 P-5) a quality picked in this player (* / Quality): the next titles it plays keep it
+    m.sessionMaxBitrate = invalid
     m.loader = m.top.findNode("loader")
     m.subLayer = m.top.findNode("subLayer")
     m.subTimer = m.top.findNode("subTimer")
@@ -292,7 +294,13 @@ sub begin()
     tasksHolder()
     m.top.findNode("title").text = Util.toText(it.title)
     m.top.findNode("episode").text = Util.toText(it.subtitle)
-    if it.options <> invalid and it.options.audio <> invalid then m.opts = it.options
+    if it.options <> invalid and it.options.audio <> invalid
+        m.opts = it.options
+    else if m.sessionMaxBitrate <> invalid
+        ' (v1.8.2 P-5) next episode / Up Next / Previous-Next / Episodes: the quality picked in this player
+        m.opts.maxBitrate = Playback.sessionBitrate(m.opts.maxBitrate, m.sessionMaxBitrate)
+        Log.line("Cove: player quality kept from this session: " + Tracks.qualityLabel(m.opts.maxBitrate))
+    end if
     showLoading(0, "")
     Speak.say(Speak.clean("Loading " + Util.toText(it.title) + ", " + Util.toText(it.subtitle)))
     ' (v1.1) the account's preferred audio language, once per session (Tracks.serverAudioPref; usually known
@@ -2069,6 +2077,7 @@ sub onPicked(ev as object)
         restart = not switchAudioInPlace(v)
     else if c.purpose = "quality" and v <> m.opts.maxBitrate
         m.opts.maxBitrate = v
+        m.sessionMaxBitrate = v
         restart = true
     else if c.purpose = "subs" and v <> m.opts.sub
         s = Tracks.findSub(m.tracks, v)
