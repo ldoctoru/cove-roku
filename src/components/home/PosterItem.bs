@@ -23,6 +23,7 @@ sub init()
     m.landscape = false
     m.person = false
     m.libTile = false
+    m.under = false
     m.selected = false
     m.phBars = invalid
     m.seeAll = invalid
@@ -40,7 +41,10 @@ sub onSize()
     m.person = c <> invalid and c.hasField("kind") and c.kind = "person"
     m.epCard = c <> invalid and c.hasField("kind") and c.kind = "episode"
     m.libTile = c <> invalid and c.hasField("kind") and c.kind = "library"
+    ' v1.8 cards: Card Text = Under Picture, the picture as tall as before and the text in the 70 px under it
+    m.under = textUnderOf(c)
     h = m.top.height - 2 * pad
+    if m.under then h = h - 70
     if not m.landscape then h = Int(w * 1.5)
     ' (v1.5) My Media: a 16:9 library picture with the name under it (Emby's My Media row)
     if m.libTile then h = Int(w * 9 / 16)
@@ -159,6 +163,13 @@ sub onSize()
         m.title.maxLines = 2
         m.title.lineSpacing = 0
     end if
+    ' v1.8 cards: title at the picture's bottom + 14, the grey line at + 50 (the focus ring ends at + 8)
+    ut = m.top.findNode("underTitle")
+    ut.translation = [pad + 4, pad + h + 14]
+    ut.width = w - 8
+    us = m.top.findNode("underSub")
+    us.translation = [pad + 4, pad + h + 50]
+    us.width = w - 8
     m.year.width = w
     m.year.wrap = m.person
     m.year.maxLines = 1
@@ -180,10 +191,12 @@ sub onContent()
     isPerson = c.hasField("kind") and c.kind = "person"
     isEp = c.hasField("kind") and c.kind = "episode"
     isLib = c.hasField("kind") and c.kind = "library"
-    if (c.hasField("landscape") and c.landscape) <> m.landscape or isPerson <> m.person or isEp <> m.epCard or isLib <> m.libTile
+    if (c.hasField("landscape") and c.landscape) <> m.landscape or isPerson <> m.person or isEp <> m.epCard or isLib <> m.libTile or textUnderOf(c) <> m.under
         onSize()
         return
     end if
+    m.top.findNode("underTitle").visible = false
+    m.top.findNode("underSub").visible = false
     ' people (cast): round photo, no border; a round focus ring (VD-7)
     t = m.global.theme
     mk = m.top.findNode("mask")
@@ -274,6 +287,24 @@ sub onContent()
     ot.translation = [21, m.h - 56]
     if os.visible then ot.translation = [21, m.h - 92]
     os.translation = [21, m.h - 52]
+    ' v1.8 cards: Card Text = Under Picture: the bold title and the grey line (Items.cardSubline) under the
+    ' picture; on the picture only the resume ring (no fade, no top-left line, no title)
+    if m.under
+        m.top.findNode("scrim").visible = false
+        ot.visible = false
+        os.visible = false
+        m.top.findNode("overTop").visible = false
+        m.top.findNode("overTopShadow").visible = false
+        ut = m.top.findNode("underTitle")
+        ut.text = c.title
+        ut.visible = true
+        sub2 = ""
+        if c.hasField("subline") then sub2 = Util.toText(c.subline)
+        us = m.top.findNode("underSub")
+        if c.hasField("subParts") and c.hasField("subNameAt") then sub2 = fitSubline(us, c.subParts, c.subNameAt, sub2)
+        us.text = sub2
+        us.visible = sub2 <> ""
+    end if
     ' episode card: its own text block replaces the wide-card overlay
     epG = m.top.findNode("ep")
     epG.visible = m.epCard
@@ -522,4 +553,39 @@ sub onFocus()
     else
         m.title.color = "0xFFFFFFEB"
     end if
+    m.top.findNode("underTitle").color = m.title.color
 end sub
+
+' ---------------------------------------------------------------- v1.8 cards
+' (v1.8 #1) A wide card drawn with its text under the picture: Home's wide rows when Settings → Home → Layout →
+' Card Text is Under Picture (HomeTask marks them textUnder). Never episode cards, posters, people or My Media.
+function textUnderOf(c as dynamic) as boolean
+    if c = invalid then return false
+    if not (c.hasField("textUnder") and c.textUnder) then return false
+    if not (c.hasField("landscape") and c.landscape) then return false
+    if c.hasField("kind") and (c.kind = "episode" or c.kind = "library" or c.kind = "person") then return false
+    return true
+end function
+
+' (v1.8 fix 1) The grey line under a wide card, fitted to the label's width by measuring: only the episode name
+' is shortened with "…" (Util.fitLine), so "S7:E10  ·  The Luminous Fi…  ·  12m left" keeps its time left.
+function fitSubline(us as object, parts as dynamic, nameAt as dynamic, full as string) as string
+    if type(parts) <> "roArray" or Util.toNumber(nameAt) < 0 or full = "" then return full
+    at = Int(Util.toNumber(nameAt))
+    avail = us.width
+    if avail <= 0 then return full
+    budget = full.len()
+    text = full
+    for attempt = 0 to 7
+        us.width = 0
+        us.text = text
+        bw = us.boundingRect().width
+        if bw <= avail then exit for
+        nextBudget = Int(budget * avail / bw) - 1
+        if nextBudget >= budget then nextBudget = budget - 2
+        budget = nextBudget
+        text = Util.fitLine(parts, at, "  ·  ", budget)
+    end for
+    us.width = avail
+    return text
+end function

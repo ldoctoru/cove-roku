@@ -1,0 +1,80 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Admin.bs"
+import "pkg:/source/Log.bs"
+
+' (v1.8 ADMIN) Watch Activity: see WatchActivityScreen.xml. The requests run in AdminTask (mode "activity").
+sub init()
+    m.top.findNode("bg").color = m.global.theme.bg
+    m.nameLabel = m.top.findNode("name")
+    m.summary = m.top.findNode("summary")
+    m.added = m.top.findNode("added")
+    m.list = m.top.findNode("list")
+    m.top.observeField("focusedChild", "onFocusChanged")
+    m.task = invalid
+    m.list.rows = [{ kind: "note", id: "", label: "Loading..." }]
+end sub
+
+sub onItemSet()
+    it = m.top.item
+    if not Util.isAA(it) or m.top.server = invalid or Util.toText(it.id) = "" then return
+    title = Util.toText(it.title)
+    if Util.toText(it.type) = "Episode" and Util.toText(it.seriesName) <> "" then title = Util.toText(it.seriesName) + "  ·  " + title
+    ' (v1.8 fix 5a) the details page's MediaInfo.titleLine, as on the cards and Playback Info
+    if Util.toText(it.heading) <> "" then title = Util.toText(it.heading)
+    m.nameLabel.text = title
+    if m.task <> invalid
+        m.task.unobserveField("result")
+        m.task.control = "stop"
+    end if
+    t = createObject("roSGNode", "AdminTask")
+    t.server = m.top.server
+    t.mode = "activity"
+    t.itemId = Util.toText(it.id)
+    t.observeField("result", "onActivity")
+    m.task = t
+    t.control = "RUN"
+end sub
+
+sub onActivity(ev as object)
+    r = ev.getData()
+    it = m.top.item
+    ' (a late answer for another title is dropped)
+    if not Util.isAA(r) or not Util.isAA(it) or Util.toText(r.itemId) <> Util.toText(it.id) then return
+    m.task = invalid
+    code = Util.toNumber(r.code)
+    if code <> 200
+        msg = Util.toText(r.error)
+        if code = 401 or code = 403 then msg = "Only server administrators can see who watched this."
+        m.list.rows = [{ kind: "note", id: "", label: msg }]
+        return
+    end if
+    folder = Admin.isFolder(it.type)
+    now = createObject("roDateTime").asSeconds()
+    tz = Dates.localOffsetSecs()
+    entries = Admin.sortEntries(r.entries, folder)
+    m.summary.text = Admin.summaryText(entries, folder, now, tz)
+    m.added.text = ""
+    for each e in entries
+        if e.added <> invalid
+            m.added.text = "Date added: " + Admin.fullDate(e.added, tz)
+            exit for
+        end if
+    end for
+    rows = []
+    for each e in entries
+        rows.push({ kind: "row", id: e.userId, label: Admin.rowText(e, folder), value: Admin.lastText(e, now, tz), dim: e.disabled })
+    end for
+    if rows.count() = 0 then rows.push({ kind: "note", id: "", label: "No user of this server can see this title." })
+    if Util.toNumber(r.failed) > 0 then rows.push({ kind: "note", id: "", label: Admin.failedNote(Int(Util.toNumber(r.failed))) })
+    m.list.rows = rows
+    if m.top.isInFocusChain() then m.list.setFocus(true)
+end sub
+
+sub onFocusChanged()
+    if m.top.hasFocus() then m.list.setFocus(true)
+    if not m.top.isInFocusChain() and m.task <> invalid
+        ' (Back while it loads: the answer has nowhere to go)
+        m.task.unobserveField("result")
+        m.task = invalid
+    end if
+end sub

@@ -484,4 +484,102 @@ namespace Items
         return c
     end function
 
+    ' ---------------------------------------------------------------- v1.8 cards
+    ' (v1.8 #1, the Mac's HomeCardText) The wide Home cards' text under the picture: a bold title, then one grey
+    ' line. The line from plain fields { isEpisode, season, episode, name, timeLeft, year, airLabel } (all text):
+    '   episodes  "S2:E3  ·  Episode name  ·  23m left" (missing parts dropped; no time left, no "left" part)
+    '   films     "1h 12m left", or the year when there is no time left
+    '   upcoming  "Tomorrow  ·  S1:E2  ·  Name" (airLabel first)
+    function cardSubline(f as object) as string
+        sp = cardSublineParts(f)
+        return Util.join(sp.parts, "  ·  ")
+    end function
+
+    ' (v1.8 fix 1) cardSubline as its parts plus the index of the episode name (-1: none), so the card can
+    ' shorten ONLY the name with "…" and keep the time left / air label visible (Util.fitLine)
+    function cardSublineParts(f as object) as object
+        parts = []
+        nameAt = -1
+        air = Util.toText(Util.field(f, "airLabel"))
+        if air <> "" then parts.push(air)
+        remain = Util.toText(Util.field(f, "timeLeft"))
+        if Util.flag(f, "isEpisode")
+            sn = Util.toText(Util.field(f, "season"))
+            en = Util.toText(Util.field(f, "episode"))
+            se = ""
+            if sn <> "" then se = "S" + sn
+            if en <> ""
+                if se <> "" then se = se + ":"
+                se = se + "E" + en
+            end if
+            if se <> "" then parts.push(se)
+            nm = Util.toText(Util.field(f, "name")).trim()
+            if nm <> ""
+                nameAt = parts.count()
+                parts.push(nm)
+            end if
+            if remain <> "" then parts.push(remain)
+        else if remain <> ""
+            parts.push(remain)
+        else
+            yr = Util.toText(Util.field(f, "year"))
+            if yr <> "" and yr <> "0" then parts.push(yr)
+        end if
+        return { parts: parts, nameAt: nameAt }
+    end function
+
+    ' The fields of cardSubline for a server item; the time left only when the card shows the resume ring
+    ' (showsResume, the Resume button's rule); airLabel for Upcoming cards ("" otherwise)
+    function cardFieldsOf(it as object, airLabel = "" as string) as object
+        remain = ""
+        if showsResume(it) then remain = timeLeft(it)
+        return {
+            isEpisode: Util.toText(it.Type) = "Episode",
+            season: Util.toText(it.ParentIndexNumber),
+            episode: Util.toText(it.IndexNumber),
+            name: Util.toText(it.Name),
+            timeLeft: remain,
+            year: Util.toText(it.ProductionYear),
+            airLabel: airLabel
+        }
+    end function
+    ' ---------------------------------------------------------------- end v1.8 cards
+
+    ' ---------------------------------------------------------------- v1.8 admin
+    ' (v1.8 ADMIN) The poster of a Now Playing card from the session's NowPlayingItem, which carries its own image
+    ' tags: an episode its series' (SeriesId + SeriesPrimaryImageTag), else PrimaryImageItemId + PrimaryImageTag
+    ' (Emby) or Id + ImageTags.Primary (Jellyfin), then the series' Thumb / Backdrop; with no tag at all the
+    ' tagless /Items/{id}/Images/Primary (both servers serve it). → { url, source, id }
+    function sessionPoster(server as object, it as dynamic, w as integer) as object
+        out = { url: "", source: "none", id: "" }
+        if not Util.isAA(it) then return out
+        seriesId = Util.toText(it.SeriesId)
+        if seriesId <> "" and Util.toText(it.SeriesPrimaryImageTag) <> ""
+            return { url: imageUrl(server, seriesId, "Primary", Util.toText(it.SeriesPrimaryImageTag), w), source: "series", id: seriesId }
+        end if
+        pid = Util.toText(it.PrimaryImageItemId)
+        if pid <> "" and Util.toText(it.PrimaryImageTag) <> ""
+            return { url: imageUrl(server, pid, "Primary", Util.toText(it.PrimaryImageTag), w), source: "primary", id: pid }
+        end if
+        ownId = Util.toText(it.Id)
+        ptag = tagOf(it.ImageTags, "Primary")
+        if ownId <> "" and ptag <> ""
+            return { url: imageUrl(server, ownId, "Primary", ptag, w), source: "primary", id: ownId }
+        end if
+        thumbId = Util.toText(it.ParentThumbItemId)
+        if thumbId <> "" and Util.toText(it.ParentThumbImageTag) <> ""
+            return { url: imageUrl(server, thumbId, "Thumb", Util.toText(it.ParentThumbImageTag), w), source: "thumb", id: thumbId }
+        end if
+        backId = Util.toText(it.ParentBackdropItemId)
+        btag = first(it.ParentBackdropImageTags)
+        if backId <> "" and btag <> ""
+            return { url: imageUrl(server, backId, "Backdrop", btag, w), source: "backdrop", id: backId }
+        end if
+        anyId = seriesId
+        if anyId = "" then anyId = ownId
+        if anyId = "" then return out
+        return { url: Util.toText(server.url) + "/Items/" + anyId + "/Images/Primary?maxWidth=" + w.toStr() + "&quality=85", source: "untagged", id: anyId }
+    end function
+    ' ---------------------------------------------------------------- end v1.8 admin
+
 end namespace

@@ -66,6 +66,7 @@ sub init()
     m.task = invalid
     m.pending = []
     m.heroes = []
+    m.heroLift = 0           ' (v1.8 fix 2) NavUtil.heroLift of the first row
     m.heroIndex = 0
     m.btn = 0
     m.state = "loading"
@@ -622,7 +623,8 @@ end sub
 
 ' Bottom-anchored: buttons end at y=880, overview above them, then details, then logo or title, then the chip
 sub layoutHero()
-    btnY = 640
+    btnY = 640 - m.heroLift
+    m.top.findNode("dots").translation = [0, 734 - m.heroLift]
     m.top.findNode("buttons").translation = [96, btnY]
     ovY = btnY - 30 - m.lines * 38
     m.top.findNode("heroOv").translation = [96, ovY]
@@ -831,7 +833,7 @@ end sub
 
 ' Hero and nav: rows peek at the bottom, full backdrop, nav visible
 sub goTop(animate as boolean)
-    rowsY = 770
+    rowsY = 770 - m.heroLift
     if m.heroes.count() = 0 then rowsY = 400
     if animate
         animateTo(rowsY, 1.0, 0.0, 1.0, 1.0, 0.0)
@@ -1479,6 +1481,10 @@ sub sizeRows(content as object)
             ' (v1.5) My Media: 360 x 202 library tiles with the name under them
             sizes.push([396, 290])
             heights.push(290)
+        else if row.landscape and row.hasField("textUnder") and row.textUnder
+            ' v1.8 cards: the same 360 x 210 picture, its title and grey line under it (+70)
+            sizes.push([396, 316])
+            heights.push(316)
         else if row.landscape
             sizes.push([396, 246])
             heights.push(246)
@@ -1489,6 +1495,19 @@ sub sizeRows(content as object)
     end for
     m.rows.rowHeights = heights
     m.rows.rowItemSize = sizes
+    ' (v1.8 fix 2) first row with its text under the picture: the banner block and the peeking rows move up
+    firstUnder = false
+    if content.getChildCount() > 0
+        r0 = content.getChild(0)
+        firstUnder = r0.landscape = true and r0.hasField("textUnder") and r0.textUnder = true
+    end if
+    lift = NavUtil.heroLift(firstUnder)
+    if lift <> m.heroLift
+        m.heroLift = lift
+        Log.line("Cove: home banner lift " + lift.toStr())
+        if m.heroes.count() > 0 and m.lines <> invalid then layoutHero()
+        if m.state <> "rows" and m.state <> "error" and m.heroes.count() > 0 then m.rows.translation = [m.rowsX, 770 - m.heroLift]
+    end if
 end sub
 
 ' (v1.2) HomeTask put a late row (Upcoming) into the rows on screen (~0.2 s after them, while the banner
