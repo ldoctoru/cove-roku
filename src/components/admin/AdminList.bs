@@ -1,0 +1,204 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Speak.bs"
+
+sub init()
+    m.top.focusable = true
+    m.clip = m.top.findNode("clip")
+    m.items = m.top.findNode("items")
+    m.fRow = rowFont(false, 28)
+    m.fHead = rowFont(true, 22)
+    m.fNote = rowFont(false, 24)
+    m.nodes = []
+    m.rowData = []
+    m.shape = ""
+    m.focus = -1
+    m.scrollY = 0
+    m.spoken = ""
+    m.top.rows = []
+    m.top.observeField("focusedChild", "onListFocus")
+end sub
+
+function rowFont(bold as boolean, size as integer) as object
+    f = createObject("roSGNode", "Font")
+    f.uri = "font:MediumSystemFontFile"
+    if bold then f.uri = "font:BoldSystemFontFile"
+    f.size = size
+    return f
+end function
+
+function rowLabel(parent as object, text as string, x as integer, y as integer, w as integer, h as integer, fnt as object, color as string) as object
+    l = parent.createChild("Label")
+    l.font = fnt
+    l.text = text
+    l.color = color
+    l.translation = [x, y]
+    l.width = w
+    l.height = h
+    l.vertAlign = "center"
+    return l
+end function
+
+' The rows changed: the same ids → only the texts, else a new list (the focus stays on the same id)
+sub onRows()
+    if not Util.isAA(m.global.theme) or m.nodes = invalid then return
+    rows = m.top.rows
+    if type(rows) <> "roArray" then rows = []
+    ' (one copy: every read of the field copies the whole array)
+    m.rowData = rows
+    shapeKey = ""
+    for each r in rows
+        shapeKey = shapeKey + Util.toText(r.kind) + ":" + Util.toText(r.id) + "|"
+    end for
+    if shapeKey = m.shape and m.nodes.count() = rows.count()
+        for i = 0 to rows.count() - 1
+            n = m.nodes[i]
+            r = rows[i]
+            if n.lab <> invalid and n.lab.text <> Util.toText(r.label) then n.lab.text = Util.toText(r.label)
+            if n.val <> invalid and n.val.text <> Util.toText(r.value) then n.val.text = Util.toText(r.value)
+            if n.focusable then paintRow(i, i = m.focus)
+        end for
+        speakFocus(false)
+        return
+    end if
+    m.shape = shapeKey
+    keepId = m.top.focusId
+    m.items.removeChildrenIndex(m.items.getChildCount(), 0)
+    m.nodes = []
+    t = m.global.theme
+    w = m.top.listWidth
+    m.clip.clippingRect = [0, 0, w, m.top.listHeight]
+    y = 0
+    m.focus = -1
+    firstFocus = -1
+    for i = 0 to rows.count() - 1
+        r = rows[i]
+        k = Util.toText(r.kind)
+        g = m.items.createChild("Group")
+        g.translation = [0, y]
+        n = { grp: g, y: y, h: 0, focusable: false, bg: invalid, lab: invalid, val: invalid }
+        if k = "head"
+            n.h = 60
+            n.lab = rowLabel(g, UCase(Util.toText(r.label)), 8, 18, w - 16, 36, m.fHead, t.text2)
+        else if k = "note"
+            lines = Util.wrapLines(Util.toText(r.label), 110, 4)
+            n.h = 8 + lines.count() * 32
+            for j = 0 to lines.count() - 1
+                lab = rowLabel(g, lines[j], 8, 4 + j * 32, w - 16, 32, m.fNote, t.text2)
+                if j = 0 then n.lab = lab
+            end for
+        else
+            n.h = 72
+            n.focusable = true
+            n.bg = g.createChild("Poster")
+            n.bg.uri = "pkg:/images/ui/set_r12.9.png"
+            n.bg.width = w
+            n.bg.height = 64
+            n.lab = rowLabel(g, Util.toText(r.label), 28, 0, w - 620, 64, m.fRow, t.text1)
+            n.val = rowLabel(g, Util.toText(r.value), w - 620, 0, 592, 64, m.fRow, t.text2)
+            n.val.horizAlign = "right"
+            if firstFocus < 0 then firstFocus = i
+            if keepId <> "" and Util.toText(r.id) = keepId then m.focus = i
+        end if
+        m.nodes.push(n)
+        y = y + n.h
+    end for
+    if m.focus < 0 then m.focus = firstFocus
+    for i = 0 to m.nodes.count() - 1
+        if m.nodes[i].focusable then paintRow(i, i = m.focus)
+    end for
+    m.scrollY = 0
+    scrollToFocus()
+    publishFocus()
+    speakFocus(false)
+end sub
+
+sub paintRow(i as integer, isFocus as boolean)
+    n = m.nodes[i]
+    if n.bg = invalid then return
+    t = m.global.theme
+    r = m.rowData[i]
+    if isFocus and m.top.isInFocusChain()
+        n.bg.blendColor = t.focusFill
+        n.lab.color = t.onFocus
+        n.val.color = "0x111111A6"
+    else
+        n.bg.blendColor = t.rowFill
+        n.lab.color = t.text1
+        n.val.color = t.text2
+        if Util.flag(r, "dim")
+            n.lab.color = t.text3
+            n.val.color = t.text3
+        end if
+    end if
+end sub
+
+sub scrollToFocus()
+    if m.focus < 0 or m.focus >= m.nodes.count()
+        m.items.translation = [0, 0]
+        return
+    end if
+    n = m.nodes[m.focus]
+    h = m.top.listHeight
+    ' (a heading just above the focused row stays in view with it)
+    topY = n.y
+    if m.focus > 0 and m.nodes[m.focus - 1].focusable = false then topY = m.nodes[m.focus - 1].y
+    if topY < m.scrollY then m.scrollY = topY
+    if n.y + n.h > m.scrollY + h then m.scrollY = n.y + n.h - h
+    if m.scrollY < 0 then m.scrollY = 0
+    m.items.translation = [0, -m.scrollY]
+end sub
+
+sub publishFocus()
+    id = ""
+    if m.focus >= 0 and m.focus < m.rowData.count() then id = Util.toText(m.rowData[m.focus].id)
+    if m.top.focusId <> id then m.top.focusId = id
+end sub
+
+sub moveFocus(delta as integer)
+    i = m.focus
+    while true
+        i = i + delta
+        if i < 0 or i >= m.nodes.count() then return
+        if m.nodes[i].focusable then exit while
+    end while
+    old = m.focus
+    m.focus = i
+    if old >= 0 then paintRow(old, false)
+    paintRow(i, true)
+    scrollToFocus()
+    publishFocus()
+    speakFocus(true)
+end sub
+
+sub speakFocus(force as boolean)
+    if m.focus < 0 or not m.top.isInFocusChain() or not Speak.isOn() then return
+    r = m.rowData[m.focus]
+    text = Util.toText(r.label)
+    if Util.toText(r.value) <> "" then text = text + ", " + Util.toText(r.value)
+    if not force and text = m.spoken then return
+    m.spoken = text
+    Speak.say(Speak.clean(text))
+end sub
+
+sub onListFocus()
+    if m.focus >= 0 and m.focus < m.nodes.count() then paintRow(m.focus, true)
+    if m.top.isInFocusChain()
+        m.spoken = ""
+        speakFocus(false)
+    end if
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if key = "up"
+        moveFocus(-1)
+        return true
+    else if key = "down"
+        moveFocus(1)
+        return true
+    else if key = "OK"
+        if m.focus >= 0 then m.top.selected = { id: Util.toText(m.rowData[m.focus].id), index: m.focus }
+        return true
+    end if
+    return false
+end function

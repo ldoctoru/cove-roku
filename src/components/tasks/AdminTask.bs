@@ -1,0 +1,83 @@
+import "pkg:/source/Api.bs"
+import "pkg:/source/Admin.bs"
+import "pkg:/source/Log.bs"
+
+sub init()
+    m.top.functionName = "work"
+end sub
+
+sub work()
+    try
+        if m.top.mode = "activity" then loadActivity()
+    catch e
+        msg = Util.toText(e.message)
+        where = ""
+        if type(e.backtrace) = "roArray" and e.backtrace.count() > 0
+            frame = e.backtrace[e.backtrace.count() - 1]
+            if Util.isAA(frame) then where = " (" + Util.toText(frame.filename) + ":" + Util.toText(frame.line_number) + ")"
+        end if
+        Log.line("Cove: AdminTask failed: " + Util.redact(msg + where))
+        m.top.result = { code: -1, itemId: m.top.itemId, entries: [], users: 0, error: "Something went wrong: " + msg }
+    end try
+    ' (v1.7.1 NV6-2) the batched log lines left
+    Log.flush()
+end sub
+
+' (Mac WatchActivityStore.load) every user's state for one item
+sub loadActivity()
+    srv = m.top.server
+    itemId = m.top.itemId
+    spent = createObject("roTimespan")
+    base = Util.toText(srv.url)
+    h = Api.headers(srv, true)
+    stopwatch = createObject("roTimespan")
+    r = Api.execute({ method: "GET", url: base + "/Users", headers: h, timeout: 15000 })
+    Log.line("Cove: " + Api.timingLine("GET", base + "/Users", r.code, stopwatch.totalMilliseconds()))
+    if r.code <> 200
+        m.top.result = { code: r.code, itemId: itemId, entries: [], users: 0, error: "Couldn't read the server's users. " + Api.describeFailure(r) }
+        return
+    end if
+    users = Admin.usersOf(r.json)
+    ' (Emby 4.8 leaves these out of list answers unless asked)
+    q = "?Ids=" + itemId + "&Fields=UserData,DateCreated,RecursiveItemCount,ChildCount,UserDataPlayCount,UserDataLastPlayedDate&EnableImages=false&EnableTotalRecordCount=false"
+    useNew = Api.knownRoute(srv, "home:Items") = "new"
+    reqs = []
+    for each u in users
+        path = "/Users/" + u.id + "/Items" + q
+        if useNew then path = Api.newRoute(path, u.id)
+        reqs.push({ url: base + path, headers: h, path: path, uid: u.id })
+    end for
+    results = Api.executeMany(reqs, 8000, 4)
+    ' (the newer Jellyfin route for the ones that answered 404)
+    again = []
+    againAt = []
+    for i = 0 to results.count() - 1
+        Log.line("Cove: " + Api.timingLine("GET", reqs[i].url, results[i].code, results[i].ms))
+        if results[i].code = 404 and not useNew
+            alt = Api.newRoute(reqs[i].path, reqs[i].uid)
+            if alt <> ""
+                again.push({ url: base + alt, headers: h })
+                againAt.push(i)
+            end if
+        end if
+    end for
+    if again.count() > 0
+        more = Api.executeMany(again, 8000, 4)
+        for j = 0 to more.count() - 1
+            Log.line("Cove: " + Api.timingLine("GET", again[j].url, more[j].code, more[j].ms))
+            results[againAt[j]] = more[j]
+        end for
+    end if
+    entries = []
+    failed = 0
+    for i = 0 to results.count() - 1
+        if results[i].code = 200
+            e = Admin.entryOf(results[i].json, users[i])
+            if e <> invalid then entries.push(e)
+        else
+            failed = failed + 1
+        end if
+    end for
+    Log.line("Cove: watch activity " + Util.toText(entries.count()) + " of " + Util.toText(users.count()) + " users see the item, " + Util.toText(failed) + " failed, " + Util.toText(spent.totalMilliseconds()) + " ms")
+    m.top.result = { code: 200, itemId: itemId, entries: entries, users: users.count(), failed: failed, error: "" }
+end sub
