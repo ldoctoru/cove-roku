@@ -644,6 +644,8 @@ end sub
 
 ' Asks the server for a stream; forceTranscode after a playback error
 sub start(startSeconds as float, forceTranscode as boolean)
+    ' (v1.8.2 P-3) never a new stream request for a closed player
+    if m.closing then return
     m.startAt = startSeconds
     ' (keeps a "Converting..." line from retryConverted)
     showLoading(5, m.loadNote)
@@ -2139,7 +2141,7 @@ end function
 
 sub onAudioSwitchCheck()
     want = Util.toText(m.audioSwitchId)
-    if want = "" or not m.started then return
+    if want = "" or not m.started or m.closing then return
     m.audioSwitchId = ""
     cur = ""
     if m.video.hasField("currentAudioTrack") then cur = Util.toText(m.video.currentAudioTrack)
@@ -2155,6 +2157,8 @@ end sub
 
 ' Same item, new settings, same position
 sub restartAt(atSec as float)
+    ' (v1.8.2 P-3) the player is closing: no second Stopped, no new stream request
+    if m.closing then return
     ' (PL-1: still loading, the Video node's position is 0 until PlayStart applies: keep the resume point)
     if not m.started then atSec = m.startAt
     ' (PL-15: a video the user had paused stays paused once the new stream plays)
@@ -2930,7 +2934,8 @@ end sub
 ' (SP-15) The deferred BIF download (the timer, or the first seek)
 sub startDeferredThumbs()
     s = m.thumbStream
-    if s = invalid or m.thumbs <> invalid then return
+    ' (v1.8.2 P-3) not after Back
+    if s = invalid or m.thumbs <> invalid or m.closing then return
     m.thumbStream = invalid
     m.thumbTimer.control = "stop"
     Log.line("Cove: player seek thumbnails (BIF) download starts")
@@ -3079,9 +3084,21 @@ sub close(atSec = -1.0 as float)
     m.watchdog.control = "stop"
     m.hideTimer.control = "stop"
     m.seekTimer.control = "stop"
+    ' (v1.8.2 P-3) every other timer too: no BIF download, audio-switch restart, method check or notice
+    ' after Back (a deferred BIF started now would leave a multi-MB file in tmp:)
+    m.thumbTimer.control = "stop"
+    m.thumbStream = invalid
+    m.noticeTimer.control = "stop"
+    m.holdTimer.control = "stop"
+    if m.methodTimer <> invalid then m.methodTimer.control = "stop"
+    if m.audioCheckTimer <> invalid then m.audioCheckTimer.control = "stop"
+    if m.replayTimer <> invalid then m.replayTimer.control = "stop"
+    m.audioSwitchId = ""
     if atSec <= 0 then atSec = m.video.position
     m.video.control = "stop"
     if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.8.2 P-3) one Stopped only: nothing later can report or restart this session
+    m.started = false
     markIfWatched(atSec)
     stopEncoding()
     ' still preparing a stream: drop it, but end the conversion when the server answers
@@ -3173,7 +3190,11 @@ sub onResponse(ev as object)
     r = ev.getData()
     k = r.tag.kind
     ' (left, or removed for a deep link: late answers would start a new stream)
-    if m.closing then return
+    ' (v1.8.2 P-3) a thumbnail file that arrives after Back is deleted, not kept in tmp:
+    if m.closing
+        if k = "bif" then DeleteFile(Util.toText(r.tag.path))
+        return
+    end if
     if k = "user"
         ' (v1.1) the account's audio preference (kept for the session), then the item
         if r.tag.itemId <> m.top.item.id then return
