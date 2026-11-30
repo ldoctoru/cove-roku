@@ -360,18 +360,26 @@ namespace Util
     ' first. The sign-ins ("servers", "active") and the PIN lockout ("pinWait") are always written, after
     ' trimming if needed.
     ' (v1.6 ST-9) a personal setting (PrefScope) is written to the active profile's own key
-    sub writeText(key as string, value as string)
+    ' (v1.8.2 A-7) false when the value wasn't saved; every failure goes through Log.line (Diagnostics)
+    function writeText(key as string, value as string) as boolean
         sec = createObject("roRegistrySection", "Cove")
         pk = PrefScope.personalOf(key)
         if pk <> "" then key = pk
         keepsLogin = key = "servers" or key = "active" or key = "pinWait"
         if not hasRoomFor(sec, key, value, keepsLogin)
-            print "Cove: registry nearly full, setting not saved: "; key; " ("; value.len(); " chars)"
-            return
+            Log.line("Cove: registry nearly full, setting not saved: " + key + " (" + value.len().toStr() + " chars)")
+            return false
         end if
-        if not sec.write(key, value) then print "Cove: registry write failed for "; key; " ("; value.len(); " chars)"
-        if not sec.flush() then print "Cove: registry flush failed after writing "; key
-    end sub
+        if not sec.write(key, value)
+            Log.line("Cove: registry write failed for " + key + " (" + value.len().toStr() + " chars)")
+            return false
+        end if
+        if not sec.flush()
+            Log.line("Cove: registry flush failed after writing " + key)
+            return false
+        end if
+        return true
+    end function
 
     ' Room for this write (the growth of the key), keeping 2 KB for the sign-ins unless it is one
     function hasRoomFor(sec as object, key as string, value as string, forLogin as boolean) as boolean
@@ -406,7 +414,7 @@ namespace Util
             end if
         end for
         sec.flush()
-        print "Cove: registry nearly full, trimmed the series languages and library filters"
+        Log.line("Cove: registry nearly full, trimmed the series languages and library filters")
     end sub
 
     ' (v1.6 ST-9) a personal setting (PrefScope): the active profile's own value when it has one (also "", a
@@ -436,7 +444,7 @@ namespace Util
             if not sec.exists(pk) then return
             sec.delete(pk)
         end if
-        if not sec.flush() then print "Cove: registry flush failed after resetting "; key
+        if not sec.flush() then Log.line("Cove: registry flush failed after resetting " + key)
     end sub
 
 end namespace

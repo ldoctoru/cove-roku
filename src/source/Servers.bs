@@ -25,15 +25,17 @@ namespace Servers
         return out
     end function
 
-    sub saveAll(list as object)
+    ' (v1.8.2 A-7) false when the registry refused the list (full)
+    function saveAll(list as object) as boolean
         clean = []
         for each s in list
             clean.push(stripped(s))
         end for
-        Util.writeText("servers", formatJson(clean))
+        ok = Util.writeText("servers", formatJson(clean))
         ' (v1.6 ST-9) the personal settings follow the active profile
         PrefScope.sync()
-    end sub
+        return ok
+    end function
 
     ' A record in the current shape: users (from the old single-user fields when needed) and cur
     function normalized(s as object) as object
@@ -112,7 +114,7 @@ namespace Servers
     ' Adds the server or updates the saved one with the same id. The users list is the stored one (profile
     ' settings change only through the functions below, so an older copy of the server can't undo them); the
     ' passed userId / userName / token / avatar update that user and make them the active one.
-    sub upsert(server as object)
+    function upsert(server as object) as boolean
         list = all()
         idx = -1
         for i = 0 to list.count() - 1
@@ -157,8 +159,8 @@ namespace Servers
         else
             list.push(rec)
         end if
-        saveAll(list)
-    end sub
+        return saveAll(list)
+    end function
 
     ' Changes one stored field of a user (n, t, a, p, r, h); "" removes p / r / h
     sub setUserField(serverId as string, userId as string, key as string, value as string)

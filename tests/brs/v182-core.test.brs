@@ -14,3 +14,18 @@ sub test_v182_signOutBlocked()
     t_ok(not Servers_signOutBlocked(srv, ""), "no profile")
     t_ok(Servers_lastParentNote().instr("only parent PIN") >= 0, "the Remove PIN notice")
 end sub
+
+' ---- A-7: writeText reports whether the value was saved
+sub t_v182_clearRegistry()
+    sec = CreateObject("roRegistrySection", "Cove")
+    for each k in sec.getKeyList()
+        sec.delete(k)
+    end for
+end sub
+
+sub test_v182_writeText_result()
+    t_v182_clearRegistry()
+    t_ok(Util_writeText("v182probe", "yes"), "a normal write: saved")
+    t_eq(Util_readText("v182probe"), "yes", "read back")
+    t_v182_clearRegistry()
+end sub
