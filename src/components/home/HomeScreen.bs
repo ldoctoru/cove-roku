@@ -105,6 +105,8 @@ end sub
 ' ---------------------------------------------------------------- loading
 
 sub load()
+    ' (v1.8.2 H-2) a Home that left the stack never starts a new load
+    if m.top.released = true then return
     s = m.top.server
     if m.reloading <> true
         m.status.text = "Loading your libraries..."
@@ -194,6 +196,7 @@ end sub
 
 ' Reload after playback, keeping the screen as it is until the new rows arrive
 sub onReload()
+    if m.top.released = true then return
     ' (SC-2) no rows on screen (the error panel, or still loading): the normal load with its status and
     ' watchdog, and the focus goes to the hero / rows when they arrive
     if not m.rows.visible
@@ -308,6 +311,7 @@ sub onAuthFailed(ev as object)
 end sub
 
 sub onAuthCheck(ev as object)
+    if m.top.released = true then return
     r = ev.getData()
     Log.line("Cove: sign-in check -> " + Util.toText(r.code))
     if r.code = 401 then m.top.action = { id: "expired" }
@@ -1318,6 +1322,7 @@ sub onItemChosen(ev as object)
 end sub
 
 sub onFavResponse(ev as object)
+    if m.top.released = true then return
     t = ev.getRoSGNode()
     for i = 0 to m.pending.count() - 1
         if m.pending[i].isSameNode(t)
@@ -1656,5 +1661,14 @@ sub onReleased()
     m.task = invalid
     m.bannerTask = invalid
     m.sessionsTask = invalid
+    ' (v1.8.2 H-2) the favourite / watched / remove-from-Continue-Watching / sign-in check requests too: a late
+    ' answer must not reload (or toast on) a Home that is gone
+    for each pt in m.pending
+        if pt <> invalid
+            pt.unobserveField("response")
+            pt.control = "stop"
+        end if
+    end for
+    m.pending = []
     Log.line("Cove: home released")
 end sub
