@@ -2,13 +2,13 @@
 
 Cove is a free, open-source **Emby and Jellyfin** client for Roku TVs and players: your own media server's
 films, shows and libraries on a clean, full-screen TV interface. It is the TV companion to
-[Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, and a live connection keeps watched marks and Now Playing current.
+[Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, and server admins can manage the server from the TV.
 Written in BrightScript / SceneGraph with the [BrighterScript](https://github.com/rokucommunity/brighterscript) tooling.
 Licence: GPL-3.0.
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-**Latest release: [v1.7.1](https://github.com/ldoctoru/cove-roku/releases/latest)**
+**Latest release: [v1.8.0](https://github.com/ldoctoru/cove-roku/releases/latest)**
 
 ## Features
 
@@ -29,6 +29,7 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 **Home**
 - **Sidebar or top bar**, each with its own list: switch every page and library on or off and change the order. With the sidebar, it also opens on library, Favorites, Search, See All, Now Playing and New pages: press Left from the first column.
 - A **banner** that shows Newest, Random Picks, Favorites (from the libraries on Home, or the whole server when none has a Home row) or titles from your rows, refreshed when Home loads or every 15 / 30 / 60 minutes.
+- **Continue Watching and Next Up cards** show the title and a grey line ("S2:E3 · Name · 23m left") under the picture, leaving the picture clear except the green resume circle. Settings → Home → Card Text: Under Picture (default) or On Picture, per profile.
 - Rows: Continue Watching, Next Up, Upcoming Episodes, Recently Added, Recently Released, Favorites, a row per library, and **My Media**: your libraries as wide tiles with their own artwork, like Emby. Turn rows on or off, reorder them, or use the server's Home layout, including **Emby 4.10's Home sections** (Spotlight and Dynamic Media).
 - **Because You Watched** rows (off by default, 1 to 3 rows) from the server's recommendations.
 - A **See All** card at the end of every row opens the whole list as a grid.
@@ -39,13 +40,14 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 - Libraries with sort, order, genre, A-Z and show filters (remembered per library), Collections, Shuffle, page jumps with Rewind / Fast Forward, Favorites in sections, Now Playing, Search in rows, and actor pages.
 - **Movie, series and episode pages** in the style of Emby: big background picture, title logo, info line (★ score, critics' score, year or air date, runtime, rating, genres, Ends at), and **Audio** and **Subtitles** choices right on the page.
 - Buttons: **Play / Resume**, From Beginning, Trailer, Watched, Favorite and **⋯ More** (Add to Collection, Add to Playlist, Playback Info, Quality / Version, Go to Collection / Series / Season, Refresh Metadata for admins). On a collection, **Play Collection** plays its films back to back, in order; the ▶ key on a collection card does the same. Play is always focused when a page opens or you come back to it.
+- **About** starts with the key facts ("4K · HDR10 · Dolby Atmos 7.1 · 58 GB"), lists up to 3 subtitles then "+N more", and shows the file's format, size and date added; the file path only for admins. On a collection, Play resumes the film you started, watched or not.
 - Progress with the time remaining, tagline, description and Director; seasons and episodes, Cast & Crew, More Like This, Extras, collections, media info and chapters, and Hide spoilers.
-- **For server admins:** **Items without Poster / Backdrop** on library pages, with Refresh per title or **Refresh All Missing**.
+- **For server admins:** **Manage Server** (Settings → Connect → Administration: server version and active streams, Scan All Libraries, scheduled tasks with Run / Stop, Restart Server), **Watch Activity** (⋯ More on a film, episode or series: who watched it, how far, when), and **Items without Poster / Backdrop** on library pages, with Refresh per title or **Refresh All Missing**.
 
 **Playback**
 - Direct Play whenever the Roku can, otherwise the server converts; the server is told the real play method. **MKV files start as a stream** (the server repackages them, video and audio copied, HDR kept), so they start in 1–3 seconds instead of 7–8 on Roku OS 16; Settings → Playback → MKV Files turns it off. The device profile comes from what the Roku reports (4K, HDR10, HLG, Dolby Vision, HEVC, audio formats).
 - Player controls in one block at the bottom: timeline with thumbnails, hold-to-seek and Fast Forward / Rewind runs, previous / next episode, jump buttons, episodes, audio, subtitles, quality, chapters, playback speed, "Ends at" and playback info.
-- Subtitles drawn by Cove in your style (or the Roku's caption style), with subtitle delay and always load my language. External subtitle files come first and load in pieces, so they start quickly; subtitles added on the server appear without reopening.
+- Subtitles drawn by Cove in your style (or the Roku's caption style), with subtitle delay and always load my language. External subtitle files come first and load in pieces, so they start quickly; subtitles added on the server appear without reopening. A series' subtitle language is used from every start (details page, Home card, next episode), and subtitles stay in sync after pause, seek or buffering.
 - **Up Next** card during the credits, skip intro / recap / credits per segment (Ask, Skip automatically or Don't show), also found from **chapter names** (Intro, Recap, Credits...) when the server has no markers, Are you still watching? (episodes only), sleep timer, Cinema Mode, and search and download subtitles from the player.
 - Switching the audio track during Direct Play changes it in place where the Roku can, instead of restarting. Start quality for home network and internet, maximum audio channels, preferred audio, DTS passthrough, and rewind on resume. A failed play offers **Try Again** and **Play Without Subtitles**.
 - **Theme music** (off by default): the server's theme song plays while a show's (or movie's) page is open.
@@ -54,6 +56,7 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 - Same format as Cove for Mac: tabs across the top (General, Home, Libraries, Subtitles, Playback, Connect, Profiles, Remote, About) and sections with the label on the left and the value on the right.
 - **What's New** after an update, and again from Settings → About.
 - **Diagnostics** (Settings → About): version, Roku model, server, the last play method and Cove's latest log lines, for a photo instead of a debug console.
+- **Playback Info** starts with the title ("Show · S1:E3 · Name") and says why the server converts, if it does.
 
 **Roku integration**
 - A **live connection** to the server (Roku OS 16 and later; otherwise Cove checks every few seconds as before): a title watched on another device gets its check at once, and Now Playing updates live.
