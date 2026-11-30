@@ -394,6 +394,12 @@ end sub
 
 ' How many are playing on the server right now (the Now Playing badge)
 sub loadSessions()
+    if m.top.released = true then return
+    ' (v1.8.2 H-5) only the newest answer counts: the previous request is dropped
+    if m.sessionsTask <> invalid
+        m.sessionsTask.unobserveField("response")
+        m.sessionsTask.control = "stop"
+    end if
     t = createObject("roSGNode", "ApiTask")
     t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?ActiveWithinSeconds=960", headers: Api.headers(m.top.server, true), body: "", tag: { kind: "sessions" }, timeout: 15000 }
     t.observeField("response", "onSessions")
@@ -402,6 +408,7 @@ sub loadSessions()
 end sub
 
 sub onSessions(ev as object)
+    if m.sessionsTask = invalid or not ev.getRoSGNode().isSameNode(m.sessionsTask) then return
     r = ev.getData()
     n = 0
     if r.code = 200 and type(r.json) = "roArray"
@@ -1083,8 +1090,11 @@ sub onSuspended()
         m.backdropTimer.control = "stop"
         m.watchdog.control = "stop"
         m.bannerTick.control = "stop"
-    else if m.top.isInFocusChain()
-        onFocusChanged()
+    else
+        ' (v1.8.2 H-8) the first load was still running when the app went to the background: its watchdog runs
+        ' again, so a load that never answers still ends on the error panel
+        if m.status.visible and not m.rows.visible and m.state <> "error" and m.top.released <> true then m.watchdog.control = "start"
+        if m.top.isInFocusChain() then onFocusChanged()
     end if
 end sub
 
