@@ -2039,7 +2039,7 @@ sub customResume(args as dynamic)
             stopPlayers()
             showWho(m.server, "", false)
         else if m.homeReady and m.server <> invalid and Util.toText(m.server.token) <> ""
-            request("GET", m.server, "/Users/" + Util.toText(m.server.userId), true, "", { kind: "resumeCheck", serverId: Util.toText(m.server.id) })
+            request("GET", m.server, "/Users/" + Util.toText(m.server.userId), true, "", { kind: "resumeCheck", serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
         else if topIs("connecting")
             ' (still checking the saved sign-in when the app was suspended: try again)
             validate(m.server)
@@ -2081,7 +2081,11 @@ end function
 
 ' The sign-in check after a resume
 sub onResumeCheck(r as object)
-    if m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) then return
+    ' (v1.8.2 A-3) the answer for another profile (switched meanwhile) must not clear this one's sign-in
+    if m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or Util.toText(r.tag.userId) <> Util.toText(m.server.userId)
+        Log.line("Cove: ignored a resume sign-in check for another server or profile")
+        return
+    end if
     if r.code = 401 or r.code = 403
         Log.line("Cove: the saved sign-in no longer works after the resume")
         ' (v1.5.2 CS-5) a deep link held by its own 401 stays: it opens after the sign-in (holdLink's age check
