@@ -71,3 +71,13 @@ sub test_r2_capsLine()
     t_eq(DeviceCaps_capsLine(t183_caps({ dolbyVision: false })), "Cove: device caps hdr=hdr10,hlg dv=false mode=2160p60b10 hevc10=true", "HDR TV")
     t_eq(DeviceCaps_capsLine(t183_caps({ hdr10: false, hlg: false, dolbyVision: false, videoMode: "1080p" })), "Cove: device caps hdr=none dv=false mode=1080p hevc10=true", "SDR TV")
 end sub
+
+' ---------------------------------------------------------------- R-3 brief video error mid-film
+sub test_r3_errorAction()
+    t_eq(Playback_errorAction(true, false, false), "same", "first error mid-film: same stream once more")
+    t_eq(Playback_errorAction(true, true, false), "convert", "second error mid-film: converted")
+    t_eq(Playback_errorAction(false, false, false), "convert", "error before the first frame: converted")
+    t_eq(Playback_errorAction(false, true, false), "convert", "the same-stream retry failed to start: converted")
+    t_eq(Playback_errorAction(true, false, true), "panel", "already converted: error panel")
+    t_eq(Playback_errorAction(false, true, true), "panel", "converted retry failed: error panel")
+end sub

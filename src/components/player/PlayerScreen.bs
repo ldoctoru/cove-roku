@@ -212,6 +212,8 @@ sub resetState()
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     m.playTask = invalid
     m.retried = false
+    ' (v1.8.3 R-3) the one same-stream retry after a mid-film error, per title
+    m.sameRetried = false
     ' (v1.8.2 P-1) how the last stream request asked ("direct" / "remux" / "convert"), a remux asked for after
     ' "no way to play", and the one automatic retry for that answer
     m.reqMode = "direct"
@@ -1238,10 +1240,7 @@ sub onVideoError()
     if m.session <> invalid then Log.line("Cove: was " + Util.toText(m.session.method) + " " + Util.toText(m.session.streamFormat))
     ' (v1.5.2 P5-7) the position can read 0 after an error: the last one seen, else the start
     atSec = Playback.errorResumeAt(m.video.position, m.subPos, m.startAt)
-    if not m.retried
-        retryConverted(atSec, "video error")
-        return
-    end if
+    if errorFallback(atSec, "video error") then return
     m.video.control = "stop"
     stopEncoding()
     showPlayError("This video can't be played on this Roku. " + Util.redact(Util.toText(m.video.errorMsg)) + "  (" + Util.toText(m.video.errorCode) + ")", atSec, "video error")
@@ -1251,10 +1250,7 @@ end sub
 sub onEarlyEnd()
     m.failed = true
     atSec = m.subPos
-    if not m.retried
-        retryConverted(atSec, "early end")
-        return
-    end if
+    if errorFallback(atSec, "early end") then return
     stopEncoding()
     showPlayError("The video stopped before its end. Try again, or choose a lower quality with *.", atSec, "early end")
 end sub
@@ -1374,6 +1370,25 @@ sub onErrorChoice(ev as object)
     focusPlayer()
 end sub
 
+' (v1.8.3 R-3) After a Video error or an early end: a first error mid-film (a Wi-Fi blip) retries the same
+' stream once at the position; a second one, or one before the first frame, goes to the converted stream.
+' True when a retry was started (false: the error panel)
+function errorFallback(atSec as float, why as string) as boolean
+    act = Playback.errorAction(m.started, m.sameRetried, m.retried)
+    Log.line("Cove: play error action " + act + " (" + why + ", started " + Util.toText(m.started) + ", same stream retried " + Util.toText(m.sameRetried) + ", converted " + Util.toText(m.retried) + ")")
+    if act = "same"
+        m.sameRetried = true
+        Log.line("Cove: play fallback (" + why + "): same stream again at " + Util.toText(Int(atSec)) + " s; video " + videoErrorText())
+        restartAt(atSec)
+        return true
+    end if
+    if act = "convert"
+        retryConverted(atSec, why)
+        return true
+    end if
+    return false
+end function
+
 sub retryConverted(atSec as float, why as string)
     ' (v1.8 fix 3c) the cause and the decision on one line, with the Video node's error (redacted)
     was = "none"
@@ -1392,6 +1407,8 @@ sub retryConverted(atSec as float, why as string)
     ' (v1.8.2 P-2) later restarts of this title (audio, quality, version, burn-in, still watching) convert too
     rememberMode("convert")
     startInMode(atSec, "convert")
+    ' (v1.8.3 R-3) no longer silent: the viewer knows why the picture may look softer
+    Toasts.notify("Playing a converted stream after a playback error", "info")
 end sub
 
 ' ---------------------------------------------------------------- skip intro / next episode
