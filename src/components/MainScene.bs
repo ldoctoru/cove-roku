@@ -574,6 +574,12 @@ sub onDeepLink()
 end sub
 
 sub openDeepLink(link as object)
+    ' (v1.8.3 R-1) a dialog still open (Home's * Options, a notice) closes first: left open, its close later
+    ' handed the remote to the page hidden under the title
+    if m.top.dialog <> invalid
+        Log.line("Cove: deep link closes the open dialog first")
+        closeDialog()
+    end if
     stopPlayers()
     request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
 end sub
@@ -2407,8 +2413,8 @@ sub onSideNavChosen(ev as object)
     end while
     h = m.stack.peek()
     h.visible = true
-    h.setFocus(true)
     if id = "home"
+        h.setFocus(true)
         ' (as Back to Home: rows changed by what was played meanwhile load again)
         if m.homeStale
             m.homeStale = false
@@ -2416,7 +2422,13 @@ sub onSideNavChosen(ev as object)
             m.homeLoadedAt = nowSecs()
         end if
     else
+        ' (v1.8.3 H-3) Home doesn't take the focus first (no /Sessions request, timers or speech): the page the
+        ' entry opens takes it; only when nothing opened (no page, no dialog) does Home get it
         h.navOpen = id
+        if topIs("home") and m.top.dialog = invalid and not h.isInFocusChain()
+            Log.line("Cove: nav overlay entry " + id + " opened nothing, focus back on Home")
+            h.setFocus(true)
+        end if
     end if
     syncSideNav()
 end sub

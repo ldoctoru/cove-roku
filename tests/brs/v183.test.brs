@@ -121,3 +121,12 @@ sub test_a13_cardSig()
     l2 = Live_listSig(Live_slimSessions([t183_session("1", 0, true), t183_session("2", 0, false)]))
     t_eq(l1, l2, "an unchanged push has the same list signature")
 end sub
+
+' ---------------------------------------------------------------- H-6 the menu while Home loads
+sub test_h6_homeNavKey()
+    t_eq(NavUtil_homeNavKey("left", true), true, "sidebar: Left opens it")
+    t_eq(NavUtil_homeNavKey("up", true), false, "sidebar: Up doesn't")
+    t_eq(NavUtil_homeNavKey("up", false), true, "top bar: Up opens it")
+    t_eq(NavUtil_homeNavKey("left", false), false, "top bar: Left doesn't")
+    t_eq(NavUtil_homeNavKey("OK", true), false, "OK never")
+end sub
