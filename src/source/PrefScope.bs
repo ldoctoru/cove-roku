@@ -175,4 +175,86 @@ namespace PrefScope
         return PrefScope.belongsTo(storedKey, p)
     end function
 
+    ' ---------------------------------------------------------------- v1.8.6 S-1
+
+    ' The other profiles saved on this Roku: [{ p, sid }] (sid = their server's id), every profile but p, from
+    ' the stored "servers" JSON (a record from v0.8.0 or earlier: its single userId)
+    function otherProfiles(serversJson as string, p as string) as object
+        out = []
+        if serversJson = "" then return out
+        list = parseJson(serversJson)
+        if type(list) <> "roArray" then return out
+        seen = {}
+        for each s in list
+            if Util.isAA(s)
+                sid = Util.toText(s.id)
+                ids = []
+                if type(s.users) = "roArray"
+                    for each u in s.users
+                        if Util.isAA(u) then ids.push(Util.toText(u.i))
+                    end for
+                else
+                    ids.push(Util.toText(s.userId))
+                end if
+                for each uid in ids
+                    q = PrefScope.tagOfUser(uid)
+                    if q <> "" and q <> p and not seen.doesExist(q + "|" + sid)
+                        seen[q + "|" + sid] = true
+                        out.push({ p: q, sid: sid })
+                    end if
+                end for
+            end if
+        end for
+        return out
+    end function
+
+    ' The server a personal key belongs to, as its 8-character tag ("homeRows:<id>", "libOrder:<id>",
+    ' "navtop:<tag>", "navside:<tag>", "lib:<tag>:<id>"); "" = any server ("subLang", the old "lib:<id>")
+    function serverTagOfKey(key as string) as string
+        for each pre in ["homeRows:", "libOrder:", "navtop:", "navside:"]
+            if key.startsWith(pre) then return key.mid(pre.len()).left(8)
+        end for
+        if key.startsWith("lib:")
+            rest = key.mid(4)
+            at = rest.instr(":")
+            if at > 0 then return rest.left(at).left(8)
+        end if
+        return ""
+    end function
+
+    ' Reset All Settings for profile p, as a plan: { del: [keys to delete], copy: [{ from, to }] }.
+    '   - kept keys stay; another profile's own keys ("k@q") stay; p's own keys go
+    '   - a shared key that is not personal (Playback, Background ...) goes: it is the whole TV's
+    '   - a shared PERSONAL key (the value every profile had before v1.6, and still reads while it has no copy of
+    '     its own) is first copied to "k@q" for every other profile q that has no copy yet (only the profiles of
+    '     the key's server when the key names one), then it goes, so p gets the default and the others keep it
+    ' keys: the stored keys (getKeyList)
+    function resetPlan(keys as object, keep as object, p as string, others as object) as object
+        plan = { del: [], copy: [] }
+        have = {}
+        for each k in keys
+            have[k] = true
+        end for
+        for each k in keys
+            if keep.doesExist(k)
+                ' (kept through a reset)
+            else if k.instr("@") >= 0
+                if PrefScope.belongsTo(k, p) then plan.del.push(k)
+            else
+                if PrefScope.isPersonal(k)
+                    tg = PrefScope.serverTagOfKey(k)
+                    for each o in others
+                        target = PrefScope.keyOf(k, o.p)
+                        if (tg = "" or Util.toText(o.sid).left(8) = tg) and not have.doesExist(target)
+                            have[target] = true
+                            plan.copy.push({ from: k, to: target })
+                        end if
+                    end for
+                end if
+                plan.del.push(k)
+            end if
+        end for
+        return plan
+    end function
+
 end namespace

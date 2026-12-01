@@ -1,0 +1,103 @@
+' v1.8.6: settings and long-session fixes (review 10, S-* / R-*)
+
+sub t186_clearReg()
+    sec = createObject("roRegistrySection", "Cove")
+    for each k in sec.getKeyList()
+        sec.delete(k)
+    end for
+    sec.flush()
+end sub
+
+function t186_read(k as string) as dynamic
+    sec = createObject("roRegistrySection", "Cove")
+    if not sec.exists(k) then return invalid
+    return sec.read(k)
+end function
+
+' Two servers: S1 (id aaaaaaaa...) with profiles A (11111111...) and B (22222222...), S2 (bbbbbbbb...) with C
+function t186_servers() as string
+    return formatJson([{ id: "aaaaaaaa-srv1", cur: "11111111-userA", users: [{ i: "11111111-userA", n: "A" }, { i: "22222222-userB", n: "B" }] }, { id: "bbbbbbbb-srv2", cur: "33333333-userC", users: [{ i: "33333333-userC", n: "C" }] }])
+end function
+
+' ---------------------------------------------------------------- S-1 reset keeps the other profiles' settings
+sub test_s1_otherProfiles()
+    o = PrefScope_otherProfiles(t186_servers(), "11111111")
+    t_eq(o.count(), 2, "B and C, not A")
+    t_eq(o[0].p, "22222222", "B first")
+    t_eq(o[0].sid, "aaaaaaaa-srv1", "B on server 1")
+    t_eq(o[1].p, "33333333", "C")
+    t_eq(PrefScope_otherProfiles("", "x").count(), 0, "no servers")
+    t_eq(PrefScope_otherProfiles("{bad", "x").count(), 0, "bad JSON")
+    old = formatJson([{ id: "cccccccc-old", userId: "44444444-u" }])
+    t_eq(PrefScope_otherProfiles(old, "").count(), 1, "a v0.8 record's single user counts")
+end sub
+
+sub test_s1_serverTagOfKey()
+    t_eq(PrefScope_serverTagOfKey("homeRows:aaaaaaaa-srv1"), "aaaaaaaa", "Home rows: the server")
+    t_eq(PrefScope_serverTagOfKey("libOrder:aaaaaaaa-srv1"), "aaaaaaaa", "library order")
+    t_eq(PrefScope_serverTagOfKey("navtop:aaaaaaaa"), "aaaaaaaa", "menu list")
+    t_eq(PrefScope_serverTagOfKey("lib:bbbbbbbb:5"), "bbbbbbbb", "a library's settings")
+    t_eq(PrefScope_serverTagOfKey("lib:5"), "", "old unscoped library key: any server")
+    t_eq(PrefScope_serverTagOfKey("subLang"), "", "subtitle language: any server")
+end sub
+
+sub test_s1_resetPlan()
+    keep = { servers: true, pscope: true }
+    others = PrefScope_otherProfiles(t186_servers(), "11111111")
+    keys = ["servers", "pscope", "subLang", "subLang@22222222", "navStyle@11111111", "navStyle@33333333", "skipSeconds", "homeRows:aaaaaaaa-srv1", "homeRows:bbbbbbbb-srv2"]
+    plan = PrefScope_resetPlan(keys, keep, "11111111", others)
+    dels = {}
+    for each k in plan.del
+        dels[k] = true
+    end for
+    t_ok(not dels.doesExist("servers") and not dels.doesExist("pscope"), "kept keys stay")
+    t_ok(dels.doesExist("navStyle@11111111"), "the active profile's own copy goes")
+    t_ok(not dels.doesExist("navStyle@33333333") and not dels.doesExist("subLang@22222222"), "other profiles' copies stay")
+    t_ok(dels.doesExist("skipSeconds"), "a shared non-personal setting goes")
+    t_ok(dels.doesExist("subLang"), "the shared personal key goes after its copies")
+    copies = {}
+    for each c in plan.copy
+        copies[c.to] = c.from
+    end for
+    t_ok(not copies.doesExist("subLang@22222222"), "B already has its own subLang: not overwritten")
+    t_eq(copies["subLang@33333333"], "subLang", "C gets the shared subLang")
+    t_eq(copies["homeRows:aaaaaaaa-srv1@22222222"], "homeRows:aaaaaaaa-srv1", "B (server 1) gets server 1's Home rows")
+    t_ok(not copies.doesExist("homeRows:aaaaaaaa-srv1@33333333"), "C (server 2) doesn't get server 1's rows")
+    t_eq(copies["homeRows:bbbbbbbb-srv2@33333333"], "homeRows:bbbbbbbb-srv2", "C gets server 2's rows")
+    t_ok(not copies.doesExist("skipSeconds@22222222"), "non-personal keys are never copied")
+end sub
+
+sub test_s1_resetAll_twoProfiles()
+    t186_clearReg()
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("servers", t186_servers())
+    sec.write("active", "aaaaaaaa-srv1")
+    sec.write("pscope", "11111111")
+    ' (before v1.6: shared values every profile reads)
+    sec.write("navStyle", "topbar")
+    sec.write("subLang", "romanian")
+    sec.write("homeRows:aaaaaaaa-srv1", "-resume")
+    ' (A and B changed some since)
+    sec.write("subLang@11111111", "french")
+    sec.write("navStyle@22222222", "sidebar")
+    sec.write("jumpSeconds", "60")
+    sec.flush()
+    Prefs_resetAll("")
+    ' profile A (active): every setting back to its default
+    t_eq(Prefs_navStyle(), "sidebar", "A: menu style default")
+    t_eq(Prefs_subLang(), "english", "A: subtitle language default")
+    t_eq(Prefs_jumpSeconds(), 30, "A: shared Playback setting default")
+    t_eq(HomeLayout_isOn("aaaaaaaa-srv1", "resume"), true, "A: Home rows default")
+    t_eq(t186_read("servers"), t186_servers(), "servers kept")
+    ' profile B: keeps what it read before the reset
+    sec.write("pscope", "22222222")
+    t_eq(Prefs_navStyle(), "sidebar", "B: its own menu style kept")
+    t_eq(Prefs_subLang(), "romanian", "B: the inherited subtitle language kept")
+    t_eq(HomeLayout_isOn("aaaaaaaa-srv1", "resume"), false, "B: the inherited Home rows kept")
+    ' profile C (other server): inherited language kept, server 1's rows not copied to it
+    sec.write("pscope", "33333333")
+    t_eq(Prefs_navStyle(), "topbar", "C: inherited menu style kept")
+    t_eq(Prefs_subLang(), "romanian", "C: inherited subtitle language kept")
+    t_eq(t186_read("homeRows:aaaaaaaa-srv1@33333333"), invalid, "C: no copy of server 1's rows")
+    t_eq(t186_read("navStyle"), invalid, "the shared copies are gone")
+end sub

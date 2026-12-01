@@ -608,9 +608,36 @@ namespace Prefs
         sec = createObject("roRegistrySection", "Cove")
         keep = { servers: true, active: true, pinWait: true, pscope: true, authShape: true, whatsNewSeen: true, newMedia: true }
         p = PrefScope.current()
-        for each k in sec.getKeyList()
-            if PrefScope.resetGoes(k, keep, p) then sec.delete(k)
+        ' (v1.8.6 S-1) the shared copies of personal settings (from before v1.6, which other profiles still read
+        ' while they have no copy of their own) are copied to those profiles before they go
+        sj = ""
+        if sec.exists("servers") then sj = sec.read("servers")
+        plan = PrefScope.resetPlan(sec.getKeyList(), keep, p, PrefScope.otherProfiles(sj, p))
+        values = {}
+        fromKeys = []
+        for each c in plan.copy
+            if not values.doesExist(c.from)
+                values[c.from] = sec.read(c.from)
+                fromKeys.push(c.from)
+            end if
         end for
+        ' (what goes first, so the copies have room; a shared personal key waits for its copies)
+        for each k in plan.del
+            if not values.doesExist(k) then sec.delete(k)
+        end for
+        failed = {}
+        for each c in plan.copy
+            if not sec.write(c.to, values[c.from]) then failed[c.from] = true
+        end for
+        for each k in fromKeys
+            if failed.doesExist(k)
+                ' (a copy didn't fit: the shared value stays for the others, this profile gets its default)
+                if p <> "" then sec.write(PrefScope.keyOf(k, p), "")
+            else
+                sec.delete(k)
+            end if
+        end for
+        Log.line("Cove: reset all settings: " + Util.toText(plan.del.count()) + " keys, " + Util.toText(plan.copy.count()) + " kept for other profiles (" + Util.toText(failed.count()) + " failed)")
         if sec.exists("newMedia")
             raw = sec.read("newMedia")
             store = invalid
