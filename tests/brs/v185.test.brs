@@ -75,3 +75,12 @@ sub test_r7_requestMode_withoutTrack()
     burnProbe = { audio: -1, sub: 3, burn: true, defaultAudio: 1, remux: false }
     t_eq(Playback_requestMode(false, burnProbe), "remux", "burned-in subtitle: not direct")
 end sub
+
+' ---------------------------------------------------------------- R-8 pause kept on a retry
+sub test_r8_keepPauseOnRestart()
+    t_eq(Playback_keepPauseOnRestart(true, "paused", false), true, "paused by the user, then an error: stays paused")
+    t_eq(Playback_keepPauseOnRestart(true, "playing", false), false, "playing: plays")
+    t_eq(Playback_keepPauseOnRestart(true, "paused", true), false, "paused by an open menu: the menu decides")
+    t_eq(Playback_keepPauseOnRestart(false, "paused", false), false, "no first frame yet (watchdog retry): plays")
+    t_eq(Playback_keepPauseOnRestart(true, "", false), false, "no state seen")
+end sub

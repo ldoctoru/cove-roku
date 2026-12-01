@@ -254,6 +254,8 @@ sub resetState()
     m.opts = Playback.options()
     m.startAt = 0.0
     m.pauseOnStart = false  ' (PL-15) pause again on the first "playing" after a restart of a paused video
+    ' (v1.8.5 R-8) the last "playing" / "paused" of the Video node: an error replaces the state, not the pause
+    m.playState = ""
     m.action.visible = false
     m.upNext.visible = false
     m.countdown.control = "stop"
@@ -1221,6 +1223,7 @@ sub onState()
     ' (v1.8.2 R-5) the state before this one, so an unpause is reported at once
     prevState = Util.toText(m.prevVideoState)
     m.prevVideoState = st
+    if st = "playing" or st = "paused" then m.playState = st
     Log.line("Cove: video " + Util.toText(st))
     ' (v1.7.1 SP6-1) the same with ms, and the video mode when it changed
     if m.startClock <> invalid
@@ -1466,6 +1469,10 @@ sub retryConverted(atSec as float, why as string)
     Log.line("Cove: play fallback (" + why + "): converted retry at " + Util.toText(Int(atSec)) + " s; was " + was + "; started " + Util.toText(m.started) + "; video " + videoErrorText())
     m.retried = true
     m.watchdog.control = "stop"
+    ' (v1.8.5 R-8) a video the user had paused comes back paused, as restartAt does (PL-15)
+    m.pauseOnStart = Playback.keepPauseOnRestart(m.started, Util.toText(m.playState), m.pausedByPicker)
+    if m.pauseOnStart then Log.line("Cove: converted retry keeps the pause")
+    m.pausedByPicker = false
     ' (end the first session on the server too, as restartAt does: the retry starts a new PlaySessionId)
     if m.started then report("/Sessions/Playing/Stopped", false, atSec)
     m.video.control = "stop"
@@ -2286,8 +2293,10 @@ sub restartAt(atSec as float)
     if m.closing then return
     ' (PL-1: still loading, the Video node's position is 0 until PlayStart applies: keep the resume point)
     if not m.started then atSec = m.startAt
-    ' (PL-15: a video the user had paused stays paused once the new stream plays)
-    m.pauseOnStart = m.started and m.video.state = "paused" and not m.pausedByPicker
+    ' (PL-15: a video the user had paused stays paused once the new stream plays; v1.8.5 R-8: also the v1.8.3
+    ' same-stream retry, where the Video node's state is already "error")
+    m.pauseOnStart = Playback.keepPauseOnRestart(m.started, Util.toText(m.playState), m.pausedByPicker)
+    if m.pauseOnStart then Log.line("Cove: player restart keeps the pause")
     m.pausedByPicker = false
     if m.started then report("/Sessions/Playing/Stopped", false, atSec)
     stopEncoding()
