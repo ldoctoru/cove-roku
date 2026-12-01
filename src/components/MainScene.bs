@@ -93,6 +93,7 @@ sub init()
     initWhatsNew()
     ' (v1.7 LIVE) the live connection and the new-episode notices
     liveInit()
+    authInit()
     Clock.startupMark("MainScene init done")
     start()
 end sub
@@ -291,6 +292,8 @@ sub reset(s as object)
     m.themeDirty = false
     ' (showHome sets it again; any other start-over screen is before or outside Home)
     m.homeReady = false
+    ' (v1.8.2 A-14) the stack is replaced: nobody reads the session push any more
+    if m.global.hasField("liveWantSessions") then m.global.liveWantSessions = false
     push(s)
     ' (v1.7 LIVE) another server / profile, or none: the live connection follows (a moment later)
     liveQueueSync()
@@ -377,7 +380,11 @@ function foundItems(enterId as string) as object
     items = []
     for i = 0 to m.found.count() - 1
         f = m.found[i]
-        items.push({ id: "found:" + i.toStr(), label: Util.toText(f.name) + "   ·   " + foundAddress(f) + "   ·   Found on your network" })
+        ' (v1.8.2 A-10) a saved server's Id at another address: picked, it goes through the move check
+        where = "Found on your network"
+        saved = Servers.find(Util.toText(f.id))
+        if saved <> invalid and Util.originOf(Util.toText(saved.url)) <> Util.originOf(Util.toText(f.address)) then where = "Found at a new address"
+        items.push({ id: "found:" + i.toStr(), label: Util.toText(f.name) + "   ·   " + foundAddress(f) + "   ·   " + where })
     end for
     items.push({ id: enterId, label: "Enter Address..." })
     if m.discovery = invalid then items.push({ id: "rescan", label: "Search Again" })
@@ -503,6 +510,12 @@ sub showHome(server as object)
     Clock.startupMark("HomeScreen pushed")
     m.homeReady = true
     m.homeLoadedAt = nowSecs()
+    ' (v1.8.2 H-4) the new Home loads fresh: a page marked stale for the previous profile / server must not
+    ' reload it again on the next Back, and the previous one's pending live changes are dropped
+    m.homeStale = false
+    m.liveIds = {}
+    m.liveLater = false
+    if m.liveDataTimer <> invalid then m.liveDataTimer.control = "stop"
     liveQueueSync()
     ' (AppLaunchComplete waits for Home's "ready": its rows or its error on screen)
     ' (a profile switch: say whose Home this is now)
@@ -657,9 +670,8 @@ sub onHomeAction(ev as object)
     else if a.id = "signout"
         guardedAct(m.server, { do: "signout" })
     else if a.id = "expired"
-        m.server.token = ""
-        Servers.upsert(m.server)
-        openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
+        ' (Home already checked /Users/{id}: v1.8.2 A-11, the same path as every other screen)
+        if m.server <> invalid then authExpired(Util.toText(m.server.id), Util.toText(m.server.userId), "home", true)
     else if a.id = "open"
         openItem(a)
     else if a.id = "quickplay"
@@ -1086,6 +1098,15 @@ end sub
 
 ' Back from the player: refresh the details (new resume point) and, later, the home rows
 sub onPlayerDone(ev as object)
+    ' (v1.8.2 A-11) the sign-in was refused while the player was on top: sign in again now
+    if m.authAfterPlayer = true
+        m.authAfterPlayer = false
+        if m.server <> invalid and Util.toText(m.server.token) = ""
+            pop()
+            authSignIn("player closed")
+            return
+        end if
+    end if
     ' (before pop: a Home or library page right under the player reloads as it is shown)
     markStale()
     pl = ev.getRoSGNode()
@@ -1274,7 +1295,10 @@ end sub
 sub onKeyboardButton()
     d = m.top.dialog
     ok = d.buttonSelected = 0
-    text = Util.toText(d.text).trim()
+    raw = Util.toText(d.text)
+    ' (v1.8.2 A-5) a password keeps its spaces; only addresses and user names are trimmed
+    text = raw.trim()
+    if m.keyboardFor = "password" then text = raw
     closeDialog()
     if not ok then return
     if m.keyboardFor = "address"
@@ -1384,6 +1408,10 @@ sub dispatchResponse(r as object)
         end if
     else if kind = "resumeCheck"
         onResumeCheck(r)
+    else if kind = "authExpired"
+        onAuthExpiredCheck(r)
+    else if kind = "moveCheck"
+        onMoveCheck(r)
     else if kind = "qpItem"
         onQuickItem(r)
     else if kind = "qpSeries"
@@ -1478,19 +1506,108 @@ end sub
 ' server id is public (any host can answer /System/Info/Public with it), so a known id at a new address
 ' (another host or port, or http instead of https) must not get the saved token. Sign in again there; the
 ' old session is ended at the old address, where the token belongs (best effort).
+' (v1.8.2 A-10, decision 2a) A known Id at a new address is asked about first, then the saved sign-in is
+' checked there (the same server Id and the token accepted): everyone stays signed in when it is the same
+' server; only a refused token or another server's Id signs the profiles out.
 sub addProbed(srv as object)
     prev = Servers.find(Util.toText(srv.id))
-    if prev <> invalid and Util.originOf(Util.toText(prev.url)) <> Util.originOf(Util.toText(srv.url))
-        ' (every profile's sign-in: Servers.upsert clears their tokens, the profiles stay to sign in again)
-        for each us in Servers.sessions(prev)
-            Log.line("Cove: known server at a new address: the saved sign-in is not reused")
-            request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
-        end for
-        srv.token = ""
-        srv.userId = ""
+    if prev <> invalid
+        plan = Servers.addressMovePlan(Util.toText(prev.url), Util.toText(srv.url), Servers.sessions(prev).count() > 0)
+        if plan = "ask"
+            askAddressMove(prev, srv)
+            return
+        end if
+        if plan = "move"
+            srv.token = ""
+            srv.userId = ""
+        end if
     end if
     Servers.upsert(srv)
     openServer(srv)
+end sub
+
+' The saved sign-ins are ended at the old address (where the tokens belong) and every profile signs in again
+sub moveSignOut(prev as object, srv as object)
+    for each us in Servers.sessions(prev)
+        Log.line("Cove: known server at a new address: the saved sign-in is not reused")
+        request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
+    end for
+    srv.token = ""
+    srv.userId = ""
+    ' (Servers.upsert clears every token of a new address; the profiles stay to sign in again)
+    Servers.upsert(srv)
+    openServer(srv)
+end sub
+
+sub askAddressMove(prev as object, srv as object)
+    m.moveAsk = { prev: prev, srv: srv }
+    oldAt = Util.originOf(Util.toText(prev.url))
+    newAt = Util.originOf(Util.toText(srv.url))
+    Log.line("Cove: saved server answered at a new address: asking first")
+    d = createObject("roSGNode", "StandardMessageDialog")
+    d.title = "Found at a new address"
+    d.message = [Util.toText(prev.name) + " is saved at " + oldAt + ". Use " + newAt + " instead?", "Cove first checks that the saved sign-in still works there. If it doesn't, everyone signs in again."]
+    d.buttons = ["Cancel", "Use New Address"]
+    d.observeField("buttonSelected", "onMoveButton")
+    d.observeField("wasClosed", "onDialogClosed")
+    m.top.dialog = d
+end sub
+
+sub onMoveButton()
+    proceed = m.top.dialog.buttonSelected = 1
+    a = m.moveAsk
+    m.moveAsk = invalid
+    closeDialog()
+    if a = invalid then return
+    if not proceed
+        probeStatus("Kept the saved address of " + Util.toText(a.prev.name) + ".")
+        return
+    end if
+    ' (the profile used last, else any signed-in one)
+    uid = Util.toText(a.prev.userId)
+    if Util.toText(a.prev.token) = ""
+        list = Servers.sessions(a.prev)
+        if list.count() > 0 then uid = Util.toText(list[0].userId)
+    end if
+    us = Servers.asUser(a.prev, uid)
+    if us = invalid
+        moveSignOut(a.prev, a.srv)
+        return
+    end if
+    ' (the user confirmed the move: the token goes only to that address, through the usual origin rule)
+    us.url = Util.toText(a.srv.url)
+    checkUrl = us.url + "/Users/" + uid
+    if not Util.tokenSafeTarget(us.url, checkUrl)
+        moveSignOut(a.prev, a.srv)
+        return
+    end if
+    m.moveCheck = a
+    probeStatus("Checking the saved sign-in at " + Util.originOf(us.url) + "...")
+    request("GET", us, "/Users/" + uid, true, "", { kind: "moveCheck", gen: m.probeGen, serverId: Util.toText(a.prev.id) })
+end sub
+
+sub onMoveCheck(r as object)
+    a = m.moveCheck
+    if a = invalid or Util.toNumber(r.tag.gen) <> m.probeGen or Util.toText(r.tag.serverId) <> Util.toText(a.prev.id) or not (topIs("servers") or topIs("address"))
+        Log.line("Cove: ignored an earlier address check")
+        return
+    end if
+    m.moveCheck = invalid
+    answered = ""
+    if Util.isAA(r.json) then answered = Util.toText(r.json.ServerId)
+    result = Servers.addressMoveResult(Util.toText(a.prev.id), answered, Util.toNumber(r.code))
+    Log.line("Cove: saved sign-in at the new address -> " + Util.toText(r.code) + " (" + result + ")")
+    if result = "keep"
+        Servers.moveAddress(a.srv)
+        moved = Servers.find(Util.toText(a.prev.id))
+        ' (the server on Home moved: its Home is rebuilt at the new address, not just shown again)
+        if m.server <> invalid and Util.toText(m.server.id) = Util.toText(a.prev.id) then m.server = invalid
+        if moved <> invalid then openServer(moved)
+    else if result = "signout"
+        moveSignOut(a.prev, a.srv)
+    else
+        probeStatus("Couldn't check the saved sign-in at " + Util.originOf(Util.toText(a.srv.url)) + ", so the saved address was kept. " + Api.describeFailure(r))
+    end if
 end sub
 
 ' ---------------------------------------------------------------- sign in
@@ -1612,8 +1729,10 @@ sub saveSignIn(auth as object)
         ' preference, so the first play skips that request
         Tracks.rememberServerAudio(s, auth.User)
     end if
-    Servers.upsert(s)
+    ' (v1.8.2 A-7) a full registry loses the sign-in: say so instead of asking again at the next launch
+    saved = Servers.upsert(s)
     showHome(s)
+    if not saved then m.top.toast = { text: "Couldn't save the sign-in (storage full)", icon: "info" }
 end sub
 
 ' ---------------------------------------------------------------- Quick Connect (Jellyfin)
@@ -1743,6 +1862,13 @@ sub signOut()
     if s = invalid then s = Servers.active()
     if s = invalid
         showServers("")
+        return
+    end if
+    ' (v1.8.2 A-1) the only parent PIN guards every limit: as Remove PIN, Sign Out is refused for it
+    saved = Servers.find(Util.toText(s.id))
+    if saved <> invalid and Servers.signOutBlocked(saved, Util.toText(s.userId))
+        Log.line("Cove: sign out refused (the only parent PIN)")
+        showNotice("Can't Sign Out", Servers.lastParentNote())
         return
     end if
     ' only this profile: the server's other profiles stay signed in
@@ -2026,7 +2152,7 @@ sub customResume(args as dynamic)
             stopPlayers()
             showWho(m.server, "", false)
         else if m.homeReady and m.server <> invalid and Util.toText(m.server.token) <> ""
-            request("GET", m.server, "/Users/" + Util.toText(m.server.userId), true, "", { kind: "resumeCheck", serverId: Util.toText(m.server.id) })
+            request("GET", m.server, "/Users/" + Util.toText(m.server.userId), true, "", { kind: "resumeCheck", serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
         else if topIs("connecting")
             ' (still checking the saved sign-in when the app was suspended: try again)
             validate(m.server)
@@ -2068,7 +2194,11 @@ end function
 
 ' The sign-in check after a resume
 sub onResumeCheck(r as object)
-    if m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) then return
+    ' (v1.8.2 A-3) the answer for another profile (switched meanwhile) must not clear this one's sign-in
+    if m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or Util.toText(r.tag.userId) <> Util.toText(m.server.userId)
+        Log.line("Cove: ignored a resume sign-in check for another server or profile")
+        return
+    end if
     if r.code = 401 or r.code = 403
         Log.line("Cove: the saved sign-in no longer works after the resume")
         ' (v1.5.2 CS-5) a deep link held by its own 401 stays: it opens after the sign-in (holdLink's age check
@@ -2299,6 +2429,7 @@ sub liveInit()
     m.global.addFields({ liveSessions: {}, liveWantSessions: false, noticesCount: 0 })
     m.liveTask = invalid
     m.liveKey = ""
+    m.liveAuthKey = ""
     m.liveSuspended = false
     m.liveUnsupported = false
     m.liveOffLogged = false
@@ -2355,6 +2486,9 @@ sub liveSync()
     if want and m.liveTask <> invalid and key = m.liveKey then return
     liveStop()
     if not want or m.liveUnsupported then return
+    ' (v1.8.2 A-12) this sign-in was refused on the socket: no new socket for it (a new sign-in is a new key;
+    ' a resume tries again)
+    if key = m.liveAuthKey then return
     m.liveOffLogged = false
     t = createObject("roSGNode", "LiveTask")
     t.server = srv
@@ -2383,6 +2517,8 @@ sub liveStop()
     m.liveTask = invalid
     m.liveKey = ""
     m.global.liveSessions = {}
+    ' (v1.8.2 A-14) the next socket starts without the session push unless Now Playing is still on top
+    if not topIs("nowplaying") then m.global.liveWantSessions = false
 end sub
 
 sub onLiveState(ev as object)
@@ -2390,6 +2526,14 @@ sub onLiveState(ev as object)
     ' (no roWebSocket on this Roku OS: not asked again this session; polling as before. v1.7.1 LV-13: a server
     ' address with no socket says "noaddress" and only that server goes without)
     if st = "unsupported" then m.liveUnsupported = true
+    ' (v1.8.2 A-12) the socket's sign-in was refused: the task stopped retrying; the shared check decides
+    if st = "auth" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
+        key = m.liveKey
+        liveStop()
+        m.liveAuthKey = key
+        if m.server <> invalid then authExpired(Util.toText(m.server.id), Util.toText(m.server.userId), "live socket", false)
+        return
+    end if
     ' (v1.7.1 LV-1) the task stopped on an error: forget it, and try again in a minute
     if st = "failed" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
         liveStop()
@@ -2529,6 +2673,7 @@ end sub
 
 sub liveResume()
     m.liveSuspended = false
+    m.liveAuthKey = ""
     liveQueueSync()
     ' (after the resume's sign-in check)
     noticesSoon("resume", 4)
@@ -2706,3 +2851,79 @@ sub openWatchActivity(a as object)
     s.item = { id: Util.toText(a.itemId), type: Util.toText(a.itemType), title: Util.toText(a.title), seriesName: Util.toText(a.seriesName), heading: Util.toText(a.heading) }
 end sub
 ' ---------------------------------------------------------------- end v1.8 admin
+
+' ---------------------------------------------------------------- v1.8.2 A-11: a refused sign-in anywhere
+
+sub authInit()
+    m.authPendingKey = ""
+    m.authLastKey = ""
+    m.authLastAt = -1000
+    m.authAfterPlayer = false
+    m.global.addFields({ authRefused: {} })
+    m.global.observeField("authRefused", "onAuthRefused")
+end sub
+
+' A Task's request with this sign-in got 401 / 403 (Api.signalRefused): details, library, search, player start,
+' Now Playing and the rest all come here
+sub onAuthRefused()
+    d = m.global.authRefused
+    srv = m.server
+    if not Util.isAA(d) or srv = invalid then return
+    if Util.toText(d.origin) = "" or Util.toText(d.origin) <> Util.originOf(Util.toText(srv.url)) then return
+    authExpired(Util.toText(srv.id), Util.toText(srv.userId), "http " + Util.toText(d.code), false)
+end sub
+
+' The one entry point: checks GET /Users/{id} once (as Home does) unless the caller already did, then asks to
+' sign in again. Guarded so it fires once per server/profile: not while a check runs, not again within 60 s,
+' not before Home is up or while the sign-in / launch check is already handling it.
+sub authExpired(serverId as string, userId as string, source as string, verified as boolean)
+    srv = m.server
+    if srv = invalid or Util.toText(srv.id) <> serverId or Util.toText(srv.userId) <> userId then return
+    if Util.toText(srv.token) = "" or not m.homeReady then return
+    if topIs("signin") or topIs("connecting") then return
+    owner = homeOwnerKey(srv)
+    if verified
+        m.authPendingKey = ""
+        authConfirmed(source)
+        return
+    end if
+    ' (the launch's own check is still out: it decides)
+    if m.validating <> invalid then return
+    if not Api.authCheckDue(owner, m.authPendingKey, m.authLastKey, m.authLastAt, nowSecs()) then return
+    m.authPendingKey = owner
+    m.authLastKey = owner
+    m.authLastAt = nowSecs()
+    Log.line("Cove: sign-in refused (" + source + "): checking the sign-in")
+    request("GET", srv, "/Users/" + userId, true, "", { kind: "authExpired", serverId: serverId, userId: userId, source: source })
+end sub
+
+sub onAuthExpiredCheck(r as object)
+    owner = Util.toText(r.tag.serverId) + "/" + Util.toText(r.tag.userId)
+    if m.authPendingKey = owner then m.authPendingKey = ""
+    srv = m.server
+    if srv = invalid or homeOwnerKey(srv) <> owner
+        Log.line("Cove: ignored a sign-in check for another server or profile")
+        return
+    end if
+    Log.line("Cove: sign-in check -> " + Util.toText(r.code))
+    if r.code = 401 or r.code = 403 then authConfirmed(Util.toText(r.tag.source))
+end sub
+
+sub authConfirmed(source as string)
+    if m.server = invalid or Util.toText(m.server.token) = "" then return
+    Log.line("Cove: the saved sign-in no longer works (" + source + "): asking to sign in again")
+    m.server.token = ""
+    Servers.upsert(m.server)
+    ' (a film playing on: the sign-in comes when the player closes)
+    if topIs("player")
+        m.authAfterPlayer = true
+        return
+    end if
+    authSignIn(source)
+end sub
+
+sub authSignIn(source as string)
+    if m.server = invalid or topIs("signin") then return
+    Log.line("Cove: sign in again (" + source + ")")
+    openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
+end sub

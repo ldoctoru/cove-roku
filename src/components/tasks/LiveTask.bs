@@ -31,6 +31,8 @@ sub socketLoop()
     m.srv = srv
     m.port = createObject("roMessagePort")
     m.top.observeField("command", m.port)
+    ' (v1.8.2 A-2) a close sent before the observer above was in place (suspend or switch right after RUN)
+    if closeAsked() then return
     m.wantSessions = false
     if m.global <> invalid and m.global.hasField("liveWantSessions")
         m.global.observeField("liveWantSessions", m.port)
@@ -58,7 +60,13 @@ sub socketLoop()
     m.udSeen = {}
     attempt = 0
     failures = 0
+    m.authRefused = false
     while true
+        ' (v1.8.2 A-2) no new socket once the app asked to close
+        if closeAsked()
+            m.top.liveState = "closed"
+            return
+        end if
         ws = CreateObject(socketKind())
         if ws = invalid
             Log.line("Cove: live unsupported (no roWebSocket on this Roku OS): polling as before")
@@ -73,6 +81,14 @@ sub socketLoop()
         nx = Live.afterClose(openMs, attempt, failures)
         failures = nx.failures
         attempt = nx.attempt
+        ' (v1.8.2 A-12) the server refused the sign-in: no more retries; MainScene checks it and asks to sign in.
+        ' After 3 attempts that never opened, one plain request tells a refused sign-in from an outage.
+        if not m.authRefused and Live.gaveUp(failures) and not Live.gaveUp(failures - 1) then m.authRefused = httpRefused()
+        if m.authRefused
+            Log.line("Cove: live sign-in refused: stopped (no more retries)")
+            m.top.liveState = "auth"
+            return
+        end if
         ' (said once per outage)
         if Live.gaveUp(failures) and not Live.gaveUp(failures - 1)
             Log.line("Cove: live offline after " + Util.toText(failures) + " failed attempts: polling as before, still retrying")
@@ -87,6 +103,20 @@ sub socketLoop()
         end if
     end while
 end sub
+
+' (v1.8.2 A-2) MainScene asked to close (read from the field too: a change before observeField isn't queued)
+function closeAsked() as boolean
+    return Util.toText(m.top.command) = "close"
+end function
+
+' (v1.8.2 A-12) The socket never opened: does the server refuse this sign-in over plain HTTP too?
+function httpRefused() as boolean
+    srv = m.srv
+    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Users/" + Util.toText(srv.userId), headers: Api.headers(srv, true), body: "", timeout: 10000, tag: { kind: "authExpired" } })
+    code = Util.toNumber(r.code)
+    Log.line("Cove: live sign-in check -> " + Util.toText(code))
+    return code = 401 or code = 403
+end function
 
 ' The OS 16 component (a name bsc doesn't know yet)
 function socketKind() as string
@@ -190,6 +220,8 @@ function openAndRead(ws as object, url as string, attempt as integer) as integer
                     kind = "closed"
                     if et = 3 then kind = "error"
                     Log.line("Cove: live " + Util.toText(kind) + " code " + Util.toText(Util.field(info, "Code")) + " " + Util.redact(reason) + " after " + Util.toText(spent.totalMilliseconds()) + " ms")
+                    ' (v1.8.2 A-12) a 401 / 403 on the socket: the sign-in, not the network
+                    if Api.socketAuthRefused(Util.field(info, "Code"), reason) then m.authRefused = true
                     flushCounts()
                     return openedMs(opened, openAt)
                 end if

@@ -972,7 +972,7 @@ sub useButton(r as object)
         onServer()
         draw()
     else if id = "signout"
-        guarded({ do: "signout" })
+        if not lastParentSignOut("") then guarded({ do: "signout" })
     else if id = "addServer"
         guarded({ do: "addServer" })
     else if id = "switchProfile"
@@ -1004,7 +1004,7 @@ sub useButton(r as object)
     else if id = "srvConnect"
         guarded({ do: "connect", serverId: m.menuServer })
     else if id = "srvSignout"
-        guarded({ do: "signout" })
+        if not lastParentSignOut("") then guarded({ do: "signout" })
     else if id = "srvRename"
         guarded({ do: "srvRename" })
     else if id = "srvRemove"
@@ -1154,6 +1154,19 @@ sub onPinResult(ev as object)
     draw()
 end sub
 
+' (v1.8.2 A-1) Sign Out of the only parent is refused with the Remove PIN notice ("" = the profile on Home)
+function lastParentSignOut(userId as string) as boolean
+    srv = currentServer()
+    if srv = invalid then return false
+    uid = userId
+    if uid = "" then uid = Util.toText(srv.userId)
+    if not Servers.signOutBlocked(srv, uid) then return false
+    Log.line("Cove: sign out refused (the only parent PIN)")
+    notice(Servers.lastParentNote())
+    draw()
+    return true
+end function
+
 ' A profile page's entry
 sub profileAction(choiceId as string, userId as string)
     srv = currentServer()
@@ -1162,6 +1175,7 @@ sub profileAction(choiceId as string, userId as string)
     if choiceId = "use"
         m.top.action = { id: "useProfile", userId: userId }
     else if choiceId = "signout"
+        if lastParentSignOut(userId) then return
         if isRestricted() or cur
             guarded({ do: "signoutProfile", userId: userId })
         else
@@ -1178,7 +1192,7 @@ sub profileAction(choiceId as string, userId as string)
         end if
     else if choiceId = "pinRemove"
         if Servers.isLastParent(srv, userId)
-            notice("This is the only parent PIN, and a profile has a rating limit. Set a PIN on another profile without a limit, or remove the limits, first.")
+            notice(Servers.lastParentNote())
         else if isRestricted()
             guarded({ do: "pinRemove", userId: userId })
         else
