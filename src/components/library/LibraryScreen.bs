@@ -40,6 +40,9 @@ sub init()
     m.inBar = false
     m.barIdx = 0
     m.barIds = []
+    m.barTexts = []
+    m.barNodes = []
+    m.barFont = invalid
     m.total = 0
     m.nextStart = 0         ' the server offset of the next page (R-3)
     m.loading = false
@@ -514,37 +517,40 @@ sub drawBar()
         texts.push("")
     end if
     m.barIds = ids
+    m.barTexts = texts
     if m.barIdx >= ids.count() then m.barIdx = ids.count() - 1
+    ' (v1.8.3 H-7) the pills' nodes, kept so Left / Right repaint two pills instead of building the bar again
+    m.barNodes = []
     x = 0
-    focused = m.inBar and m.picker = invalid and m.adminMenu = invalid
-    ' (SC5-7) the focused pill's edges in the bar: the bar moves left so it stays on screen
-    focusLeft = 0
-    focusRight = 0
+    focused = barFocused()
     for i = 0 to ids.count() - 1
         isFocus = focused and i = m.barIdx
         active = (ids[i] = "genre" and m.genre <> "") or (ids[i] = "letter" and m.letter <> "") or (ids[i] = "show" and m.show <> "all") or (ids[i] = "sort" and m.sort <> "name") or (ids[i] = "order" and m.order <> "")
         g = b.createChild("Group")
         bg = g.createChild("Poster")
         lab = g.createChild("Label")
-        f = createObject("roSGNode", "Font")
-        f.uri = "font:MediumSystemFontFile"
-        f.size = 26
-        lab.font = f
+        ' (v1.8.3 H-7) one Font node for every pill
+        if m.barFont = invalid
+            m.barFont = createObject("roSGNode", "Font")
+            m.barFont.uri = "font:MediumSystemFontFile"
+            m.barFont.size = 26
+        end if
+        lab.font = m.barFont
         lab.text = texts[i]
         lab.height = 52
         lab.vertAlign = "center"
         lab.translation = [24, 0]
         isTab = ids[i].startsWith("tab:")
+        pill = { id: ids[i], g: g, bg: bg, lab: lab, ch: invalid, dot: invalid, ic: invalid, isTab: isTab, active: active, x: 0, w: 0 }
         if ids[i] = "admin"
-            drawAdminPill(g, bg, lab, isFocus)
+            pill.ic = drawAdminPill(g, bg, lab, isFocus)
             ' (right-aligned at the end of the bar, unless the pills already reach that far)
             px = 1728 - 76
             if px < x then px = x
             g.translation = [px, 0]
-            if isFocus
-                focusLeft = px
-                focusRight = px + 76
-            end if
+            pill.x = px
+            pill.w = 76
+            m.barNodes.push(pill)
             exit for
         end if
         ' (v1.1.1 VD-23) an active filter: white text and a white dot before the label (v1.5: no accent; the
@@ -564,11 +570,10 @@ sub drawBar()
             edge.translation = [19, 20]
             dot = g.createChild("Poster")
             dot.uri = "pkg:/images/ui/dot_10.png"
-            dot.blendColor = "0xFFFFFFFF"
-            if isFocus then dot.blendColor = m.global.theme.onFocus
             dot.width = 8
             dot.height = 8
             dot.translation = [21, 22]
+            pill.dot = dot
         end if
         bg.width = w
         bg.height = 52
@@ -578,36 +583,13 @@ sub drawBar()
         ch.height = 22
         ch.translation = [w - 44, 15]
         ch.visible = ids[i] <> "shuffle" and ids[i] <> "order" and not isTab
-        ' (v1.5 flat) flat pills: controlFill at rest (an active filter or the chosen tab 22 %), focused =
-        ' solid white with dark text; no glass, fog or ring
-        bg.uri = "pkg:/images/ui/flat_pill_52.9.png"
-        bg.opacity = 0.12
-        if isFocus
-            bg.opacity = 1.0
-            lab.color = m.global.theme.onFocus
-        else if isTab
-            ' tabs sit together in one faint capsule (drawn below), the chosen one lit as on the Mac
-            bg.uri = ""
-            lab.color = "0xFFFFFFCC"
-            if ids[i] = "tab:" + m.tab
-                bg.uri = "pkg:/images/ui/flat_pill_52.9.png"
-                bg.opacity = 0.22
-                lab.color = "0xFFFFFFFF"
-            end if
-        else
-            lab.color = "0xFFFFFFEB"
-            if active
-                bg.opacity = 0.22
-                lab.color = "0xFFFFFFFF"
-            end if
-        end if
-        ch.blendColor = lab.color
+        pill.ch = ch
+        paintPill(pill, isFocus)
         if isTab and x = 0 then x = 6
         g.translation = [x, 0]
-        if isFocus
-            focusLeft = x
-            focusRight = x + w
-        end if
+        pill.x = x
+        pill.w = w
+        m.barNodes.push(pill)
         x = x + w + 16
         if isTab
             x = x - 12
@@ -624,18 +606,94 @@ sub drawBar()
             end if
         end if
     end for
-    ' (SC5-7) a long bar (tabs, long genre, Show, ⋯) would run off the right edge: shift it while a pill past
-    ' the edge has the focus, back to the start otherwise
-    ' (the same rule as NavUtil.buttonShift, inlined: no extra import for one line)
-    shift = 0
-    if focusRight > 1728 then shift = 1728 - focusRight
-    if focusLeft + shift < 0 then shift = -focusLeft
-    b.translation = [96 + shift, b.translation[1]]
+    shiftBar(focused)
     if focused then speakBar(texts)
 end sub
 
+' The bar shows a focused pill (the remote is on the bar, no menu open over it)
+function barFocused() as boolean
+    return m.inBar and m.picker = invalid and m.adminMenu = invalid
+end function
+
+' (v1.8.3 H-7) Left / Right on the bar: only the old and the new pill are repainted, the bar shifts if needed
+' (the full drawBar when the nodes don't match the pills, e.g. before the first draw)
+sub moveBarFocus(newIdx as integer)
+    old = m.barIdx
+    m.barIdx = newIdx
+    if type(m.barNodes) <> "roArray" or m.barNodes.count() <> m.barIds.count() or old < 0 or old >= m.barNodes.count() or newIdx < 0 or newIdx >= m.barNodes.count() or not barFocused()
+        drawBar()
+        return
+    end if
+    paintPill(m.barNodes[old], false)
+    paintPill(m.barNodes[newIdx], true)
+    shiftBar(true)
+    speakBar(m.barTexts)
+end sub
+
+' (v1.8.3 H-7) One pill's colours for its state (v1.5 flat: controlFill at rest, an active filter or the chosen
+' tab 22 %, focused = solid white with dark text; no glass, fog or ring)
+sub paintPill(pill as object, isFocus as boolean)
+    onFocus = m.global.theme.onFocus
+    pillUri = "pkg:/images/ui/flat_pill_52.9.png"
+    if pill.id = "admin"
+        pill.bg.opacity = 0.12
+        pill.ic.blendColor = "0xFFFFFFEB"
+        if isFocus
+            pill.bg.opacity = 1.0
+            pill.ic.blendColor = onFocus
+        end if
+        return
+    end if
+    uri = pillUri
+    op = 0.12
+    if isFocus
+        op = 1.0
+        color = onFocus
+    else if pill.isTab
+        ' tabs sit together in one faint capsule (drawn in drawBar), the chosen one lit as on the Mac
+        uri = ""
+        color = "0xFFFFFFCC"
+        if pill.id = "tab:" + m.tab
+            uri = pillUri
+            op = 0.22
+            color = "0xFFFFFFFF"
+        end if
+    else
+        color = "0xFFFFFFEB"
+        if pill.active
+            op = 0.22
+            color = "0xFFFFFFFF"
+        end if
+    end if
+    if pill.bg.uri <> uri then pill.bg.uri = uri
+    pill.bg.opacity = op
+    pill.lab.color = color
+    pill.ch.blendColor = color
+    if pill.dot <> invalid
+        pill.dot.blendColor = "0xFFFFFFFF"
+        if isFocus then pill.dot.blendColor = onFocus
+    end if
+end sub
+
+' (SC5-7) a long bar (tabs, long genre, Show, ⋯) would run off the right edge: shift it while a pill past the
+' edge has the focus, back to the start otherwise (the same rule as NavUtil.buttonShift, inlined: no extra
+' import for one line)
+sub shiftBar(focused as boolean)
+    focusLeft = 0
+    focusRight = 0
+    if focused and m.barIdx >= 0 and m.barIdx < m.barNodes.count()
+        focusLeft = m.barNodes[m.barIdx].x
+        focusRight = focusLeft + m.barNodes[m.barIdx].w
+    end if
+    shift = 0
+    if focusRight > 1728 then shift = 1728 - focusRight
+    if focusLeft + shift < 0 then shift = -focusLeft
+    b = m.top.findNode("bar")
+    b.translation = [96 + shift, b.translation[1]]
+end sub
+
 ' The ⋯ pill: a flat round-ended pill with the More icon (white fill, dark icon when focused)
-sub drawAdminPill(g as object, bg as object, lab as object, isFocus as boolean)
+function drawAdminPill(g as object, bg as object, lab as object, isFocus as boolean) as object
     lab.text = ""
     bg.uri = "pkg:/images/ui/flat_pill_52.9.png"
     bg.width = 76
@@ -651,7 +709,8 @@ sub drawAdminPill(g as object, bg as object, lab as object, isFocus as boolean)
         bg.opacity = 1.0
         ic.blendColor = m.global.theme.onFocus
     end if
-end sub
+    return ic
+end function
 
 ' Audio Guide: the focused pill, "Sort: Name, menu button, 2 of 6"; the library's name first on the way in
 sub speakBar(texts as object)
@@ -1085,11 +1144,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if not press or m.picker <> invalid or m.adminMenu <> invalid then return false
     if m.inBar
         if key = "left" and m.barIdx > 0
-            m.barIdx = m.barIdx - 1
-            drawBar()
+            moveBarFocus(m.barIdx - 1)
         else if key = "right" and m.barIdx < m.barIds.count() - 1
-            m.barIdx = m.barIdx + 1
-            drawBar()
+            moveBarFocus(m.barIdx + 1)
         else if key = "OK"
             useBar()
         else if key = "down"

@@ -28,6 +28,8 @@ sub init()
     m.liveAt = 0
     m.liveObserved = false
     m.cardKeys = ""
+    ' (v1.8.3 A-13) each card's signature (Live.cardSig), in card order
+    m.cardSigs = []
     ' (v1.8 ADMIN) session ids whose poster source was logged
     m.posterLogged = {}
 end sub
@@ -89,12 +91,12 @@ sub onSessions(ev as object)
         end if
         return
     end if
-    showSessions(r.json)
+    showSessions(r.json, m.top.server)
 end sub
 
 ' The cards for a session list (GET /Sessions, or the live connection's Sessions message)
-sub showSessions(sessions as object)
-    srv = m.top.server
+' (v1.8.3 A-13) srv: the page's server, read once by the caller (each m.top.server read copies it)
+sub showSessions(sessions as object, srv as object)
     list = []
     for each s in sessions
         ' (v0.9.1: a profile with a rating limit doesn't see titles above it, or unrated episodes of unknown series)
@@ -107,62 +109,24 @@ sub showSessions(sessions as object)
     old = m.grid.content
     same = keys <> "" and keys = m.cardKeys and old <> invalid and old.getChildCount() = list.count()
     m.cardKeys = keys
+    if not same then m.cardSigs = []
     root = createObject("roSGNode", "ContentNode")
     i = 0
     for each s in list
-        it = s.NowPlayingItem
+        ' (v1.8.3 A-13) a card whose data didn't change since the last push keeps every field (no redraw)
+        sig = Live.cardSig(s)
         if same
-            c = old.getChild(i)
+            if i >= m.cardSigs.count() or m.cardSigs[i] <> sig
+                m.cardSigs[i] = sig
+                fillCard(old.getChild(i), s, srv)
+            end if
         else
             c = root.createChild("ContentNode")
             c.addFields({ itemId: "", itemType: "", line2: "", who: "", where: "", pos: "", frac: 0.0, paused: false, method: "" })
+            m.cardSigs.push(sig)
+            fillCard(c, s, srv)
         end if
         i = i + 1
-        c.itemId = Util.toText(it.Id)
-        c.itemType = Util.toText(it.Type)
-        name = Util.toText(it.Name)
-        if Util.toText(it.SeriesName) <> ""
-            c.title = Util.toText(it.SeriesName)
-            c.line2 = "S" + Util.toText(it.ParentIndexNumber) + ":E" + Util.toText(it.IndexNumber) + "  ·  " + name
-            if Util.toText(it.SeriesId) <> "" then c.itemId = Util.toText(it.Id)
-        else
-            c.title = name
-            if Util.toText(it.ProductionYear) <> "" then c.line2 = Util.toText(it.ProductionYear)
-        end if
-        ' (v1.8 ADMIN) the poster from the tags the session carries (an empty tag gave no URL: the empty grey box);
-        ' set only when it changed, so the 1.5 s pushes don't redraw it
-        pick = Items.sessionPoster(srv, it, 160)
-        if c.hdPosterUrl <> pick.url then c.hdPosterUrl = pick.url
-        sid = Util.toText(s.Id)
-        if not m.posterLogged.doesExist(sid)
-            if m.posterLogged.count() > 50 then m.posterLogged = {}
-            m.posterLogged[sid] = true
-            Log.line("Cove: nowplaying poster " + pick.source + " " + pick.id)
-        end if
-        c.who = Util.toText(s.UserName)
-        dev = Util.toText(s.DeviceName)
-        if Util.toText(s.Client) <> "" then dev = dev + "  ·  " + Util.toText(s.Client)
-        c.where = dev
-        st = s.PlayState
-        posSec = 0.0
-        if st <> invalid
-            posSec = Playback.seconds(st.PositionTicks)
-            c.paused = Util.flag(st, "IsPaused")
-            pm = Util.toText(st.PlayMethod)
-            if pm = "Transcode"
-                c.method = "Converting"
-            else if pm = "DirectStream"
-                c.method = "Direct stream"
-            else if pm <> ""
-                c.method = "Direct play"
-            end if
-        end if
-        dur = Playback.seconds(it.RunTimeTicks)
-        c.pos = Playback.clock(posSec)
-        if dur > 0
-            c.pos = c.pos + " / " + Playback.clock(dur)
-            c.frac = posSec / dur
-        end if
     end for
     if same then return
     ' keep the focus where it was
@@ -177,6 +141,70 @@ sub showSessions(sessions as object)
     m.top.findNode("count").text = ""
     if n > 0 then m.top.findNode("count").text = n.toStr() + " active"
     if n > 0 and m.top.isInFocusChain() and not m.grid.hasFocus() then m.grid.setFocus(true)
+end sub
+
+' One card's fields from its session; (v1.8.3 A-13) a field is set only when its value changes, so the card
+' redraws (SessionItem observes pos / paused / method) and the poster reloads only for a real change
+sub fillCard(c as object, s as object, srv as object)
+    if c = invalid then return
+    it = s.NowPlayingItem
+    itemId = Util.toText(it.Id)
+    title = Util.toText(it.Name)
+    line2 = ""
+    name = title
+    if Util.toText(it.SeriesName) <> ""
+        title = Util.toText(it.SeriesName)
+        line2 = "S" + Util.toText(it.ParentIndexNumber) + ":E" + Util.toText(it.IndexNumber) + "  ·  " + name
+    else if Util.toText(it.ProductionYear) <> ""
+        line2 = Util.toText(it.ProductionYear)
+    end if
+    if c.itemId <> itemId then c.itemId = itemId
+    if c.itemType <> Util.toText(it.Type) then c.itemType = Util.toText(it.Type)
+    if c.title <> title then c.title = title
+    if c.line2 <> line2 then c.line2 = line2
+    ' (v1.8 ADMIN) the poster from the tags the session carries (an empty tag gave no URL: the empty grey box);
+    ' set only when it changed, so the 1.5 s pushes don't redraw it
+    pick = Items.sessionPoster(srv, it, 160)
+    if c.hdPosterUrl <> pick.url then c.hdPosterUrl = pick.url
+    sid = Util.toText(s.Id)
+    if not m.posterLogged.doesExist(sid)
+        if m.posterLogged.count() > 50 then m.posterLogged = {}
+        m.posterLogged[sid] = true
+        Log.line("Cove: nowplaying poster " + pick.source + " " + pick.id)
+    end if
+    who = Util.toText(s.UserName)
+    if c.who <> who then c.who = who
+    dev = Util.toText(s.DeviceName)
+    if Util.toText(s.Client) <> "" then dev = dev + "  ·  " + Util.toText(s.Client)
+    if c.where <> dev then c.where = dev
+    st = s.PlayState
+    posSec = 0.0
+    paused = c.paused
+    method = c.method
+    if Util.isAA(st)
+        posSec = Playback.seconds(st.PositionTicks)
+        paused = Util.flag(st, "IsPaused")
+        pm = Util.toText(st.PlayMethod)
+        if pm = "Transcode"
+            method = "Converting"
+        else if pm = "DirectStream"
+            method = "Direct stream"
+        else if pm <> ""
+            method = "Direct play"
+        end if
+    end if
+    dur = Playback.seconds(it.RunTimeTicks)
+    posText = Playback.clock(posSec)
+    frac = c.frac
+    if dur > 0
+        posText = posText + " / " + Playback.clock(dur)
+        frac = posSec / dur
+    end if
+    if c.frac <> frac then c.frac = frac
+    if c.paused <> paused then c.paused = paused
+    if c.method <> method then c.method = method
+    ' (last: SessionItem redraws on pos, with frac / paused / method already set)
+    if c.pos <> posText then c.pos = posText
 end sub
 
 sub onSelected()
@@ -225,7 +253,7 @@ sub onLiveSessions()
     if not m.top.isInFocusChain() or m.top.suspended then return
     if m.liveAt = 0 then Log.line("Cove: now playing live (pushed by the server)")
     m.liveAt = nowSecs()
-    showSessions(d.list)
+    showSessions(d.list, srv)
 end sub
 
 function nowSecs() as integer
