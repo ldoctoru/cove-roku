@@ -80,6 +80,7 @@ sub init()
     m.castList = []
     m.similarList = []
     m.nextUp = invalid
+    m.nextUpGen = 0             ' (v1.8.6 D-10) only the newest Next Up answer counts
     m.seasonsAnswered = false   ' (v1.8.6 D-2) the season list answered (or failed)
     ' (v1.8.6 D-8) Play without Next Up: the first unwatched episode of the first regular season (as the Mac's
     ' nextEp fallback, never the season being browsed); firstEpDone once known or given up
@@ -452,7 +453,7 @@ sub onResponse(ev as object)
     end if
     if r.code <> 200 or r.json = invalid
         ' (SP-10) no Next Up: a season waiting for it loads now
-        if k = "nextUp" then onNextUp(invalid)
+        if k = "nextUp" and r.tag.gen = m.nextUpGen then onNextUp(invalid)
         ' (SP-9) a failed list still counts as answered for "rows ready"
         if k = "episodes" and episodesAnswerWanted(r.tag) then onEpisodesFailed(r)
         ' (v1.8.6 D-2) no list coming: the Play placeholder goes (or Play arrives from what else answered)
@@ -480,7 +481,8 @@ sub onResponse(ev as object)
         onSeasons(r.json)
     else if k = "episodes" and episodesAnswerWanted(r.tag)
         onEpisodes(r.json, Int(Util.toNumber(r.tag.start)))
-    else if k = "nextUp"
+    else if k = "nextUp" and r.tag.gen = m.nextUpGen
+        ' (v1.8.6 D-10: an older Next Up answer, e.g. a LIVE refresh racing the one after playback, is dropped)
         onNextUp(r.json)
     else if k = "epStreams"
         onEpisodeStreams(r.json)
@@ -2324,7 +2326,8 @@ sub loadNextUp()
     ' (BG-5) Settings → Home → Include rewatching (Jellyfin), as Home's Next Up row; no date cutoff here
     nuq = HomeLayout.nextUpQuery(Servers.isJellyfin(srv), Prefs.nextUpRewatch(), "")
     ' (SC5-5) the profile's rating limit on every episode query of the page
-    get(Ratings.withLimit(srv, "/Shows/NextUp?SeriesId=" + Util.toText(m.item.Id) + "&UserId=" + Util.toText(srv.userId) + "&Limit=1" + nuq + "&" + Items.fields()), { kind: "nextUp" })
+    m.nextUpGen = m.nextUpGen + 1
+    get(Ratings.withLimit(srv, "/Shows/NextUp?SeriesId=" + Util.toText(m.item.Id) + "&UserId=" + Util.toText(srv.userId) + "&Limit=1" + nuq + "&" + Items.fields()), { kind: "nextUp", gen: m.nextUpGen })
 end sub
 
 sub onNextUp(json as dynamic)
@@ -3342,6 +3345,8 @@ sub onFocusChanged()
     ' (SC5-12) back from another screen: a menu or picker left open under it is stale, Play gets the focus
     if m.covered = true
         m.covered = false
+        ' (v1.8.6 D-12) "Ends at" from now, not from when the page was first drawn (a refresh redraws it anyway)
+        if not m.top.stale then refreshEndsAt()
         if m.picker <> invalid or m.menu <> invalid
             Log.line("Cove: details back on top: closing a stale menu / picker")
             closePicker()
@@ -3368,6 +3373,14 @@ sub onFocusChanged()
     end if
     ' (v1.7 DIAG M-7) back on this page: the theme song again (from the start)
     queueThemeSong()
+end sub
+
+' (v1.8.6 D-12) The info line again with "Ends at" counted from now
+sub refreshEndsAt()
+    if m.item = invalid then return
+    segs = DetailsHead.infoSegments(m.item, Items.endsAt(m.item), MediaInfo.dateText(m.item.PremiereDate, false))
+    drawInfoRow(segs)
+    drawBadges(segs)
 end sub
 
 sub focusPlayButton()
