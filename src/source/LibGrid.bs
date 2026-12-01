@@ -56,6 +56,120 @@ namespace LibGrid
         return serverUrl + "|" + userId + "|" + scope + "|" + tabId + "|" + sortId + "|" + orderId + "|" + showId + "|" + genreName + "|" + letterId
     end function
 
+    ' (v1.8.4) Group Into Collections applies only to a movie library's own grid: its main tab, not the
+    ' Collections tab, Favorites, Recently Added, genre / studio / person pages or folders (feedId "" = a library)
+    function canGroup(feedId as string, collectionType as string, tabId as string) as boolean
+        return feedId = "" and LCase(collectionType) = "movies" and tabId = "main"
+    end function
+
+    ' (v1.8.4) The saved switch (libFilters field c): "1" = on, anything else (missing in older entries) = off
+    function groupSaved(saved as dynamic) as boolean
+        if type(saved) <> "roAssociativeArray" then return false
+        v = saved.c
+        if v = invalid then return false
+        if type(v) = "roString" or type(v) = "String" then return v = "1"
+        return false
+    end function
+
+    ' (v1.8.4) The item types and extra parameters of a library page's query with Group Into Collections:
+    ' Emby groups with GroupItemsIntoCollections=true and needs BoxSet among the types (as Cove for Mac asks);
+    ' Jellyfin ignores that parameter and collapses with CollapseBoxSetItems=true, adding the box sets itself
+    ' (BoxSet in the types is not needed there). Off or not applicable: the types unchanged, no parameter.
+    ' Returns { types, extra } (extra starts with "&" or is "").
+    function groupQuery(types as string, serverType as string, grouping as boolean) as object
+        if not grouping or types = "" then return { types: types, extra: "" }
+        if LCase(serverType) = "jellyfin" then return { types: types, extra: "&CollapseBoxSetItems=true" }
+        withBox = types
+        if Instr(1, "," + types + ",", ",BoxSet,") = 0 then withBox = types + ",BoxSet"
+        return { types: withBox, extra: "&GroupItemsIntoCollections=true" }
+    end function
+
+    ' (v1.8.4) The tab part of the session position key: a grouped grid has other cards at the same index
+    function positionTab(tabId as string, grouping as boolean) as string
+        if grouping then return tabId + "+group"
+        return tabId
+    end function
+
+    ' ---------------------------------------------------------------- (v1.8.4) the library filter bar
+    ' One Sort button (name + arrow), a Filters button with the number of active filters, the summary line.
+
+    ' The sort's name on the Sort button and in its list
+    function sortName(sortId as string) as string
+        if sortId = "added" then return "Date Added"
+        if sortId = "year" then return "Year"
+        if sortId = "rating" then return "Rating"
+        return "Name"
+    end function
+
+    ' The direction in effect: the chosen one, else the sort's own (Name A to Z, the others newest / highest first)
+    function isDescending(sortId as string, orderId as string) as boolean
+        if orderId = "asc" then return false
+        if orderId = "desc" then return true
+        return sortId <> "name"
+    end function
+
+    ' The arrow drawn after the sort's name (a generated icon, not a font glyph)
+    function sortArrowIcon(sortId as string, orderId as string) as string
+        if isDescending(sortId, orderId) then return "pkg:/images/ui/icon_lib_down_28.png"
+        return "pkg:/images/ui/icon_lib_up_28.png"
+    end function
+
+    ' A choice in the Sort list: another sort comes with its own direction (order ""); the current sort again
+    ' flips the direction ("" again when the flip lands on the sort's own, so nothing extra is saved).
+    ' Returns { sort, order }.
+    function sortPick(sortId as string, orderId as string, picked as string) as object
+        if picked <> sortId then return { sort: picked, order: "" }
+        wantDesc = not isDescending(sortId, orderId)
+        o = "asc"
+        if wantDesc then o = "desc"
+        if wantDesc = (sortId <> "name") then o = ""
+        return { sort: sortId, order: o }
+    end function
+
+    ' The Sort button's dot: the sort or the direction differs from the library's default
+    function sortIsDefault(sortId as string, orderId as string, defaultSort as string) as boolean
+        return sortId = defaultSort and orderId = ""
+    end function
+
+    ' The Show filter's name
+    function showName(showId as string) as string
+        if showId = "unwatched" then return "Unwatched"
+        if showId = "watched" then return "Watched"
+        if showId = "favourites" then return "Favorites"
+        return "All"
+    end function
+
+    ' The filters set on the page: Show, Genre, Letter, Group Into Collections (grouped = on where it applies)
+    function activeFilterCount(showId as string, genreName as string, letterId as string, grouped as boolean) as integer
+        n = 0
+        if showId <> "" and showId <> "all" then n = n + 1
+        if genreName <> "" then n = n + 1
+        if letterId <> "" then n = n + 1
+        if grouped then n = n + 1
+        return n
+    end function
+
+    ' "Filters", or "Filters · 2" with filters set
+    function filtersLabel(active as integer) as string
+        if active <= 0 then return "Filters"
+        return "Filters · " + active.toStr()
+    end function
+
+    ' The grey line after the buttons: "Unwatched · Action · A · Grouped" ("" when nothing is set)
+    function filterSummary(showId as string, genreName as string, letterId as string, grouped as boolean) as string
+        parts = []
+        if showId <> "" and showId <> "all" then parts.push(showName(showId))
+        if genreName <> "" then parts.push(genreName)
+        if letterId <> "" then parts.push(letterId)
+        if grouped then parts.push("Grouped")
+        s = ""
+        for each p in parts
+            if s <> "" then s = s + " · "
+            s = s + p
+        end for
+        return s
+    end function
+
     ' (v1.2 NV-14) The most cards the first request may ask for to reach a remembered card (36 + 4 x 96): more
     ' would keep the skeleton up too long, so a card past it falls back to the end of what this loads
     function restoreCap() as integer

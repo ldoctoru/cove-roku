@@ -663,6 +663,7 @@ def main(argv=None):
         draw_settings_v15()
         draw_details_v15()
         draw_live_v17()
+        draw_library_v184()
         out = os.path.normpath(args.out)
         if args.check:
             added, changed, removed = compare(tmp, out)
@@ -832,6 +833,25 @@ def bell_icon(d, n):
 def draw_live_v17():
     icon("new", 36, bell_icon)
     icon("new", 28, bell_icon)
+
+
+# ---- v1.8.4 library filter bar: the Sort button's direction arrow (ascending up, descending down), drawn
+# instead of a font glyph (the Roku system font may lack U+2191 / U+2193). White, tinted with blendColor.
+def lib_arrow(up):
+    def draw(d, n):
+        w = int(n * 0.11)
+        if up:
+            d.line([(n * 0.5, n * 0.84), (n * 0.5, n * 0.24)], fill=WHITE, width=w)
+            d.line([(n * 0.24, n * 0.44), (n * 0.5, n * 0.17), (n * 0.76, n * 0.44)], fill=WHITE, width=w, joint="curve")
+        else:
+            d.line([(n * 0.5, n * 0.16), (n * 0.5, n * 0.76)], fill=WHITE, width=w)
+            d.line([(n * 0.24, n * 0.56), (n * 0.5, n * 0.83), (n * 0.76, n * 0.56)], fill=WHITE, width=w, joint="curve")
+    return draw
+
+
+def draw_library_v184():
+    icon("lib_up", 28, lib_arrow(True))
+    icon("lib_down", 28, lib_arrow(False))
 
 
 if __name__ == "__main__":
