@@ -217,9 +217,10 @@ namespace Items
         if Util.toText(it.Type) <> "Episode" then return ""
         s = ""
         if it.ParentIndexNumber <> invalid then s = "S" + Util.toText(it.ParentIndexNumber)
-        if it.IndexNumber <> invalid
+        en = episodeNumbers(it)
+        if en <> ""
             if s <> "" then s = s + ", "
-            s = s + "E" + Util.toText(it.IndexNumber)
+            s = s + en
         end if
         return s
     end function
@@ -325,11 +326,34 @@ namespace Items
         return c
     end function
 
+    ' (v1.8.6 D-3) An episode's number part: "E5", a double episode "E1-2" (IndexNumberEnd); "" without a number
+    function episodeNumbers(it as object) as string
+        if Util.field(it, "IndexNumber") = invalid then return ""
+        out = "E" + Util.toText(it.IndexNumber)
+        upTo = Util.field(it, "IndexNumberEnd")
+        if upTo <> invalid and Util.toNumber(upTo) > Util.toNumber(it.IndexNumber) then out = out + "-" + Util.toText(upTo)
+        return out
+    end function
+
+    ' (v1.8.6 D-3) "S1:E5" / "S1:E1-2"; "" when the season or the episode number is missing (never "S:E5" / "S1:E")
+    function seasonEpisode(it as object) as string
+        if Util.field(it, "ParentIndexNumber") = invalid then return ""
+        en = episodeNumbers(it)
+        if en = "" then return ""
+        return "S" + Util.toText(it.ParentIndexNumber) + ":" + en
+    end function
+
+    ' (v1.8.6 D-3) The short numbers of an episode for a label: "S1:E1-2", else "E5", else "S2", else ""
+    function episodeShort(it as object) as string
+        se = seasonEpisode(it)
+        if se = "" then se = episodeNumbers(it)
+        if se = "" and Util.field(it, "ParentIndexNumber") <> invalid then se = "S" + Util.toText(it.ParentIndexNumber)
+        return se
+    end function
+
     ' "S2:E5 · Episode name"
     function episodeLabel(it as object) as string
-        s = ""
-        if it.ParentIndexNumber <> invalid then s = "S" + Util.toText(it.ParentIndexNumber)
-        if it.IndexNumber <> invalid then s = s + ":E" + Util.toText(it.IndexNumber)
+        s = episodeShort(it)
         n = Util.toText(it.Name)
         if s <> "" and n <> "" then return s + "  ·  " + n
         return s + n
@@ -536,7 +560,7 @@ namespace Items
         return {
             isEpisode: Util.toText(it.Type) = "Episode",
             season: Util.toText(it.ParentIndexNumber),
-            episode: Util.toText(it.IndexNumber),
+            episode: episodeNumbers(it).mid(1),
             name: Util.toText(it.Name),
             timeLeft: remain,
             year: Util.toText(it.ProductionYear),
@@ -581,5 +605,35 @@ namespace Items
         return { url: Util.toText(server.url) + "/Items/" + anyId + "/Images/Primary?maxWidth=" + w.toStr() + "&quality=85", source: "untagged", id: anyId }
     end function
     ' ---------------------------------------------------------------- end v1.8 admin
+
+    ' ---------------------------------------------------------------- v1.8.6 search (D-6, D-7)
+    ' The search rows' names for the query keys, in the screen's order
+    function searchRowNames(keys as object) as object
+        names = { people: "People", titles: "Movies & Shows", collections: "Collections", episodes: "Episodes" }
+        out = []
+        for each k in ["people", "titles", "collections", "episodes"]
+            for each key in keys
+                if LCase(Util.toText(key)) = k
+                    out.push(names[k])
+                    exit for
+                end if
+            end for
+        end for
+        return out
+    end function
+
+    ' The search status line: "12 results   ·   press Right to choose" (+ "   ·   Episodes failed" when some rows
+    ' failed); no hits with a failure: "Search failed — check the connection (People, Episodes)."; no hits:
+    ' "No results for "term"." (failedRows: searchRowNames of the failed queries)
+    function searchStatus(total as integer, failedRows as object, term as string) as string
+        failed = Util.join(failedRows, ", ")
+        if total = 0 and failed <> "" then return "Search failed " + chr(8212) + " check the connection (" + failed + ")."
+        if total = 0 then return "No results for " + chr(34) + term + chr(34) + "."
+        out = total.toStr() + " results   ·   press Right to choose"
+        if total = 1 then out = "1 result   ·   press Right to choose"
+        if failed <> "" then out = out + "   ·   " + failed + " failed"
+        return out
+    end function
+    ' ---------------------------------------------------------------- end v1.8.6 search
 
 end namespace
