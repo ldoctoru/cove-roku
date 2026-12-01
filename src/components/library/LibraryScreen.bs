@@ -34,6 +34,7 @@ sub init()
     m.genre = ""
     m.letter = ""
     m.tab = "main"        ' main / collections (movie libraries)
+    m.group = false        ' (v1.8.4) Group Into Collections on a movie library's main grid (saved per library, default off)
     m.defSort = "name"     ' the Settings → Libraries defaults (saveFilters keeps only changes from them)
     m.defShow = "all"
     m.genres = []
@@ -43,16 +44,18 @@ sub init()
     m.barTexts = []
     m.barNodes = []
     m.barFont = invalid
+    m.sumFont = invalid
     m.total = 0
     m.nextStart = 0         ' the server offset of the next page (R-3)
     m.loading = false
     m.gen = 0
     m.task = invalid
-    m.picker = invalid
+    ' (v1.8.4) what is open over the bar: the Sort / More menu (DetailsMenu) or the Filters panel
+    m.menu = invalid
+    m.filterPanel = invalid
     ' (v1.5.1) the ⋯ admin pill: shown once the server says this user is an administrator (asked once a session)
     m.isAdmin = false
     m.adminTask = invalid
-    m.adminMenu = invalid
     m.shuffleTask = invalid
     m.keepIndex = -1        ' refresh: the card to focus again once the first page is back
     m.phCount = 0           ' (SP-6) placeholder cards at the end of the grid while the next page loads
@@ -103,6 +106,7 @@ sub onLibrary()
             if sv = "all" or sv = "unwatched" or sv = "watched" or sv = "favourites" then m.show = sv
             m.genre = Util.toText(saved.g)
             m.letter = Util.toText(saved.l)
+            m.group = LibGrid.groupSaved(saved)
             Log.line("Cove: library filters kept: " + Util.toText(m.sort) + " " + Util.toText(m.order) + " / " + Util.toText(m.show) + " / " + Util.toText(m.genre) + " / " + Util.toText(m.letter))
         end if
     end if
@@ -134,7 +138,7 @@ function positionKeyNow() as string
     lib = m.top.library
     scope = Util.toText(lib.id)
     if feed() <> "" then scope = feed() + ":" + Util.toText(lib.tagKind) + ":" + Util.toText(lib.tagId) + ":" + Util.toText(lib.tagName)
-    return LibGrid.positionKey(Util.toText(m.top.server.url), Util.toText(m.top.server.userId), scope, m.tab, m.sort, m.order, m.show, m.genre, m.letter)
+    return LibGrid.positionKey(Util.toText(m.top.server.url), Util.toText(m.top.server.userId), scope, LibGrid.positionTab(m.tab, groupingOn()), m.sort, m.order, m.show, m.genre, m.letter)
 end function
 
 ' Opening the page: the card it was left on this session with the same sort and filters (keepIndex for onPage)
@@ -205,6 +209,7 @@ sub saveFilters()
     if m.show <> m.defShow then f.w = m.show
     if m.order = "asc" then f.o = "a"
     if m.order = "desc" then f.o = "d"
+    if m.group then f.c = "1"
     Prefs.setLibFilters(libId, f)
 end sub
 
@@ -257,42 +262,45 @@ end function
 
 ' (v1.1 P-4, Mac "Order") The direction: the chosen one, else the sort's own (Name A to Z, the others descending)
 function sortDescending() as boolean
-    if m.order = "asc" then return false
-    if m.order = "desc" then return true
-    return m.sort <> "name"
+    return LibGrid.isDescending(m.sort, m.order)
 end function
 
-' The Order pill: "Ascending" / "Descending", as on the Mac
 function orderLabel() as string
     if sortDescending() then return "Descending"
     return "Ascending"
 end function
 
-' OK on the Order pill: the other direction ("" again when that is the sort's own, so nothing extra is saved)
-sub toggleOrder()
-    wantDesc = not sortDescending()
-    m.order = "asc"
-    if wantDesc then m.order = "desc"
-    if wantDesc = (m.sort <> "name") then m.order = ""
-    Log.line("Cove: library order " + Util.toText(orderLabel()))
-    m.spokenKey = ""
+' (v1.8.4) Group Into Collections can be switched here: a movie library's main grid
+function groupApplies() as boolean
+    if m.top.library = invalid then return false
+    return LibGrid.canGroup(feed(), Util.toText(m.top.library.collectionType), m.tab)
+end function
+
+' (v1.8.4) The grid is asked for grouped by collection now
+function groupingOn() as boolean
+    return m.group and groupApplies()
+end function
+
+function groupLabel() as string
+    if m.group then return "On"
+    return "Off"
+end function
+
+' Group Into Collections in the Filters panel: switch it, save it with the page's filters, load from the top
+sub toggleGroup()
+    m.group = not m.group
+    Log.line("Cove: library group collections switched " + LCase(groupLabel()))
     saveFilters()
     drawBar()
     reload()
 end sub
 
 function sortLabel() as string
-    if m.sort = "added" then return "Date Added"
-    if m.sort = "year" then return "Year"
-    if m.sort = "rating" then return "Rating"
-    return "Name"
+    return LibGrid.sortName(m.sort)
 end function
 
 function showLabel() as string
-    if m.show = "unwatched" then return "Unwatched"
-    if m.show = "watched" then return "Watched"
-    if m.show = "favourites" then return "Favorites"
-    return "All"
+    return LibGrid.showName(m.show)
 end function
 
 ' "" for a library; "favorites" / "recent" for the sidebar pages of the same name (no parent library)
@@ -437,46 +445,203 @@ function adminStillCached() as boolean
     return Util.isAA(cache) and cache.doesExist(Util.toText(m.adminKey))
 end function
 
-' OK on ⋯: a small flat menu under the pill, headed ADMIN
-sub openAdminMenu()
-    if m.adminMenu <> invalid then return
+' ---------------------------------------------------------------- (v1.8.4) Sort / More menus (DetailsMenu)
+
+' A small flat menu under a bar button: the Sort choices (a check on the current one) or More (Refresh, and the
+' admin tools for administrators)
+sub openBarMenu(purpose as string, caption as string, options as object, selectedId as string, width as integer)
+    if m.menu <> invalid then return
     d = createObject("roSGNode", "DetailsMenu")
-    d.caption = "Admin"
-    d.title = "Admin"
-    d.purpose = "admin"
-    d.panelWidth = 520
-    d.anchor = [96 + 1728 - 520, 116 + 64]
-    d.options = [{ id: "poster", label: MissingArt.titleOf("poster") }, { id: "backdrop", label: MissingArt.titleOf("backdrop") }]
-    d.observeField("chosen", "onAdminChosen")
-    d.observeField("cancelled", "closeAdminMenu")
+    d.caption = caption
+    d.title = caption
+    d.purpose = purpose
+    d.panelWidth = width
+    d.selectedId = selectedId
+    d.anchor = [barPillX(m.barIdx), 116 + 64]
+    d.options = options
+    d.observeField("chosen", "onBarMenuChosen")
+    d.observeField("cancelled", "closeBarMenu")
     m.top.appendChild(d)
-    m.adminMenu = d
+    m.menu = d
     drawBar()
     d.setFocus(true)
 end sub
 
-sub closeAdminMenu()
-    if m.adminMenu = invalid then return
-    m.adminMenu.unobserveField("chosen")
-    m.adminMenu.unobserveField("cancelled")
-    m.top.removeChild(m.adminMenu)
-    m.adminMenu = invalid
+' A bar button's left edge on the screen (the bar may be shifted)
+function barPillX(i as integer) as integer
+    b = m.top.findNode("bar")
+    x = Int(b.translation[0])
+    if type(m.barNodes) = "roArray" and i >= 0 and i < m.barNodes.count() then x = x + Int(m.barNodes[i].x)
+    return x
+end function
+
+sub closeBarMenu()
+    if m.menu = invalid then return
+    m.menu.unobserveField("chosen")
+    m.menu.unobserveField("cancelled")
+    m.top.removeChild(m.menu)
+    m.menu = invalid
     m.spokenKey = ""
     if m.inBar then m.top.findNode("barKeys").setFocus(true)
     drawBar()
 end sub
 
-sub onAdminChosen(ev as object)
-    kind = Util.toText(ev.getData().id)
-    closeAdminMenu()
-    ' (Back from the list lands on the card the grid was on)
-    leaveBar()
-    lib = m.top.library
-    Log.line("Cove: library admin " + Util.toText(kind))
-    m.top.action = { id: "missingArt", kind: kind, libraryId: Util.toText(lib.id), libraryTitle: Util.toText(lib.title) }
+sub onBarMenuChosen(ev as object)
+    d = ev.getData()
+    id = Util.toText(d.id)
+    purpose = Util.toText(d.purpose)
+    closeBarMenu()
+    if purpose = "sort"
+        pickSort(id)
+    else if id = "refresh"
+        Log.line("Cove: library refresh")
+        onRefresh()
+    else if id = "poster" or id = "backdrop"
+        ' (Back from the list lands on the card the grid was on)
+        leaveBar()
+        lib = m.top.library
+        Log.line("Cove: library admin " + id)
+        m.top.action = { id: "missingArt", kind: id, libraryId: Util.toText(lib.id), libraryTitle: Util.toText(lib.title) }
+    end if
 end sub
 
-' ---------------------------------------------------------------- pills: Sort, Genre, A-Z, Show
+' OK on Sort: the sorts with a check on the current one
+sub openSortMenu()
+    o = []
+    for each s in ["name", "added", "year", "rating"]
+        o.push({ id: s, label: LibGrid.sortName(s), checked: s = m.sort })
+    end for
+    openBarMenu("sort", "Sort by", o, m.sort, 420)
+end sub
+
+' Another sort with its own direction, or the current sort again: the other direction
+sub pickSort(id as string)
+    if id = "" then return
+    nextSort = LibGrid.sortPick(m.sort, m.order, id)
+    m.sort = nextSort.sort
+    m.order = nextSort.order
+    Log.line("Cove: library sort " + m.sort + " " + LCase(orderLabel()))
+    m.spokenKey = ""
+    saveFilters()
+    drawBar()
+    reload()
+end sub
+
+' OK on •••: Refresh, then (administrators) Items without Poster / Backdrop
+sub openMoreMenu()
+    o = [{ id: "refresh", label: "Refresh", icon: "pkg:/images/ui/icon_dt_refresh_28.png" }]
+    if hasAdminPill()
+        o.push({ id: "poster", label: MissingArt.titleOf("poster"), divider: true })
+        o.push({ id: "backdrop", label: MissingArt.titleOf("backdrop") })
+    end if
+    openBarMenu("more", "More", o, "refresh", 560)
+end sub
+
+' ---------------------------------------------------------------- (v1.8.4) the Filters panel
+
+' The filters set here: Show, Genre, Letter, Group Into Collections (where it applies)
+function activeFilters() as integer
+    return LibGrid.activeFilterCount(m.show, m.genre, m.letter, groupingOn())
+end function
+
+' The panel's rows with their current values and choices
+function filterRows() as object
+    rows = [{ id: "hfilter", kind: "head", label: "Filter" }]
+    o = [{ id: "all", label: "All" }, { id: "unwatched", label: "Unwatched" }, { id: "watched", label: "Watched" }]
+    ' (everything on the Favorites page is one already)
+    if feed() <> "favorites" then o.push({ id: "favourites", label: "Favorites" })
+    rows.push({ id: "show", kind: "value", label: "Show", value: showLabel(), choices: o, current: m.show })
+    if m.genres.count() > 0
+        o = [{ id: "", label: "All Genres" }]
+        for each g in m.genres
+            o.push({ id: g, label: g })
+        end for
+        g = "All"
+        if m.genre <> "" then g = m.genre
+        rows.push({ id: "genre", kind: "value", label: "Genre", value: g, choices: o, current: m.genre })
+    end if
+    o = [{ id: "", label: "All" }, { id: "#", label: "#  (numbers and symbols)" }]
+    for i = 65 to 90
+        o.push({ id: chr(i), label: chr(i) })
+    end for
+    l = "All"
+    if m.letter <> "" then l = m.letter
+    rows.push({ id: "letter", kind: "value", label: "Letter", value: l, choices: o, current: m.letter })
+    ' (v1.8.4) a movie library's main grid: films in a collection as one collection card (On / Off)
+    if groupApplies()
+        rows.push({ id: "hcoll", kind: "head", label: "Collections" })
+        rows.push({ id: "group", kind: "toggle", label: "Group Into Collections", value: groupLabel() })
+    end if
+    rows.push({ id: "clear", kind: "action", label: "Clear All Filters", dimmed: activeFilters() = 0 })
+    return rows
+end function
+
+sub openFilterPanel()
+    if m.filterPanel <> invalid then return
+    p = createObject("roSGNode", "FilterPanel")
+    p.panelWidth = 700
+    p.anchor = [barPillX(m.barIdx), 116 + 68]
+    p.focusId = "show"
+    p.rows = filterRows()
+    p.observeField("chosen", "onFilterChosen")
+    p.observeField("cancelled", "closeFilterPanel")
+    m.top.appendChild(p)
+    m.filterPanel = p
+    drawBar()
+    p.setFocus(true)
+end sub
+
+' Back from the panel: the focus on the Filters button again
+sub closeFilterPanel()
+    if m.filterPanel = invalid then return
+    m.filterPanel.unobserveField("chosen")
+    m.filterPanel.unobserveField("cancelled")
+    m.top.removeChild(m.filterPanel)
+    m.filterPanel = invalid
+    m.spokenKey = ""
+    i = barIndexOf("filters")
+    if i >= 0 then m.barIdx = i
+    m.inBar = true
+    m.top.findNode("barKeys").setFocus(true)
+    drawBar()
+end sub
+
+' A choice in the panel: applied at once and the grid loaded again; the panel stays open with the new value
+sub onFilterChosen(ev as object)
+    d = ev.getData()
+    rowId = Util.toText(d.row)
+    id = Util.toText(d.id)
+    if rowId = "group"
+        toggleGroup()
+    else
+        if rowId = "show"
+            m.show = id
+        else if rowId = "genre"
+            m.genre = id
+        else if rowId = "letter"
+            m.letter = id
+        else if rowId = "clear"
+            m.show = "all"
+            m.genre = ""
+            m.letter = ""
+            m.group = false
+            Log.line("Cove: library filters cleared")
+        end if
+        saveFilters()
+        drawBar()
+        reload()
+    end if
+    if m.filterPanel <> invalid then m.filterPanel.rows = filterRows()
+end sub
+
+function barIndexOf(id as string) as integer
+    for i = 0 to m.barIds.count() - 1
+        if m.barIds[i] = id then return i
+    end for
+    return -1
+end function
+
+' ---------------------------------------------------------------- the bar: tabs, Shuffle, Sort, Filters, •••
 
 sub drawBar()
     b = m.top.findNode("bar")
@@ -495,27 +660,15 @@ sub drawBar()
         ids.push("shuffle")
         texts.push("Shuffle")
     end if
+    ' (v1.8.4) one Sort button: the sort's name and an arrow for the direction
     ids.push("sort")
-    texts.push("Sort: " + sortLabel())
-    ids.push("order")
-    texts.push("Order: " + orderLabel())
-    if m.genres.count() > 0
-        ids.push("genre")
-        g = "All"
-        if m.genre <> "" then g = m.genre
-        texts.push("Genre: " + g)
-    end if
-    ids.push("letter")
-    l = "All"
-    if m.letter <> "" then l = m.letter
-    texts.push("A-Z: " + l)
-    ids.push("show")
-    texts.push("Show: " + showLabel())
-    ' (v1.5.1) administrators: ⋯ at the right end (Items without Poster / Backdrop)
-    if hasAdminPill()
-        ids.push("admin")
-        texts.push("")
-    end if
+    texts.push(sortLabel())
+    nActive = activeFilters()
+    ids.push("filters")
+    texts.push(LibGrid.filtersLabel(nActive))
+    ' ••• : Refresh, and the admin tools for administrators
+    ids.push("more")
+    texts.push("")
     m.barIds = ids
     m.barTexts = texts
     if m.barIdx >= ids.count() then m.barIdx = ids.count() - 1
@@ -523,9 +676,12 @@ sub drawBar()
     m.barNodes = []
     x = 0
     focused = barFocused()
+    ' (the button whose menu or panel is open stays lit, as in the mockup)
+    openIdx = -1
+    if m.inBar and (m.menu <> invalid or m.filterPanel <> invalid) then openIdx = m.barIdx
     for i = 0 to ids.count() - 1
-        isFocus = focused and i = m.barIdx
-        active = (ids[i] = "genre" and m.genre <> "") or (ids[i] = "letter" and m.letter <> "") or (ids[i] = "show" and m.show <> "all") or (ids[i] = "sort" and m.sort <> "name") or (ids[i] = "order" and m.order <> "")
+        isFocus = (focused and i = m.barIdx) or i = openIdx
+        active = (ids[i] = "sort" and not LibGrid.sortIsDefault(m.sort, m.order, m.defSort)) or (ids[i] = "filters" and nActive > 0)
         g = b.createChild("Group")
         bg = g.createChild("Poster")
         lab = g.createChild("Label")
@@ -542,24 +698,26 @@ sub drawBar()
         lab.translation = [24, 0]
         isTab = ids[i].startsWith("tab:")
         pill = { id: ids[i], g: g, bg: bg, lab: lab, ch: invalid, dot: invalid, ic: invalid, isTab: isTab, active: active, x: 0, w: 0 }
-        if ids[i] = "admin"
-            pill.ic = drawAdminPill(g, bg, lab, isFocus)
-            ' (right-aligned at the end of the bar, unless the pills already reach that far)
-            px = 1728 - 76
-            if px < x then px = x
-            g.translation = [px, 0]
-            pill.x = px
+        if ids[i] = "more"
+            pill.ic = drawMorePill(g, bg, lab)
+            g.translation = [x, 0]
+            pill.x = x
             pill.w = 76
+            paintPill(pill, isFocus)
             m.barNodes.push(pill)
+            x = x + 76 + 16
             exit for
         end if
-        ' (v1.1.1 VD-23) an active filter: white text and a white dot before the label (v1.5: no accent; the
-        ' dot keeps its dark edge so it reads on the focused white pill too)
+        ' (v1.1.1 VD-23) an active choice: a white dot before the label (v1.5: no accent; the dot keeps its dark
+        ' edge so it reads on the focused white pill too)
         dotW = 0
         if active and not isTab then dotW = 16
-        w = lab.boundingRect().width + 84 + dotW
-        ' (an action or a tab, not a choice: no chevron)
-        if ids[i] = "shuffle" or ids[i] = "order" or isTab then w = lab.boundingRect().width + 48 + dotW
+        ' (Label.boundingRect gives the set width once it is non-zero: measure with width 0)
+        lab.width = 0
+        tw = lab.boundingRect().width
+        w = tw + 48 + dotW
+        ' Sort: the direction arrow after the name (a generated icon, so no font glyph is needed)
+        if ids[i] = "sort" then w = w + 34
         if dotW > 0
             lab.translation = [24 + dotW, 0]
             edge = g.createChild("Poster")
@@ -578,11 +736,11 @@ sub drawBar()
         bg.width = w
         bg.height = 52
         ch = g.createChild("Poster")
-        ch.uri = "pkg:/images/ui/icon_chevron_28.png"
-        ch.width = 22
-        ch.height = 22
-        ch.translation = [w - 44, 15]
-        ch.visible = ids[i] <> "shuffle" and ids[i] <> "order" and not isTab
+        ch.uri = LibGrid.sortArrowIcon(m.sort, m.order)
+        ch.width = 24
+        ch.height = 24
+        ch.translation = [24 + dotW + Int(tw) + 10, 14]
+        ch.visible = ids[i] = "sort"
         pill.ch = ch
         paintPill(pill, isFocus)
         if isTab and x = 0 then x = 6
@@ -606,13 +764,31 @@ sub drawBar()
             end if
         end if
     end for
+    ' (v1.8.4) the active filters in grey after the buttons, cut to the room left (the Label adds the ellipsis)
+    summary = LibGrid.filterSummary(m.show, m.genre, m.letter, groupingOn())
+    room = 1728 - x - 6
+    if summary <> "" and room >= 80
+        s = b.createChild("Label")
+        if m.sumFont = invalid
+            m.sumFont = createObject("roSGNode", "Font")
+            m.sumFont.uri = "font:MediumSystemFontFile"
+            m.sumFont.size = 24
+        end if
+        s.font = m.sumFont
+        s.text = summary
+        s.color = "0xFFFFFF8C"
+        s.width = room
+        s.height = 52
+        s.vertAlign = "center"
+        s.translation = [x + 6, 0]
+    end if
     shiftBar(focused)
     if focused then speakBar(texts)
 end sub
 
 ' The bar shows a focused pill (the remote is on the bar, no menu open over it)
 function barFocused() as boolean
-    return m.inBar and m.picker = invalid and m.adminMenu = invalid
+    return m.inBar and m.menu = invalid and m.filterPanel = invalid
 end function
 
 ' (v1.8.3 H-7) Left / Right on the bar: only the old and the new pill are repainted, the bar shifts if needed
@@ -630,12 +806,12 @@ sub moveBarFocus(newIdx as integer)
     speakBar(m.barTexts)
 end sub
 
-' (v1.8.3 H-7) One pill's colours for its state (v1.5 flat: controlFill at rest, an active filter or the chosen
+' (v1.8.3 H-7) One pill's colours for its state (v1.5 flat: controlFill at rest, an active choice or the chosen
 ' tab 22 %, focused = solid white with dark text; no glass, fog or ring)
 sub paintPill(pill as object, isFocus as boolean)
     onFocus = m.global.theme.onFocus
     pillUri = "pkg:/images/ui/flat_pill_52.9.png"
-    if pill.id = "admin"
+    if pill.id = "more"
         pill.bg.opacity = 0.12
         pill.ic.blendColor = "0xFFFFFFEB"
         if isFocus
@@ -692,8 +868,8 @@ sub shiftBar(focused as boolean)
     b.translation = [96 + shift, b.translation[1]]
 end sub
 
-' The ⋯ pill: a flat round-ended pill with the More icon (white fill, dark icon when focused)
-function drawAdminPill(g as object, bg as object, lab as object, isFocus as boolean) as object
+' The ••• pill: a flat round-ended pill with the More icon (white fill, dark icon when focused)
+function drawMorePill(g as object, bg as object, lab as object) as object
     lab.text = ""
     bg.uri = "pkg:/images/ui/flat_pill_52.9.png"
     bg.width = 76
@@ -705,29 +881,26 @@ function drawAdminPill(g as object, bg as object, lab as object, isFocus as bool
     ic.height = 28
     ic.translation = [24, 12]
     ic.blendColor = "0xFFFFFFEB"
-    if isFocus
-        bg.opacity = 1.0
-        ic.blendColor = m.global.theme.onFocus
-    end if
     return ic
 end function
 
-' Audio Guide: the focused pill, "Sort: Name, menu button, 2 of 6"; the library's name first on the way in
+' Audio Guide: the focused pill, "Sort: Name, ascending, menu button, 2 of 6"; the library's name first on the way in
 sub speakBar(texts as object)
     if not Speak.isOn() or m.barIdx >= texts.count() then return
     id = m.barIds[m.barIdx]
     text = texts[m.barIdx]
-    if id = "letter"
-        text = "Starts with: " + text.mid(5)
-    else if id.startsWith("tab:")
+    if id.startsWith("tab:")
         text = text + ", tab"
         if id = "tab:" + m.tab then text = text + ", selected"
-    else if id = "order"
-        text = "Sort order: " + orderLabel() + ", press OK to reverse"
-    else if id = "admin"
-        text = "Admin, menu"
-    else if id <> "shuffle"
+    else if id = "sort"
+        text = "Sort: " + sortLabel() + ", " + LCase(orderLabel()) + ", menu"
+    else if id = "filters"
+        n = activeFilters()
+        text = "Filters"
+        if n > 0 then text = text + ", " + n.toStr() + " set: " + LibGrid.filterSummary(m.show, m.genre, m.letter, groupingOn())
         text = text + ", menu"
+    else if id = "more"
+        text = "More, menu"
     end if
     key = m.barIdx.toStr() + text
     if key = m.spokenKey then return
@@ -737,6 +910,11 @@ sub speakBar(texts as object)
     if first then text = Util.toText(m.top.library.title) + ", filters. " + text
     Speak.say(text)
 end sub
+
+' A menu or the Filters panel is open over the page (it has the remote)
+function overlayOpen() as boolean
+    return m.menu <> invalid or m.filterPanel <> invalid
+end function
 
 ' Movie libraries have the Collections tab (the Mac's LibraryView tabs)
 function hasTabs() as boolean
@@ -773,29 +951,12 @@ sub useBar()
         end if
     else if id = "shuffle"
         startShuffle()
-    else if id = "admin"
-        openAdminMenu()
-    else if id = "order"
-        toggleOrder()
+    else if id = "more"
+        openMoreMenu()
     else if id = "sort"
-        openPicker("sort", "Sort by", [{ id: "name", label: "Name" }, { id: "added", label: "Date Added" }, { id: "year", label: "Year" }, { id: "rating", label: "Rating" }], m.sort)
-    else if id = "genre"
-        o = [{ id: "", label: "All Genres" }]
-        for each g in m.genres
-            o.push({ id: g, label: g })
-        end for
-        openPicker("genre", "Genre", o, m.genre)
-    else if id = "letter"
-        o = [{ id: "", label: "All" }, { id: "#", label: "#  (numbers and symbols)" }]
-        for i = 65 to 90
-            o.push({ id: chr(i), label: chr(i) })
-        end for
-        openPicker("letter", "Starts with", o, m.letter)
-    else if id = "show"
-        o = [{ id: "all", label: "All" }, { id: "unwatched", label: "Unwatched" }, { id: "watched", label: "Watched" }]
-        ' (everything on the Favorites page is one already)
-        if feed() <> "favorites" then o.push({ id: "favourites", label: "Favorites" })
-        openPicker("show", "Show", o, m.show)
+        openSortMenu()
+    else if id = "filters"
+        openFilterPanel()
     end if
 end sub
 
@@ -860,6 +1021,17 @@ sub loadPage(startIndex as integer, limit as integer)
     if startIndex > 0 then q = q + Items.noCount()
     if Util.toText(lib.id) <> "" then q = "ParentId=" + Util.toText(lib.id) + "&" + q
     ' A library: everything of its kind inside it; a folder / collection: just what it contains
+    ' (v1.8.4) Group Into Collections: Emby GroupItemsIntoCollections + BoxSet, Jellyfin CollapseBoxSetItems
+    ' (the server itself shows single films when a filter or sort turns grouping off)
+    grouped = { types: types, extra: "" }
+    if groupApplies()
+        grouped = LibGrid.groupQuery(types, Util.toText(m.top.server.type), m.group)
+        if startIndex = 0
+            kindName = "emby"
+            if LCase(Util.toText(m.top.server.type)) = "jellyfin" then kindName = "jellyfin"
+            Log.line("Cove: library group collections " + LCase(groupLabel()) + " " + kindName)
+        end if
+    end if
     if feed() = "tag"
         q = q + "&Recursive=true&IncludeItemTypes=" + tagTypesOf(lib) + tagQuery(lib)
     else if feed() = "favorites"
@@ -867,7 +1039,7 @@ sub loadPage(startIndex as integer, limit as integer)
     else if feed() = "recent"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series"
     else if types <> ""
-        q = q + "&Recursive=true&IncludeItemTypes=" + types
+        q = q + "&Recursive=true&IncludeItemTypes=" + grouped.types + grouped.extra
     else if Util.toText(lib.itemType) = "CollectionFolder" or Util.toText(lib.itemType) = "UserView"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series,Video"
     end if
@@ -1056,7 +1228,7 @@ sub showPanel(text as string, icon as string, buttons as object)
     m.errorPanel.message = text
     m.errorPanel.index = 0
     m.errorPanel.visible = true
-    if m.top.isInFocusChain() and not m.inBar and m.picker = invalid then m.errorPanel.setFocus(true)
+    if m.top.isInFocusChain() and not m.inBar and not overlayOpen() then m.errorPanel.setFocus(true)
 end sub
 
 sub hidePanel()
@@ -1078,7 +1250,13 @@ sub onErrorChosen(ev as object)
         drawBar()
         reload()
     else if id = "filters"
+        ' (v1.8.4) straight into the Filters panel
         enterBar()
+        i = barIndexOf("filters")
+        if i >= 0
+            m.barIdx = i
+            openFilterPanel()
+        end if
     else if id = "switch" or id = "settings"
         m.top.action = { id: id }
     end if
@@ -1111,7 +1289,7 @@ sub onFocused()
         m.posTimer.control = "stop"
         m.posTimer.control = "start"
     end if
-    if not m.inBar and m.picker = invalid and m.grid.isInFocusChain() and Speak.isOn()
+    if not m.inBar and not overlayOpen() and m.grid.isInFocusChain() and Speak.isOn()
         c = m.grid.content.getChild(m.grid.itemFocused)
         if c <> invalid and isPlaceholder(c)
             Speak.say("Loading")
@@ -1141,7 +1319,7 @@ sub onSelected()
 end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
-    if not press or m.picker <> invalid or m.adminMenu <> invalid then return false
+    if not press or overlayOpen() then return false
     if m.inBar
         if key = "left" and m.barIdx > 0
             moveBarFocus(m.barIdx - 1)
@@ -1215,55 +1393,6 @@ sub hideLetter()
     m.letterBox.visible = false
 end sub
 
-sub openPicker(purpose as string, title as string, options as object, selectedId as string)
-    p = createObject("roSGNode", "Picker")
-    p.purpose = purpose
-    p.title = title
-    p.selectedId = selectedId
-    p.options = options
-    p.observeField("chosen", "onPicked")
-    p.observeField("cancelled", "closePicker")
-    m.top.appendChild(p)
-    m.picker = p
-    p.setFocus(true)
-end sub
-
-sub closePicker()
-    if m.picker <> invalid
-        m.picker.unobserveField("chosen")
-        m.picker.unobserveField("cancelled")
-        m.top.removeChild(m.picker)
-        m.picker = invalid
-    end if
-    m.spokenKey = ""
-    if m.inBar
-        m.top.findNode("barKeys").setFocus(true)
-    else
-        m.top.setFocus(true)
-    end if
-    drawBar()
-end sub
-
-sub onPicked(ev as object)
-    id = ev.getData().id
-    purpose = m.picker.purpose
-    closePicker()
-    if purpose = "sort"
-        ' (another sort: its own direction again)
-        if id <> m.sort then m.order = ""
-        m.sort = id
-    else if purpose = "genre"
-        m.genre = id
-    else if purpose = "letter"
-        m.letter = id
-    else if purpose = "show"
-        m.show = id
-    end if
-    saveFilters()
-    drawBar()
-    reload()
-end sub
-
 ' (v1.5) The backdrop follows the focused card once the focus rests (no loads while scrolling fast)
 sub queueBackdrop(index as integer)
     url = ""
@@ -1316,10 +1445,10 @@ sub onFocusChanged()
         onRefresh()
     end if
     if not m.top.hasFocus() then return
-    if m.picker <> invalid
-        m.picker.setFocus(true)
-    else if m.adminMenu <> invalid
-        m.adminMenu.setFocus(true)
+    if m.filterPanel <> invalid
+        m.filterPanel.setFocus(true)
+    else if m.menu <> invalid
+        m.menu.setFocus(true)
     else if m.inBar
         m.top.findNode("barKeys").setFocus(true)
     else if not m.inBar and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
