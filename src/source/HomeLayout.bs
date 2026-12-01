@@ -10,9 +10,9 @@ import "pkg:/source/NavPrefs.bs"
 ' ids in order, comma separated; "+" / "-" before resume / upcoming / recent / released / libraries = switched
 ' on / off (no sign: the default, on for resume, upcoming and libraries, off for Recently Added and Recently
 ' Released; Upcoming shows only when the server has upcoming episodes). The other switches keep their
-' existing keys, so Settings → Libraries and Home → Rows can't disagree: Next Up = "showUpNextRow",
-' Favorites = "homeFavorites", a library's row = its "Row on Home" (v1.5: NavPrefs.libraryOnHome, no longer tied
-' to the sidebar).
+' existing keys, so Settings → Libraries and Home → Rows can't disagree: a library's row = its "Row on Home"
+' (v1.5: NavPrefs.libraryOnHome, no longer tied to the sidebar). (v1.8.6 S-3) Next Up and Favorites ride on
+' "+" / "-" here too; the old shared "showUpNextRow" / "homeFavorites" are read while a server has no switch.
 namespace HomeLayout
 
     function regKey(serverId as string) as string
@@ -173,22 +173,27 @@ namespace HomeLayout
 
     ' Is the row switched on? (v1.5: a library's row on its own, whether or not the menus show the library)
     function isOn(serverId as string, id as string) as boolean
-        if id = "nextup" then return Prefs.showUpNextRow()
-        if id = "favorites" then return Prefs.flagOn("homeFavorites", true)
         if id.left(1) = "L" then return NavPrefs.libraryOnHome(id.mid(1))
         st = readState(serverId)
         if st.flags.doesExist(id) then return st.flags[id] = true
+        ' (v1.8.6 S-3) Next Up and Favorites are per server too now: a server with no switch of its own yet
+        ' reads the old switch shared by every server (so each server starts as it was)
+        lk = HomeLayout.legacyKey(id)
+        if lk <> "" then return Prefs.flagOn(lk, true)
         ' (Recently Added and Recently Released are off until switched on, so Home looks as before; v1.7
         ' Because You Watched too)
         return id <> "recent" and id <> "released" and id <> "because"
     end function
 
+    ' (v1.8.6 S-3) The switch Next Up / Favorites used before they were saved per server ("" for the others)
+    function legacyKey(id as string) as string
+        if id = "nextup" then return "showUpNextRow"
+        if id = "favorites" then return "homeFavorites"
+        return ""
+    end function
+
     sub setOn(serverId as string, libs as object, id as string, on as boolean)
-        if id = "nextup"
-            Prefs.setFlag("showUpNextRow", on)
-        else if id = "favorites"
-            Prefs.setFlag("homeFavorites", on)
-        else if id.left(1) = "L"
+        if id.left(1) = "L"
             NavPrefs.setLibraryOnHome(id.mid(1), on)
         else
             st = readState(serverId)
@@ -216,7 +221,8 @@ namespace HomeLayout
     sub resetOrder(serverId as string)
         st = readState(serverId)
         kept = []
-        for each id in ["resume", "libraries", "upcoming", "recent", "released", "because"]
+        ' (v1.8.6 S-3: Next Up and Favorites too; in the default order, so the kept order reads as the default)
+        for each id in ["resume", "nextup", "libraries", "upcoming", "favorites", "recent", "because", "released"]
             if st.flags.doesExist(id) then kept.push(id)
         end for
         st.order = kept

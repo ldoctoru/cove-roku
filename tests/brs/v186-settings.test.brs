@@ -110,3 +110,32 @@ sub test_s2_generalNote()
     t_eq(PrefScope_scopeNote("Ana", [{ key: "jumpSeconds", label: "Jump" }]), "Jump is for every profile.", "one shared row")
     t_eq(PrefScope_joinLabels(["A", "B"]), "A and B", "two labels")
 end sub
+
+' ---------------------------------------------------------------- S-3 Next Up / Favorites rows per server
+sub test_s3_rowsPerServer()
+    t186_clearReg()
+    libs = []
+    t_ok(HomeLayout_isOn("srvA", "nextup") and HomeLayout_isOn("srvB", "favorites"), "on by default")
+    HomeLayout_setOn("srvA", libs, "nextup", false)
+    HomeLayout_setOn("srvA", libs, "favorites", false)
+    t_ok(not HomeLayout_isOn("srvA", "nextup") and not HomeLayout_isOn("srvA", "favorites"), "off on server A")
+    t_ok(HomeLayout_isOn("srvB", "nextup") and HomeLayout_isOn("srvB", "favorites"), "server B keeps them on")
+    t_eq(t186_read("showUpNextRow"), invalid, "the old shared key isn't written any more")
+    HomeLayout_resetOrder("srvA")
+    t_ok(not HomeLayout_isOn("srvA", "nextup") and not HomeLayout_isOn("srvA", "favorites"), "Default Order keeps the switches")
+    t_eq(HomeLayout_orderedIds("srvA", libs)[1], "nextup", "and the default order")
+end sub
+
+sub test_s3_legacyFallback()
+    t186_clearReg()
+    libs = []
+    ' (v1.8.5 and before: one switch for every server)
+    Prefs_setFlag("showUpNextRow", false)
+    Prefs_setFlag("homeFavorites", false)
+    t_ok(not HomeLayout_isOn("srvA", "nextup") and not HomeLayout_isOn("srvB", "nextup"), "the old Next Up switch counts on every server")
+    t_ok(not HomeLayout_isOn("srvA", "favorites") and not HomeLayout_isOn("srvB", "favorites"), "the old Favorites switch counts on every server")
+    HomeLayout_setOn("srvB", libs, "nextup", true)
+    t_ok(HomeLayout_isOn("srvB", "nextup"), "switched on for server B")
+    t_ok(not HomeLayout_isOn("srvA", "nextup"), "server A still has the old value")
+    t_eq(HomeLayout_legacyKey("recent"), "", "no old key for the other rows")
+end sub
