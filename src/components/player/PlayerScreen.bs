@@ -24,6 +24,10 @@ sub init()
     m.errorPanel = m.top.findNode("errorPanel")
     m.errorPanel.observeField("chosen", "onErrorChoice")
     m.errorAt = 0.0
+    ' (v1.8.2 P-2) titles (item + version) of this player session that needed a server stream or a conversion
+    m.convertMemo = {}
+    ' (v1.8.2 P-5) a quality picked in this player (* / Quality): the next titles it plays keep it
+    m.sessionMaxBitrate = invalid
     m.loader = m.top.findNode("loader")
     m.subLayer = m.top.findNode("subLayer")
     m.subTimer = m.top.findNode("subTimer")
@@ -208,6 +212,11 @@ sub resetState()
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     m.playTask = invalid
     m.retried = false
+    ' (v1.8.2 P-1) how the last stream request asked ("direct" / "remux" / "convert"), a remux asked for after
+    ' "no way to play", and the one automatic retry for that answer
+    m.reqMode = "direct"
+    m.forceRemux = false
+    m.nsRetried = false
     m.started = false
     m.closing = false
     m.failed = false
@@ -285,7 +294,13 @@ sub begin()
     tasksHolder()
     m.top.findNode("title").text = Util.toText(it.title)
     m.top.findNode("episode").text = Util.toText(it.subtitle)
-    if it.options <> invalid and it.options.audio <> invalid then m.opts = it.options
+    if it.options <> invalid and it.options.audio <> invalid
+        m.opts = it.options
+    else if m.sessionMaxBitrate <> invalid
+        ' (v1.8.2 P-5) next episode / Up Next / Previous-Next / Episodes: the quality picked in this player
+        m.opts.maxBitrate = Playback.sessionBitrate(m.opts.maxBitrate, m.sessionMaxBitrate)
+        Log.line("Cove: player quality kept from this session: " + Tracks.qualityLabel(m.opts.maxBitrate))
+    end if
     showLoading(0, "")
     Speak.say(Speak.clean("Loading " + Util.toText(it.title) + ", " + Util.toText(it.subtitle)))
     ' (v1.1) the account's preferred audio language, once per session (Tracks.serverAudioPref; usually known
@@ -562,7 +577,7 @@ sub onInfo(r as object)
         end if
     end if
     useQueue()
-    start(m.startAt, false)
+    startTitle(m.startAt)
 end sub
 
 ' The series' episodes: around this one only (adjacent), or the whole list (the Episodes panel, a rating limit)
@@ -637,6 +652,8 @@ end sub
 
 ' Asks the server for a stream; forceTranscode after a playback error
 sub start(startSeconds as float, forceTranscode as boolean)
+    ' (v1.8.2 P-3) never a new stream request for a closed player
+    if m.closing then return
     m.startAt = startSeconds
     ' (keeps a "Converting..." line from retryConverted)
     showLoading(5, m.loadNote)
@@ -645,8 +662,12 @@ sub start(startSeconds as float, forceTranscode as boolean)
     ' (v1.7.1 SP6-3) Settings → Playback → Start MKV Files as a Stream: an MKV file goes
     ' through the server's remux (HLS, video and audio copied), as for another audio track
     src = Playback.sourceOf(m.info, Util.toText(m.opts.sourceId))
-    m.opts.remux = not forceTranscode and Playback.wantsMkvStream(src, Playback.mkvStreamOn())
-    if m.opts.remux
+    m.opts.remux = not forceTranscode and (m.forceRemux = true or Playback.wantsMkvStream(src, Playback.mkvStreamOn()))
+    ' (v1.8.2 P-1) how this request asks, so a "no way to play" answer never leads to the same request again
+    m.reqMode = Playback.requestMode(forceTranscode, m.opts)
+    if m.forceRemux = true and not forceTranscode
+        Log.line("Cove: play remux (asked for after the server gave no way to play)")
+    else if m.opts.remux
         Log.line("Cove: play remux (mkv " + Playback.startMbit(Playback.sourceBitrate(src)) + " Mbit/s, Start MKV Files as a Stream on)")
         startMark("forced remux (setting)")
     end if
@@ -1062,11 +1083,55 @@ sub onPlayError(ev as object)
     t.unobserveField("error")
     m.playTask = invalid
     m.watchdog.control = "stop"
+    ' (v1.8.2 P-1) "the server offered no way to play": once, at once, ask in another way (a remux, then a
+    ' conversion), never the same request; a real HTTP / network failure goes to the panel as before
+    if Util.toText(t.errorKind) = "nostream"
+        nxt = Playback.nextStartMode(m.reqMode, Playback.burnsSub(m.opts))
+        Log.line("Cove: play fallback (no way to play, asked " + m.reqMode + "): next " + nxt + ", automatic retry used " + Util.toText(m.nsRetried))
+        if not m.nsRetried and nxt <> ""
+            m.nsRetried = true
+            rememberMode(nxt)
+            startInMode(m.startAt, nxt)
+            return
+        end if
+        showPlayError(Util.toText(ev.getData()), m.startAt, "nostream")
+        return
+    end if
     showPlayError(Util.toText(ev.getData()), m.startAt, "PlaybackInfo")
+end sub
+
+' (v1.8.2 P-2) This title's start or restart: converted (or as a server stream) again when it needed that
+' earlier in this player session, otherwise the usual request
+sub startTitle(atSec as float)
+    mode = Playback.rememberedMode(m.convertMemo, titleKey())
+    if mode <> "direct" then Log.line("Cove: play " + mode + " again (this title needed it earlier in this session)")
+    startInMode(atSec, mode)
+end sub
+
+function titleKey() as string
+    return Playback.convertKey(Util.toText(m.top.item.id), Util.toText(m.opts.sourceId))
+end function
+
+' (v1.8.2 P-2) Remember that this title needed a server stream / a conversion (kept for this player session)
+sub rememberMode(mode as string)
+    if mode = "remux" or mode = "convert" then m.convertMemo[titleKey()] = mode
+end sub
+
+' (v1.8.2 P-1) A stream request in this mode: "convert" (forced conversion), "remux" (the server's stream,
+' copied where it can) or "direct" (the usual request; Start MKV Files as a Stream still applies)
+sub startInMode(atSec as float, mode as string)
+    if m.closing then return
+    m.forceRemux = mode = "remux"
+    if mode = "convert" then m.retried = true
+    m.loadNote = Playback.startNote(mode, Util.toText(m.loadNote))
+    start(atSec, mode = "convert")
 end sub
 
 sub onState()
     st = m.video.state
+    ' (v1.8.2 R-5) the state before this one, so an unpause is reported at once
+    prevState = Util.toText(m.prevVideoState)
+    m.prevVideoState = st
     Log.line("Cove: video " + Util.toText(st))
     ' (v1.7.1 SP6-1) the same with ms, and the video mode when it changed
     if m.startClock <> invalid
@@ -1103,6 +1168,8 @@ sub onState()
         hideLoading()
         m.watchdog.control = "stop"
         first = not m.started
+        ' (v1.8.2 R-5) unpaused: the server hears it now, not up to 10 s later
+        if not first and prevState = "paused" and not m.closing then report("/Sessions/Playing/Progress", false)
         if not m.started
             m.started = true
             playerMark("first frame")
@@ -1238,6 +1305,9 @@ sub showPlayError(text as string, atSec as float, why as string)
     m.errorWhy = why
     btns = [{ id: "retry", label: "Try Again" }]
     burned = m.opts.burn and m.opts.sub >= 0
+    ' (v1.8.2 P-1) no way to play and no other request left (a burned-in subtitle already converted): only
+    ' Play Without Subtitles, never the same request again
+    if why = "nostream" and burned and Playback.nextStartMode(m.reqMode, true) = "" then btns = []
     if burned then btns.push({ id: "nosubs", label: "Play Without Subtitles" })
     Log.line("Cove: player error panel (" + Util.toText(why) + ", subtitle burned in " + Util.toText(burned) + ") at " + Util.toText(Int(atSec)) + " s")
     m.errorPanel.message = text
@@ -1268,16 +1338,19 @@ sub onErrorChoice(ev as object)
         Log.line("Cove: player error panel: Play Without Subtitles at " + Util.toText(Int(atSec)) + " s")
         Toasts.notify("Playing without subtitles", "info")
         drawControls()
-        start(atSec, false)
+        startTitle(atSec)
     else
         ' (converted, as the automatic retry; a failure again shows this panel again)
-        ' (a PlaybackInfo failure: the same request again)
-        convert = m.errorWhy <> "PlaybackInfo"
+        ' (v1.8.2 P-1) an HTTP / network failure of PlaybackInfo: the same request again; "no way to play":
+        ' the next other request (remux / conversion), never the one that just failed
+        mode = "convert"
+        if m.errorWhy = "PlaybackInfo" then mode = m.reqMode
+        if m.errorWhy = "nostream" then mode = Playback.nextStartMode(m.reqMode, Playback.burnsSub(m.opts))
+        if mode = "" then mode = "convert"
         m.retried = true
-        m.loadNote = ""
-        if convert then m.loadNote = "Converting the video for this Roku..."
-        Log.line("Cove: player error panel: Try Again at " + Util.toText(Int(atSec)) + " s (converted " + Util.toText(convert) + ")")
-        start(atSec, convert)
+        Log.line("Cove: player error panel: Try Again at " + Util.toText(Int(atSec)) + " s (" + mode + ", was " + m.reqMode + ")")
+        rememberMode(mode)
+        startInMode(atSec, mode)
     end if
     focusPlayer()
 end sub
@@ -1296,9 +1369,10 @@ sub retryConverted(atSec as float, why as string)
     m.started = false
     m.failed = false
     m.progressTimer.control = "stop"
-    m.loadNote = "Converting the video for this Roku..."
     clearSubText("convert")
-    start(atSec, true)
+    ' (v1.8.2 P-2) later restarts of this title (audio, quality, version, burn-in, still watching) convert too
+    rememberMode("convert")
+    startInMode(atSec, "convert")
 end sub
 
 ' ---------------------------------------------------------------- skip intro / next episode
@@ -2008,6 +2082,7 @@ sub onPicked(ev as object)
         restart = not switchAudioInPlace(v)
     else if c.purpose = "quality" and v <> m.opts.maxBitrate
         m.opts.maxBitrate = v
+        m.sessionMaxBitrate = v
         restart = true
     else if c.purpose = "subs" and v <> m.opts.sub
         s = Tracks.findSub(m.tracks, v)
@@ -2080,7 +2155,7 @@ end function
 
 sub onAudioSwitchCheck()
     want = Util.toText(m.audioSwitchId)
-    if want = "" or not m.started then return
+    if want = "" or not m.started or m.closing then return
     m.audioSwitchId = ""
     cur = ""
     if m.video.hasField("currentAudioTrack") then cur = Util.toText(m.video.currentAudioTrack)
@@ -2096,6 +2171,8 @@ end sub
 
 ' Same item, new settings, same position
 sub restartAt(atSec as float)
+    ' (v1.8.2 P-3) the player is closing: no second Stopped, no new stream request
+    if m.closing then return
     ' (PL-1: still loading, the Video node's position is 0 until PlayStart applies: keep the resume point)
     if not m.started then atSec = m.startAt
     ' (PL-15: a video the user had paused stays paused once the new stream plays)
@@ -2105,12 +2182,14 @@ sub restartAt(atSec as float)
     stopEncoding()
     m.video.control = "stop"
     m.started = false
-    m.retried = false
+    ' (v1.8.2 P-2) a title that only plays converted keeps converting (its one automatic retry is used); the
+    ' loader line follows what this restart really asks for (startInMode)
+    if Playback.rememberedMode(m.convertMemo, titleKey()) <> "convert" then m.retried = false
     m.failed = false
     m.progressTimer.control = "stop"
     m.watchdog.control = "stop"
     clearSubText("restart")
-    start(atSec, false)
+    startTitle(atSec)
 end sub
 
 ' (v1.7.3 S-2) A restart: the last cue leaves the screen until the new stream plays (the cues stay loaded)
@@ -2869,7 +2948,8 @@ end sub
 ' (SP-15) The deferred BIF download (the timer, or the first seek)
 sub startDeferredThumbs()
     s = m.thumbStream
-    if s = invalid or m.thumbs <> invalid then return
+    ' (v1.8.2 P-3) not after Back
+    if s = invalid or m.thumbs <> invalid or m.closing then return
     m.thumbStream = invalid
     m.thumbTimer.control = "stop"
     Log.line("Cove: player seek thumbnails (BIF) download starts")
@@ -3018,9 +3098,21 @@ sub close(atSec = -1.0 as float)
     m.watchdog.control = "stop"
     m.hideTimer.control = "stop"
     m.seekTimer.control = "stop"
+    ' (v1.8.2 P-3) every other timer too: no BIF download, audio-switch restart, method check or notice
+    ' after Back (a deferred BIF started now would leave a multi-MB file in tmp:)
+    m.thumbTimer.control = "stop"
+    m.thumbStream = invalid
+    m.noticeTimer.control = "stop"
+    m.holdTimer.control = "stop"
+    if m.methodTimer <> invalid then m.methodTimer.control = "stop"
+    if m.audioCheckTimer <> invalid then m.audioCheckTimer.control = "stop"
+    if m.replayTimer <> invalid then m.replayTimer.control = "stop"
+    m.audioSwitchId = ""
     if atSec <= 0 then atSec = m.video.position
     m.video.control = "stop"
     if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.8.2 P-3) one Stopped only: nothing later can report or restart this session
+    m.started = false
     markIfWatched(atSec)
     stopEncoding()
     ' still preparing a stream: drop it, but end the conversion when the server answers
@@ -3112,7 +3204,11 @@ sub onResponse(ev as object)
     r = ev.getData()
     k = r.tag.kind
     ' (left, or removed for a deep link: late answers would start a new stream)
-    if m.closing then return
+    ' (v1.8.2 P-3) a thumbnail file that arrives after Back is deleted, not kept in tmp:
+    if m.closing
+        if k = "bif" then DeleteFile(Util.toText(r.tag.path))
+        return
+    end if
     if k = "user"
         ' (v1.1) the account's audio preference (kept for the session), then the item
         if r.tag.itemId <> m.top.item.id then return

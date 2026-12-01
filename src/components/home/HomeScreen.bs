@@ -105,6 +105,8 @@ end sub
 ' ---------------------------------------------------------------- loading
 
 sub load()
+    ' (v1.8.2 H-2) a Home that left the stack never starts a new load
+    if m.top.released = true then return
     s = m.top.server
     if m.reloading <> true
         m.status.text = "Loading your libraries..."
@@ -194,6 +196,7 @@ end sub
 
 ' Reload after playback, keeping the screen as it is until the new rows arrive
 sub onReload()
+    if m.top.released = true then return
     ' (SC-2) no rows on screen (the error panel, or still loading): the normal load with its status and
     ' watchdog, and the focus goes to the hero / rows when they arrive
     if not m.rows.visible
@@ -308,6 +311,7 @@ sub onAuthFailed(ev as object)
 end sub
 
 sub onAuthCheck(ev as object)
+    if m.top.released = true then return
     r = ev.getData()
     Log.line("Cove: sign-in check -> " + Util.toText(r.code))
     if r.code = 401 then m.top.action = { id: "expired" }
@@ -390,6 +394,12 @@ end sub
 
 ' How many are playing on the server right now (the Now Playing badge)
 sub loadSessions()
+    if m.top.released = true then return
+    ' (v1.8.2 H-5) only the newest answer counts: the previous request is dropped
+    if m.sessionsTask <> invalid
+        m.sessionsTask.unobserveField("response")
+        m.sessionsTask.control = "stop"
+    end if
     t = createObject("roSGNode", "ApiTask")
     t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?ActiveWithinSeconds=960", headers: Api.headers(m.top.server, true), body: "", tag: { kind: "sessions" }, timeout: 15000 }
     t.observeField("response", "onSessions")
@@ -398,6 +408,7 @@ sub loadSessions()
 end sub
 
 sub onSessions(ev as object)
+    if m.sessionsTask = invalid or not ev.getRoSGNode().isSameNode(m.sessionsTask) then return
     r = ev.getData()
     n = 0
     if r.code = 200 and type(r.json) = "roArray"
@@ -504,7 +515,8 @@ sub onHeroItems(ev as object)
     applyHeroes(nodes)
     ' (the hero came in where there was none: the rows make room for it unless they have the focus)
     if wasEmpty and m.state <> "rows" and m.state <> "error" then goTop(false)
-    if m.state = "hero" and m.heroes.count() > 0 and m.heroes[m.heroIndex].itemId <> before then speakHero(true)
+    ' (v1.8.2 H-1) a banner answering under another page stays quiet
+    if m.state = "hero" and m.heroes.count() > 0 and m.heroes[m.heroIndex].itemId <> before and m.top.isInFocusChain() then speakHero(true)
 end sub
 
 ' ---------------------------------------------------------------- banner refresh (v1.3.2)
@@ -781,7 +793,8 @@ end sub
 
 ' Audio Guide: the hero's focused button, with the title first when the hero (or its title) was just reached
 sub speakHero(withTitle as boolean)
-    if not Speak.isOn() or m.heroes.count() = 0 then return
+    ' (v1.8.2 H-1) only while Home is the page on top
+    if not Speak.isOn() or m.heroes.count() = 0 or not m.top.isInFocusChain() then return
     it = m.heroes[m.heroIndex]
     names = ["Play", "Add to Favorites", "More Information"]
     if it.itemType = "Series" then names[0] = "Open"
@@ -963,6 +976,19 @@ sub onItemFocused()
         return
     end if
     m.top.findNode("title").text = it.title
+    meta = it.heroMeta
+    if it.episode <> "" then meta = it.episode
+    m.top.findNode("meta").text = meta
+    lines = Util.wrapLines(it.overview, 88, 3)
+    for i = 0 to 2
+        line = ""
+        if i < lines.count() then line = lines[i]
+        m.top.findNode("ov" + i.toStr()).text = line
+    end for
+    ' (v1.8.2 H-1) a reload answering under another page (details after playback) moves the focus too: keep
+    ' the text current, but no speech, hint or backdrop while Home is hidden; onFocusChanged runs this again
+    ' when Home is back on top
+    if not m.top.isInFocusChain() then return
     maybeShowHint()
     if Speak.isOn()
         ' (the row's name when the focus moves to another row)
@@ -974,15 +1000,6 @@ sub onItemFocused()
         end if
         Speak.say(text)
     end if
-    meta = it.heroMeta
-    if it.episode <> "" then meta = it.episode
-    m.top.findNode("meta").text = meta
-    lines = Util.wrapLines(it.overview, 88, 3)
-    for i = 0 to 2
-        line = ""
-        if i < lines.count() then line = lines[i]
-        m.top.findNode("ov" + i.toStr()).text = line
-    end for
     ' The backdrop follows only once the focus rests, so scrolling doesn't load every image
     m.pendingBackdrop = it.backdrop
     m.backdropTimer.control = "stop"
@@ -990,6 +1007,8 @@ sub onItemFocused()
 end sub
 
 sub onBackdropTimer()
+    ' (v1.8.2 H-1) no image decoding on a hidden Home
+    if not m.top.isInFocusChain() or m.top.released = true then return
     if m.state = "rows" then showBackdrop(m.pendingBackdrop)
 end sub
 
@@ -1071,8 +1090,11 @@ sub onSuspended()
         m.backdropTimer.control = "stop"
         m.watchdog.control = "stop"
         m.bannerTick.control = "stop"
-    else if m.top.isInFocusChain()
-        onFocusChanged()
+    else
+        ' (v1.8.2 H-8) the first load was still running when the app went to the background: its watchdog runs
+        ' again, so a load that never answers still ends on the error panel
+        if m.status.visible and not m.rows.visible and m.state <> "error" and m.top.released <> true then m.watchdog.control = "start"
+        if m.top.isInFocusChain() then onFocusChanged()
     end if
 end sub
 
@@ -1310,6 +1332,7 @@ sub onItemChosen(ev as object)
 end sub
 
 sub onFavResponse(ev as object)
+    if m.top.released = true then return
     t = ev.getRoSGNode()
     for i = 0 to m.pending.count() - 1
         if m.pending[i].isSameNode(t)
@@ -1648,5 +1671,14 @@ sub onReleased()
     m.task = invalid
     m.bannerTask = invalid
     m.sessionsTask = invalid
+    ' (v1.8.2 H-2) the favourite / watched / remove-from-Continue-Watching / sign-in check requests too: a late
+    ' answer must not reload (or toast on) a Home that is gone
+    for each pt in m.pending
+        if pt <> invalid
+            pt.unobserveField("response")
+            pt.control = "stop"
+        end if
+    end for
+    m.pending = []
     Log.line("Cove: home released")
 end sub

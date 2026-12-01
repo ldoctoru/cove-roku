@@ -53,7 +53,59 @@ namespace Api
     ' → { code (HTTP status, or < 0 for a network error), json (an object / list or invalid), value (a bare JSON
     ' value), error, tag }
     function execute(req as object) as object
-        return Api.afterAuth(req, Api.executeOnce(req))
+        res = Api.afterAuth(req, Api.executeOnce(req))
+        Api.signalRefused(req, res)
+        return res
+    end function
+
+    ' (v1.8.2 A-11) A request with a sign-in that the server refused (401 / 403): MainScene checks the sign-in once
+    ' and asks to sign in again (any screen: details, library, search, player, Now Playing). Only the origin is
+    ' passed on, never the token.
+    sub signalRefused(req as object, res as object)
+        if not Util.isAA(res) or not Util.isAA(req) then return
+        code = Util.toNumber(res.code)
+        if code <> 401 and code <> 403 then return
+        if not Api.tokenInRequest(req) then return
+        ' (the sign-in checks themselves, and logouts, are handled where they are sent)
+        kind = Util.toText(Util.field(req.tag, "kind"))
+        if kind = "validate" or kind = "resumeCheck" or kind = "authExpired" or kind = "authCheck" or kind = "logout" or kind = "moveCheck" then return
+        if m.global = invalid or not m.global.hasField("authRefused") then return
+        m.global.authRefused = { origin: Util.originOf(Util.toText(req.url)), code: code, n: Rnd(1000000) }
+    end sub
+
+    ' The request carries a sign-in (token header, MediaBrowser Token=, or api_key in the URL)
+    function tokenInRequest(req as object) as boolean
+        if not Util.isAA(req) then return false
+        h = req.headers
+        if Util.isAA(h)
+            for each k in h
+                lk = LCase(k)
+                if (lk = "x-emby-token" or lk = "x-mediabrowser-token") and Util.toText(h[k]) <> "" then return true
+                if (lk = "authorization" or lk = "x-emby-authorization") and Util.toText(h[k]).instr("Token=") >= 0 then return true
+            end for
+        end if
+        return LCase(Util.toText(req.url)).instr("api_key=") >= 0
+    end function
+
+    ' (v1.8.2 A-11) Whether a refused sign-in for this owner (server/user) gets its check now: one check at a time,
+    ' and not again within 60 s of the last one for the same owner (a page refused for another reason, e.g. an
+    ' admin page, costs one check, not a loop)
+    function authCheckDue(ownerKey as string, pendingKey as string, lastKey as string, lastAt as integer, now as integer) as boolean
+        if ownerKey = "" then return false
+        if pendingKey = ownerKey then return false
+        if lastKey = ownerKey and now - lastAt >= 0 and now - lastAt < 60 then return false
+        return true
+    end function
+
+    ' (v1.8.2 A-12) A socket close / error that says the server refused the sign-in
+    function socketAuthRefused(code as dynamic, reason as dynamic) as boolean
+        c = Util.toNumber(code)
+        if c = 401 or c = 403 or c = 4401 or c = 4403 then return true
+        r = LCase(Util.toText(reason))
+        if r = "" then return false
+        if r.instr("unauthorized") >= 0 or r.instr("unauthorised") >= 0 or r.instr("forbidden") >= 0 then return true
+        rx = CreateObject("roRegex", "(^|[^0-9])40[13]([^0-9]|$)", "")
+        return rx.isMatch(r)
     end function
 
     ' One try of execute() (execute adds the CS-8 sign-in form fallback)
