@@ -210,6 +210,37 @@ namespace Playback
         return current
     end function
 
+    ' (v1.8.5 R-4) A Stopped report is due: a play session exists (a PlaySessionId was answered) and its
+    ' Stopped hasn't gone out yet. Before the first frame too (Back while loading), never twice (v1.8.2 P-3)
+    function stopReportDue(hasSession as boolean, alreadyReported as boolean) as boolean
+        return hasSession and not alreadyReported
+    end function
+
+    ' (v1.8.5 R-7) How a start audio track picked by language starts: "default" (none, or the file's default),
+    ' "inplace" (Direct Play of the file, the Roku switches to the track after the first frame) or "stream"
+    ' (the server's stream carries the track: the request isn't Direct Play anyway (remux setting, burned-in
+    ' subtitle, conversion), the Video node can't switch tracks, or the quality cap makes the server encode)
+    function startAudioPlan(track as integer, defaultAudio as integer, mode as string, canSwitch as boolean, overCap as boolean) as string
+        if track < 0 or track = defaultAudio then return "default"
+        if mode <> "direct" or not canSwitch or overCap then return "stream"
+        return "inplace"
+    end function
+
+    ' (v1.8.5 R-7) The reason for startAudioPlan's answer, for the log
+    function startAudioWhy(mode as string, canSwitch as boolean, overCap as boolean) as string
+        if mode <> "direct" then return "request " + mode
+        if not canSwitch then return "no in-place switch on this Roku"
+        if overCap then return "quality cap below the file"
+        return "direct play request"
+    end function
+
+    ' (v1.8.5 R-8) A restart (restartAt, the same-stream retry, retryConverted) comes back paused: the video had
+    ' started and the user's last state was "paused" (not a pause made by an open menu). lastPlayState is the
+    ' last "playing" / "paused", since after an error the Video node's state reads "error"
+    function keepPauseOnRestart(started as boolean, lastPlayState as string, pausedByPicker as boolean) as boolean
+        return started and lastPlayState = "paused" and not pausedByPicker
+    end function
+
     ' (v1.8.3 R-3) What a Video error / early end leads to: "same" (the first error after the first frame: the
     ' same stream once more at the position, a Wi-Fi blip), "convert" (an error before the first frame, or a
     ' second one: the converted stream) or "panel" (already converted: the error panel)

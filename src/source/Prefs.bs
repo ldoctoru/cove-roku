@@ -125,7 +125,8 @@ namespace Prefs
     end function
 
     ' Settings → Playback → Start with: one quality for a server on the home network, one for a server over the
-    ' internet (decided by its address, Util.isPrivateHost; no address = home). 0 = Automatic. The old single
+    ' internet (decided by its address, Util.isPrivateHost; no address = home). 0 = Automatic (the home
+    ' default); the internet one starts at 20 Mbit/s (v1.8.5 R-6, startQualityFrom). The old single
     ' "startQuality" counts for both until one of them is changed (setStartQuality then splits it).
     function startQuality(serverUrl = "" as string) as integer
         if serverUrl <> "" and not Util.isPrivateHost(Util.hostOf(serverUrl)) then return startQualityOf("startQualityNet")
@@ -133,9 +134,23 @@ namespace Prefs
     end function
 
     function startQualityOf(key as string) as integer
-        v = Util.readText(key)
-        if v = "" then v = Util.readText("startQuality")
+        return startQualityFrom(key, Util.readText(key), Util.readText("startQuality"))
+    end function
+
+    ' (v1.8.5 R-6) The start quality from what is saved: the row's own value, else the old single
+    ' "startQuality", else the default: Automatic at home, 20 Mbit/s over the internet (Cove for Mac has one
+    ' Automatic default and no internet one; 120 Mbit/s Automatic is too much for most remote links). A value
+    ' the user saved (Automatic too) is kept.
+    function startQualityFrom(key as string, saved as string, legacy as string) as integer
+        v = saved
+        if v = "" then v = legacy
+        if v = "" and key = "startQualityNet" then return netQualityDefault()
         return v.toInt()
+    end function
+
+    ' (v1.8.5 R-6) Settings → Playback → Start With → Internet when nothing was saved
+    function netQualityDefault() as integer
+        return 20000000
     end function
 
     sub setStartQuality(key as string, value as string)
