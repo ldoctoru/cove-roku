@@ -101,3 +101,12 @@ sub test_s1_resetAll_twoProfiles()
     t_eq(t186_read("homeRows:aaaaaaaa-srv1@33333333"), invalid, "C: no copy of server 1's rows")
     t_eq(t186_read("navStyle"), invalid, "the shared copies are gone")
 end sub
+
+' ---------------------------------------------------------------- S-2 General tab profile note
+sub test_s2_generalNote()
+    rows = [{ key: "background", label: "Background" }, { key: "navStyle", label: "Menu Style" }, { key: "topBarLabels", label: "Top Bar Labels" }, { key: "navtop", label: "the menu lists" }, { key: "dimWatched", label: "Dim Watched Posters" }, { key: "themeMusic", label: "Theme Music" }]
+    t_eq(PrefScope_scopeNote("Ana", rows), "Menu Style, Top Bar Labels, the menu lists and Theme Music are for Ana. Background and Dim Watched Posters are for every profile.", "Theme Music listed as per profile")
+    t_eq(PrefScope_scopeNote("Ana", [{ key: "subLang", label: "Language" }]), "Language is for Ana.", "one personal row")
+    t_eq(PrefScope_scopeNote("Ana", [{ key: "jumpSeconds", label: "Jump" }]), "Jump is for every profile.", "one shared row")
+    t_eq(PrefScope_joinLabels(["A", "B"]), "A and B", "two labels")
+end sub
