@@ -208,6 +208,8 @@ sub resetState()
         m.speed = Val(m.speedId)
     end if
     m.session = invalid
+    ' (v1.8.5 R-4) the Stopped report of m.session went out (one per play session, whatever path sends it)
+    m.stopReported = false
     if m.methodTimer <> invalid then m.methodTimer.control = "stop"
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     m.playTask = invalid
@@ -728,6 +730,8 @@ sub onStream(ev as object)
     s.retry = m.retried
     Log.line("Cove: play stream " + Util.toText(s.method) + " " + Util.toText(s.streamFormat) + " (remux " + Util.toText(s.remux) + ", retry " + Util.toText(s.retry) + ", reasons " + MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons") + ")")
     m.session = s
+    ' (v1.8.5 R-4) a new PlaySessionId: its Stopped report is still to come
+    m.stopReported = false
     if m.tracks <> invalid and m.tracks.sourceId <> "" and Util.toText(s.mediaSourceId) <> "" and Util.toText(s.mediaSourceId) <> m.tracks.sourceId then Log.line("Cove: player stream version differs from the track list's")
     playerMark("PlaybackInfo answered")
     ' left while the server was preparing it: stop that conversion and go
@@ -3146,7 +3150,10 @@ sub close(atSec = -1.0 as float)
     m.audioSwitchId = ""
     if atSec <= 0 then atSec = m.video.position
     m.video.control = "stop"
-    if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.8.5 R-4) also before the first frame: the server may already show the session (the HLS or static
+    ' request opened it). Sent when a session exists and its Stopped hasn't gone out yet (report guards it)
+    if not m.started and not isIntro() and Playback.stopReportDue(m.session <> invalid, m.stopReported = true) then Log.line("Cove: player stop report before the first frame (session " + Util.toText(m.session.playSessionId) + ")")
+    report("/Sessions/Playing/Stopped", false, atSec)
     ' (v1.8.2 P-3) one Stopped only: nothing later can report or restart this session
     m.started = false
     markIfWatched(atSec)
@@ -3211,6 +3218,15 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
     if s = invalid then return
     ' (PL-7: a Cinema Mode intro isn't reported, so the server doesn't mark it played or list it in the history)
     if isIntro() then return
+    ' (v1.8.5 R-4, keeps v1.8.2 P-3) one Stopped per play session, whichever path (Back, restart, error, end)
+    ' asks first; a new session (onStream) clears the flag
+    if path = "/Sessions/Playing/Stopped"
+        if not Playback.stopReportDue(true, m.stopReported = true)
+            Log.line("Cove: player stop report skipped (already sent for this session)")
+            return
+        end if
+        m.stopReported = true
+    end if
     if atSec < 0 then atSec = m.video.position
     if atSec > 0 then m.lastPos = atSec
     ' (v1.8.1 T-4) with the audio and subtitle tracks playing (-1: subtitles off), for the server's Now Playing
