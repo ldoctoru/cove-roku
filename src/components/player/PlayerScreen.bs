@@ -210,6 +210,10 @@ sub resetState()
     m.session = invalid
     ' (v1.8.5 R-4) the Stopped report of m.session went out (one per play session, whatever path sends it)
     m.stopReported = false
+    ' (v1.8.5 R-7) the start audio came from the language rule (not a hand pick), and a track held back to be
+    ' switched in place after the first frame of a Direct Play start (-1: none)
+    m.audioAuto = false
+    m.deferAudio = -1
     if m.methodTimer <> invalid then m.methodTimer.control = "stop"
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     m.playTask = invalid
@@ -499,6 +503,8 @@ end sub
 ' audio language, else the file's default, never a commentary track (Tracks.startAudio). A pick on the
 ' details page is remembered for the series.
 sub chooseStartAudio()
+    m.audioAuto = false
+    m.deferAudio = -1
     picked = m.top.item.options <> invalid and m.opts.audio >= 0
     if picked
         rememberAudio(m.opts.audio)
@@ -509,7 +515,11 @@ sub chooseStartAudio()
     wanted = Tracks.wantedAudio(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server))
     a = Tracks.startAudio(m.tracks, wanted)
     Log.line("Cove: audio wanted [" + Util.join(wanted, ",") + "] -> track " + Util.toText(a) + " (file default " + Util.toText(m.opts.defaultAudio) + ")")
-    if a >= 0 and a <> m.opts.defaultAudio then m.opts.audio = a
+    if a >= 0 and a <> m.opts.defaultAudio
+        m.opts.audio = a
+        ' (v1.8.5 R-7) start() decides whether it plays the file and switches in place (startAudioPlan)
+        m.audioAuto = true
+    end if
 end sub
 
 ' The audio language chosen by hand, kept for the series (Prefs.seriesLangs)
@@ -667,6 +677,9 @@ sub start(startSeconds as float, forceTranscode as boolean)
     ' through the server's remux (HLS, video and audio copied), as for another audio track
     src = Playback.sourceOf(m.info, Util.toText(m.opts.sourceId))
     m.opts.remux = not forceTranscode and (m.forceRemux = true or Playback.wantsMkvStream(src, Playback.mkvStreamOn()))
+    ' (v1.8.5 R-7) an automatic start audio that isn't the file's default: Direct Play + switch in place, or the
+    ' server's stream with the track (before reqMode, which follows what is really asked)
+    planStartAudio(forceTranscode)
     ' (v1.8.2 P-1) how this request asks, so a "no way to play" answer never leads to the same request again
     m.reqMode = Playback.requestMode(forceTranscode, m.opts)
     if m.forceRemux = true and not forceTranscode
@@ -683,6 +696,45 @@ sub start(startSeconds as float, forceTranscode as boolean)
     m.playTask.observeField("stream", "onStream")
     m.playTask.observeField("error", "onPlayError")
     m.playTask.control = "RUN"
+end sub
+
+' (v1.8.5 R-7) The start audio picked by language (series / account language) isn't the file's default. Asking
+' the server for that track turns a Direct Play file into a server stream; when the file would be played
+' directly and this Roku can change the track itself, the request stays Direct Play and the track is switched
+' in place after the first frame (applyDeferredAudio). Otherwise the stream carries the track, as before.
+sub planStartAudio(forceTranscode as boolean)
+    want = m.opts.audio
+    if m.deferAudio >= 0 then want = m.deferAudio
+    m.deferAudio = -1
+    m.opts.audio = want
+    if m.audioAuto <> true or want < 0 or want = m.opts.defaultAudio then return
+    ' (what this request would be without the other track: remux setting, burned-in subtitle, conversion)
+    probe = { audio: -1, sub: m.opts.sub, burn: m.opts.burn, defaultAudio: m.opts.defaultAudio, remux: Util.flag(m.opts, "remux") }
+    mode = Playback.requestMode(forceTranscode, probe)
+    canSwitch = m.video.hasField("availableAudioTracks") and m.video.hasField("audioTrack")
+    overCap = Tracks.capForcesEncode(m.info, Util.toText(m.opts.sourceId), m.opts.maxBitrate)
+    plan = Playback.startAudioPlan(want, m.opts.defaultAudio, mode, canSwitch, overCap)
+    Log.line("Cove: audio start track " + Util.toText(want) + " (file default " + Util.toText(m.opts.defaultAudio) + "): " + plan + " (" + Playback.startAudioWhy(mode, canSwitch, overCap) + ")")
+    if plan <> "inplace" then return
+    m.opts.audio = -1
+    m.deferAudio = want
+end sub
+
+' (v1.8.5 R-7) First frame of a Direct Play start with a held-back audio track: switch it in place; when the
+' Roku can't match it, the server's stream with the track (restartAt; the 2.5 s check restarts too)
+sub applyDeferredAudio()
+    a = m.deferAudio
+    m.deferAudio = -1
+    m.audioAuto = false
+    if a < 0 or m.closing then return
+    m.opts.audio = a
+    if switchAudioInPlace(a)
+        Log.line("Cove: audio start track " + Util.toText(a) + " switched in place after the first frame")
+        if m.started then report("/Sessions/Playing/Progress", m.video.state = "paused")
+        return
+    end if
+    Log.line("Cove: audio start track " + Util.toText(a) + " can't switch in place, restarting as a stream with it")
+    restartAt(m.video.position)
 end sub
 
 ' A PlayTask that is no longer wanted (new settings, another episode, the player closed): its answer is
@@ -724,6 +776,18 @@ sub onStream(ev as object)
     t.unobserveField("stream")
     t.unobserveField("error")
     m.playTask = invalid
+    ' (v1.8.5 R-7) a held-back audio track, but the server didn't send the file itself: ask again with the
+    ' track (this answer's conversion is ended), so the stream carries it from the start
+    if m.deferAudio >= 0 and Util.toText(s.method) <> "DirectPlay" and not m.closing
+        a = m.deferAudio
+        m.deferAudio = -1
+        m.audioAuto = false
+        m.opts.audio = a
+        Log.line("Cove: audio start track " + Util.toText(a) + " not switched in place: the server sent " + Util.toText(s.method) + ", asking again with the track")
+        stopEncodingFor(s)
+        start(m.startAt, false)
+        return
+    end if
     s.itemId = m.top.item.id
     ' (v1.8 fix 3c) how this stream was asked for: Cove's MKV remux (setting) or its converted retry after an error
     s.remux = Util.flag(m.opts, "remux") and not Playback.burnsSub(m.opts)
@@ -1217,6 +1281,8 @@ sub onState()
             m.pauseOnStart = false
             m.video.control = "pause"
         end if
+        ' (v1.8.5 R-7) the start audio held back for a Direct Play start
+        if first and m.deferAudio >= 0 then applyDeferredAudio()
     else if st = "paused"
         report("/Sessions/Playing/Progress", true)
     else if st = "finished"
@@ -1943,6 +2009,8 @@ sub showMenu()
 end sub
 
 function effectiveAudio() as integer
+    ' (v1.8.5 R-7) the start track switched in place after the first frame shows as chosen while loading
+    if m.deferAudio >= 0 then return m.deferAudio
     if m.opts.audio >= 0 then return m.opts.audio
     return m.opts.defaultAudio
 end function
@@ -2115,6 +2183,9 @@ sub onPicked(ev as object)
     v = c.id.toInt()
     restart = false
     if c.purpose = "audio" and v <> effectiveAudio()
+        ' (v1.8.5 R-7) a hand pick replaces a start track still held back
+        m.audioAuto = false
+        m.deferAudio = -1
         m.opts.audio = v
         ' (v1.1) the language is kept for the series' next episodes
         rememberAudio(v)
@@ -4496,6 +4567,7 @@ sub remapTracks(fresh as object, reload as boolean)
         if na <> m.opts.audio then Log.line("Cove: player audio track " + Util.toText(m.opts.audio) + " is now " + Util.toText(na))
         m.opts.audio = na
     end if
+    if m.deferAudio >= 0 then m.deferAudio = Tracks.rematch(old.audio, fresh.audio, m.deferAudio)
     m.opts.defaultAudio = Tracks.defaultAudio(fresh)
     ' (a burned-in one stays in the picture until the next restart, which asks for its new index)
     if moved and reload and not m.opts.burn then loadTextSub()

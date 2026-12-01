@@ -45,3 +45,33 @@ sub test_r6_startQuality_registry()
     t_eq(Prefs_startQuality("https://emby.example.com"), 0, "an older saved single value (Automatic) is kept")
     t185_clearReg()
 end sub
+
+' ---------------------------------------------------------------- R-7 start audio by language
+sub test_r7_startAudioPlan()
+    t_eq(Playback_startAudioPlan(-1, 1, "direct", true, false), "default", "no track picked")
+    t_eq(Playback_startAudioPlan(1, 1, "direct", true, false), "default", "the file's default")
+    t_eq(Playback_startAudioPlan(2, 1, "direct", true, false), "inplace", "Direct Play file, Roku can switch: in place")
+    t_eq(Playback_startAudioPlan(2, 1, "remux", true, false), "stream", "remux (MKV setting / remembered): the stream carries it")
+    t_eq(Playback_startAudioPlan(2, 1, "convert", true, false), "stream", "conversion: the stream carries it")
+    t_eq(Playback_startAudioPlan(2, 1, "direct", false, false), "stream", "no audioTrack field: stream")
+    t_eq(Playback_startAudioPlan(2, 1, "direct", true, true), "stream", "quality cap below the file: the server encodes")
+    t_eq(Playback_startAudioPlan(0, -1, "direct", true, false), "inplace", "no default flag on the file, track 0 picked")
+end sub
+
+sub test_r7_startAudioWhy()
+    t_eq(Playback_startAudioWhy("remux", true, false), "request remux", "remux")
+    t_eq(Playback_startAudioWhy("direct", false, false), "no in-place switch on this Roku", "no switch")
+    t_eq(Playback_startAudioWhy("direct", true, true), "quality cap below the file", "cap")
+    t_eq(Playback_startAudioWhy("direct", true, false), "direct play request", "direct")
+end sub
+
+sub test_r7_requestMode_withoutTrack()
+    ' the probe planStartAudio builds: without the other track an MP4 request stays direct (v1.8.2 R-1 untouched)
+    probe = { audio: -1, sub: -1, burn: false, defaultAudio: 1, remux: false }
+    t_eq(Playback_requestMode(false, probe), "direct", "MP4, no other track: direct")
+    withTrack = { audio: 2, sub: -1, burn: false, defaultAudio: 1, remux: false }
+    t_eq(Playback_requestMode(false, withTrack), "remux", "MP4 with the other track asked: remux (R-1 path)")
+    t_eq(Playback_infoQuery({ userId: "u" }, false, withTrack).instr("EnableDirectStream=false&AllowVideoStreamCopy=true") >= 0, true, "R-1 flags still sent for a stream with the track")
+    burnProbe = { audio: -1, sub: 3, burn: true, defaultAudio: 1, remux: false }
+    t_eq(Playback_requestMode(false, burnProbe), "remux", "burned-in subtitle: not direct")
+end sub
