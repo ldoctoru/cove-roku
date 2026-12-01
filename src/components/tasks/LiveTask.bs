@@ -58,6 +58,8 @@ sub socketLoop()
     m.closing = false
     ' (v1.7.1 LV-8: the last watched / favourite / progress step per item, so progress-only pushes are dropped)
     m.udSeen = {}
+    ' (v1.8.3 A-13) the last session list handed to Now Playing (its signature): an unchanged push isn't sent on
+    m.sessionsSig = ""
     attempt = 0
     failures = 0
     m.authRefused = false
@@ -196,6 +198,7 @@ function openAndRead(ws as object, url as string, attempt as integer) as integer
                     m.top.liveState = "open"
                     keepAt.mark()
                     if m.wantSessions
+                        m.sessionsSig = ""
                         ws.send(Live.sessionsFrame(true))
                         sessionsOn = true
                     end if
@@ -238,6 +241,7 @@ function openAndRead(ws as object, url as string, attempt as integer) as integer
             else if f = "liveWantSessions"
                 m.wantSessions = msg.getData() = true
                 if opened and m.wantSessions <> sessionsOn
+                    m.sessionsSig = ""
                     ws.send(Live.sessionsFrame(m.wantSessions))
                     sessionsOn = m.wantSessions
                     Log.line("Cove: live sessions " + Util.toText(sessionsOn))
@@ -318,7 +322,16 @@ function onText(ws as object, text as dynamic) as integer
         if ids.count() > 0 then m.top.event = { kind: "library", ids: ids, serverId: Util.toText(srv.id), userId: Util.toText(srv.userId) }
     else if t = "Sessions"
         if type(f.data) = "roArray" and m.global <> invalid and m.global.hasField("liveSessions")
-            m.global.liveSessions = { serverId: Util.toText(srv.id), userId: Util.toText(srv.userId), list: f.data, at: createObject("roDateTime").asSeconds() }
+            ' (v1.8.3 A-13) only what the cards use, and only when a card would change: each m.global write is a
+            ' copy of the whole list into the render thread
+            slim = Live.slimSessions(f.data)
+            sig = Live.listSig(slim)
+            if sig = m.sessionsSig
+                m.counts["Sessions (unchanged)"] = Util.toNumber(m.counts["Sessions (unchanged)"]) + 1
+            else
+                m.sessionsSig = sig
+                m.global.liveSessions = { serverId: Util.toText(srv.id), userId: Util.toText(srv.userId), list: slim, at: createObject("roDateTime").asSeconds() }
+            end if
         end if
     else if Live.isRemoteCommand(t)
         Log.line("Cove: live ignored " + Util.toText(t) + " (no remote control)")

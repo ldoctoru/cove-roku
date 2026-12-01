@@ -40,7 +40,17 @@ namespace DeviceCaps
         if not Util.flag(caps, "hevc") then return out
         if not Util.flag(caps, "hevc10") then out.push(profileCondition("LessThanEqual", "VideoBitDepth", "8"))
         if not Util.flag(caps, "hevc4k") then out.push(profileCondition("LessThanEqual", "Width", "1920"))
+        ' (v1.8.3 R-2) Emby has no VideoRangeType condition: the player checks the file itself (convertReason)
         if not jellyfin then return out
+        for each v in badRangeTypes(caps)
+            out.push(profileCondition("NotEquals", "VideoRangeType", v))
+        end for
+        return out
+    end function
+
+    ' (v1.8.3 R-2) The video ranges (Jellyfin's VideoRangeType names) this Roku + TV can't show: one table for
+    ' Jellyfin's device profile and Emby's client-side check
+    function badRangeTypes(caps as object) as object
         dv = Util.flag(caps, "dolbyVision")
         bad = []
         if not dv then bad.push("DOVI")
@@ -52,10 +62,74 @@ namespace DeviceCaps
             bad.push("HLG")
             if not dv then bad.push("DOVIWithHLG")
         end if
-        for each v in bad
-            out.push(profileCondition("NotEquals", "VideoRangeType", v))
+        return bad
+    end function
+
+    ' (v1.8.3 R-2) A video stream's range in Jellyfin's VideoRangeType names ("SDR", "HDR10", "HDR10Plus", "HLG",
+    ' "DOVI", "DOVIWithHDR10", "DOVIWithHLG", "DOVIWithSDR"): Jellyfin's own VideoRangeType, else Emby's
+    ' ExtendedVideoType / ExtendedVideoSubType (Dolby Vision profile), else VideoRange + ColorTransfer
+    function rangeTypeOf(stream as dynamic) as string
+        if not Util.isAA(stream) then return "SDR"
+        given = Util.toText(stream.VideoRangeType)
+        if given <> "" and LCase(given) <> "unknown" then return given
+        transfer = LCase(Util.toText(stream.ColorTransfer))
+        ext = LCase(Util.toText(stream.ExtendedVideoType))
+        if ext = "dolbyvision" then return doviRangeOf(LCase(Util.toText(stream.ExtendedVideoSubType)), transfer)
+        if ext = "hdr10" then return "HDR10"
+        if ext = "hdr10plus" then return "HDR10Plus"
+        if ext = "hyperloggamma" then return "HLG"
+        rng = LCase(Util.toText(stream.VideoRange))
+        if rng.instr("dolby") >= 0 or rng.instr("dovi") >= 0 then return doviRangeOf("", transfer)
+        if transfer = "arib-std-b67" or rng.instr("hlg") >= 0 then return "HLG"
+        if transfer = "smpte2084" or rng.instr("hdr") >= 0 then return "HDR10"
+        return "SDR"
+    end function
+
+    ' (v1.8.3 R-2) A Dolby Vision stream: which base layer it carries (Emby's ExtendedVideoSubType, e.g.
+    ' "doviprofile81"); an unknown profile falls back on the colour transfer, else DV only (profile 5)
+    function doviRangeOf(subType as string, transfer as string) as string
+        p = subType.replace("doviprofile", "")
+        if p = "81" or p = "61" or p = "76" then return "DOVIWithHDR10"
+        if p = "84" then return "DOVIWithHLG"
+        if p = "02" or p = "22" or p = "42" or p = "82" or p = "92" then return "DOVIWithSDR"
+        if p = "50" or p = "10" or p = "30" or p = "83" or p = "85" then return "DOVI"
+        if transfer = "smpte2084" then return "DOVIWithHDR10"
+        if transfer = "arib-std-b67" then return "DOVIWithHLG"
+        return "DOVI"
+    end function
+
+    ' (v1.8.3 R-2) The first video stream of a MediaSources entry, else invalid
+    function videoStreamOf(src as dynamic) as dynamic
+        if not Util.isAA(src) or type(src.MediaStreams) <> "roArray" then return invalid
+        for each st in src.MediaStreams
+            if Util.isAA(st) and Util.toText(st.Type) = "Video" then return st
         end for
-        return out
+        return invalid
+    end function
+
+    ' (v1.8.3 R-2) Why this source must not play as the file (Emby): its range when this Roku + TV can't show it
+    ' (HDR on an SDR TV, Dolby Vision profile 5 without Dolby Vision), else ""
+    function convertReason(caps as object, src as dynamic) as string
+        st = videoStreamOf(src)
+        if st = invalid then return ""
+        rangeType = rangeTypeOf(st)
+        for each b in badRangeTypes(caps)
+            if LCase(b) = LCase(rangeType)
+                sub_ = Util.toText(st.ExtendedVideoSubType)
+                if sub_ <> "" and LCase(sub_) <> "none" then return rangeType + " " + sub_
+                return rangeType
+            end if
+        end for
+        return ""
+    end function
+
+    ' (v1.8.3 R-2) "Cove: device caps hdr=hdr10,hlg dv=false mode=2160p60b10"
+    function capsLine(caps as object) as string
+        hdr = []
+        if Util.flag(caps, "hdr10") then hdr.push("hdr10")
+        if Util.flag(caps, "hlg") then hdr.push("hlg")
+        if hdr.count() = 0 then hdr.push("none")
+        return "Cove: device caps hdr=" + Util.join(hdr, ",") + " dv=" + Util.toText(Util.flag(caps, "dolbyVision")) + " mode=" + Util.toText(caps.videoMode) + " hevc10=" + Util.toText(Util.flag(caps, "hevc10"))
     end function
 
     function profileCondition(cond as string, prop as string, value as string) as object
