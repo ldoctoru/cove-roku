@@ -121,3 +121,18 @@ sub test_d9_needsNextPage()
     t_eq(DetailsHead_needsNextPage(99, 100, 250, 250), false, "everything loaded")
     t_eq(DetailsHead_needsNextPage(0, 3, 100, 250), true, "few shown (watched hidden): next page")
 end sub
+
+' ---------------------------------------------------------------- D-6 / D-7 search
+sub test_d6_searchRowNames()
+    t_eq(Util_join(Items_searchRowNames(["episodes", "people"]), ","), "People,Episodes", "screen order")
+    t_eq(Util_join(Items_searchRowNames(["collections"]), ","), "Collections", "collections row")
+    t_eq(Items_searchRowNames([]).count(), 0, "none")
+end sub
+
+sub test_d6_searchStatus()
+    t_eq(Items_searchStatus(0, ["People", "Episodes"], "alien"), "Search failed " + chr(8212) + " check the connection (People, Episodes).", "no hits, some failed: not 'No results'")
+    t_eq(Items_searchStatus(0, [], "alien"), "No results for " + chr(34) + "alien" + chr(34) + ".", "no hits, all answered")
+    t_eq(Items_searchStatus(12, [], "alien"), "12 results   ·   press Right to choose", "hits")
+    t_eq(Items_searchStatus(1, [], "alien"), "1 result   ·   press Right to choose", "one hit")
+    t_eq(Items_searchStatus(5, ["Episodes"], "alien"), "5 results   ·   press Right to choose   ·   Episodes failed", "hits, a row failed")
+end sub
