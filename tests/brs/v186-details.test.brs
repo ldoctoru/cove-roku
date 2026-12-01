@@ -63,3 +63,25 @@ sub test_d1_episodesAnswerFits()
     t_eq(DetailsHead_episodesAnswerFits(invalid, 3, "s2"), false, "no tag")
     t_eq(DetailsHead_episodesAnswerFits({ gen: 3, seasonId: "s2" }, 3, ""), false, "no season shown")
 end sub
+
+' ---------------------------------------------------------------- D-2 Play placeholder
+sub test_d2_headerButtonIds_pending()
+    t_eq(Util_join(DetailsHead_headerButtonIds("Series", false, false, 0, true), ","), "play,watched,fav,more", "series waiting: Play placeholder first")
+    t_eq(Util_join(DetailsHead_headerButtonIds("Series", false, false, 0, false), ","), "watched,fav,more", "series with nothing to play: no Play")
+    t_eq(Util_join(DetailsHead_headerButtonIds("BoxSet", false, false, 0, true), ","), "play,watched,fav,more", "collection waiting: placeholder")
+    t_eq(Util_join(DetailsHead_headerButtonIds("Series", false, true, 0, true), ","), "play,playall,shuffle,watched,fav,more", "target known: the real row")
+    ids = DetailsHead_headerButtonIds("Series", false, false, 0, true)
+    b = []
+    for each id in ids
+        b.push({ id: id })
+    end for
+    r = NavUtil_buttonFocus(b, "", true)
+    t_eq(r.id, "play", "the placeholder takes the first focus, not Watched")
+    ' Next Up answers: the real Play keeps the focus (same id)
+    b2 = []
+    for each id in DetailsHead_headerButtonIds("Series", false, true, 0, false)
+        b2.push({ id: id })
+    end for
+    r = NavUtil_buttonFocus(b2, r.id, r.focusPlay)
+    t_eq(r.id, "play", "real Play keeps the focus")
+end sub

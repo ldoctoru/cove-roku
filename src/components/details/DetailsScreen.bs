@@ -76,6 +76,8 @@ sub init()
     m.castList = []
     m.similarList = []
     m.nextUp = invalid
+    m.seasonsAnswered = false   ' (v1.8.6 D-2) the season list answered (or failed)
+    m.boxAnswered = false       ' (v1.8.6 D-2) a collection's titles answered (or failed)
     m.seasonGen = 0
     m.jumpToEpisodes = false
     m.about = m.top.findNode("about")
@@ -431,6 +433,10 @@ sub onResponse(ev as object)
         if k = "nextUp" then onNextUp(invalid)
         ' (SP-9) a failed list still counts as answered for "rows ready"
         if k = "episodes" and episodesAnswerWanted(r.tag) then onEpisodesFailed(r)
+        ' (v1.8.6 D-2) no list coming: the Play placeholder goes (or Play arrives from what else answered)
+        if k = "seasons" then m.seasonsAnswered = true
+        if k = "boxItems" then m.boxAnswered = true
+        if (k = "seasons" or k = "boxItems") and m.item <> invalid then buildButtons()
         if k = "similar" or k = "boxItems" or k = "includedIn" or k = "seasons" or k = "episodes" then rowAnswered(k)
         if k = "item"
             if m.item = invalid
@@ -463,6 +469,7 @@ sub onResponse(ev as object)
     else if k = "seasonCounts"
         onSeasonCounts(r.json)
     else if k = "boxItems"
+        m.boxAnswered = true
         m.boxList = Ratings.keep(m.top.server, listOf(r.json))
         Log.line("Cove: collection titles -> " + Util.toText(m.boxList.count()))
         setRowNodes("box", m.boxList)
@@ -973,8 +980,13 @@ sub buildButtons()
         if not started and QuickPlay.collectionQueue(m.boxList, Util.toText(target.Id)).index = 0 then label = "Play Collection"
     end if
     btns = []
-    for each id in DetailsHead.headerButtonIds(t, started, target <> invalid, m.trailers.count())
-        if id = "play"
+    ' (v1.8.6 D-2) a series / collection whose Play target is still on its way: an inert Play placeholder holds the
+    ' focus (✓ Watched must never be the first focus: an early OK would mark the whole series watched)
+    pending = target = invalid and targetPending()
+    for each id in DetailsHead.headerButtonIds(t, started, target <> invalid, m.trailers.count(), pending)
+        if id = "play" and target = invalid
+            btns.push({ id: id, pill: true, label: "Play", wait: true })
+        else if id = "play"
             btns.push({ id: id, pill: true, label: label })
         else if id = "restart"
             btns.push({ id: id, text: "From Beginning", icon: "play" })
@@ -1004,6 +1016,8 @@ sub buildButtons()
     prevId = bf.id
     m.focusPlay = bf.focusPlay
     at = NavUtil.indexOfId(btns, prevId)
+    ' (v1.8.6 D-2) the Play placeholder went with nothing to play: the focus goes to ⋯ More, never to ✓ Watched
+    if at < 0 and prevId = "play" then at = NavUtil.indexOfId(btns, "more")
     if at >= 0
         m.btn = at
     else if m.btn >= btns.count()
@@ -1011,6 +1025,15 @@ sub buildButtons()
     end if
     drawButtons()
 end sub
+
+' (v1.8.6 D-2) A series / collection still waiting for what Play will act on (Next Up, the first episodes, the
+' collection's titles); false once they answered, even with nothing playable (the placeholder then goes)
+function targetPending() as boolean
+    t = Util.toText(m.item.Type)
+    if t = "BoxSet" then return not m.boxAnswered
+    if t <> "Series" or m.nextUp <> invalid then return false
+    return m.nextUpPending or not m.seasonsAnswered or m.epState = "loading"
+end function
 
 ' What Play acts on: the title itself, a series' next episode, a collection's first title not watched yet
 function playTarget() as dynamic
@@ -1044,7 +1067,7 @@ sub drawButtons()
     ' (v1.4 VD-18) the Glass3D buttons are built once per button set; a focus change only repaints them
     sig = ""
     for each b in m.btns
-        sig = sig + Util.toText(b.id) + "|" + Util.toText(b.label) + "|" + Util.toText(b.icon) + "|" + Util.toText(b.text) + ";"
+        sig = sig + Util.toText(b.id) + "|" + Util.toText(b.label) + "|" + Util.toText(b.icon) + "|" + Util.toText(b.text) + "|" + Util.toText(b.wait) + ";"
     end for
     if sig <> m.btnSig or m.btnGroup.getChildCount() <> m.btns.count()
         m.btnSig = sig
@@ -1080,6 +1103,8 @@ sub buildButtonNodes()
             g.icon = "pkg:/images/ui/icon_play_28.png"
             g.minWidth = 220
             g.text = b.label
+            ' (v1.8.6 D-2) the placeholder: drawn faded, OK does nothing until the real Play replaces it
+            if Util.flag(b, "wait") then g.opacity = 0.5
         else if b.text <> invalid
             g.style = "glass"
             g.textSize = 26
@@ -2274,11 +2299,13 @@ function seasonIndexOf(id as string) as integer
 end function
 
 sub onSeasons(json as object)
+    m.seasonsAnswered = true
     m.seasonList = listOf(json)
     ' (SP-9) "rows ready" now waits for the episodes instead
     if m.seasonList.count() > 0 and not m.rowsTimed then m.rowWait["episodes"] = true
     if m.rowWait.doesExist("seasons") then m.rowWait.delete("seasons")
     if m.seasonList.count() = 0
+        buildButtons()
         rebuildRows()
         return
     end if
@@ -2363,6 +2390,7 @@ sub onEpisodesFailed(r as object)
     Log.line("Cove: episodes failed, season index " + m.seasonIndex.toStr() + " -> " + Util.toText(Api.describeFailure(r)))
     if m.episodesSeason = m.seasonIndex and m.episodeList.count() > 0 then return
     clearEpisodes("error")
+    if m.nextUp = invalid then buildButtons()
 end sub
 
 ' (v1.8.6 D-1) OK on the "Couldn't load the episodes" card
