@@ -157,3 +157,21 @@ sub test_s5_offeredOr()
     ac.push({ id: "ac3", label: "Dolby Digital (AC3)" })
     t_eq(Prefs_offeredOr(ac, "ac3", "auto"), "ac3", "AC3 offered again: shown")
 end sub
+
+' ---------------------------------------------------------------- S-6 the old libOrder reaches every profile
+sub test_s6_libOrderEveryProfile()
+    t186_clearReg()
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("pscope", "11111111")
+    sec.write("libOrder", "3,1,2")
+    t_eq(Prefs_libOrderKey("srv1"), "libOrder:srv1", "the server's key")
+    t_eq(Util_readText("libOrder:srv1"), "3,1,2", "profile A reads the moved order")
+    t_eq(t186_read("libOrder"), invalid, "the old key is gone")
+    t_eq(t186_read("libOrder:srv1@11111111"), invalid, "not only in A's copy")
+    sec.write("pscope", "22222222")
+    t_eq(Util_readText("libOrder:srv1"), "3,1,2", "profile B reads it too")
+    ' (a server that already has an order keeps it)
+    sec.write("libOrder", "9")
+    Prefs_libOrderKey("srv1")
+    t_eq(Util_readText("libOrder:srv1"), "3,1,2", "an existing order isn't replaced")
+end sub
