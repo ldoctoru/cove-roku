@@ -73,6 +73,10 @@ sub init()
     m.showAllEps = false
     m.episodesSeason = -1   ' the season whose episodes m.episodeList holds
     m.epState = ""          ' (v1.8.6 D-1) the episode row: "loading", "ok" or "error" (Couldn't load, OK retries)
+    ' (v1.8.6 D-9) a season's episodes come in pages of 100; the next page when the focus nears the end
+    m.epTotal = 0           ' the season's episode count (TotalRecordCount)
+    m.epFetched = 0         ' how many the server sent so far (before the rating filter)
+    m.epMoreLoading = false
     m.castList = []
     m.similarList = []
     m.nextUp = invalid
@@ -103,6 +107,7 @@ sub init()
     m.spokenItem = ""
     m.spokenRow = -1
     m.rows.observeField("rowItemFocused", "onRowFocusedSpeak")
+    m.rows.observeField("rowItemFocused", "onRowFocusedMore")
     ' (v1.1.1 SP-10) a series page waits a moment for Next Up before loading a season's episodes
     m.nextUpPending = false
     m.seasonWaiting = false
@@ -474,7 +479,7 @@ sub onResponse(ev as object)
     else if k = "seasons"
         onSeasons(r.json)
     else if k = "episodes" and episodesAnswerWanted(r.tag)
-        onEpisodes(r.json)
+        onEpisodes(r.json, Int(Util.toNumber(r.tag.start)))
     else if k = "nextUp"
         onNextUp(r.json)
     else if k = "epStreams"
@@ -1457,7 +1462,12 @@ sub loadSeriesPlay(mode as string)
         path = "/Users/" + uid + "/Items?ParentId=" + sid + "&Recursive=true&IncludeItemTypes=Episode&SortBy=Random&Limit=100&Fields=PrimaryImageAspectRatio&EnableUserData=false&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
         get(Ratings.withLimit(srv, path), { kind: "seriesPlay", mode: mode, itemId: sid })
     else
-        get(Ratings.withLimit(srv, "/Shows/" + sid + "/Episodes?UserId=" + uid + "&" + Items.fields()), { kind: "seriesPlay", mode: mode, itemId: sid })
+        ' (v1.8.6 D-9) From the Beginning: only the first episodes of the first regular season (not the whole series);
+        ' the player goes on from there with Up Next, as before
+        k = DetailsHead.firstRegularSeasonIndex(m.seasonList)
+        seasonId = ""
+        if k >= 0 then seasonId = Util.toText(m.seasonList[k].Id)
+        get(Ratings.withLimit(srv, DetailsHead.episodesPath(sid, seasonId, uid, 0, 5, false)), { kind: "seriesPlay", mode: mode, itemId: sid })
     end if
 end sub
 
@@ -2428,6 +2438,8 @@ sub clearEpisodes(state as string)
     m.epNodeById = {}
     m.episodesSeason = -1
     m.epState = state
+    m.epTotal = 0
+    m.epFetched = 0
     m.rowGen = m.rowGen + 1
     m.rowGens["episodes"] = m.rowGen
 end sub
@@ -2435,10 +2447,31 @@ end sub
 sub loadEpisodes(index as integer)
     if index < 0 or index >= m.seasonList.count() then return
     m.seasonGen = m.seasonGen + 1
+    m.epMoreLoading = false
     s = m.seasonList[index]
-    srv = m.top.server
     ' (v1.8.6 D-1) tagged with the season too: a late answer for another season is dropped
-    get(Ratings.withLimit(srv, "/Shows/" + Util.toText(m.item.Id) + "/Episodes?SeasonId=" + Util.toText(s.Id) + "&UserId=" + Util.toText(srv.userId) + "&" + Items.fields()), { kind: "episodes", gen: m.seasonGen, seasonId: Util.toText(s.Id) })
+    getEpisodePage(Util.toText(s.Id), 0)
+end sub
+
+' (v1.8.6 D-9) One page (100) of a season's episodes, slim fields (the description only when the cards show it)
+sub getEpisodePage(seasonId as string, startIndex as integer)
+    srv = m.top.server
+    path = DetailsHead.episodesPath(Util.toText(m.item.Id), seasonId, Util.toText(srv.userId), startIndex, 100, Prefs.showEpisodeDescription())
+    get(Ratings.withLimit(srv, path), { kind: "episodes", gen: m.seasonGen, seasonId: seasonId, start: startIndex })
+end sub
+
+' (v1.8.6 D-9) The focus is within 10 cards of the end of a season that has more: the next page
+sub onRowFocusedMore()
+    if m.epState <> "ok" or m.epMoreLoading or m.epFetched >= m.epTotal then return
+    f = m.rows.rowItemFocused
+    if f = invalid or f.count() < 2 or m.rows.content = invalid then return
+    row = m.rows.content.getChild(f[0])
+    if row = invalid or row.rowKind <> "episodes" then return
+    if not DetailsHead.needsNextPage(f[1], row.getChildCount(), m.epFetched, m.epTotal) then return
+    if m.seasonIndex < 0 or m.seasonIndex >= m.seasonList.count() then return
+    m.epMoreLoading = true
+    Log.line("Cove: details episodes page from " + m.epFetched.toStr() + " of " + m.epTotal.toStr())
+    getEpisodePage(Util.toText(m.seasonList[m.seasonIndex].Id), m.epFetched)
 end sub
 
 ' (v1.8.6 D-1) The answer is for the season on screen (the newest request, and that season's id)
@@ -2450,6 +2483,7 @@ end function
 ' (v1.8.6 D-1) A failed episode list: a season already on screen (a refresh) stays; otherwise the row says
 ' "Couldn't load the episodes" and OK on it asks again
 sub onEpisodesFailed(r as object)
+    m.epMoreLoading = false
     Log.line("Cove: episodes failed, season index " + m.seasonIndex.toStr() + " -> " + Util.toText(Api.describeFailure(r)))
     if m.episodesSeason = m.seasonIndex and m.episodeList.count() > 0 then return
     clearEpisodes("error")
@@ -2482,9 +2516,26 @@ function episodeStatusNode() as object
     return n
 end function
 
-sub onEpisodes(json as object)
+sub onEpisodes(json as object, startIndex = 0 as integer)
+    raw = listOf(json)
+    total = raw.count()
+    if Util.isAA(json) and json.TotalRecordCount <> invalid then total = Int(Util.toNumber(json.TotalRecordCount))
+    m.epMoreLoading = false
+    if startIndex > 0 and m.episodesSeason = m.seasonIndex
+        ' (v1.8.6 D-9) the next page: its cards are added, the ones on screen stay
+        more = Ratings.keep(m.top.server, raw)
+        m.episodeList.append(more)
+        m.epFetched = m.epFetched + raw.count()
+        m.epTotal = total
+        Log.line("Cove: details episodes page -> " + raw.count().toStr() + ", " + m.epFetched.toStr() + " of " + total.toStr())
+        appendEpisodeNodes(more)
+        rebuildRows()
+        return
+    end if
     ' (SC5-5) the season row follows the profile's limit, as Play All does
-    m.episodeList = Ratings.keep(m.top.server, listOf(json))
+    m.episodeList = Ratings.keep(m.top.server, raw)
+    m.epFetched = raw.count()
+    m.epTotal = total
     m.episodesSeason = m.seasonIndex
     m.epState = "ok"
     ' (v1.8.6 D-8) the first regular season: where Play goes without Next Up (refreshed with it)
@@ -2538,10 +2589,15 @@ end sub
 
 ' (SP-9) The season's episode cards, built once per answer (and again only if the description setting changed)
 sub buildEpisodeNodes()
-    srv = m.top.server
     m.epDesc = Prefs.showEpisodeDescription()
     m.epNodeById = {}
-    for each e in m.episodeList
+    appendEpisodeNodes(m.episodeList)
+end sub
+
+' (v1.8.6 D-9) Cards for these episodes, added to the season's (a later page adds only its own)
+sub appendEpisodeNodes(list as object)
+    srv = m.top.server
+    for each e in list
         n = Items.node(srv, e, true)
         n.title = Util.toText(e.Name)
         ' (v1.8.6 D-3) "Episode 1-2"; no number: the air date, never a bare "Episode "; no "0m" runtime
@@ -2585,7 +2641,11 @@ sub buildRowsContent()
             keepItem = f[1]
         end if
     end if
-    if m.epDesc <> invalid and m.epDesc <> Prefs.showEpisodeDescription() then buildEpisodeNodes()
+    if m.epDesc <> invalid and m.epDesc <> Prefs.showEpisodeDescription()
+        buildEpisodeNodes()
+        ' (v1.8.6 D-9) descriptions turned on: the season again, now with them (the slim list has none)
+        if m.epDesc and m.episodesSeason >= 0 then loadEpisodes(m.episodesSeason)
+    end if
     m.shownEps = shownEpisodes()
     specs = []
     if m.shownEps.count() > 0
@@ -2881,7 +2941,8 @@ end sub
 ' otherwise the server's UserData.UnplayedItemCount; -1 when unknown
 function unwatchedIn(index as integer) as integer
     if index < 0 or index >= m.seasonList.count() then return -1
-    if index = m.seasonIndex and index = m.episodesSeason and m.episodeList.count() > 0
+    ' (v1.8.6 D-9: only when the whole season is loaded; a paged one uses the server's count)
+    if index = m.seasonIndex and index = m.episodesSeason and m.episodeList.count() > 0 and m.epFetched >= m.epTotal
         n = 0
         for each e in m.episodeList
             if not Util.flag(e.UserData, "Played") then n = n + 1
@@ -2967,6 +3028,7 @@ sub seasonMenu()
     o = []
     if n <> 0 then o.push({ id: "swatched", label: "Mark Season as Watched" })
     total = m.episodeList.count()
+    if m.epTotal > total then total = m.epTotal
     if n < 0 or total = 0 or n < total then o.push({ id: "sunwatched", label: "Mark Season as Unwatched" })
     openPicker("seasonmenu", seasonName(), o, "")
 end sub

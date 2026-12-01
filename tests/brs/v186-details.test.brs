@@ -114,3 +114,10 @@ sub test_d9_episodesPath()
     t_ok(DetailsHead_episodesPath("ser", "sea", "u1", 0, 100, true).instr("Fields=Overview,") > 0, "Overview when shown")
     t_ok(DetailsHead_episodesPath("ser", "", "u1", 0, 1, false).instr("SeasonId") < 0, "no season: the series")
 end sub
+
+sub test_d9_needsNextPage()
+    t_eq(DetailsHead_needsNextPage(89, 100, 100, 250), false, "11 from the end: not yet")
+    t_eq(DetailsHead_needsNextPage(90, 100, 100, 250), true, "10 from the end: next page")
+    t_eq(DetailsHead_needsNextPage(99, 100, 250, 250), false, "everything loaded")
+    t_eq(DetailsHead_needsNextPage(0, 3, 100, 250), true, "few shown (watched hidden): next page")
+end sub
