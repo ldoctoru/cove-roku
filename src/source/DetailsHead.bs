@@ -121,6 +121,47 @@ namespace DetailsHead
         return airDate
     end function
 
+    ' (v1.8.6 D-8) The season a series opens on without Next Up, and whose first unwatched episode Play targets: the
+    ' lowest season number above 0 (Specials, 0, only when there is nothing else; a season without a number counts
+    ' as regular after the numbered ones). -1 for no seasons.
+    function firstRegularSeasonIndex(seasons as object) as integer
+        if type(seasons) <> "roArray" or seasons.count() = 0 then return -1
+        best = -1
+        bestNum = 0
+        unnumbered = -1
+        for i = 0 to seasons.count() - 1
+            n = Util.field(seasons[i], "IndexNumber")
+            if n = invalid
+                if unnumbered < 0 then unnumbered = i
+            else if Util.toNumber(n) > 0 and (best < 0 or Util.toNumber(n) < bestNum)
+                best = i
+                bestNum = Util.toNumber(n)
+            end if
+        end for
+        if best >= 0 then return best
+        if unnumbered >= 0 then return unnumbered
+        return 0
+    end function
+
+    ' (v1.8.6 D-8) The first episode not watched yet, else the first (a rewatch from the start); invalid when empty
+    function firstUnwatched(list as object) as dynamic
+        if type(list) <> "roArray" or list.count() = 0 then return invalid
+        for each e in list
+            if Util.isAA(e) and not Util.flag(Util.field(e, "UserData"), "Played") then return e
+        end for
+        return list[0]
+    end function
+
+    ' (v1.8.6 D-9) One page of a season's episodes with the fields the cards read: no Genres / Logo, and the
+    ' description only when Settings shows it on the cards (withOverview)
+    function episodesPath(seriesId as string, seasonId as string, userId as string, startIndex as integer, limit as integer, withOverview as boolean) as string
+        f = "PrimaryImageAspectRatio,OfficialRating,CommunityRating,PremiereDate"
+        if withOverview then f = "Overview," + f
+        p = "/Shows/" + seriesId + "/Episodes?UserId=" + userId
+        if seasonId <> "" then p = p + "&SeasonId=" + seasonId
+        return p + "&StartIndex=" + startIndex.toStr() + "&Limit=" + limit.toStr() + "&Fields=" + f + "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb&EnableUserData=true"
+    end function
+
     ' (v1.8.6 D-1) An episode list answer belongs on screen: the newest request (gen) for the season shown
     function episodesAnswerFits(tag as dynamic, gen as integer, seasonId as string) as boolean
         if not Util.isAA(tag) or seasonId = "" then return false

@@ -77,6 +77,11 @@ sub init()
     m.similarList = []
     m.nextUp = invalid
     m.seasonsAnswered = false   ' (v1.8.6 D-2) the season list answered (or failed)
+    ' (v1.8.6 D-8) Play without Next Up: the first unwatched episode of the first regular season (as the Mac's
+    ' nextEp fallback, never the season being browsed); firstEpDone once known or given up
+    m.firstEpisode = invalid
+    m.firstEpDone = false
+    m.firstEpAsked = false
     m.boxAnswered = false       ' (v1.8.6 D-2) a collection's titles answered (or failed)
     m.seasonGen = 0
     m.jumpToEpisodes = false
@@ -410,6 +415,18 @@ sub onResponse(ev as object)
         return
     else if k = "seriesPlay"
         onSeriesPlay(r)
+        return
+    else if k = "firstEp"
+        ' (v1.8.6 D-8)
+        if m.item = invalid or Util.toText(r.tag.itemId) <> Util.toText(m.item.Id) then return
+        m.firstEpAsked = false
+        if r.code = 200 and r.json <> invalid
+            takeFirstEpisode(Ratings.keep(m.top.server, listOf(r.json)))
+        else
+            Log.line("Cove: details first episode failed -> " + Util.toText(r.code))
+            m.firstEpDone = true
+            buildButtons()
+        end if
         return
     else if k = "userAudio"
         onUserAudio(r)
@@ -1032,7 +1049,7 @@ function targetPending() as boolean
     t = Util.toText(m.item.Type)
     if t = "BoxSet" then return not m.boxAnswered
     if t <> "Series" or m.nextUp <> invalid then return false
-    return m.nextUpPending or not m.seasonsAnswered or m.epState = "loading"
+    return m.nextUpPending or not m.seasonsAnswered or not m.firstEpDone
 end function
 
 ' What Play acts on: the title itself, a series' next episode, a collection's first title not watched yet
@@ -1052,12 +1069,45 @@ function boxTarget() as dynamic
     return m.boxList[at]
 end function
 
-' The series' episode to play: the next one to watch, else the first of the loaded season
+' The series' episode to play: the next one to watch, else (v1.8.6 D-8) the first unwatched episode of the first
+' regular season (not Specials, and not whichever season is being browsed: the Mac's nextEp doesn't follow it)
 function seriesTarget() as dynamic
     if m.nextUp <> invalid then return m.nextUp
-    if m.episodeList.count() > 0 then return m.episodeList[0]
-    return invalid
+    return m.firstEpisode
 end function
+
+' (v1.8.6 D-8) Work out m.firstEpisode once Next Up said "none": from the first regular season's episodes when
+' they are (or are being) loaded, else with one small request of that season
+sub ensureFirstEpisode()
+    if m.item = invalid or m.nextUp <> invalid or m.nextUpPending or m.firstEpDone or m.firstEpAsked then return
+    if not m.seasonsAnswered then return
+    k = DetailsHead.firstRegularSeasonIndex(m.seasonList)
+    if k < 0
+        m.firstEpDone = true
+        buildButtons()
+        return
+    end if
+    if k = m.episodesSeason and m.episodeList.count() > 0
+        takeFirstEpisode(m.episodeList)
+        return
+    end if
+    ' (onEpisodes fills it in)
+    if k = m.seasonIndex and m.epState = "loading" then return
+    m.firstEpAsked = true
+    srv = m.top.server
+    sid = Util.toText(m.seasonList[k].Id)
+    get(Ratings.withLimit(srv, DetailsHead.episodesPath(Util.toText(m.item.Id), sid, Util.toText(srv.userId), 0, 100, false)), { kind: "firstEp", itemId: Util.toText(m.item.Id) })
+end sub
+
+sub takeFirstEpisode(list as object)
+    m.firstEpisode = DetailsHead.firstUnwatched(list)
+    m.firstEpDone = true
+    if m.firstEpisode <> invalid then Log.line("Cove: details no Next Up, Play -> " + Items.episodeShort(m.firstEpisode))
+    if m.nextUp = invalid
+        buildButtons()
+        loadEpisodeStreams(seriesTarget())
+    end if
+end sub
 
 sub drawButtons()
     if m.item = invalid
@@ -2274,6 +2324,8 @@ sub onNextUp(json as dynamic)
     m.nextUp = invalid
     if list.count() > 0 then m.nextUp = list[0]
     buildButtons()
+    ' (v1.8.6 D-8) no Next Up: Play goes to the first regular season's first unwatched episode
+    if m.nextUp = invalid then ensureFirstEpisode()
     ' (SP-10) the seasons came first and waited: one season load, on the Next Up season
     if m.seasonWaiting
         m.seasonWaiting = false
@@ -2301,10 +2353,17 @@ end function
 sub onSeasons(json as object)
     m.seasonsAnswered = true
     m.seasonList = listOf(json)
+    ' (v1.8.6 D-8) the server's season order (Specials first or last), for the device check
+    order = []
+    for each sn in m.seasonList
+        order.push(Util.toText(Util.field(sn, "IndexNumber")))
+    end for
+    Log.line("Cove: details seasons " + Util.join(order, ",") + ", first regular index " + DetailsHead.firstRegularSeasonIndex(m.seasonList).toStr())
     ' (SP-9) "rows ready" now waits for the episodes instead
     if m.seasonList.count() > 0 and not m.rowsTimed then m.rowWait["episodes"] = true
     if m.rowWait.doesExist("seasons") then m.rowWait.delete("seasons")
     if m.seasonList.count() = 0
+        m.firstEpDone = true
         buildButtons()
         rebuildRows()
         return
@@ -2316,6 +2375,7 @@ sub onSeasons(json as object)
         if k >= 0
             m.focusEpisodes = true
             selectSeason(k, true)
+            ensureFirstEpisode()
             return
         end if
     end if
@@ -2326,15 +2386,18 @@ sub onSeasons(json as object)
         return
     end if
     selectSeason(i, false)
+    ensureFirstEpisode()
 end sub
 
-' The season to open: the Next Up episode's, else the first
+' The season to open: the Next Up episode's, else (v1.8.6 D-8) the first regular season (season > 0), not Specials
 function defaultSeasonIndex() as integer
     if m.nextUp <> invalid
         k = seasonIndexOf(Util.toText(m.nextUp.SeasonId))
         if k >= 0 then return k
     end if
-    return 0
+    k = DetailsHead.firstRegularSeasonIndex(m.seasonList)
+    if k < 0 then k = 0
+    return k
 end function
 
 ' (SP-10) Next Up didn't answer in time: the first season now (onNextUp still moves to its season later)
@@ -2390,6 +2453,8 @@ sub onEpisodesFailed(r as object)
     Log.line("Cove: episodes failed, season index " + m.seasonIndex.toStr() + " -> " + Util.toText(Api.describeFailure(r)))
     if m.episodesSeason = m.seasonIndex and m.episodeList.count() > 0 then return
     clearEpisodes("error")
+    ' (v1.8.6 D-8) Play's first episode: its own small request when it was waiting for this list
+    ensureFirstEpisode()
     if m.nextUp = invalid then buildButtons()
 end sub
 
@@ -2422,6 +2487,8 @@ sub onEpisodes(json as object)
     m.episodeList = Ratings.keep(m.top.server, listOf(json))
     m.episodesSeason = m.seasonIndex
     m.epState = "ok"
+    ' (v1.8.6 D-8) the first regular season: where Play goes without Next Up (refreshed with it)
+    if m.seasonIndex = DetailsHead.firstRegularSeasonIndex(m.seasonList) then takeFirstEpisode(m.episodeList)
     buildEpisodeNodes()
     if m.rowWait.doesExist("episodes") then m.rowWait.delete("episodes")
     target = seriesTarget()

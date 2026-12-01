@@ -85,3 +85,32 @@ sub test_d2_headerButtonIds_pending()
     r = NavUtil_buttonFocus(b2, r.id, r.focusPlay)
     t_eq(r.id, "play", "real Play keeps the focus")
 end sub
+
+' ---------------------------------------------------------------- D-8 first regular season
+sub test_d8_firstRegularSeasonIndex()
+    t_eq(DetailsHead_firstRegularSeasonIndex([{ IndexNumber: 0, Name: "Specials" }, { IndexNumber: 1 }, { IndexNumber: 2 }]), 1, "Specials listed first: season 1")
+    t_eq(DetailsHead_firstRegularSeasonIndex([{ IndexNumber: 1 }, { IndexNumber: 2 }, { IndexNumber: 0 }]), 0, "Specials last")
+    t_eq(DetailsHead_firstRegularSeasonIndex([{ IndexNumber: 3 }, { IndexNumber: 2 }]), 1, "the lowest number, whatever the order")
+    t_eq(DetailsHead_firstRegularSeasonIndex([{ IndexNumber: 0 }]), 0, "only Specials: Specials")
+    t_eq(DetailsHead_firstRegularSeasonIndex([{ IndexNumber: 0 }, { Name: "Extras" }]), 1, "an unnumbered season before Specials")
+    t_eq(DetailsHead_firstRegularSeasonIndex([]), -1, "no seasons")
+    t_eq(DetailsHead_firstRegularSeasonIndex(invalid), -1, "no list")
+end sub
+
+sub test_d8_firstUnwatched()
+    eps = [{ Id: "1", UserData: { Played: true } }, { Id: "2", UserData: { Played: false } }, { Id: "3" }]
+    t_eq(DetailsHead_firstUnwatched(eps).Id, "2", "first not watched")
+    t_eq(DetailsHead_firstUnwatched([{ Id: "1", UserData: { Played: true } }, { Id: "2", UserData: { Played: true } }]).Id, "1", "all watched: the first")
+    t_eq(DetailsHead_firstUnwatched([{ Id: "9" }]).Id, "9", "no UserData counts as not watched")
+    t_eq(DetailsHead_firstUnwatched([]), invalid, "empty")
+end sub
+
+sub test_d9_episodesPath()
+    p = DetailsHead_episodesPath("ser", "sea", "u1", 100, 100, false)
+    t_ok(p.instr("/Shows/ser/Episodes?UserId=u1&SeasonId=sea&StartIndex=100&Limit=100&Fields=") = 0, "paged season query: " + p)
+    t_ok(p.instr("Overview") < 0, "no Overview when the cards don't show it")
+    t_ok(p.instr("Genres") < 0, "no Genres")
+    t_ok(p.instr("PremiereDate") > 0, "air date for unnumbered episodes / unaired check")
+    t_ok(DetailsHead_episodesPath("ser", "sea", "u1", 0, 100, true).instr("Fields=Overview,") > 0, "Overview when shown")
+    t_ok(DetailsHead_episodesPath("ser", "", "u1", 0, 1, false).instr("SeasonId") < 0, "no season: the series")
+end sub
