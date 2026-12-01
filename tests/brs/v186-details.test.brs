@@ -53,3 +53,13 @@ sub test_d3_runtimeUnderMinute()
     t_eq(DetailsHead_runtimeLabel(600000000), "1m", "one minute")
     t_eq(DetailsHead_runtimeLabel(invalid), "", "missing")
 end sub
+
+' ---------------------------------------------------------------- D-1 season switch
+sub test_d1_episodesAnswerFits()
+    t_eq(DetailsHead_episodesAnswerFits({ gen: 3, seasonId: "s2" }, 3, "s2"), true, "newest answer for the season shown")
+    t_eq(DetailsHead_episodesAnswerFits({ gen: 2, seasonId: "s2" }, 3, "s2"), false, "an older request: dropped")
+    t_eq(DetailsHead_episodesAnswerFits({ gen: 3, seasonId: "s1" }, 3, "s2"), false, "another season: dropped")
+    t_eq(DetailsHead_episodesAnswerFits({ gen: 3 }, 3, "s2"), false, "untagged: dropped")
+    t_eq(DetailsHead_episodesAnswerFits(invalid, 3, "s2"), false, "no tag")
+    t_eq(DetailsHead_episodesAnswerFits({ gen: 3, seasonId: "s2" }, 3, ""), false, "no season shown")
+end sub

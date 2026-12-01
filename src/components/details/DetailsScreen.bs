@@ -72,6 +72,7 @@ sub init()
     m.shownEps = []         ' the episodes in the row: unwatched only unless "Show all" (Mac shownEpisodes)
     m.showAllEps = false
     m.episodesSeason = -1   ' the season whose episodes m.episodeList holds
+    m.epState = ""          ' (v1.8.6 D-1) the episode row: "loading", "ok" or "error" (Couldn't load, OK retries)
     m.castList = []
     m.similarList = []
     m.nextUp = invalid
@@ -429,6 +430,7 @@ sub onResponse(ev as object)
         ' (SP-10) no Next Up: a season waiting for it loads now
         if k = "nextUp" then onNextUp(invalid)
         ' (SP-9) a failed list still counts as answered for "rows ready"
+        if k = "episodes" and episodesAnswerWanted(r.tag) then onEpisodesFailed(r)
         if k = "similar" or k = "boxItems" or k = "includedIn" or k = "seasons" or k = "episodes" then rowAnswered(k)
         if k = "item"
             if m.item = invalid
@@ -448,7 +450,7 @@ sub onResponse(ev as object)
         onItemRated(r.json)
     else if k = "seasons"
         onSeasons(r.json)
-    else if k = "episodes" and r.tag.gen = m.seasonGen
+    else if k = "episodes" and episodesAnswerWanted(r.tag)
         onEpisodes(r.json)
     else if k = "nextUp"
         onNextUp(r.json)
@@ -2323,8 +2325,21 @@ sub selectSeason(i as integer, byUser as boolean)
     m.seasonIndex = i
     if byUser then m.seasonByUser = true
     m.jumpToEpisodes = byUser
+    ' (v1.8.6 D-1) another season: the old season's cards go at once ("Loading episodes..." until the answer), so
+    ' the pill never names one season over another's episodes and OK / Play in the gap can't start the wrong one
+    if i <> m.episodesSeason then clearEpisodes("loading")
     loadEpisodes(i)
     rebuildRows()
+end sub
+
+' (v1.8.6 D-1) No episode cards: the row shows the state instead ("loading" / "error")
+sub clearEpisodes(state as string)
+    m.episodeList = []
+    m.epNodeById = {}
+    m.episodesSeason = -1
+    m.epState = state
+    m.rowGen = m.rowGen + 1
+    m.rowGens["episodes"] = m.rowGen
 end sub
 
 sub loadEpisodes(index as integer)
@@ -2332,13 +2347,53 @@ sub loadEpisodes(index as integer)
     m.seasonGen = m.seasonGen + 1
     s = m.seasonList[index]
     srv = m.top.server
-    get(Ratings.withLimit(srv, "/Shows/" + Util.toText(m.item.Id) + "/Episodes?SeasonId=" + Util.toText(s.Id) + "&UserId=" + Util.toText(srv.userId) + "&" + Items.fields()), { kind: "episodes", gen: m.seasonGen })
+    ' (v1.8.6 D-1) tagged with the season too: a late answer for another season is dropped
+    get(Ratings.withLimit(srv, "/Shows/" + Util.toText(m.item.Id) + "/Episodes?SeasonId=" + Util.toText(s.Id) + "&UserId=" + Util.toText(srv.userId) + "&" + Items.fields()), { kind: "episodes", gen: m.seasonGen, seasonId: Util.toText(s.Id) })
 end sub
+
+' (v1.8.6 D-1) The answer is for the season on screen (the newest request, and that season's id)
+function episodesAnswerWanted(tag as object) as boolean
+    if m.seasonIndex < 0 or m.seasonIndex >= m.seasonList.count() then return false
+    return DetailsHead.episodesAnswerFits(tag, m.seasonGen, Util.toText(m.seasonList[m.seasonIndex].Id))
+end function
+
+' (v1.8.6 D-1) A failed episode list: a season already on screen (a refresh) stays; otherwise the row says
+' "Couldn't load the episodes" and OK on it asks again
+sub onEpisodesFailed(r as object)
+    Log.line("Cove: episodes failed, season index " + m.seasonIndex.toStr() + " -> " + Util.toText(Api.describeFailure(r)))
+    if m.episodesSeason = m.seasonIndex and m.episodeList.count() > 0 then return
+    clearEpisodes("error")
+end sub
+
+' (v1.8.6 D-1) OK on the "Couldn't load the episodes" card
+sub retryEpisodes()
+    Log.line("Cove: episodes retry, season index " + m.seasonIndex.toStr())
+    clearEpisodes("loading")
+    loadEpisodes(m.seasonIndex)
+    rebuildRows()
+end sub
+
+' (v1.8.6 D-1) The one card of the episode row while it has no episodes: loading, or the error with its retry
+function episodeStatusNode() as object
+    n = Items.node(m.top.server, { Type: "Episode", Name: "" }, true)
+    n.addFields({ kind: "episode", runtime: "", statusCard: true })
+    n.episode = ""
+    n.hdPosterUrl = ""
+    if m.epState = "error"
+        n.title = "Couldn't load the episodes"
+        n.overview = "Press OK to try again."
+    else
+        n.title = "Loading episodes..."
+        n.overview = ""
+    end if
+    return n
+end function
 
 sub onEpisodes(json as object)
     ' (SC5-5) the season row follows the profile's limit, as Play All does
     m.episodeList = Ratings.keep(m.top.server, listOf(json))
     m.episodesSeason = m.seasonIndex
+    m.epState = "ok"
     buildEpisodeNodes()
     if m.rowWait.doesExist("episodes") then m.rowWait.delete("episodes")
     target = seriesTarget()
@@ -2445,6 +2500,9 @@ sub buildRowsContent()
             if n <> invalid then eps.push(n)
         end for
         if eps.count() > 0 then specs.push({ kind: "episodes", title: "", nodes: eps, size: [516, 426], label: false })
+    else if Util.toText(m.item.Type) = "Series" and m.seasonList.count() > 0 and (m.epState = "loading" or m.epState = "error")
+        ' (v1.8.6 D-1) the season's episodes on their way, or failed: one card saying so
+        specs.push({ kind: "episodes", title: "", nodes: [episodeStatusNode()], size: [516, 426], label: false })
     end if
     ' a collection: its titles, in release order
     addRowSpec(specs, "box", "In This Collection", [276, 466])
@@ -2520,7 +2578,7 @@ sub buildRowsContent()
     end for
     if m.jumpToEpisodes and target >= 0 then m.jumpToEpisodes = false
     ' (Go to Season: the focus goes to that season's episodes once they are there)
-    if m.focusEpisodes = true and target >= 0 and rowsMayTakeFocus()
+    if m.focusEpisodes = true and target >= 0 and rowsMayTakeFocus() and m.epState = "ok"
         if root.getChild(target).rowKind = "episodes" and root.getChild(target).getChildCount() > 0
             m.focusEpisodes = false
             enterRows()
@@ -2862,7 +2920,10 @@ sub onRowSelected()
     if row = invalid then return
     k = row.rowKind
     i = s[1]
-    if k = "episodes" and i < m.shownEps.count()
+    if k = "episodes" and m.shownEps.count() = 0
+        ' (v1.8.6 D-1) the status card: OK retries a failed load; while loading it does nothing
+        if m.epState = "error" then retryEpisodes()
+    else if k = "episodes" and i < m.shownEps.count()
         e = m.shownEps[i]
         start = Items.resumeAt(e)
         if start <= 30 then start = 0
