@@ -139,3 +139,12 @@ sub test_s3_legacyFallback()
     t_ok(not HomeLayout_isOn("srvA", "nextup"), "server A still has the old value")
     t_eq(HomeLayout_legacyKey("recent"), "", "no old key for the other rows")
 end sub
+
+' ---------------------------------------------------------------- S-4 Subtitles → Language shows the language in use
+sub test_s4_settingsLangFrom()
+    t_eq(Subs_settingsLangFrom("french", false, true, "romanian"), "french", "chosen in Settings: that one")
+    t_eq(Subs_settingsLangFrom("", false, true, "romanian"), "romanian", "never chosen, Roku captions On: the Roku's language")
+    t_eq(Subs_settingsLangFrom("", false, false, "romanian"), "english", "Roku captions Off: English")
+    t_eq(Subs_settingsLangFrom("", true, true, "romanian"), "english", "Always Load on (details: English, from Settings)")
+    t_eq(Subs_settingsLangFrom("", false, true, ""), "english", "no Roku language: English")
+end sub
