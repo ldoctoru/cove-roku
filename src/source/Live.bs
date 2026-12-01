@@ -219,6 +219,64 @@ namespace Live
         return Util.join(parts, ",")
     end function
 
+    ' (v1.8.3 A-13) A pushed session cut to what a Now Playing card uses (its user, device, the playing item's
+    ' names / rating / poster tags and the play state); invalid for a session that plays nothing (no card)
+    function slimSession(s as dynamic) as dynamic
+        if not Util.isAA(s) then return invalid
+        it = Util.field(s, "NowPlayingItem")
+        if not Util.isAA(it) then return invalid
+        item = {}
+        for each k in ["Id", "Type", "Name", "SeriesName", "SeriesId", "ParentIndexNumber", "IndexNumber", "ProductionYear", "RunTimeTicks", "OfficialRating", "SeriesPrimaryImageTag", "PrimaryImageItemId", "PrimaryImageTag", "ParentThumbItemId", "ParentThumbImageTag", "ParentBackdropItemId"]
+            v = Util.field(it, k)
+            if v <> invalid then item[k] = v
+        end for
+        tags = Util.field(it, "ImageTags")
+        if Util.isAA(tags) and Util.field(tags, "Primary") <> invalid then item["ImageTags"] = { "Primary": tags.Primary }
+        backs = Util.field(it, "ParentBackdropImageTags")
+        if type(backs) = "roArray" and backs.count() > 0 then item["ParentBackdropImageTags"] = [backs[0]]
+        out = { "Id": Util.toText(s.Id), "UserName": Util.toText(s.UserName), "DeviceName": Util.toText(s.DeviceName), "Client": Util.toText(s.Client), "NowPlayingItem": item }
+        st = Util.field(s, "PlayState")
+        if Util.isAA(st) then out["PlayState"] = { "PositionTicks": Util.field(st, "PositionTicks"), "IsPaused": Util.flag(st, "IsPaused"), "PlayMethod": Util.toText(st.PlayMethod) }
+        return out
+    end function
+
+    ' (v1.8.3 A-13) The pushed list, slimmed: only sessions that play something
+    function slimSessions(list as dynamic) as object
+        out = []
+        if type(list) <> "roArray" then return out
+        for each s in list
+            sl = slimSession(s)
+            if sl <> invalid then out.push(sl)
+        end for
+        return out
+    end function
+
+    ' (v1.8.3 A-13) What a card shows of one session, as one short string: a card whose signature didn't change
+    ' is left alone (no field set, no redraw)
+    function cardSig(s as dynamic) as string
+        if not Util.isAA(s) then return ""
+        it = Util.field(s, "NowPlayingItem")
+        st = Util.field(s, "PlayState")
+        posSec = -1
+        paused = false
+        pm = ""
+        if Util.isAA(st)
+            posSec = Int(Util.toNumber(Util.field(st, "PositionTicks")) / 10000000)
+            paused = Util.flag(st, "IsPaused")
+            pm = Util.toText(st.PlayMethod)
+        end if
+        return Util.toText(Util.field(it, "Id")) + "|" + Util.toText(Util.field(it, "Name")) + "|" + Util.toText(Util.field(it, "RunTimeTicks")) + "|" + posSec.toStr() + "|" + Util.toText(paused) + "|" + pm + "|" + Util.toText(s.UserName) + "|" + Util.toText(s.DeviceName) + "|" + Util.toText(s.Client)
+    end function
+
+    ' (v1.8.3 A-13) The signature of a whole (slim) list: an unchanged push isn't handed to the page at all
+    function listSig(list as object) as string
+        parts = []
+        for each s in list
+            parts.push(cardSig(s))
+        end for
+        return Util.join(parts, ",")
+    end function
+
     ' ForceKeepAlive's Data is the server's timeout in seconds: Cove answers every half of it (at least 5 s,
     ' 30 s when it isn't a number)
     function keepAliveMs(data as dynamic) as integer

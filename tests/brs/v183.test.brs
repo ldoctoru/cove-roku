@@ -81,3 +81,43 @@ sub test_r3_errorAction()
     t_eq(Playback_errorAction(true, false, true), "panel", "already converted: error panel")
     t_eq(Playback_errorAction(false, true, true), "panel", "converted retry failed: error panel")
 end sub
+
+' ---------------------------------------------------------------- A-13 Now Playing push
+function t183_session(id as string, pos as dynamic, paused as boolean) as object
+    return {
+        Id: "sess" + id, UserName: "Anna", DeviceName: "Roku", Client: "Cove", Capabilities: { big: [1, 2, 3] },
+        NowPlayingItem: { Id: id, Type: "Episode", Name: "Pilot", SeriesName: "Show", SeriesId: "ser", ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 36000000000&, OfficialRating: "TV-14", SeriesPrimaryImageTag: "tag1", ImageTags: { Primary: "p1", Logo: "l1" }, ParentBackdropImageTags: ["b1", "b2"], MediaStreams: [{ Type: "Video" }], Overview: "long text" },
+        PlayState: { PositionTicks: pos, IsPaused: paused, PlayMethod: "DirectPlay", VolumeLevel: 100 }
+    }
+end function
+
+sub test_a13_slimSession()
+    sl = Live_slimSession(t183_session("7", 600000000&, false))
+    t_eq(sl.Id, "sess7", "session id kept")
+    t_eq(sl.NowPlayingItem.SeriesPrimaryImageTag, "tag1", "poster tag kept")
+    t_eq(sl.NowPlayingItem.OfficialRating, "TV-14", "rating kept (limits)")
+    t_eq(sl.NowPlayingItem.ImageTags.Primary, "p1", "primary tag kept")
+    t_eq(sl.NowPlayingItem.ImageTags.Logo, invalid, "other tags dropped")
+    t_eq(sl.NowPlayingItem.ParentBackdropImageTags.count(), 1, "first backdrop tag only")
+    t_eq(sl.NowPlayingItem.MediaStreams, invalid, "streams dropped")
+    t_eq(sl.NowPlayingItem.Overview, invalid, "overview dropped")
+    t_eq(sl.Capabilities, invalid, "capabilities dropped")
+    t_eq(sl.PlayState.PlayMethod, "DirectPlay", "play method kept")
+    t_eq(sl.PlayState.VolumeLevel, invalid, "volume dropped")
+    t_eq(Live_slimSession({ Id: "idle", UserName: "Bob" }), invalid, "nothing playing: no card")
+    t_eq(Live_slimSessions([{ Id: "idle" }, t183_session("1", 0, false), "junk"]).count(), 1, "only playing sessions")
+    t_eq(Live_slimSessions(invalid).count(), 0, "no list")
+end sub
+
+sub test_a13_cardSig()
+    a = Live_cardSig(t183_session("7", 600000000&, false))
+    t_eq(a, Live_cardSig(Live_slimSession(t183_session("7", 600000000&, false))), "full and slim sessions sign the same")
+    t_eq(a, Live_cardSig(t183_session("7", 600400000&, false)), "under a second later: same card")
+    t_eq(a <> Live_cardSig(t183_session("7", 610000000&, false)), true, "a second later: the card changes")
+    t_eq(a <> Live_cardSig(t183_session("7", 600000000&, true)), true, "paused: the card changes")
+    t_eq(a <> Live_cardSig(t183_session("8", 600000000&, false)), true, "another item: the card changes")
+    t_eq(Live_cardSig(invalid), "", "nothing")
+    l1 = Live_listSig(Live_slimSessions([t183_session("1", 0, true), t183_session("2", 0, false)]))
+    l2 = Live_listSig(Live_slimSessions([t183_session("1", 0, true), t183_session("2", 0, false)]))
+    t_eq(l1, l2, "an unchanged push has the same list signature")
+end sub
