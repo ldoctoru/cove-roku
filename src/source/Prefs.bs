@@ -586,15 +586,39 @@ namespace Prefs
     ' (v1.6 ST-9) The settings of the whole TV and the active profile's own ones; the other profiles keep their
     ' own (PrefScope.resetGoes). The active profile ("pscope"), the sign-in form memory ("authShape", CS-8) and the
     ' What's New version last shown ("whatsNewSeen", Q-1) stay.
-    sub resetAll()
+    ' (v1.8.3 A-6) The New list ("newMedia", one shared key with an entry per profile) is kept too: only the
+    ' active profile's entry goes (noticeKey = Live.noticeKey of the active server and profile)
+    sub resetAll(noticeKey = "" as string)
         sec = createObject("roRegistrySection", "Cove")
-        keep = { servers: true, active: true, pinWait: true, pscope: true, authShape: true, whatsNewSeen: true }
+        keep = { servers: true, active: true, pinWait: true, pscope: true, authShape: true, whatsNewSeen: true, newMedia: true }
         p = PrefScope.current()
         for each k in sec.getKeyList()
             if PrefScope.resetGoes(k, keep, p) then sec.delete(k)
         end for
+        if sec.exists("newMedia")
+            raw = sec.read("newMedia")
+            store = invalid
+            if raw <> "" then store = ParseJson(raw)
+            rest = withoutNoticeEntry(store, noticeKey)
+            if rest.count() = 0
+                sec.delete("newMedia")
+            else if type(store) <> "roArray" or rest.count() <> store.count()
+                sec.write("newMedia", formatJson(rest))
+            end if
+        end if
         sec.flush()
     end sub
+
+    ' (v1.8.3 A-6) The New list's entries without this profile's (key "" or unknown: all kept; a list that
+    ' isn't one: empty)
+    function withoutNoticeEntry(store as dynamic, key as string) as object
+        out = []
+        if type(store) <> "roArray" then return out
+        for each e in store
+            if Util.isAA(e) and (key = "" or Util.toText(e.k) <> key) then out.push(e)
+        end for
+        return out
+    end function
 
     ' The Mac's subtitle languages, with the codes servers use for them (ISO 639-2/B, 639-2/T, 639-1)
     function languages() as object

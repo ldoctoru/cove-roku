@@ -82,7 +82,7 @@ sub init()
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
     m.homeLoadedAt = 0          ' when Home last loaded its rows
-    m.toastOnHome = ""          ' a toast for the next Home (profile switch)
+    m.toastOnHome = invalid     ' a toast for the next Home (profile switch): { text, owner } (v1.8.3 A-4)
     ' (SC-3 / SC-4) MainScene's own requests for a screen: the answer is dropped when that screen is no longer on top
     m.reqSeq = 0
     m.seasonPending = invalid   ' { id, screen } while a season card asks for its series
@@ -342,6 +342,8 @@ end sub
 
 ' asPush (SC-5): over the current stack (opened from Home or Settings), so Back returns there
 sub showServers(status as string, asPush = false as boolean)
+    ' (v1.8.3 A-4) back at the server list: a profile switch's toast is no longer wanted
+    m.toastOnHome = invalid
     items = []
     for each s in Servers.all()
         who = profileNames(s)
@@ -519,10 +521,11 @@ sub showHome(server as object)
     liveQueueSync()
     ' (AppLaunchComplete waits for Home's "ready": its rows or its error on screen)
     ' (a profile switch: say whose Home this is now)
-    if Util.toText(m.toastOnHome) <> ""
-        m.top.toast = { text: m.toastOnHome, icon: "" }
-        m.toastOnHome = ""
-    end if
+    ' (v1.8.3 A-4) only on the Home of the profile it was made for, then dropped either way
+    toastText = Servers.homeToastText(m.toastOnHome, homeOwnerKey(server))
+    if m.toastOnHome <> invalid and toastText = "" then Log.line("Cove: profile toast dropped (made for another Home)")
+    m.toastOnHome = invalid
+    if toastText <> "" then m.top.toast = { text: toastText, icon: "" }
     ' a deep link that came before the sign-in finished
     if m.pendingLink <> invalid
         link = m.pendingLink
@@ -1474,7 +1477,8 @@ sub onProbe(r as object)
         if LCase(Util.toText(j.ProductName)).instr("jellyfin") >= 0 then kind = "jellyfin"
         srv = Servers.find(Util.toText(j.Id))
         if srv = invalid then srv = { id: Util.toText(j.Id), userId: "", userName: "", token: "" }
-        srv.name = Util.toText(j.ServerName)
+        ' (v1.8.3 A-8) a server already saved keeps its name (the user's own, from Settings → Rename)
+        srv.name = Servers.keptName(Util.toText(srv.name), Util.toText(j.ServerName))
         srv.url = url
         srv.type = kind
         srv.version = Util.toText(j.Version)
@@ -2090,7 +2094,7 @@ sub switchProfile(srv as object, userId as string)
     s = Servers.useUser(Util.toText(srv.id), userId)
     if s = invalid then return
     Log.line("Cove: switching profile on " + Util.toText(s.name))
-    m.toastOnHome = "Switched to " + Util.toText(s.userName)
+    m.toastOnHome = { text: "Switched to " + Util.toText(s.userName), owner: homeOwnerKey(s) }
     if Util.toText(s.token) <> ""
         validate(s)
     else

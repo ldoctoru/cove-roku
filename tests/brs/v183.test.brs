@@ -130,3 +130,64 @@ sub test_h6_homeNavKey()
     t_eq(NavUtil_homeNavKey("left", false), false, "top bar: Left doesn't")
     t_eq(NavUtil_homeNavKey("OK", true), false, "OK never")
 end sub
+
+' ---------------------------------------------------------------- profiles: A-4, A-6, A-8, A-9
+sub t183_clearReg()
+    sec = createObject("roRegistrySection", "Cove")
+    for each k in sec.getKeyList()
+        sec.delete(k)
+    end for
+    sec.flush()
+end sub
+
+sub test_a4_homeToastText()
+    pending = { text: "Switched to Anna", owner: "srv1/userA" }
+    t_eq(Servers_homeToastText(pending, "srv1/userA"), "Switched to Anna", "the profile's own Home")
+    t_eq(Servers_homeToastText(pending, "srv1/userB"), "", "another profile's Home")
+    t_eq(Servers_homeToastText(pending, "srv2/userA"), "", "another server's Home")
+    t_eq(Servers_homeToastText(invalid, "srv1/userA"), "", "nothing waiting")
+    t_eq(Servers_homeToastText({ text: "Switched to Anna", owner: "" }, ""), "", "no owner: never shown")
+end sub
+
+sub test_a6_reset_keeps_other_new_lists()
+    t183_clearReg()
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("newMedia", formatJson([{ k: "srvAAAAA:userAAAA", u: ["1"] }, { k: "srvAAAAA:userBBBB", u: ["2", "3"] }]))
+    sec.write("jumpSeconds", "60")
+    sec.flush()
+    Prefs_resetAll("srvAAAAA:userBBBB")
+    t_ok(not sec.exists("jumpSeconds"), "a TV setting reset")
+    left_ = ParseJson(sec.read("newMedia"))
+    t_eq(left_.count(), 1, "one entry left")
+    t_eq(left_[0].k, "srvAAAAA:userAAAA", "the other profile keeps its New list")
+    ' (the last entry going removes the key)
+    Prefs_resetAll("srvAAAAA:userAAAA")
+    t_ok(not sec.exists("newMedia"), "no entry left: key removed")
+    ' (no active profile: every entry kept)
+    sec.write("newMedia", formatJson([{ k: "a:b", u: [] }]))
+    sec.flush()
+    Prefs_resetAll()
+    t_eq(ParseJson(sec.read("newMedia")).count(), 1, "no profile given: list kept")
+    t183_clearReg()
+end sub
+
+sub test_a6_withoutNoticeEntry()
+    store = [{ k: "a", u: [] }, { k: "b", u: [] }, "junk"]
+    t_eq(Prefs_withoutNoticeEntry(store, "a").count(), 1, "the profile's entry dropped (junk too)")
+    t_eq(Prefs_withoutNoticeEntry(store, "").count(), 2, "no key: entries kept")
+    t_eq(Prefs_withoutNoticeEntry(invalid, "a").count(), 0, "not a list")
+end sub
+
+sub test_a8_keptName()
+    t_eq(Servers_keptName("Living room", "EMBY-NAS"), "Living room", "the user's own name stays")
+    t_eq(Servers_keptName("", "EMBY-NAS"), "EMBY-NAS", "a new server: the server's name")
+    t_eq(Servers_keptName("  ", "EMBY-NAS"), "EMBY-NAS", "blank saved name: the server's")
+end sub
+
+sub test_a9_seriesCacheKey_per_profile()
+    a = Ratings_seriesCacheKey({ id: "srv1aaaa0000xyz", userId: "userAAAA1111" }, "s9")
+    b = Ratings_seriesCacheKey({ id: "srv1aaaa0000xyz", userId: "userBBBB2222" }, "s9")
+    t_eq(a <> b, true, "two profiles on one server: two keys")
+    t_eq(a, "srv1aaaa0000:userAAAA1111:s9", "server and profile in the key")
+    t_eq(Ratings_seriesCacheKey(invalid, "s9"), ":s9", "no server")
+end sub
