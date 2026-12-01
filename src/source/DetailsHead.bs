@@ -1,5 +1,6 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/MediaInfo.bs"
+import "pkg:/source/Items.bs"
 
 ' (v1.5 details) The pure parts of the Emby-style details header (components/details/DetailsScreen): the info line's
 ' pieces, the media line's texts, the progress line, which buttons the row has and the ⋯ More menu's entries.
@@ -91,16 +92,33 @@ namespace DetailsHead
     end function
 
     ' "S2:E7 - Under the Influence" (the episode's line under the series logo)
+    ' (v1.8.6 D-3: a double episode "S1:E1-2 - Name"; no number at all: the name alone)
     function episodeLine(it as object) as string
         n = Util.toText(it.Name)
-        s = ""
-        if it.ParentIndexNumber <> invalid then s = "S" + Util.toText(it.ParentIndexNumber)
-        if it.IndexNumber <> invalid
-            if s <> "" then s = s + ":"
-            s = s + "E" + Util.toText(it.IndexNumber)
-        end if
+        s = Items.episodeShort(it)
         if s <> "" and n <> "" then return s + " - " + n
         return s + n
+    end function
+
+    ' (v1.8.6 D-3) A series' Play button: "Play S1:E5" / "Resume S2:E1-2"; without a season number "Play Episode 5";
+    ' without any number just "Play" / "Resume" (never "Play S:E5" or "Resume S1:E")
+    function seriesPlayLabel(target as dynamic, started as boolean) as string
+        label = "Play"
+        if started then label = "Resume"
+        if not Util.isAA(target) then return label
+        se = Items.seasonEpisode(target)
+        if se <> "" then return label + " " + se
+        en = Items.episodeNumbers(target)
+        if en <> "" then return label + " Episode " + en.mid(1)
+        return label
+    end function
+
+    ' (v1.8.6 D-3) The eyebrow of an episode card in the season row: "Episode 5" / "Episode 1-2"; without a number
+    ' the air date (airDate: MediaInfo.dateText of PremiereDate), else "" (never a bare "Episode ")
+    function episodeCardLabel(e as object, airDate as string) as string
+        en = Items.episodeNumbers(e)
+        if en <> "" then return "Episode " + en.mid(1)
+        return airDate
     end function
 
     ' "1989 – 1998" / "2019 – Present" for a series, the year otherwise

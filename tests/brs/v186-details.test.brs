@@ -1,0 +1,55 @@
+' v1.8.6 details + search fixes (review 10, DETAILS agent): pure helpers
+
+' ---------------------------------------------------------------- D-3 labels
+sub test_d3_episodeNumbers()
+    t_eq(Items_episodeNumbers({ IndexNumber: 5 }), "E5", "single episode")
+    t_eq(Items_episodeNumbers({ IndexNumber: 1, IndexNumberEnd: 2 }), "E1-2", "double episode")
+    t_eq(Items_episodeNumbers({ IndexNumber: 3, IndexNumberEnd: 3 }), "E3", "end = start: no range")
+    t_eq(Items_episodeNumbers({ Name: "x" }), "", "no number")
+    t_eq(Items_seasonEpisode({ ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2 }), "S1:E1-2", "S:E with range")
+    t_eq(Items_seasonEpisode({ IndexNumber: 5 }), "", "no season: no S:E fragment")
+    t_eq(Items_seasonEpisode({ ParentIndexNumber: 2 }), "", "no episode: no S:E fragment")
+    t_eq(Items_seasonEpisode({ ParentIndexNumber: 0, IndexNumber: 4 }), "S0:E4", "specials keep S0")
+end sub
+
+sub test_d3_episodeLabel()
+    t_eq(Items_episodeLabel({ ParentIndexNumber: 2, IndexNumber: 5, Name: "Pilot" }), "S2:E5  ·  Pilot", "full label")
+    t_eq(Items_episodeLabel({ IndexNumber: 5, Name: "Pilot" }), "E5  ·  Pilot", "no season: no ':E5'")
+    t_eq(Items_episodeLabel({ ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2, Name: "Two Parter" }), "S1:E1-2  ·  Two Parter", "double episode")
+    t_eq(Items_episodeLabel({ Name: "2024-01-05" }), "2024-01-05", "date-named: the name alone")
+    t_eq(Items_episodeChip({ Type: "Episode", ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2 }), "S1, E1-2", "hero chip range")
+    f = Items_cardFieldsOf({ Type: "Episode", ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2, Name: "N" })
+    t_eq(Items_cardSubline(f), "S1:E1-2  ·  N", "card line range")
+    f = Items_cardFieldsOf({ Type: "Episode", ParentIndexNumber: 1, Name: "N" })
+    t_eq(Items_cardSubline(f), "S1  ·  N", "card line, no episode number: no 'S1:E'")
+end sub
+
+sub test_d3_episodeLine()
+    t_eq(DetailsHead_episodeLine({ ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2, Name: "Pilot" }), "S1:E1-2 - Pilot", "double episode line")
+    t_eq(DetailsHead_episodeLine({ ParentIndexNumber: 2, IndexNumber: 7, Name: "Under the Influence" }), "S2:E7 - Under the Influence", "unchanged")
+    t_eq(DetailsHead_episodeLine({ IndexNumber: 3 }), "E3", "number only")
+    t_eq(DetailsHead_episodeLine({ Name: "Pilot" }), "Pilot", "no numbers")
+end sub
+
+sub test_d3_seriesPlayLabel()
+    t_eq(DetailsHead_seriesPlayLabel({ ParentIndexNumber: 2, IndexNumber: 5 }, false), "Play S2:E5", "full")
+    t_eq(DetailsHead_seriesPlayLabel({ ParentIndexNumber: 2, IndexNumber: 5 }, true), "Resume S2:E5", "resume")
+    t_eq(DetailsHead_seriesPlayLabel({ ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2 }, false), "Play S1:E1-2", "double")
+    t_eq(DetailsHead_seriesPlayLabel({ IndexNumber: 5 }, false), "Play Episode 5", "no season")
+    t_eq(DetailsHead_seriesPlayLabel({ ParentIndexNumber: 3 }, true), "Resume", "no episode number")
+    t_eq(DetailsHead_seriesPlayLabel({ Name: "x" }, false), "Play", "no numbers")
+    t_eq(DetailsHead_seriesPlayLabel(invalid, false), "Play", "no target")
+end sub
+
+sub test_d3_episodeCardLabel()
+    t_eq(DetailsHead_episodeCardLabel({ IndexNumber: 4 }, "Jan 5, 2024"), "Episode 4", "number wins")
+    t_eq(DetailsHead_episodeCardLabel({ IndexNumber: 1, IndexNumberEnd: 2 }, ""), "Episode 1-2", "double")
+    t_eq(DetailsHead_episodeCardLabel({ Name: "x" }, "Jan 5, 2024"), "Jan 5, 2024", "no number: air date")
+    t_eq(DetailsHead_episodeCardLabel({ Name: "x" }, ""), "", "nothing: no bare 'Episode '")
+end sub
+
+sub test_d3_runtimeUnderMinute()
+    t_eq(DetailsHead_runtimeLabel(300000000), "", "30 s clip: omitted, no 0m")
+    t_eq(DetailsHead_runtimeLabel(600000000), "1m", "one minute")
+    t_eq(DetailsHead_runtimeLabel(invalid), "", "missing")
+end sub
