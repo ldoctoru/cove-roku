@@ -148,3 +148,12 @@ sub test_s4_settingsLangFrom()
     t_eq(Subs_settingsLangFrom("", true, true, "romanian"), "english", "Always Load on (details: English, from Settings)")
     t_eq(Subs_settingsLangFrom("", false, true, ""), "english", "no Roku language: English")
 end sub
+
+' ---------------------------------------------------------------- S-5 Preferred Audio shows the effective value
+sub test_s5_offeredOr()
+    ac = [{ id: "auto", label: "Automatic" }, { id: "aac", label: "AAC" }]
+    t_eq(Prefs_offeredOr(ac, "ac3", "auto"), "auto", "AC3 no longer offered: Automatic")
+    t_eq(Prefs_offeredOr(ac, "aac", "auto"), "aac", "AAC offered: kept")
+    ac.push({ id: "ac3", label: "Dolby Digital (AC3)" })
+    t_eq(Prefs_offeredOr(ac, "ac3", "auto"), "ac3", "AC3 offered again: shown")
+end sub
