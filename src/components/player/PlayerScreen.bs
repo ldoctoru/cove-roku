@@ -1105,8 +1105,27 @@ end sub
 sub startTitle(atSec as float)
     mode = Playback.rememberedMode(m.convertMemo, titleKey())
     if mode <> "direct" then Log.line("Cove: play " + mode + " again (this title needed it earlier in this session)")
+    ' (v1.8.3 R-2) Emby: HDR / Dolby Vision this Roku + TV can't show is converted (tone-mapped) by the server
+    ' from the start; Jellyfin decides the same through its device profile (DeviceCaps.badRangeTypes)
+    if mode <> "convert" and Util.toText(m.top.server.type) <> "jellyfin"
+        why = DeviceCaps.convertReason(playerCaps(), Playback.sourceOf(m.info, Util.toText(m.opts.sourceId)))
+        if why <> ""
+            Log.line("Cove: play convert (video " + why + " not shown by this Roku / TV: the server converts it)")
+            rememberMode("convert")
+            mode = "convert"
+        end if
+    end if
     startInMode(atSec, mode)
 end sub
+
+' (v1.8.3 R-2) What this Roku + TV report, read once per player (logged once)
+function playerCaps() as object
+    if m.devCaps = invalid
+        m.devCaps = DeviceCaps.get()
+        Log.line(DeviceCaps.capsLine(m.devCaps))
+    end if
+    return m.devCaps
+end function
 
 function titleKey() as string
     return Playback.convertKey(Util.toText(m.top.item.id), Util.toText(m.opts.sourceId))
