@@ -56,6 +56,40 @@ namespace LibGrid
         return serverUrl + "|" + userId + "|" + scope + "|" + tabId + "|" + sortId + "|" + orderId + "|" + showId + "|" + genreName + "|" + letterId
     end function
 
+    ' (v1.8.4) Group Into Collections applies only to a movie library's own grid: its main tab, not the
+    ' Collections tab, Favorites, Recently Added, genre / studio / person pages or folders (feedId "" = a library)
+    function canGroup(feedId as string, collectionType as string, tabId as string) as boolean
+        return feedId = "" and LCase(collectionType) = "movies" and tabId = "main"
+    end function
+
+    ' (v1.8.4) The saved switch (libFilters field c): "1" = on, anything else (missing in older entries) = off
+    function groupSaved(saved as dynamic) as boolean
+        if type(saved) <> "roAssociativeArray" then return false
+        v = saved.c
+        if v = invalid then return false
+        if type(v) = "roString" or type(v) = "String" then return v = "1"
+        return false
+    end function
+
+    ' (v1.8.4) The item types and extra parameters of a library page's query with Group Into Collections:
+    ' Emby groups with GroupItemsIntoCollections=true and needs BoxSet among the types (as Cove for Mac asks);
+    ' Jellyfin ignores that parameter and collapses with CollapseBoxSetItems=true, adding the box sets itself
+    ' (BoxSet in the types is not needed there). Off or not applicable: the types unchanged, no parameter.
+    ' Returns { types, extra } (extra starts with "&" or is "").
+    function groupQuery(types as string, serverType as string, grouping as boolean) as object
+        if not grouping or types = "" then return { types: types, extra: "" }
+        if LCase(serverType) = "jellyfin" then return { types: types, extra: "&CollapseBoxSetItems=true" }
+        withBox = types
+        if Instr(1, "," + types + ",", ",BoxSet,") = 0 then withBox = types + ",BoxSet"
+        return { types: withBox, extra: "&GroupItemsIntoCollections=true" }
+    end function
+
+    ' (v1.8.4) The tab part of the session position key: a grouped grid has other cards at the same index
+    function positionTab(tabId as string, grouping as boolean) as string
+        if grouping then return tabId + "+group"
+        return tabId
+    end function
+
     ' (v1.2 NV-14) The most cards the first request may ask for to reach a remembered card (36 + 4 x 96): more
     ' would keep the skeleton up too long, so a card past it falls back to the end of what this loads
     function restoreCap() as integer

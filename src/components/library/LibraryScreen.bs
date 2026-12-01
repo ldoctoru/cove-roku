@@ -34,6 +34,7 @@ sub init()
     m.genre = ""
     m.letter = ""
     m.tab = "main"        ' main / collections (movie libraries)
+    m.group = false        ' (v1.8.4) Group Into Collections on a movie library's main grid (saved per library, default off)
     m.defSort = "name"     ' the Settings → Libraries defaults (saveFilters keeps only changes from them)
     m.defShow = "all"
     m.genres = []
@@ -103,6 +104,7 @@ sub onLibrary()
             if sv = "all" or sv = "unwatched" or sv = "watched" or sv = "favourites" then m.show = sv
             m.genre = Util.toText(saved.g)
             m.letter = Util.toText(saved.l)
+            m.group = LibGrid.groupSaved(saved)
             Log.line("Cove: library filters kept: " + Util.toText(m.sort) + " " + Util.toText(m.order) + " / " + Util.toText(m.show) + " / " + Util.toText(m.genre) + " / " + Util.toText(m.letter))
         end if
     end if
@@ -134,7 +136,7 @@ function positionKeyNow() as string
     lib = m.top.library
     scope = Util.toText(lib.id)
     if feed() <> "" then scope = feed() + ":" + Util.toText(lib.tagKind) + ":" + Util.toText(lib.tagId) + ":" + Util.toText(lib.tagName)
-    return LibGrid.positionKey(Util.toText(m.top.server.url), Util.toText(m.top.server.userId), scope, m.tab, m.sort, m.order, m.show, m.genre, m.letter)
+    return LibGrid.positionKey(Util.toText(m.top.server.url), Util.toText(m.top.server.userId), scope, LibGrid.positionTab(m.tab, groupingOn()), m.sort, m.order, m.show, m.genre, m.letter)
 end function
 
 ' Opening the page: the card it was left on this session with the same sort and filters (keepIndex for onPage)
@@ -205,6 +207,7 @@ sub saveFilters()
     if m.show <> m.defShow then f.w = m.show
     if m.order = "asc" then f.o = "a"
     if m.order = "desc" then f.o = "d"
+    if m.group then f.c = "1"
     Prefs.setLibFilters(libId, f)
 end sub
 
@@ -275,6 +278,33 @@ sub toggleOrder()
     if wantDesc then m.order = "desc"
     if wantDesc = (m.sort <> "name") then m.order = ""
     Log.line("Cove: library order " + Util.toText(orderLabel()))
+    m.spokenKey = ""
+    saveFilters()
+    drawBar()
+    reload()
+end sub
+
+' (v1.8.4) Group Into Collections can be switched here: a movie library's main grid
+function groupApplies() as boolean
+    if m.top.library = invalid then return false
+    return LibGrid.canGroup(feed(), Util.toText(m.top.library.collectionType), m.tab)
+end function
+
+' (v1.8.4) The grid is asked for grouped by collection now
+function groupingOn() as boolean
+    return m.group and groupApplies()
+end function
+
+function groupLabel() as string
+    if m.group then return "On"
+    return "Off"
+end function
+
+' OK on the Group Into Collections pill: switch it, save it with the page's filters, load from the top (the
+' focus stays on the pill)
+sub toggleGroup()
+    m.group = not m.group
+    Log.line("Cove: library group collections switched " + LCase(groupLabel()))
     m.spokenKey = ""
     saveFilters()
     drawBar()
@@ -511,6 +541,11 @@ sub drawBar()
     texts.push("A-Z: " + l)
     ids.push("show")
     texts.push("Show: " + showLabel())
+    ' (v1.8.4) movie libraries' main grid: films in a collection as one collection card (On / Off)
+    if groupApplies()
+        ids.push("group")
+        texts.push("Group Into Collections: " + groupLabel())
+    end if
     ' (v1.5.1) administrators: ⋯ at the right end (Items without Poster / Backdrop)
     if hasAdminPill()
         ids.push("admin")
@@ -525,7 +560,7 @@ sub drawBar()
     focused = barFocused()
     for i = 0 to ids.count() - 1
         isFocus = focused and i = m.barIdx
-        active = (ids[i] = "genre" and m.genre <> "") or (ids[i] = "letter" and m.letter <> "") or (ids[i] = "show" and m.show <> "all") or (ids[i] = "sort" and m.sort <> "name") or (ids[i] = "order" and m.order <> "")
+        active = (ids[i] = "genre" and m.genre <> "") or (ids[i] = "letter" and m.letter <> "") or (ids[i] = "show" and m.show <> "all") or (ids[i] = "sort" and m.sort <> "name") or (ids[i] = "order" and m.order <> "") or (ids[i] = "group" and m.group)
         g = b.createChild("Group")
         bg = g.createChild("Poster")
         lab = g.createChild("Label")
@@ -559,7 +594,7 @@ sub drawBar()
         if active and not isTab then dotW = 16
         w = lab.boundingRect().width + 84 + dotW
         ' (an action or a tab, not a choice: no chevron)
-        if ids[i] = "shuffle" or ids[i] = "order" or isTab then w = lab.boundingRect().width + 48 + dotW
+        if ids[i] = "shuffle" or ids[i] = "order" or ids[i] = "group" or isTab then w = lab.boundingRect().width + 48 + dotW
         if dotW > 0
             lab.translation = [24 + dotW, 0]
             edge = g.createChild("Poster")
@@ -582,7 +617,7 @@ sub drawBar()
         ch.width = 22
         ch.height = 22
         ch.translation = [w - 44, 15]
-        ch.visible = ids[i] <> "shuffle" and ids[i] <> "order" and not isTab
+        ch.visible = ids[i] <> "shuffle" and ids[i] <> "order" and ids[i] <> "group" and not isTab
         pill.ch = ch
         paintPill(pill, isFocus)
         if isTab and x = 0 then x = 6
@@ -724,6 +759,8 @@ sub speakBar(texts as object)
         if id = "tab:" + m.tab then text = text + ", selected"
     else if id = "order"
         text = "Sort order: " + orderLabel() + ", press OK to reverse"
+    else if id = "group"
+        text = "Group Into Collections: " + groupLabel() + ", press OK to switch"
     else if id = "admin"
         text = "Admin, menu"
     else if id <> "shuffle"
@@ -777,6 +814,8 @@ sub useBar()
         openAdminMenu()
     else if id = "order"
         toggleOrder()
+    else if id = "group"
+        toggleGroup()
     else if id = "sort"
         openPicker("sort", "Sort by", [{ id: "name", label: "Name" }, { id: "added", label: "Date Added" }, { id: "year", label: "Year" }, { id: "rating", label: "Rating" }], m.sort)
     else if id = "genre"
@@ -860,6 +899,17 @@ sub loadPage(startIndex as integer, limit as integer)
     if startIndex > 0 then q = q + Items.noCount()
     if Util.toText(lib.id) <> "" then q = "ParentId=" + Util.toText(lib.id) + "&" + q
     ' A library: everything of its kind inside it; a folder / collection: just what it contains
+    ' (v1.8.4) Group Into Collections: Emby GroupItemsIntoCollections + BoxSet, Jellyfin CollapseBoxSetItems
+    ' (the server itself shows single films when a filter or sort turns grouping off)
+    grouped = { types: types, extra: "" }
+    if groupApplies()
+        grouped = LibGrid.groupQuery(types, Util.toText(m.top.server.type), m.group)
+        if startIndex = 0
+            kindName = "emby"
+            if LCase(Util.toText(m.top.server.type)) = "jellyfin" then kindName = "jellyfin"
+            Log.line("Cove: library group collections " + LCase(groupLabel()) + " " + kindName)
+        end if
+    end if
     if feed() = "tag"
         q = q + "&Recursive=true&IncludeItemTypes=" + tagTypesOf(lib) + tagQuery(lib)
     else if feed() = "favorites"
@@ -867,7 +917,7 @@ sub loadPage(startIndex as integer, limit as integer)
     else if feed() = "recent"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series"
     else if types <> ""
-        q = q + "&Recursive=true&IncludeItemTypes=" + types
+        q = q + "&Recursive=true&IncludeItemTypes=" + grouped.types + grouped.extra
     else if Util.toText(lib.itemType) = "CollectionFolder" or Util.toText(lib.itemType) = "UserView"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series,Video"
     end if
