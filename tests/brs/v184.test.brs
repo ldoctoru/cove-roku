@@ -99,3 +99,88 @@ sub test_g_libFilters_roundTrip_without()
     t_ok(e.c = invalid, "off isn't stored")
     t_eq(Util_toText(e.s), "rating", "the rest kept")
 end sub
+
+' ---------------------------------------------------------------- the filter bar redesign: Sort button
+sub test_fb_sortName()
+    t_eq(LibGrid_sortName("name"), "Name", "name")
+    t_eq(LibGrid_sortName("added"), "Date Added", "added")
+    t_eq(LibGrid_sortName("year"), "Year", "year")
+    t_eq(LibGrid_sortName("rating"), "Rating", "rating")
+    t_eq(LibGrid_sortName("other"), "Name", "unknown: Name")
+end sub
+
+sub test_fb_isDescending()
+    t_eq(LibGrid_isDescending("name", ""), false, "Name's own: A to Z")
+    t_eq(LibGrid_isDescending("added", ""), true, "Date Added's own: newest first")
+    t_eq(LibGrid_isDescending("rating", ""), true, "Rating's own: highest first")
+    t_eq(LibGrid_isDescending("name", "desc"), true, "chosen desc")
+    t_eq(LibGrid_isDescending("year", "asc"), false, "chosen asc")
+end sub
+
+sub test_fb_sortArrowIcon()
+    t_eq(LibGrid_sortArrowIcon("name", ""), "pkg:/images/ui/icon_lib_up_28.png", "ascending: up")
+    t_eq(LibGrid_sortArrowIcon("added", ""), "pkg:/images/ui/icon_lib_down_28.png", "descending: down")
+    t_eq(LibGrid_sortArrowIcon("added", "asc"), "pkg:/images/ui/icon_lib_up_28.png", "flipped: up")
+end sub
+
+sub test_fb_sortPick_other()
+    r = LibGrid_sortPick("name", "desc", "added")
+    t_eq(r.sort, "added", "another sort")
+    t_eq(r.order, "", "with its own direction")
+    r = LibGrid_sortPick("added", "asc", "name")
+    t_eq(r.sort, "name", "back to Name")
+    t_eq(r.order, "", "Name's own direction")
+end sub
+
+sub test_fb_sortPick_flip()
+    r = LibGrid_sortPick("name", "", "name")
+    t_eq(r.sort, "name", "same sort")
+    t_eq(r.order, "desc", "Name flipped to descending")
+    r = LibGrid_sortPick("name", "desc", "name")
+    t_eq(r.order, "", "flipped back: the sort's own, nothing saved")
+    r = LibGrid_sortPick("added", "", "added")
+    t_eq(r.order, "asc", "Date Added flipped to ascending")
+    r = LibGrid_sortPick("added", "asc", "added")
+    t_eq(r.order, "", "and back")
+    r = LibGrid_sortPick("rating", "desc", "rating")
+    t_eq(r.order, "asc", "an explicit desc on a desc sort flips to asc")
+end sub
+
+sub test_fb_sortIsDefault()
+    t_eq(LibGrid_sortIsDefault("name", "", "name"), true, "the library default")
+    t_eq(LibGrid_sortIsDefault("added", "", "added"), true, "a Settings default other than Name")
+    t_eq(LibGrid_sortIsDefault("added", "", "name"), false, "another sort: dot")
+    t_eq(LibGrid_sortIsDefault("name", "desc", "name"), false, "another direction: dot")
+end sub
+
+' ---------------------------------------------------------------- Filters button and summary
+sub test_fb_activeFilterCount()
+    t_eq(LibGrid_activeFilterCount("all", "", "", false), 0, "nothing set")
+    t_eq(LibGrid_activeFilterCount("", "", "", false), 0, "empty show: none")
+    t_eq(LibGrid_activeFilterCount("unwatched", "", "", false), 1, "Show")
+    t_eq(LibGrid_activeFilterCount("all", "Action", "", false), 1, "Genre")
+    t_eq(LibGrid_activeFilterCount("all", "", "#", false), 1, "Letter #")
+    t_eq(LibGrid_activeFilterCount("all", "", "", true), 1, "Group")
+    t_eq(LibGrid_activeFilterCount("favourites", "Drama", "B", true), 4, "all four")
+end sub
+
+sub test_fb_filtersLabel()
+    t_eq(LibGrid_filtersLabel(0), "Filters", "none")
+    t_eq(LibGrid_filtersLabel(2), "Filters · 2", "two")
+    t_eq(LibGrid_filtersLabel(-1), "Filters", "negative: none")
+end sub
+
+sub test_fb_filterSummary()
+    t_eq(LibGrid_filterSummary("all", "", "", false), "", "nothing set: empty")
+    t_eq(LibGrid_filterSummary("unwatched", "Action", "A", true), "Unwatched · Action · A · Grouped", "the mockup's line")
+    t_eq(LibGrid_filterSummary("favourites", "", "", false), "Favorites", "Show alone")
+    t_eq(LibGrid_filterSummary("all", "Science Fiction", "#", false), "Science Fiction · #", "Genre and Letter")
+    t_eq(LibGrid_filterSummary("all", "", "", true), "Grouped", "Group alone")
+end sub
+
+sub test_fb_showName()
+    t_eq(LibGrid_showName("all"), "All", "all")
+    t_eq(LibGrid_showName("unwatched"), "Unwatched", "unwatched")
+    t_eq(LibGrid_showName("watched"), "Watched", "watched")
+    t_eq(LibGrid_showName("favourites"), "Favorites", "favourites")
+end sub
