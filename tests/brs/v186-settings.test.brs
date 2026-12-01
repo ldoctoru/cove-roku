@@ -175,3 +175,51 @@ sub test_s6_libOrderEveryProfile()
     Prefs_libOrderKey("srv1")
     t_eq(Util_readText("libOrder:srv1"), "3,1,2", "an existing order isn't replaced")
 end sub
+
+' ---------------------------------------------------------------- R-1 registry budget: caps by profile count
+sub test_r1_listCap()
+    t_eq(Prefs_listCap(40, 10, 1), 40, "one profile: the base")
+    t_eq(Prefs_listCap(40, 10, 2), 20, "two profiles: half")
+    t_eq(Prefs_listCap(40, 10, 3), 13, "three: a third")
+    t_eq(Prefs_listCap(40, 10, 8), 10, "never under the floor")
+    t_eq(Prefs_listCap(20, 6, 0), 20, "no profile counts as one")
+end sub
+
+sub test_r1_capsFollowProfiles()
+    t186_clearReg()
+    t_eq(Prefs_seriesLangsCap(), 40, "no servers: 40 series")
+    t_eq(Prefs_libFiltersCap(), 20, "no servers: 20 libraries")
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("servers", t186_servers())
+    t_eq(Prefs_profileCount(), 3, "three profiles on two servers")
+    t_eq(Prefs_seriesLangsCap(), 13, "three profiles: 13 series each")
+    t_eq(Prefs_libFiltersCap(), 6, "three profiles: 6 libraries each")
+end sub
+
+sub test_r1_lruKeepsNewest()
+    t186_clearReg()
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("servers", t186_servers())
+    sec.write("active", "aaaaaaaa-srv1")
+    sec.write("pscope", "11111111")
+    for i = 1 to 20
+        Prefs_setSeriesSubLang("series" + i.toStr(), "ron")
+    end for
+    list = Prefs_seriesLangList()
+    t_eq(list.count(), 13, "capped at 13 with three profiles")
+    t_eq(Prefs_seriesSubLang("series20"), "ron", "the newest kept")
+    t_eq(Prefs_seriesSubLang("series8"), "ron", "the 13th newest kept")
+    t_eq(Prefs_seriesSubLang("series7"), "", "the oldest dropped")
+    t_ok(t186_read("seriesLangs@11111111") <> invalid, "in the profile's own copy")
+    for i = 1 to 10
+        Prefs_setLibFilters("lib" + i.toStr(), { s: "latest" })
+    end for
+    t_eq(Prefs_libFilterList().count(), 6, "library filters capped at 6")
+    t_ok(Prefs_libFilters("lib10") <> invalid and Prefs_libFilters("lib4") = invalid, "newest kept, oldest dropped")
+end sub
+
+sub test_r1_storageFullQuietOffScreen()
+    ' (no screen here: only the log line, no crash)
+    Util_storageFull()
+    t_ok(true, "no scene: nothing shown")
+end sub

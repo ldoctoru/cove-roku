@@ -404,7 +404,7 @@ namespace Prefs
     ' ---------------------------------------------------------------- filters chosen on a library page
 
     ' The Mac keeps them per library (LibraryView save() → "lf-<id>"). Here all libraries share one key
-    ' ("libFilters", most recent last, at most 25), with short fields s (sort), o (order: a / d), w (show), g (genre), l (A–Z),
+    ' ("libFilters", most recent last, at most 20, fewer with several profiles: libFiltersCap), with short fields s (sort), o (order: a / d), w (show), g (genre), l (A–Z),
     ' c (v1.8.4 Group Into Collections on a movie library: "1" = on; missing = off, so older entries read as off),
     ' only the ones that differ from the defaults: the registry also holds the sign-ins.
     function libFilters(libId as string) as dynamic
@@ -430,7 +430,9 @@ namespace Prefs
             if Util.isAA(o) and Util.toText(o.id) <> sid then kept.push(o)
         end for
         if e.count() > 1 then kept.push(e)
-        while kept.count() > 25
+        ' (v1.8.6 R-1) fewer per profile when several profiles keep their own list
+        cap = Prefs.libFiltersCap()
+        while kept.count() > cap
             kept.shift()
         end while
         Util.writeText("libFilters", formatJson(kept))
@@ -513,7 +515,7 @@ namespace Prefs
     ' ---------------------------------------------------------------- subtitle and audio language per series
 
     ' Subtitles: "" = automatic, "off", or a language code. Audio (v1.1): "" = automatic or a language code.
-    ' All series share one key ("seriesLangs", most recent last, at most 50 entries { id, lang, a }): one key
+    ' All series share one key ("seriesLangs", most recent last, at most 40 entries { id, lang, a }, fewer with several profiles: seriesLangsCap): one key
     ' per series grew the registry without limit, and it also holds the sign-ins.
     function seriesSubLang(seriesId as string) as string
         return seriesLangField(seriesId, "lang")
@@ -567,7 +569,9 @@ namespace Prefs
             entry[field] = value
         end if
         if Util.toText(entry.lang) <> "" or Util.toText(entry.a) <> "" then kept.push(entry)
-        while kept.count() > 50
+        ' (v1.8.6 R-1) fewer per profile when several profiles keep their own list
+        cap = Prefs.seriesLangsCap()
+        while kept.count() > cap
             kept.shift()
         end while
         Util.writeText("seriesLangs", formatJson(kept))
@@ -599,12 +603,46 @@ namespace Prefs
             sec.delete(k)
         end for
         sec.flush()
-        while kept.count() > 50
+        cap = Prefs.seriesLangsCap()
+        while kept.count() > cap
             kept.shift()
         end while
         Util.writeText("seriesLangs", formatJson(kept))
         Log.line("Cove: moved " + Util.toText(old.count()) + " series subtitle languages into one registry key")
     end sub
+
+    ' ---------------------------------------------------------------- v1.8.6 R-1 registry budget
+
+    ' The registry (16 KB for the app) holds the sign-ins too, and each profile keeps its own copy of the two
+    ' lists (seriesLangs: ~70 chars per entry with Jellyfin ids; libFilters: ~50). Their caps shrink with the
+    ' number of profiles saved on this Roku: base ÷ profiles, never under the floor (most recent kept).
+    function listCap(base as integer, floor as integer, profiles as integer) as integer
+        n = profiles
+        if n < 1 then n = 1
+        c = Int(base / n)
+        if c < floor then c = floor
+        return c
+    end function
+
+    ' Profiles saved on this Roku (each user of each server; at least 1)
+    function profileCount() as integer
+        sec = createObject("roRegistrySection", "Cove")
+        sj = ""
+        if sec.exists("servers") then sj = sec.read("servers")
+        n = PrefScope.otherProfiles(sj, "").count()
+        if n < 1 then n = 1
+        return n
+    end function
+
+    ' Series languages: 40 with one profile (was 50), 20 with two, 13 with three, at least 10
+    function seriesLangsCap() as integer
+        return Prefs.listCap(40, 10, Prefs.profileCount())
+    end function
+
+    ' Library page filters: 20 with one profile (was 25), 10 with two, at least 6
+    function libFiltersCap() as integer
+        return Prefs.listCap(20, 6, Prefs.profileCount())
+    end function
 
     ' ---------------------------------------------------------------- reset
 

@@ -368,10 +368,12 @@ namespace Util
         keepsLogin = key = "servers" or key = "active" or key = "pinWait"
         if not hasRoomFor(sec, key, value, keepsLogin)
             Log.line("Cove: registry nearly full, setting not saved: " + key + " (" + value.len().toStr() + " chars)")
+            Util.storageFull()
             return false
         end if
         if not sec.write(key, value)
             Log.line("Cove: registry write failed for " + key + " (" + value.len().toStr() + " chars)")
+            Util.storageFull()
             return false
         end if
         if not sec.flush()
@@ -380,6 +382,20 @@ namespace Util
         end if
         return true
     end function
+
+    ' (v1.8.6 R-1) A setting that wasn't saved: "Settings storage is full" once per session (a switch that flips
+    ' back is otherwise a mystery). Only from a screen (the render thread, where the scene shows toasts); nothing
+    ' is deleted for it.
+    sub storageFull()
+        if type(m.top) <> "roSGNode" then return
+        sc = m.top.getScene()
+        if sc = invalid or not sc.hasField("toast") then return
+        g = m.global
+        if type(g) <> "roSGNode" or g.hasField("coveStorageFull") then return
+        g.addFields({ coveStorageFull: true })
+        Log.line("Cove: settings storage is full (toast shown once this session), space " + Util.toText(createObject("roRegistry").GetSpaceAvailable()) + " bytes")
+        sc.toast = { text: "Settings storage is full", icon: "" }
+    end sub
 
     ' Room for this write (the growth of the key), keeping 2 KB for the sign-ins unless it is one
     function hasRoomFor(sec as object, key as string, value as string, forLogin as boolean) as boolean
