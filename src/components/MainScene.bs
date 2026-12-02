@@ -142,6 +142,8 @@ sub push(s as object)
     if m.whatsNewPanel <> invalid then closeWhatsNew(false)
     m.screens.appendChild(s)
     m.stack.push(s)
+    ' (v1.8.6 R-2) covered pages let go of their backdrops (see onScreenVisible)
+    s.observeField("visible", "onScreenVisible")
     s.setFocus(true)
     ' the server list / sign-in shown before Home is a dialog for Roku's launch timing
     sid = Util.toText(s.screenId)
@@ -263,6 +265,7 @@ end function
 
 sub detachScreen(s as dynamic)
     if s = invalid then return
+    s.unobserveField("visible")
     ' (v1.5.1) the missing-art scan / refresh stops with its page
     if s.screenId = "missingArt" then s.closed = true
     ' (v1.7.1 CR-1 / NV6-3) a page that observes m.global (Home's New count) lets go of it, so it can be freed
@@ -2942,4 +2945,55 @@ sub authSignIn(source as string)
     if m.server = invalid or topIs("signin") then return
     Log.line("Cove: sign in again (" + source + ")")
     openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
+end sub
+
+' ---------------------------------------------------------------- v1.8.6 R-2
+
+' A page under another one (the stack holds up to 12) lets go of its full-screen backdrops (Home and library
+' pages 2 × 1280×720 each, a details page 1) and gets the ones on screen back when it shows again; the
+' page's own cross-fade state is untouched (same uri back, so a later focus change fades as before)
+sub onScreenVisible(ev as object)
+    s = ev.getRoSGNode()
+    if s = invalid then return
+    if ev.getData() = true
+        restoreBackdrops(s)
+    else
+        releaseBackdrops(s)
+    end if
+end sub
+
+function backdropNodeIds() as object
+    return ["bdA", "bdB", "backdrop"]
+end function
+
+sub releaseBackdrops(s as object)
+    if not s.hasField("coveBackdrops") then s.addFields({ coveBackdrops: [] })
+    kept = s.coveBackdrops
+    if type(kept) <> "roArray" then kept = []
+    n = 0
+    for each id in backdropNodeIds()
+        p = s.findNode(id)
+        if p <> invalid and p.subtype() = "Poster" and p.uri <> ""
+            ' (both posters of a cross-fade come back as they were, so the page's fade state still holds)
+            kept.push({ id: id, uri: p.uri })
+            p.uri = ""
+            n = n + 1
+        end if
+    end for
+    if n = 0 then return
+    s.coveBackdrops = kept
+    Log.line("Cove: page " + Util.toText(s.screenId) + " covered, " + Util.toText(n) + " backdrops released")
+end sub
+
+sub restoreBackdrops(s as object)
+    if not s.hasField("coveBackdrops") then return
+    kept = s.coveBackdrops
+    if type(kept) <> "roArray" or kept.count() = 0 then return
+    for each e in kept
+        p = s.findNode(Util.toText(e.id))
+        ' (a picture the page chose meanwhile wins)
+        if p <> invalid and p.uri = "" then p.uri = Util.toText(e.uri)
+    end for
+    s.coveBackdrops = []
+    Log.line("Cove: page " + Util.toText(s.screenId) + " shown, " + Util.toText(kept.count()) + " backdrops back")
 end sub
