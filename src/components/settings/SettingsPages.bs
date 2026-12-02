@@ -477,7 +477,8 @@ sub subtitleRows(out as object)
     for each l in Prefs.languages()
         langs.push({ id: LCase(l.name), label: l.name })
     end for
-    out.push(rDim(rChoice("subLang", "Language", langs, Prefs.subLang()), not Prefs.subAlways()))
+    ' (v1.8.6 S-4) the language in use (the Roku's caption language while it chooses), as the details page says
+    out.push(rDim(rChoice("subLang", "Language", langs, Subs.settingsLanguage()), not Prefs.subAlways()))
     out.push(rNote("Movies and episodes start with subtitles in this language when they have them. You can still turn them off in the player."))
     out.push(rHead("Style"))
     for each ch in Subs.styleChoices()
@@ -531,7 +532,8 @@ sub playbackRows(out as object)
     ac = [{ id: "auto", label: "Automatic" }, { id: "aac", label: "AAC" }]
     if Util.flag(m.caps, "ac3") then ac.push({ id: "ac3", label: "Dolby Digital (AC3)" })
     if Util.flag(m.caps, "eac3") then ac.push({ id: "eac3", label: "Dolby Digital Plus (E-AC3)" })
-    out.push(rChoice("audioCodec", "Preferred Audio", ac, Prefs.audioCodec()))
+    ' (v1.8.6 S-5) a codec this Roku can't take any more shows as Automatic, what playback uses then
+    out.push(rChoice("audioCodec", "Preferred Audio", ac, Prefs.offeredOr(ac, Prefs.audioCodec(), "auto")))
     hasDts = Util.flag(m.caps, "dts")
     out.push(rDim(rSwitch("dtsPassthrough", "DTS Passthrough", Prefs.dtsPassthrough() and hasDts), not hasDts))
     dtsNote = "DTS Passthrough sends DTS unchanged to your receiver."
@@ -742,7 +744,8 @@ function personalNote(pid as string) as string
     if name = "" then return ""
     whole = { home: 1, homeOrder: 1, homeLibRows: 1, homeMyMedia: 1, subtitles: 1, libOrder: 1 }
     if whole.doesExist(pid) or pid.startsWith("navPlace:") then return "These settings are for " + name + "."
-    if pid = "general" then return "Menu Style, Top Bar Labels and the menu lists are for " + name + ". The other settings here are for every profile."
+    ' (v1.8.6 S-2) from PrefScope's list, in the tab's order (Theme Music is per profile)
+    if pid = "general" then return PrefScope.scopeNote(name, [{ key: "background", label: "Background" }, { key: "navStyle", label: "Menu Style" }, { key: "topBarLabels", label: "Top Bar Labels" }, { key: "navtop", label: "the menu lists" }, { key: "dimWatched", label: "Dim Watched Posters" }, { key: "themeMusic", label: "Theme Music" }])
     if pid = "libraries" then return "Each library's settings, name and order are for " + name + ". Cast & Crew, episode descriptions and spoilers are for every profile."
     if pid = "playback" then return "These settings are for every profile on this Roku."
     return ""
@@ -758,6 +761,6 @@ end function
 
 function resetNote() as string
     t = "Puts every setting back to its default. Your servers, profiles, PINs and rating limits are kept."
-    if personalProfileName() <> "" then t = t + " Other profiles keep their own Home, menu, library and subtitle settings."
+    if personalProfileName() <> "" then t = t + " Other profiles keep their own Home, menu, library, subtitle and Theme Music settings."
     return t
 end function

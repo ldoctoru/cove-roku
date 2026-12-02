@@ -20,7 +20,10 @@ sub init()
     m.gen = 0
     m.task = invalid
     m.failed = 0
+    m.failedKeys = []       ' (v1.8.6 D-6) the rows whose query failed
     m.lastError = ""
+    m.dimmed = false        ' (v1.8.6 D-5) the previous term's results, dimmed and not selectable while the new one runs
+    m.shownTerm = ""
     m.inGrid = false        ' the results had the focus (Back from a result returns there)
     m.keepFocus = invalid   ' (SC-1) the result to focus again after the search ran again: { key, col }
     m.shownKeys = []        ' the row keys on screen, in order
@@ -47,10 +50,20 @@ sub search()
     hidePanel()
     if term.len() < 2
         m.grid.content = invalid
+        undim()
         m.status.text = "Type to search your libraries."
         return
     end if
     m.status.text = "Searching for " + chr(34) + term + chr(34) + "..."
+    ' (v1.8.6 D-5) another term: the old results stay only dimmed and can't be chosen until the new ones land
+    if term <> m.shownTerm and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
+        m.dimmed = true
+        m.grid.opacity = 0.4
+        if m.grid.isInFocusChain()
+            m.inGrid = false
+            m.keyboard.setFocus(true)
+        end if
+    end if
     ' (v1.1.1 SP-17) the older searches' answers are no longer wanted: no copy of them onto this thread
     for each old in m.taskList
         old.unobserveField("result")
@@ -58,16 +71,21 @@ sub search()
     end for
     m.found = {}
     m.failed = 0
+    m.failedKeys = []
     m.lastError = ""
-    m.waiting = 3
+    ' (v1.8.6 D-7) four queries: titles, episodes, people and collections
+    m.waiting = 4
     uid = Util.toText(m.top.server.userId)
     enc = term.encodeUriComponent()
     ' (v1.1.1 SP-7: only the fields the cards read, and no total count, which nobody reads here)
     q = "SearchTerm=" + enc + "&Recursive=true&Limit=40" + Items.noCount() + "&"
-    qt = q + Items.slimFields(false) + "&IncludeItemTypes=Movie,Series,Video"
+    ' (v1.8.6 D-7: music videos with the films and shows; collections in their own row)
+    qt = q + Items.slimFields(false) + "&IncludeItemTypes=Movie,Series,Video,MusicVideo"
     qe = q + Items.slimFields(true) + "&IncludeItemTypes=Episode"
+    qc = q + Items.slimFields(false) + "&IncludeItemTypes=BoxSet"
     runSearch("titles", "", "/Users/" + uid + "/Items?" + qt, "/Items?userId=" + uid + "&" + qt)
     runSearch("episodes", "landscape", "/Users/" + uid + "/Items?" + qe, "/Items?userId=" + uid + "&" + qe)
+    runSearch("collections", "", "/Users/" + uid + "/Items?" + qc, "/Items?userId=" + uid + "&" + qc)
     runSearch("people", "person", "/Persons?SearchTerm=" + enc + "&UserId=" + uid + "&Limit=24&Recursive=true&Fields=PrimaryImageAspectRatio", "")
 end sub
 
@@ -107,6 +125,7 @@ end sub
 sub onError(ev as object)
     if ev.getRoSGNode().gen <> m.gen then return
     m.failed = m.failed + 1
+    m.failedKeys.push(ev.getRoSGNode().rowKey)
     m.lastError = Util.toText(ev.getData())
     m.waiting = m.waiting - 1
     showResults()
@@ -120,7 +139,7 @@ sub showResults()
     heights = []
     keys = []
     total = 0
-    order = [{ key: "people", title: "People", size: [170, 296] }, { key: "titles", title: "Movies & Shows", size: [236, 406] }, { key: "episodes", title: "Episodes", size: [380, 240] }]
+    order = [{ key: "people", title: "People", size: [170, 296] }, { key: "titles", title: "Movies & Shows", size: [236, 406] }, { key: "collections", title: "Collections", size: [236, 406] }, { key: "episodes", title: "Episodes", size: [380, 240] }]
     for each o in order
         kids = m.found[o.key]
         if kids <> invalid and kids.count() > 0
@@ -142,21 +161,26 @@ sub showResults()
     end if
     m.shownKeys = keys
     m.shownGen = m.gen
+    m.shownTerm = m.keyboard.text.trim()
+    undim()
+    failedRows = Items.searchRowNames(m.failedKeys)
     if total = 0
         m.keepFocus = invalid
         if m.grid.isInFocusChain() then m.keyboard.setFocus(true)
         m.grid.content = invalid
         m.inGrid = false
-        ' (every request failed: say so, "No results" would be wrong)
-        if m.failed >= 3
-            m.status.text = "Couldn't search."
-            m.errorPanel.message = "Couldn't search. " + m.lastError
+        ' (v1.8.6 D-6) any request failed: say so with the rows that failed ("No results" would be wrong), and Try
+        ' Again (Right)
+        if m.failed > 0
+            m.status.text = Items.searchStatus(0, failedRows, m.shownTerm)
+            m.errorPanel.message = Items.searchStatus(0, failedRows, m.shownTerm) + " " + m.lastError
             m.errorPanel.index = 0
             m.errorPanel.visible = true
-            Speak.say("Couldn't search. Press Right for Try Again.", false)
+            Log.line("Cove: search failed rows " + Util.join(m.failedKeys, ",") + " -> " + m.lastError)
+            Speak.say("Search failed. Press Right for Try Again.", false)
             return
         end if
-        m.status.text = "No results for " + chr(34) + m.keyboard.text.trim() + chr(34) + "."
+        m.status.text = Items.searchStatus(0, [], m.shownTerm)
         Speak.say("No results", false)
         return
     end if
@@ -177,13 +201,21 @@ sub showResults()
         if col > n - 1 then col = n - 1
         if col >= 0 then m.grid.jumpToRowItem = [keepRow, col]
     end if
-    m.status.text = total.toStr() + " results   ·   press Right to choose"
-    if total = 1 then m.status.text = "1 result   ·   press Right to choose"
+    ' (v1.8.6 D-6) with hits: the rows that failed are named on the status line
+    m.status.text = Items.searchStatus(total, failedRows, m.shownTerm)
+    if final and m.failed > 0 then Log.line("Cove: search failed rows " + Util.join(m.failedKeys, ",") + " -> " + m.lastError)
     ' (the count is spoken once, when every query has answered)
     if final then Speak.say(Speak.clean(m.status.text), false)
 end sub
 
+' (v1.8.6 D-5) The results on screen are the current term's (not dimmed)
+sub undim()
+    m.dimmed = false
+    m.grid.opacity = 1.0
+end sub
+
 sub onSelected()
+    if m.dimmed then return
     s = m.grid.rowItemSelected
     if s = invalid or s.count() < 2 or m.grid.content = invalid then return
     row = m.grid.content.getChild(s[0])
@@ -195,7 +227,8 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
-    hasResults = m.grid.content <> invalid and m.grid.content.getChildCount() > 0
+    ' (v1.8.6 D-5: the previous term's dimmed results can't be reached)
+    hasResults = m.grid.content <> invalid and m.grid.content.getChildCount() > 0 and not m.dimmed
     ' (v1.1 U-1) Play on a result: play it (a series its next episode) without opening its page
     if key = "play" and hasResults and m.grid.isInFocusChain()
         a = QuickPlay.cardAction(focusedCard(m.grid))

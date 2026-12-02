@@ -114,7 +114,7 @@ namespace Api
         xfer = createObject("roUrlTransfer")
         port = createObject("roMessagePort")
         xfer.setPort(port)
-        xfer.setUrl(req.url)
+        xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
         ' Always, also for http: a server that redirects http to https needs it for the redirected request.
         ' (checks the server's certificate; no client certificate is needed, so no InitClientCertificates)
         xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
@@ -174,6 +174,58 @@ namespace Api
         return res
     end function
 
+    ' (v1.8.6) Jellyfin groups the films of a collection into the collection's card in EVERY /Items list when
+    ' its server setting "Group movies into collections" is on, even when the app doesn't ask (Emby groups only
+    ' when asked). Home rows, the banner, Shuffle, the notices, Recently Added and the library grid with Group
+    ' Into Collections Off then showed collections instead of films. So each Jellyfin /Items list says it:
+    ' CollapseBoxSetItems=false, unless the request already chose (the library grid's Group Into Collections).
+    function sentUrl(url as string) as string
+        if not Api.isJellyfinUrl(url) then return url
+        return Api.groupingUrl(url, true)
+    end function
+
+    ' Pure: the url with CollapseBoxSetItems=false for a Jellyfin list query (path ending in /Items, e.g.
+    ' /Users/{id}/Items?... or /Items?...); /Items/Latest, /Items/{id}, other routes and a url that already
+    ' carries the parameter are unchanged.
+    function groupingUrl(url as string, jellyfin as boolean) as string
+        if not jellyfin then return url
+        at = url.instr("?")
+        path = url
+        query = ""
+        if at >= 0
+            path = url.left(at)
+            query = url.mid(at + 1)
+        end if
+        if LCase(path.right(6)) <> "/items" then return url
+        if Instr(1, "&" + LCase(query), "&collapseboxsetitems=") > 0 then return url
+        if at < 0 then return url + "?CollapseBoxSetItems=false"
+        if query = "" then return url + "CollapseBoxSetItems=false"
+        return url + "&CollapseBoxSetItems=false"
+    end function
+
+    ' Whether a url goes to a saved Jellyfin server (by origin). The saved list is read once per thread and
+    ' again when an unknown origin shows up (a server added since).
+    function isJellyfinUrl(url as string) as boolean
+        if Util.hostOf(url) = "" then return false
+        origin = Util.originOf(url)
+        if type(m.apiJfOrigins) <> "roAssociativeArray" or not m.apiJfOrigins.doesExist(origin)
+            m.apiJfOrigins = Api.jellyfinOrigins(Servers.all())
+            if not m.apiJfOrigins.doesExist(origin) then m.apiJfOrigins[origin] = false
+        end if
+        return m.apiJfOrigins[origin] = true
+    end function
+
+    ' Pure: origin -> true / false (Jellyfin or not) for the saved servers
+    function jellyfinOrigins(list as object) as object
+        out = {}
+        for each s in list
+            if Util.isAA(s) and Util.hostOf(Util.toText(s.url)) <> ""
+                out[Util.originOf(Util.toText(s.url))] = Servers.isJellyfin(s)
+            end if
+        end for
+        return out
+    end function
+
     ' (v1.2) Several GETs at once on one port: the total time is about the slowest request instead of the sum
     ' (Home's rows). At most maxInFlight run together (the next starts as one answers), and each has its own
     ' deadline (perRequestMs from its start), so one request that never answers costs its own deadline, not
@@ -197,7 +249,7 @@ namespace Api
                 req = reqs[i]
                 xfer = createObject("roUrlTransfer")
                 xfer.setPort(port)
-                xfer.setUrl(req.url)
+                xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
                 xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
                 xfer.enableEncodings(true)
                 xfer.retainBodyOnError(true)

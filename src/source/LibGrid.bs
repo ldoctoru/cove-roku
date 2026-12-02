@@ -74,10 +74,17 @@ namespace LibGrid
     ' (v1.8.4) The item types and extra parameters of a library page's query with Group Into Collections:
     ' Emby groups with GroupItemsIntoCollections=true and needs BoxSet among the types (as Cove for Mac asks);
     ' Jellyfin ignores that parameter and collapses with CollapseBoxSetItems=true, adding the box sets itself
-    ' (BoxSet in the types is not needed there). Off or not applicable: the types unchanged, no parameter.
+    ' (BoxSet in the types is not needed there). Off or not applicable: the types unchanged, no parameter;
+    ' (v1.8.6) except Off on Jellyfin, which says CollapseBoxSetItems=false, because a Jellyfin server with
+    ' "Group movies into collections" on groups the list even when not asked (Api.sentUrl adds the same to
+    ' every Jellyfin /Items list).
     ' Returns { types, extra } (extra starts with "&" or is "").
     function groupQuery(types as string, serverType as string, grouping as boolean) as object
-        if not grouping or types = "" then return { types: types, extra: "" }
+        if types = "" then return { types: types, extra: "" }
+        if not grouping
+            if LCase(serverType) = "jellyfin" then return { types: types, extra: "&CollapseBoxSetItems=false" }
+            return { types: types, extra: "" }
+        end if
         if LCase(serverType) = "jellyfin" then return { types: types, extra: "&CollapseBoxSetItems=true" }
         withBox = types
         if Instr(1, "," + types + ",", ",BoxSet,") = 0 then withBox = types + ",BoxSet"

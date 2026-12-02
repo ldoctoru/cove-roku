@@ -1,5 +1,6 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/MediaInfo.bs"
+import "pkg:/source/Items.bs"
 
 ' (v1.5 details) The pure parts of the Emby-style details header (components/details/DetailsScreen): the info line's
 ' pieces, the media line's texts, the progress line, which buttons the row has and the ⋯ More menu's entries.
@@ -91,16 +92,88 @@ namespace DetailsHead
     end function
 
     ' "S2:E7 - Under the Influence" (the episode's line under the series logo)
+    ' (v1.8.6 D-3: a double episode "S1:E1-2 - Name"; no number at all: the name alone)
     function episodeLine(it as object) as string
         n = Util.toText(it.Name)
-        s = ""
-        if it.ParentIndexNumber <> invalid then s = "S" + Util.toText(it.ParentIndexNumber)
-        if it.IndexNumber <> invalid
-            if s <> "" then s = s + ":"
-            s = s + "E" + Util.toText(it.IndexNumber)
-        end if
+        s = Items.episodeShort(it)
         if s <> "" and n <> "" then return s + " - " + n
         return s + n
+    end function
+
+    ' (v1.8.6 D-3) A series' Play button: "Play S1:E5" / "Resume S2:E1-2"; without a season number "Play Episode 5";
+    ' without any number just "Play" / "Resume" (never "Play S:E5" or "Resume S1:E")
+    function seriesPlayLabel(target as dynamic, started as boolean) as string
+        label = "Play"
+        if started then label = "Resume"
+        if not Util.isAA(target) then return label
+        se = Items.seasonEpisode(target)
+        if se <> "" then return label + " " + se
+        en = Items.episodeNumbers(target)
+        if en <> "" then return label + " Episode " + en.mid(1)
+        return label
+    end function
+
+    ' (v1.8.6 D-3) The eyebrow of an episode card in the season row: "Episode 5" / "Episode 1-2"; without a number
+    ' the air date (airDate: MediaInfo.dateText of PremiereDate), else "" (never a bare "Episode ")
+    function episodeCardLabel(e as object, airDate as string) as string
+        en = Items.episodeNumbers(e)
+        if en <> "" then return "Episode " + en.mid(1)
+        return airDate
+    end function
+
+    ' (v1.8.6 D-8) The season a series opens on without Next Up, and whose first unwatched episode Play targets: the
+    ' lowest season number above 0 (Specials, 0, only when there is nothing else; a season without a number counts
+    ' as regular after the numbered ones). -1 for no seasons.
+    function firstRegularSeasonIndex(seasons as object) as integer
+        if type(seasons) <> "roArray" or seasons.count() = 0 then return -1
+        best = -1
+        bestNum = 0
+        unnumbered = -1
+        for i = 0 to seasons.count() - 1
+            n = Util.field(seasons[i], "IndexNumber")
+            if n = invalid
+                if unnumbered < 0 then unnumbered = i
+            else if Util.toNumber(n) > 0 and (best < 0 or Util.toNumber(n) < bestNum)
+                best = i
+                bestNum = Util.toNumber(n)
+            end if
+        end for
+        if best >= 0 then return best
+        if unnumbered >= 0 then return unnumbered
+        return 0
+    end function
+
+    ' (v1.8.6 D-8) The first episode not watched yet, else the first (a rewatch from the start); invalid when empty
+    function firstUnwatched(list as object) as dynamic
+        if type(list) <> "roArray" or list.count() = 0 then return invalid
+        for each e in list
+            if Util.isAA(e) and not Util.flag(Util.field(e, "UserData"), "Played") then return e
+        end for
+        return list[0]
+    end function
+
+    ' (v1.8.6 D-9) One page of a season's episodes with the fields the cards read: no Genres / Logo, and the
+    ' description only when Settings shows it on the cards (withOverview)
+    function episodesPath(seriesId as string, seasonId as string, userId as string, startIndex as integer, limit as integer, withOverview as boolean) as string
+        f = "PrimaryImageAspectRatio,OfficialRating,CommunityRating,PremiereDate"
+        if withOverview then f = "Overview," + f
+        p = "/Shows/" + seriesId + "/Episodes?UserId=" + userId
+        if seasonId <> "" then p = p + "&SeasonId=" + seasonId
+        return p + "&StartIndex=" + startIndex.toStr() + "&Limit=" + limit.toStr() + "&Fields=" + f + "&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb&EnableUserData=true"
+    end function
+
+    ' (v1.8.6 D-9) The next page of a season is wanted: the focus (index) within 10 cards of the row's end
+    ' (shown cards) while the server has more than it sent (fetched of total)
+    function needsNextPage(focusIndex as integer, shown as integer, fetched as integer, total as integer) as boolean
+        if fetched >= total then return false
+        return focusIndex >= shown - 10
+    end function
+
+    ' (v1.8.6 D-1) An episode list answer belongs on screen: the newest request (gen) for the season shown
+    function episodesAnswerFits(tag as dynamic, gen as integer, seasonId as string) as boolean
+        if not Util.isAA(tag) or seasonId = "" then return false
+        if Util.toNumber(tag.gen) <> gen then return false
+        return Util.toText(tag.seasonId) = seasonId
     end function
 
     ' "1989 – 1998" / "2019 – Present" for a series, the year otherwise
@@ -183,10 +256,12 @@ namespace DetailsHead
     ' The header's button ids, left to right. Films / episodes: play (Resume when started), restart (From
     ' Beginning, when started), trailer, then the round watched / fav / more. Series: play (next episode), playall,
     ' shuffle, trailer, watched, fav, more. Collections: play (a title of it), watched, fav, more.
-    function headerButtonIds(itemType as string, started as boolean, hasTarget as boolean, trailers as integer) as object
+    ' (v1.8.6 D-2) pending: a series / collection still waiting for its Play target gets the Play placeholder first
+    ' (the focus rests on it, never on ✓ Watched); with nothing to play once answered there is no Play
+    function headerButtonIds(itemType as string, started as boolean, hasTarget as boolean, trailers as integer, pending = false as boolean) as object
         ids = []
         isGroup = itemType = "Series" or itemType = "BoxSet"
-        if not isGroup or hasTarget then ids.push("play")
+        if not isGroup or hasTarget or pending then ids.push("play")
         if started then ids.push("restart")
         if itemType = "Series" and hasTarget
             ids.push("playall")
