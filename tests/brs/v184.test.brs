@@ -44,7 +44,7 @@ sub test_g_groupQuery_off()
     t_eq(q.extra, "", "Emby off: no parameter")
     q = LibGrid_groupQuery("Movie", "jellyfin", false)
     t_eq(q.types, "Movie", "Jellyfin off: types unchanged")
-    t_eq(q.extra, "", "Jellyfin off: no parameter")
+    t_eq(q.extra, "&CollapseBoxSetItems=false", "Jellyfin off: says no grouping (server setting may group)")
 end sub
 
 sub test_g_groupQuery_notApplicable()
