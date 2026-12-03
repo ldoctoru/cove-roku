@@ -1,0 +1,274 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Log.bs"
+
+' (v1.9.0 ACCOUNT) The account settings of the signed-in user (Jellyfin and Emby UserConfiguration + Policy),
+' from the GET /Users/{id} JSON Cove already reads at sign-in, at the launch / profile switch / resume sign-in
+' check, and (when still missing) on a details page or in the player. One entry per server + user:
+'   { lang, playDefault, originalLang, subLang, subMode, rememberAudio, rememberSubs, autoNext, hideLatest,
+'     latestExcludes, admin, ok }
+' lang / subLang: lower-case codes as the server keeps them ("rum", "eng"; "" = none); subMode: "Default",
+' "Always", "OnlyForced", "None", "Smart"; autoNext / hideLatest / admin: "on", "off" or "" (not in the JSON).
+' Kept for the session in m.global.account (replaces v1.1's m.global.userAudio) and, without the admin flag,
+' in one bounded registry key "acctCache" so the first Home of a cold start (built while the sign-in check
+' runs) already gets the account's defaults. A value saved in Cove always wins over these (Prefs).
+namespace Account
+
+    ' The entry for a /Users/{id} JSON (invalid JSON, e.g. a failed request: an empty entry, ok false)
+    function fromUser(json as dynamic) as object
+        e = { lang: "", playDefault: true, originalLang: false, subLang: "", subMode: "", rememberAudio: false, rememberSubs: false, autoNext: "", hideLatest: "", latestExcludes: [], admin: "", ok: false }
+        if not Util.isAA(json) then return e
+        e.ok = true
+        cfg = Util.field(json, "Configuration")
+        if Util.isAA(cfg)
+            al = LCase(Util.toText(Util.field(cfg, "AudioLanguagePreference")).trim())
+            ' (Jellyfin 10.10+: "OriginalLanguage" is a choice, not a language; the server's own pick applies it)
+            if al = "originallanguage"
+                e.originalLang = true
+                al = ""
+            end if
+            e.lang = al
+            ' (missing: true, the servers' default)
+            if cfg.doesExist("PlayDefaultAudioTrack") then e.playDefault = Util.flag(cfg, "PlayDefaultAudioTrack")
+            e.subLang = LCase(Util.toText(Util.field(cfg, "SubtitleLanguagePreference")).trim())
+            e.subMode = Util.toText(Util.field(cfg, "SubtitleMode")).trim()
+            e.rememberAudio = Util.flag(cfg, "RememberAudioSelections")
+            e.rememberSubs = Util.flag(cfg, "RememberSubtitleSelections")
+            e.autoNext = Account.triOf(cfg, "EnableNextEpisodeAutoPlay")
+            e.hideLatest = Account.triOf(cfg, "HidePlayedInLatest")
+            ex = Util.field(cfg, "LatestItemsExcludes")
+            if type(ex) = "roArray"
+                for each id in ex
+                    if Util.toText(id) <> "" and e.latestExcludes.count() < 40 then e.latestExcludes.push(LCase(Util.toText(id)))
+                end for
+            end if
+        end if
+        pol = Util.field(json, "Policy")
+        if Util.isAA(pol) then e.admin = Account.triOf(pol, "IsAdministrator")
+        return e
+    end function
+
+    ' "on" / "off" for a boolean field, "" when it is missing or not a boolean
+    function triOf(obj as dynamic, name as string) as string
+        if not Util.isAA(obj) or not obj.doesExist(name) then return ""
+        v = obj[name]
+        if type(v) <> "roBoolean" and type(v) <> "Boolean" then return ""
+        if v then return "on"
+        return "off"
+    end function
+
+    ' "<server id>:<first 8 of the user id>" (the profile tag PrefScope uses)
+    function keyFor(serverId as string, userId as string) as string
+        return serverId + ":" + userId.left(8)
+    end function
+
+    function keyOfServer(server as dynamic) as string
+        return Account.keyFor(Util.toText(Util.field(server, "id")), Util.toText(Util.field(server, "userId")))
+    end function
+
+    ' The active profile's key ("" without an active server / profile)
+    function activeKey() as string
+        sid = Util.readText("active")
+        p = PrefScope.current()
+        if sid = "" or p = "" then return ""
+        return sid + ":" + p
+    end function
+
+    ' ---------------------------------------------------------------- store
+
+    ' The session store (m.global.account; m.coveAccount where there is no m.global, as in the unit tests)
+    function sessionStore() as object
+        if m.global <> invalid and m.global.hasField("account")
+            s = m.global.account
+            if Util.isAA(s) then return s
+        end if
+        if m.global = invalid and Util.isAA(m.coveAccount) then return m.coveAccount
+        return {}
+    end function
+
+    sub writeSession(store as object)
+        if m.global = invalid
+            m.coveAccount = store
+            return
+        end if
+        if not m.global.hasField("account") then m.global.addFields({ account: {} })
+        m.global.account = store
+    end sub
+
+    ' Keeps json (the GET /Users/{id} answer) for server + its user. A failed request (invalid) never replaces
+    ' a good entry: it only records "asked, nothing known" so the player doesn't wait for it again.
+    sub remember(server as dynamic, json as dynamic)
+        key = Account.keyOfServer(server)
+        if key.left(1) = ":" or key.right(1) = ":" then return
+        e = Account.fromUser(json)
+        store = Account.sessionStore()
+        if not e.ok and Util.isAA(store[key]) and Util.flag(store[key], "ok") then return
+        if store.count() > 20 then store = {}
+        store[key] = e
+        Account.writeSession(store)
+        if e.ok then Account.persist(key, e)
+        ' (v1.9.0 JA-6) the admin flag goes into the session's admin cache the library pages, Settings and the
+        ' admin pages already share (m.global.adminCache, "url|userId"), so none of them asks /Users/{id} again
+        if e.admin <> "" then Account.setAdminFlag(server, e.admin = "on")
+        Log.line(Account.summaryLine(e))
+    end sub
+
+    ' "Cove: account sub rum/Always audio -/default autonext on hidelatest on excludes 0 admin on"
+    function summaryLine(e as object) as string
+        al = Util.toText(e.lang)
+        if Util.flag(e, "originalLang") then al = "original"
+        if al = "" then al = "-"
+        sl = Util.toText(e.subLang)
+        if sl = "" then sl = "-"
+        sm = Util.toText(e.subMode)
+        if sm = "" then sm = "-"
+        remAudio = "off"
+        if Util.flag(e, "rememberAudio") then remAudio = "on"
+        an = Util.toText(e.autoNext)
+        if an = "" then an = "-"
+        hl = Util.toText(e.hideLatest)
+        if hl = "" then hl = "-"
+        ad = Util.toText(e.admin)
+        if ad = "" then ad = "-"
+        n = 0
+        if type(e.latestExcludes) = "roArray" then n = e.latestExcludes.count()
+        return "Cove: account sub " + sl + "/" + sm + " audio " + al + " remember " + remAudio + " autonext " + an + " hidelatest " + hl + " excludes " + n.toStr() + " admin " + ad
+    end function
+
+    ' The persisted copy: { key: entry without admin }, at most 4 profiles (the newest kept)
+    sub persist(key as string, e as object)
+        c = {}
+        for each k in e
+            if k <> "admin" then c[k] = e[k]
+        end for
+        store = Util.readJson("acctCache")
+        if not Util.isAA(store) then store = {}
+        if Util.isAA(store[key]) and formatJson(store[key]) = formatJson(c) then return
+        order = []
+        if type(store.order) = "roArray" then order = store.order
+        kept = { order: [] }
+        for each k in order
+            if Util.toText(k) <> key and Util.isAA(store[Util.toText(k)]) and kept.order.count() < 3
+                kept.order.push(Util.toText(k))
+                kept[Util.toText(k)] = store[Util.toText(k)]
+            end if
+        end for
+        kept.order.unshift(key)
+        kept[key] = c
+        Util.writeText("acctCache", formatJson(kept))
+    end sub
+
+    ' The entry for a key: this session's, else the persisted one (loaded into the session), else invalid
+    function byKey(key as string) as dynamic
+        if key = "" then return invalid
+        store = Account.sessionStore()
+        if Util.isAA(store[key]) then return store[key]
+        saved = Util.readJson("acctCache")
+        if not Util.isAA(saved) or not Util.isAA(saved[key]) then return invalid
+        e = saved[key]
+        e.admin = ""
+        e.fromDisk = true
+        store[key] = e
+        Account.writeSession(store)
+        return e
+    end function
+
+    ' The entry for a server's signed-in user (invalid: never read)
+    function forServer(server as dynamic) as dynamic
+        return Account.byKey(Account.keyOfServer(server))
+    end function
+
+    ' The active profile's entry (invalid: none)
+    function active() as dynamic
+        return Account.byKey(Account.activeKey())
+    end function
+
+    ' (v1.9.0 JA-6) IsAdministrator read this session: true / false, invalid when not read yet. From the shared
+    ' session admin cache (never from the persisted copy; a refused admin request still drops it there, CS-2)
+    function adminOf(server as dynamic) as dynamic
+        cache = invalid
+        if m.global <> invalid
+            if m.global.hasField("adminCache") then cache = m.global.adminCache
+        else
+            cache = m.coveAdmin
+        end if
+        k = Account.adminKeyOf(server)
+        if not Util.isAA(cache) or not cache.doesExist(k) then return invalid
+        return Util.flag(cache, k)
+    end function
+
+    ' The adminCache key (Admin.cacheKey / MissingArt.adminKey: "<server url>|<user id>")
+    function adminKeyOf(server as dynamic) as string
+        return Util.toText(Util.field(server, "url")) + "|" + Util.toText(Util.field(server, "userId"))
+    end function
+
+    sub setAdminFlag(server as dynamic, isAdmin as boolean)
+        if m.global = invalid
+            if not Util.isAA(m.coveAdmin) then m.coveAdmin = {}
+            m.coveAdmin[Account.adminKeyOf(server)] = isAdmin
+            return
+        end if
+        if not m.global.hasField("adminCache") then m.global.addFields({ adminCache: {} })
+        cache = m.global.adminCache
+        if not Util.isAA(cache) or cache.count() >= 16 then cache = {}
+        cache[Account.adminKeyOf(server)] = isAdmin
+        m.global.adminCache = cache
+    end sub
+
+    ' ---------------------------------------------------------------- defaults (pure)
+
+    ' (v1.9.0 JF-2) The subtitle mode in use: Cove's "Always Load" switch when it was set (savedAlways "on" /
+    ' "off"), else the account's SubtitleMode. { mode: "always" | "forced" | "none" | "smart" | "default", from:
+    ' "cove" | "account" | "default" }. The account's "Default" keeps Cove's behaviour (forced subtitles only).
+    function subModeOf(savedAlways as string, e as dynamic) as object
+        if savedAlways = "on" then return { mode: "always", from: "cove" }
+        if savedAlways <> "" then return { mode: "default", from: "cove" }
+        sm = ""
+        if Util.isAA(e) then sm = LCase(Util.toText(e.subMode))
+        if sm = "always" then return { mode: "always", from: "account" }
+        if sm = "onlyforced" then return { mode: "forced", from: "account" }
+        if sm = "none" then return { mode: "none", from: "account" }
+        if sm = "smart" then return { mode: "smart", from: "account" }
+        return { mode: "default", from: "default" }
+    end function
+
+    ' (v1.9.0) A switch's value: Cove's saved "on" / "off" when set, else the account's ("on" / "off"), else the
+    ' fallback. { on, from: "cove" | "account" | "default" }
+    function flagFrom(saved as string, accountTri as string, fallback as boolean) as object
+        if saved <> "" then return { on: saved = "on", from: "cove" }
+        if accountTri = "on" or accountTri = "off" then return { on: accountTri = "on", from: "account" }
+        return { on: fallback, from: "default" }
+    end function
+
+    ' The account's value of a tri-state field ("" without an entry)
+    function triField(e as dynamic, name as string) as string
+        if not Util.isAA(e) then return ""
+        return Util.toText(e[name])
+    end function
+
+    ' (v1.9.0 JF-10) The library is in the account's LatestItemsExcludes ("Display in Latest Media" off)
+    function excludesLatest(e as dynamic, libId as string) as boolean
+        if not Util.isAA(e) or type(e.latestExcludes) <> "roArray" or libId = "" then return false
+        ' (Jellyfin may write a GUID with or without dashes)
+        want = LCase(libId).replace("-", "")
+        for each id in e.latestExcludes
+            if LCase(Util.toText(id)).replace("-", "") = want then return true
+        end for
+        return false
+    end function
+
+    ' A Settings row's source note: "From your Jellyfin account" when the value comes from the account, else ""
+    function rowNote(from as string, serverType as string) as string
+        if from <> "account" then return ""
+        n = Account.sourceNote(serverType)
+        return UCase(n.left(1)) + n.mid(1)
+    end function
+
+    ' "from your Jellyfin account" / "from your Emby account" / "from your account" (type unknown)
+    function sourceNote(serverType as string) as string
+        t = LCase(serverType)
+        if t = "jellyfin" then return "from your Jellyfin account"
+        if t = "emby" then return "from your Emby account"
+        return "from your account"
+    end function
+
+end namespace

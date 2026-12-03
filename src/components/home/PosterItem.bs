@@ -188,6 +188,7 @@ end sub
 sub onContent()
     c = m.top.itemContent
     if c = invalid or m.w = invalid then return
+    watchLiveRev(c)
     isPerson = c.hasField("kind") and c.kind = "person"
     isEp = c.hasField("kind") and c.kind = "episode"
     isLib = c.hasField("kind") and c.kind = "library"
@@ -589,3 +590,15 @@ function fitSubline(us as object, parts as dynamic, nameAt as dynamic, full as s
     us.width = avail
     return text
 end function
+
+' ---- v1.9.0 HOME (JA-3)
+
+' A live watched / favourite / progress change patches the card's node in place (HomeLive.patchCard) and bumps
+' its liveRev: the card on screen draws again. One observer, on the node this card shows now.
+sub watchLiveRev(c as object)
+    if m.liveNode <> invalid and m.liveNode.isSameNode(c) then return
+    if m.liveNode <> invalid then m.liveNode.unobserveFieldScoped("liveRev")
+    m.liveNode = c
+    if not c.hasField("liveRev") then c.addFields({ liveRev: 0 })
+    c.observeFieldScoped("liveRev", "onContent")
+end sub

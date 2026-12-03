@@ -383,4 +383,63 @@ namespace Admin
         return s
     end function
 
+    ' ---- v1.9.0 JF-5a: admin hints (Jellyfin) ----
+
+    ' A library kind that gets seek thumbnails (video): films, shows, home videos, music videos, mixed / no kind
+    function trickplayKind(collectionType as string) as boolean
+        ct = LCase(collectionType)
+        return not (ct = "boxsets" or ct = "playlists" or ct = "music" or ct = "books" or ct = "photos" or ct = "livetv")
+    end function
+
+    ' GET /Library/VirtualFolders → { off, total } over the video libraries that say
+    ' LibraryOptions.EnableTrickplayImageExtraction; invalid when unknown (no list, or no library says it: before
+    ' Jellyfin 10.9)
+    function trickplayCounts(json as dynamic) as dynamic
+        if type(json) <> "roArray" then return invalid
+        off = 0
+        total = 0
+        for each lib in json
+            if Util.isAA(lib) and trickplayKind(Util.toText(Util.field(lib, "CollectionType")))
+                opts = Util.field(lib, "LibraryOptions")
+                if Util.isAA(opts) and Util.field(opts, "EnableTrickplayImageExtraction") <> invalid
+                    total = total + 1
+                    if not Util.flag(opts, "EnableTrickplayImageExtraction") then off = off + 1
+                end if
+            end if
+        end for
+        if total = 0 then return invalid
+        return { off: off, total: total }
+    end function
+
+    ' "Seek thumbnails (trickplay): off in 6 of 6 libraries  ·  turn on in Dashboard → Libraries" ("" when all
+    ' are on or it is unknown)
+    function trickplayLine(json as dynamic) as string
+        c = trickplayCounts(json)
+        if c = invalid or c.off = 0 then return ""
+        return "Seek thumbnails (trickplay): off in " + c.off.toStr() + " of " + c.total.toStr() + " libraries  ·  turn on in Dashboard → Libraries"
+    end function
+
+    ' Whether the server has a media segment provider (Skip Intro / credits markers): "yes", "no" or "" (unknown).
+    ' available: GET /Libraries/AvailableOptions (MediaSegmentProviders, Jellyfin 10.10+), the surest answer;
+    ' plugins: GET /Plugins, by name (Intro Skipper, a "... Segments Provider"), only when the first is unknown.
+    function segmentProviders(available as dynamic, plugins as dynamic) as string
+        list = Util.field(available, "MediaSegmentProviders")
+        if type(list) = "roArray"
+            if list.count() > 0 then return "yes"
+            return "no"
+        end if
+        if type(plugins) <> "roArray" then return ""
+        for each p in plugins
+            nm = LCase(Util.toText(Util.field(p, "Name")))
+            if nm.instr("intro skipper") >= 0 or nm.instr("segments provider") >= 0 or nm.instr("segment provider") >= 0 then return "yes"
+        end for
+        return "no"
+    end function
+
+    ' "Skip markers: no segment provider" (only when it's known that there is none)
+    function segmentLine(available as dynamic, plugins as dynamic) as string
+        if segmentProviders(available, plugins) = "no" then return "Skip markers: no segment provider (Skip Intro uses chapter names only)"
+        return ""
+    end function
+
 end namespace

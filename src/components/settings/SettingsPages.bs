@@ -233,8 +233,12 @@ sub homeRows(out as object)
     out.push(rNote("Which libraries get a row on Home, and what each row shows, is also set per library in Libraries."))
     ' (v1.1) watched titles in the Latest rows, and Next Up's Jellyfin options
     out.push(rHead("Row Options"))
-    out.push(rSwitch("hideWatchedLatest", "Hide Watched in Recently Added", Prefs.hideWatchedLatest()))
-    out.push(rNote("Leaves out what you've watched in Recently Added, Recently Released and each library's Latest row. Off: the server's own Hide played in latest setting still applies."))
+    ' (v1.9.0 JF-7) the account's Hide played in latest while it was never set here
+    hw = Prefs.hideWatchedLatestFrom()
+    hwRow = rSwitch("hideWatchedLatest", "Hide Watched in Recently Added", hw.on)
+    hwRow.value = Account.rowNote(hw.from, srvTypeNow())
+    out.push(hwRow)
+    out.push(rNote("Leaves out what you've watched in Recently Added, Recently Released and each library's Latest row. Until you set it here, it follows your account's Hide played in latest on the server. Off: the server's own setting still applies to Recently Added."))
     isJf = m.top.server <> invalid and Servers.isJellyfin(m.top.server)
     out.push(rDim(rSwitch("nextUpRewatch", "Next Up: Include Rewatching", Prefs.nextUpRewatch() and isJf), not isJf))
     days = []
@@ -271,7 +275,7 @@ function libraryHomeEntries() as object
     out = []
     for each l in homeLibs()
         id = Util.toText(l.id)
-        out.push({ id: id, label: Util.toText(l.title), on: NavPrefs.libraryOnHome(id) })
+        out.push({ id: id, label: Util.toText(l.title), on: NavPrefs.libraryOnHome(id), from: Prefs.libraryHomeFrom(Prefs.library(id)) })
     end for
     return out
 end function
@@ -298,7 +302,10 @@ end sub
 ' Home → Library Rows: a switch per library (on Home whether or not it's in the sidebar)
 sub homeLibRowsRows(out as object)
     for each e in libraryHomeEntries()
-        out.push(rSwitch("libHome:" + e.id, e.label, e.on))
+        sw = rSwitch("libHome:" + e.id, e.label, e.on)
+        ' (v1.9.0 JF-10) the account's default, until switched here
+        sw.value = Account.rowNote(e.from, srvTypeNow())
+        out.push(sw)
     end for
     if m.libs.count() = 0 then out.push(rNote(libsState()))
     out.push(rNote("A library's row on Home no longer depends on the sidebar or the top bar. What the row shows (Latest, Top Rated, ...) is set in Libraries; its place in Row Order."))
@@ -450,7 +457,10 @@ sub libraryRows(out as object, libId as string)
     out.push(rSwitch("nav:top:" + entryId, "Show in Top Bar", NavPrefs.isShown("top", entryId, libs)))
     out.push(rSwitch("nav:side:" + entryId, "Show in Sidebar", NavPrefs.isShown("side", entryId, libs)))
     onHome = NavPrefs.libraryOnHome(libId)
-    out.push(rSwitch("libHome:" + libId, "Row on Home", onHome))
+    homeRow = rSwitch("libHome:" + libId, "Row on Home", onHome)
+    ' (v1.9.0 JF-10) Off because the account leaves the library out of Latest
+    homeRow.value = Account.rowNote(Prefs.libraryHomeFrom(lp), srvTypeNow())
+    out.push(homeRow)
     out.push(rDim(rChoice("libset:style:" + libId, "Home Row Shows", libStyleOptions(), lp.style), not onHome))
     out.push(rSwitch("libMedia:" + libId, "Show in My Media", NavPrefs.libraryInMyMedia(libId)))
     out.push(rNote("The top bar, the sidebar, its row on Home and its My Media tile are set separately: a library can have a row on Home without being in the sidebar. Sort By and Show are where its page starts: once you pick another sort or show on the page, the page keeps that until you change it here. Name: leave it empty to use the server's name."))
@@ -470,16 +480,31 @@ end function
 
 ' ---------------------------------------------------------------- Subtitles
 
+' (v1.9.0 ACCOUNT) The current server's type ("jellyfin" / "emby"; "" without one), for the source notes
+function srvTypeNow() as string
+    if m.top.server = invalid then return ""
+    return Util.toText(m.top.server.type)
+end function
+
 sub subtitleRows(out as object)
     out.push(rHead("Language"))
-    out.push(rSwitch("subAlways", "Always Load My Subtitle Language", Prefs.subAlways()))
+    ' (v1.9.0 JF-2) while they were never set here, both follow the account's subtitle settings, with a note
+    plan = Prefs.subPlan()
+    srvType = srvTypeNow()
+    sw = rSwitch("subAlways", "Always Load My Subtitle Language", plan.mode = "always")
+    sw.value = Subs.modeNote(plan, srvType)
+    out.push(sw)
     langs = []
     for each l in Prefs.languages()
         langs.push({ id: LCase(l.name), label: l.name })
     end for
     ' (v1.8.6 S-4) the language in use (the Roku's caption language while it chooses), as the details page says
-    out.push(rDim(rChoice("subLang", "Language", langs, Subs.settingsLanguage()), not Prefs.subAlways()))
-    out.push(rNote("Movies and episodes start with subtitles in this language when they have them. You can still turn them off in the player."))
+    lr = rChoice("subLang", "Language", langs, Subs.settingsLanguage())
+    if plan.langFrom = "account" then lr.value = Subs.langDisplay(plan.lang) + " (" + Account.sourceNote(srvType) + ")"
+    out.push(rDim(lr, plan.mode <> "always" and plan.mode <> "smart"))
+    note = "Movies and episodes start with subtitles in this language when they have them. You can still turn them off in the player."
+    if plan.modeFrom = "account" or plan.langFrom = "account" then note = note + " Until you set them here, Always Load and Language follow your account's subtitle settings on the server (Smart: subtitles when the audio is in another language)."
+    out.push(rNote(note))
     out.push(rHead("Style"))
     for each ch in Subs.styleChoices()
         out.push(rChoice(ch.key, SetRows.titleCase(ch.label), ch.options, Subs.current(ch)))
@@ -540,11 +565,15 @@ sub playbackRows(out as object)
     if not hasDts then dtsNote = "This Roku reports no DTS decoder (a receiver or TV that takes DTS) on its HDMI, so the server converts DTS."
     out.push(rNote("Stereo makes the server mix surround tracks down to 2 channels. Preferred Audio is what the server converts to when the Roku can't play a track as it is (e.g. TrueHD, DTS). " + dtsNote))
     out.push(rHead("Automatically"))
-    out.push(rSwitch("autoNext", "Play the Next Episode", Prefs.autoNext()))
+    ' (v1.9.0 JF-8) the account's autoplay while it was never set here
+    an = Prefs.autoNextFrom()
+    anRow = rSwitch("autoNext", "Play the Next Episode", an.on)
+    anRow.value = Account.rowNote(an.from, srvTypeNow())
+    out.push(anRow)
     ' (v1.0 F-11) how long Up Next counts down before the next episode
     un = rChoice("upNextSecs", "Up Next Countdown", [{ id: "off", label: "Off" }, { id: "5", label: "5 s" }, { id: "10", label: "10 s" }, { id: "15", label: "15 s" }], Prefs.text("upNextSecs", "10"))
-    out.push(rDim(un, not Prefs.autoNext()))
-    out.push(rNote("The Up Next card shows during an episode's credits (or its last 30 seconds) and plays the next episode when the countdown ends. Off starts the next episode as soon as one ends, without the card."))
+    out.push(rDim(un, not an.on))
+    out.push(rNote("The Up Next card shows during an episode's credits (or its last 30 seconds) and plays the next episode when the countdown ends. Off starts the next episode as soon as one ends, without the card. Until you set Play the Next Episode here, it follows your account's autoplay setting on the server."))
     ' (v1.3) one row per kind of part the servers mark: Ask (the Skip button), Skip automatically, Don't show
     out.push(rHead("Skip"))
     segOpts = [{ id: "ask", label: "Ask (Skip Button)" }, { id: "auto", label: "Skip Automatically" }, { id: "off", label: "Don't Show" }]
