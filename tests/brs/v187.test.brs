@@ -68,3 +68,15 @@ sub test_jf1_undForcedKept()
     t_eq(Tracks_forcedFits("ger", "deu"), true, "ger / deu: same language")
     t_eq(Tracks_forcedFits("dan", "cat"), false, "dan / cat")
 end sub
+
+' ---------------------------------------------------------------- JA-2 / JF-4 Home Next Up without started episodes
+sub test_ja2_nextUpForHome()
+    t_eq(HomeLayout_nextUpQuery(true, false, "", true), "&enableResumable=false", "Jellyfin Home: no resumable")
+    t_eq(HomeLayout_nextUpQuery(true, true, "", true), "&enableRewatching=true&enableResumable=false", "with rewatch")
+    t_eq(HomeLayout_nextUpQuery(true, true, ""), "&enableRewatching=true", "series page / quick play: unchanged")
+    t_eq(HomeLayout_nextUpQuery(false, true, "", true), "", "Emby: nothing")
+    rq = SeeAll_request({ kind: "nextup" }, { uid: "u", isJellyfin: true, rewatch: false, cutoff: "", fields: "Fields=X" })
+    t_ok(rq.path.instr("&enableResumable=false") >= 0, "See All Next Up: no resumable")
+    rq = SeeAll_request({ kind: "nextup" }, { uid: "u", isJellyfin: false, rewatch: false, cutoff: "", fields: "Fields=X" })
+    t_eq(rq.path.instr("enableResumable"), -1, "See All on Emby: unchanged")
+end sub
