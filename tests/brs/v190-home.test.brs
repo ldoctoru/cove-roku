@@ -1,0 +1,109 @@
+' v1.9.0 HOME (review 11): lighter Home on Jellyfin — pure helpers
+
+sub v190h_clearRegistry()
+    sec = CreateObject("roRegistrySection", "Cove")
+    for each k in sec.getKeyList()
+        sec.delete(k)
+    end for
+end sub
+
+' ---------------------------------------------------------------- JA-7 newer Jellyfin routes
+sub test_ja7_routesNewFor()
+    t_ok(Api_routesNewFor("10.9.0"), "10.9.0")
+    t_ok(Api_routesNewFor("10.10.7"), "10.10.7")
+    t_ok(Api_routesNewFor("10.11.2"), "10.11.2")
+    t_ok(Api_routesNewFor("12.4.0"), "12.4.0")
+    t_ok(Api_routesNewFor("v10.9.1"), "v-prefixed")
+    t_ok(not Api_routesNewFor("10.8.13"), "10.8.13 keeps the legacy routes")
+    t_ok(not Api_routesNewFor("10.7"), "10.7")
+    t_ok(not Api_routesNewFor(""), "unknown version")
+    t_ok(not Api_routesNewFor("10"), "no minor")
+    t_ok(not Api_routesNewFor("abc"), "garbage")
+end sub
+
+sub test_ja7_itemsList()
+    b = "https://jf.example.com"
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items?ParentId=p&Limit=20"), b + "/Items?userId=u1&ParentId=p&Limit=20", "list with query")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items"), b + "/Items?userId=u1", "list without query")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items?"), b + "/Items?userId=u1", "empty query")
+end sub
+
+sub test_ja7_singleItem()
+    b = "https://jf.example.com"
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/abc123?Fields=MediaSources"), b + "/Items/abc123?userId=u1&Fields=MediaSources", "one item")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/abc123"), b + "/Items/abc123?userId=u1", "one item, no query")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/Root"), b + "/Items/Root?userId=u1", "root folder")
+end sub
+
+sub test_ja7_latestResume()
+    b = "https://jf.example.com"
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/Latest?ParentId=p&Limit=16"), b + "/Items/Latest?userId=u1&ParentId=p&Limit=16", "latest")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/Resume?Limit=20&MediaTypes=Video"), b + "/UserItems/Resume?userId=u1&Limit=20&MediaTypes=Video", "resume")
+end sub
+
+sub test_ja7_itemSubRoutes()
+    b = "https://jf.example.com"
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/i9/LocalTrailers"), b + "/Items/i9/LocalTrailers?userId=u1", "trailers")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/i9/SpecialFeatures"), b + "/Items/i9/SpecialFeatures?userId=u1", "extras")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/i9/Intros"), b + "/Items/i9/Intros?userId=u1", "intros")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/i9/UserData"), b + "/UserItems/i9/UserData?userId=u1", "user data")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/i9/Rating"), b + "/Users/u1/Items/i9/Rating", "unknown sub-route unchanged")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items/i9/x/y"), b + "/Users/u1/Items/i9/x/y", "deeper path unchanged")
+end sub
+
+sub test_ja7_viewsPlayedFavorites()
+    b = "http://192.168.1.5:8096"
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Views"), b + "/UserViews?userId=u1", "views")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Views?IncludeExternalContent=false"), b + "/UserViews?userId=u1&IncludeExternalContent=false", "views with query")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/PlayedItems/i9"), b + "/UserPlayedItems/i9?userId=u1", "played")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/FavoriteItems/i9"), b + "/UserFavoriteItems/i9?userId=u1", "favourite")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/PlayedItems"), b + "/Users/u1/PlayedItems", "played without id unchanged")
+end sub
+
+sub test_ja7_basePathAndQuery()
+    b = "https://host.example.com/jellyfin"
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items?Limit=1"), b + "/Items?userId=u1&Limit=1", "server base path kept")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Items?UserId=u1&Limit=1"), b + "/Items?UserId=u1&Limit=1", "userId already in the query: not twice")
+    t_eq(Api_jellyfinRoute("https://users.example.com/Users/u1/Items/Latest"), "https://users.example.com/Items/Latest?userId=u1", "host name does not matter")
+end sub
+
+sub test_ja7_untouched()
+    b = "https://jf.example.com"
+    t_eq(Api_jellyfinRoute(b + "/Users/u1"), b + "/Users/u1", "the user JSON")
+    t_eq(Api_jellyfinRoute(b + "/Users/Public"), b + "/Users/Public", "public users")
+    t_eq(Api_jellyfinRoute(b + "/Users/AuthenticateByName"), b + "/Users/AuthenticateByName", "sign-in")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Images/Primary?tag=x"), b + "/Users/u1/Images/Primary?tag=x", "user image")
+    t_eq(Api_jellyfinRoute(b + "/Users/u1/Configuration"), b + "/Users/u1/Configuration", "configuration")
+    t_eq(Api_jellyfinRoute(b + "/Items?userId=u1"), b + "/Items?userId=u1", "already new")
+    t_eq(Api_jellyfinRoute(b + "/Shows/NextUp?UserId=u1"), b + "/Shows/NextUp?UserId=u1", "next up")
+    t_eq(Api_jellyfinRoute(b + "/Sessions?ActiveWithinSeconds=960"), b + "/Sessions?ActiveWithinSeconds=960", "sessions")
+    t_eq(Api_jellyfinRoute(""), "", "empty")
+end sub
+
+sub test_ja7_sentUrlBySavedServer()
+    v190h_clearRegistry()
+    Servers_saveAll([
+        { id: "j1", name: "JF new", url: "https://jfnew.example.com", type: "jellyfin", version: "10.10.7", users: [] },
+        { id: "j2", name: "JF old", url: "https://jfold.example.com", type: "jellyfin", version: "10.8.13", users: [] },
+        { id: "j3", name: "JF ?", url: "https://jfnov.example.com", type: "jellyfin", version: "", users: [] },
+        { id: "e1", name: "Emby", url: "https://emby.example.com", type: "emby", version: "4.9.1", users: [] }
+    ])
+    m.apiJfOrigins = invalid
+    m.apiJfVersions = invalid
+    t_eq(Api_sentUrl("https://jfnew.example.com/Users/a/Items?Limit=1"), "https://jfnew.example.com/Items?userId=a&Limit=1&CollapseBoxSetItems=false", "Jellyfin 10.10: new route + grouping")
+    t_eq(Api_sentUrl("https://jfnew.example.com/Users/a/Items/Resume?Limit=1"), "https://jfnew.example.com/UserItems/Resume?userId=a&Limit=1", "resume")
+    t_eq(Api_sentUrl("https://jfold.example.com/Users/a/Items?Limit=1"), "https://jfold.example.com/Users/a/Items?Limit=1&CollapseBoxSetItems=false", "Jellyfin 10.8: legacy route")
+    t_eq(Api_sentUrl("https://jfnov.example.com/Users/a/Items/x"), "https://jfnov.example.com/Users/a/Items/x", "unknown version: legacy route")
+    t_eq(Api_sentUrl("https://emby.example.com/Users/a/Items/Latest"), "https://emby.example.com/Users/a/Items/Latest", "Emby unchanged")
+    t_eq(Api_urlOfRequest({ url: "https://jfnew.example.com/Users/a/Items?Limit=1", legacyRoute: true }), "https://jfnew.example.com/Users/a/Items?Limit=1&CollapseBoxSetItems=false", "the 404 retry keeps the legacy route")
+    t_eq(Api_urlOfRequest({ url: "https://jfnew.example.com/Users/a/Views" }), "https://jfnew.example.com/UserViews?userId=a", "a request: the new route")
+    v190h_clearRegistry()
+    m.apiJfOrigins = invalid
+    m.apiJfVersions = invalid
+end sub
+
+sub test_ja7_originVersions()
+    vs = Api_originVersions([{ url: "https://a.example.com:8920/jf", version: "10.9.0" }, { url: "", version: "1" }, "x"])
+    t_eq(vs["https://a.example.com:8920"], "10.9.0", "by origin")
+    t_eq(vs.count(), 1, "only servers with an address")
+end sub
