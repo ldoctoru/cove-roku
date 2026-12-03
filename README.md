@@ -2,13 +2,13 @@
 
 Cove is a free, open-source **Emby and Jellyfin** client for Roku TVs and players: your own media server's
 films, shows and libraries on a clean, full-screen TV interface. It is the TV companion to
-[Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, and server admins can manage the server from the TV.
+[Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, it follows your Jellyfin or Emby account settings, and server admins can manage the server from the TV.
 Written in BrightScript / SceneGraph with the [BrighterScript](https://github.com/rokucommunity/brighterscript) tooling.
 Licence: GPL-3.0.
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-**Latest release: [v1.8.0](https://github.com/ldoctoru/cove-roku/releases/latest)**
+**Latest release: [v1.9.0](https://github.com/ldoctoru/cove-roku/releases/latest)**
 
 ## Features
 
@@ -35,6 +35,7 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 - A **See All** card at the end of every row opens the whole list as a grid.
 - **New episodes:** a notice when a show you follow (a favorite, or one you've started) gets a new episode, and a **New** entry in the menu that lists them, with Mark All as Read. Settings → Home: My Shows, Everything or Off.
 - A library's Home row, My Media tile, top bar entry and sidebar entry are all set separately.
+- **Uses your server account's settings** until you change them in Cove: subtitle language and mode (Always, Only Forced, None, Smart), autoplay of the next episode, Hide played in latest, and libraries left out of Latest. Settings shows where each value comes from ("from your Jellyfin account"). On Jellyfin, audio starts in the track the server picks for you (Original Language, tracks remembered per title).
 
 **Libraries and pages**
 - Libraries with sort, order, genre, A-Z and show filters (remembered per library), Collections, Shuffle, page jumps with Rewind / Fast Forward, Favorites in sections, Now Playing, Search in rows, and actor pages.
@@ -42,7 +43,7 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 - Buttons: **Play / Resume**, From Beginning, Trailer, Watched, Favorite and **⋯ More** (Add to Collection, Add to Playlist, Playback Info, Quality / Version, Go to Collection / Series / Season, Refresh Metadata for admins). On a collection, **Play Collection** plays its films back to back, in order; the ▶ key on a collection card does the same. Play is always focused when a page opens or you come back to it.
 - **About** starts with the key facts ("4K · HDR10 · Dolby Atmos 7.1 · 58 GB"), lists up to 3 subtitles then "+N more", and shows the file's format, size and date added; the file path only for admins. On a collection, Play resumes the film you started, watched or not.
 - Progress with the time remaining, tagline, description and Director; seasons and episodes, Cast & Crew, More Like This, Extras, collections, media info and chapters, and Hide spoilers.
-- **For server admins:** **Manage Server** (Settings → Connect → Administration: server version and active streams, Scan All Libraries, scheduled tasks with Run / Stop, Restart Server), **Watch Activity** (⋯ More on a film, episode or series: who watched it, how far, when), and **Items without Poster / Backdrop** on library pages, with Refresh per title or **Refresh All Missing**.
+- **For server admins:** **Manage Server** (Settings → Connect → Administration: server version and active streams, Scan All Libraries, scheduled tasks with Run / Stop, Restart Server), **Watch Activity** (⋯ More on a film, episode or series: who watched it, how far, when), and **Items without Poster / Backdrop** on library pages, with Refresh per title or **Refresh All Missing**. On Jellyfin, Manage Server also says when seek thumbnails (trickplay) or skip markers are missing.
 
 **Playback**
 - Direct Play whenever the Roku can, otherwise the server converts; the server is told the real play method. **MKV files start as a stream** (the server repackages them, video and audio copied, HDR kept), so they start in 1–3 seconds instead of 7–8 on Roku OS 16; Settings → Playback → MKV Files turns it off. The device profile comes from what the Roku reports (4K, HDR10, HLG, Dolby Vision, HEVC, audio formats).
@@ -59,7 +60,7 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 - **Playback Info** starts with the title ("Show · S1:E3 · Name") and says why the server converts, if it does.
 
 **Roku integration**
-- A **live connection** to the server (Roku OS 16 and later; otherwise Cove checks every few seconds as before): a title watched on another device gets its check at once, and Now Playing updates live.
+- A **live connection** to the server (Roku OS 16 and later; otherwise Cove checks every few seconds as before): a title watched or favourited on another device updates its card in place without reloading Home, new titles refresh Recently Added, and Now Playing updates live without polling.
 - Instant Resume, Roku Search deep links, and voice and transport controls ("pause", "skip forward 30 seconds", Instant Replay).
 - The **Audio Guide** reads Cove's own buttons, cards, settings and player controls.
 
