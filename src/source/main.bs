@@ -18,6 +18,8 @@ sub main(args as dynamic)
     glob.addField("logAsk", "boolean", true)
     glob.addField("coveLog", "array", true)
     glob.addFields({ lastPlay: {} })
+    ' (v1.9.2) a Poster whose picture failed to load ({ kind, w, h, status }): MainScene logs it, throttled
+    glob.addField("imageFailed", "assocarray", true)
     glob.observeField("logIn", port)
     glob.observeField("logAsk", port)
     ' (registered before the screen shows, so no input event is missed)
@@ -66,10 +68,19 @@ sub main(args as dynamic)
         scene.deepLink = { contentId: args.contentId, mediaType: args.mediaType }
     end if
 
+    ' (v1.9.2) every 5 minutes a "Cove: memory" line (MainScene adds the number of screens and logs it)
+    memClock = createObject("roTimespan")
+    memSend(scene, mem, memOk, "", "start")
     while true
-        msg = wait(0, port)
+        msg = wait(60000, port)
         msgType = type(msg)
-        if msgType = "roSGScreenEvent"
+        if memClock.totalSeconds() >= PicMem.tickSecs()
+            memClock.mark()
+            memSend(scene, mem, memOk, "", "every 5 min")
+        end if
+        if msg = invalid
+            ' (the minute's wait ended with no event)
+        else if msgType = "roSGScreenEvent"
             if msg.isScreenClosed() then return
         else if msgType = "roSGNodeEvent"
             ' (v1.7 DIAG M-9) a line from another thread, or Diagnostics asking for the ring
@@ -82,12 +93,10 @@ sub main(args as dynamic)
                 glob.coveLog = m.coveRing
             end if
         else if msgType = "roAppMemoryNotificationEvent"
-            pct = msg.getInfo().lookup("MemoryUsagePercent")
-            if mem <> invalid then pct = mem.GetMemoryLimitPercent()
-            Log.line("Cove: memory warning, " + Util.toText(pct) + "% of the limit used, " + Util.toText(mem.GetChannelAvailableMemory()) + " KB left")
+            memSend(scene, mem, memOk, "", "warning")
         else if msgType = "roDeviceInfoEvent"
             info = msg.getInfo()
-            if info.generalMemoryLevel <> invalid then Log.line("Cove: device memory level " + Util.toText(info.generalMemoryLevel))
+            if info.generalMemoryLevel <> invalid then memSend(scene, mem, memOk, Util.toText(info.generalMemoryLevel), "device level")
         else if msgType = "roInputEvent"
             if msg.isInput()
                 info = msg.getInfo()
@@ -119,3 +128,21 @@ function scopeServerId() as string
     if type(list) = "roArray" and list.count() > 0 then return Util.toText(list[0].id)
     return ""
 end function
+
+' (v1.9.2) The memory state for MainScene's "Cove: memory" line and its recovery: { why, avail, pct, level }
+sub memSend(scene as object, mem as dynamic, memOk as boolean, general as string, why as string)
+    avail = invalid
+    pct = invalid
+    try
+        if mem <> invalid
+            avail = mem.GetChannelAvailableMemory()
+            if memOk then pct = mem.GetMemoryLimitPercent()
+        end if
+    catch e
+        Log.line("Cove: memory read failed: " + Util.toText(e.message))
+    end try
+    lvl = PicMem.levelOf(pct, general)
+    ' (a warning the monitor sent is at least "low": it fires from 80 %)
+    if why = "warning" and lvl = "normal" then lvl = "low"
+    scene.memEvent = { why: why, avail: avail, pct: pct, level: lvl }
+end sub
