@@ -374,6 +374,39 @@ sub test_jf8_autoNext()
     t_eq(Prefs_autoNextFrom().from, "cove", "from Cove")
 end sub
 
+' ---------------------------------------------------------------- 8. JF-6b "<kind> start" / "<kind> end"
+sub test_jf6b_chapterKindStartEnd()
+    t_eq(Tracks_chapterKind("Recap start"), "recap", "Recap start")
+    t_eq(Tracks_chapterKind("Intro Start"), "intro", "Intro Start")
+    t_eq(Tracks_chapterKind("Opening Credits Start"), "intro", "Opening Credits Start")
+    t_eq(Tracks_chapterKind("End Credits start"), "credits", "End Credits start")
+    t_eq(Tracks_chapterKind("Recap_End"), "", "Recap end ends the part")
+    t_eq(Tracks_chapterKind("Intro end"), "", "Intro end")
+    t_eq(Tracks_chapterKind("Recap"), "recap", "plain names unchanged")
+    t_eq(Tracks_chapterKind("End Credits"), "credits", "End Credits unchanged")
+    t_eq(Tracks_chapterKind("The end"), "", "not a kind")
+    t_eq(Tracks_chapterKind("Fresh start"), "", "not a kind")
+    t_eq(Tracks_chapterKind("Weekend"), "", "a word ending in end")
+end sub
+
+sub test_jf6b_segmentsFromStartEnd()
+    ch = [
+        { Name: "Recap start", StartPositionTicks: 0 },
+        { Name: "Recap end", StartPositionTicks: 600000000 },
+        { Name: "Intro start", StartPositionTicks: 900000000 },
+        { Name: "Intro end", StartPositionTicks: 1500000000 },
+        { Name: "Chapter 3", StartPositionTicks: 1600000000 },
+        { Name: "Credits start", StartPositionTicks: 24000000000 }
+    ]
+    r = Tracks_fromChapterNames(ch, 2600.0, invalid)
+    t_eq(r.segs.count(), 1, "one recap part")
+    t_eq(Int(r.segs[0].s), 0, "recap from its start")
+    t_eq(Int(r.segs[0].e), 60, "to the Recap end chapter")
+    t_eq(Int(r.introStart), 90, "intro from Intro start")
+    t_eq(Int(r.introEnd), 150, "to Intro end")
+    t_eq(Int(r.credits), 2400, "credits")
+end sub
+
 sub test_account_summaryLine()
     e = Account_fromUser(v190_user("rum", "Always"))
     t_eq(Account_summaryLine(e), "Cove: account sub rum/Always audio - remember on autonext off hidelatest on excludes 1 admin on", "log line")
