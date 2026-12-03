@@ -309,6 +309,27 @@ sub test_jf3_serverSub()
     t_eq(st.index, -1, "the series' Off still wins")
 end sub
 
+' ---------------------------------------------------------------- 5. JF-7 / JA-9 Hide played in latest
+sub test_jf7_hideWatchedLatest()
+    v190_clear()
+    t_ok(not Prefs_hideWatchedLatest(), "nothing set: off")
+    t_eq(Prefs_hideWatchedLatestFrom().from, "default", "default")
+    Account_remember(v190_server(), v190_user("", "Default"))
+    v190_activate()
+    t_ok(Prefs_hideWatchedLatest(), "the account's HidePlayedInLatest")
+    t_eq(Prefs_hideWatchedLatestFrom().from, "account", "from the account")
+    t_eq(Account_rowNote("account", "jellyfin"), "From your Jellyfin account", "Settings note")
+    t_eq(Account_rowNote("cove", "jellyfin"), "", "no note for Cove's value")
+    ' every latest-type query gets the filter
+    t_ok(HomeLayout_releasedQuery("", Prefs_hideWatchedLatest()).instr("&IsPlayed=false") > 0, "Recently Released")
+    t_eq(HomeLayout_unwatchedQuery(Prefs_hideWatchedLatest()), "&IsPlayed=false", "Latest rows")
+    ' Cove's own Off wins
+    Prefs_setFlag("hideWatchedLatest", false)
+    t_ok(not Prefs_hideWatchedLatest(), "Cove's Off wins")
+    t_eq(Prefs_hideWatchedLatestFrom().from, "cove", "from Cove")
+    t_ok(Account_flagFrom("", "", true).on, "flagFrom fallback")
+end sub
+
 sub test_account_summaryLine()
     e = Account_fromUser(v190_user("rum", "Always"))
     t_eq(Account_summaryLine(e), "Cove: account sub rum/Always audio - remember on autonext off hidelatest on excludes 1 admin on", "log line")

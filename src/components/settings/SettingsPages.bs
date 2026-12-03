@@ -233,8 +233,12 @@ sub homeRows(out as object)
     out.push(rNote("Which libraries get a row on Home, and what each row shows, is also set per library in Libraries."))
     ' (v1.1) watched titles in the Latest rows, and Next Up's Jellyfin options
     out.push(rHead("Row Options"))
-    out.push(rSwitch("hideWatchedLatest", "Hide Watched in Recently Added", Prefs.hideWatchedLatest()))
-    out.push(rNote("Leaves out what you've watched in Recently Added, Recently Released and each library's Latest row. Off: the server's own Hide played in latest setting still applies."))
+    ' (v1.9.0 JF-7) the account's Hide played in latest while it was never set here
+    hw = Prefs.hideWatchedLatestFrom()
+    hwRow = rSwitch("hideWatchedLatest", "Hide Watched in Recently Added", hw.on)
+    hwRow.value = Account.rowNote(hw.from, srvTypeNow())
+    out.push(hwRow)
+    out.push(rNote("Leaves out what you've watched in Recently Added, Recently Released and each library's Latest row. Until you set it here, it follows your account's Hide played in latest on the server. Off: the server's own setting still applies to Recently Added."))
     isJf = m.top.server <> invalid and Servers.isJellyfin(m.top.server)
     out.push(rDim(rSwitch("nextUpRewatch", "Next Up: Include Rewatching", Prefs.nextUpRewatch() and isJf), not isJf))
     days = []
@@ -470,12 +474,17 @@ end function
 
 ' ---------------------------------------------------------------- Subtitles
 
+' (v1.9.0 ACCOUNT) The current server's type ("jellyfin" / "emby"; "" without one), for the source notes
+function srvTypeNow() as string
+    if m.top.server = invalid then return ""
+    return Util.toText(m.top.server.type)
+end function
+
 sub subtitleRows(out as object)
     out.push(rHead("Language"))
     ' (v1.9.0 JF-2) while they were never set here, both follow the account's subtitle settings, with a note
     plan = Prefs.subPlan()
-    srvType = ""
-    if m.top.server <> invalid then srvType = Util.toText(m.top.server.type)
+    srvType = srvTypeNow()
     sw = rSwitch("subAlways", "Always Load My Subtitle Language", plan.mode = "always")
     sw.value = Subs.modeNote(plan, srvType)
     out.push(sw)
