@@ -1,0 +1,206 @@
+import "pkg:/source/Util.bs"
+
+' (v1.9.1, review 12) Subtitle sync diagnostics and the subtitle clock's guards, as pure helpers for the
+' player (PlayerScreen onPosition / onSubTick / onState). The goal: ONE log of a slip tells which cause it
+' is: Cove's clock (subclock jump, subtick late), the stream's position (position rate, video position jump,
+' hls segment, seek landed) or the audio (av position). All lines are throttled (isDue) so a 2-hour film adds
+' about 200 lines at most to the Diagnostics ring.
+namespace SubSync
+
+    ' True when a throttled line may go now: never logged (lastMs < 0) or gapMs since the last one
+    function isDue(lastMs as integer, nowMs as integer, gapMs as integer) as boolean
+        if lastMs < 0 then return true
+        return nowMs - lastMs >= gapMs
+    end function
+
+    ' 312 → "+312", -40 → "-40", 0 → "+0"
+    function signedMs(ms as integer) as string
+        if ms >= 0 then return "+" + ms.toStr()
+        return ms.toStr()
+    end function
+
+    ' Seconds with one decimal and a sign: 3.24 → "+3.2", -0.06 → "-0.1"
+    function signedSec(s as float) as string
+        t = SubSync.secText(s)
+        if s >= 0 then return "+" + t
+        return t
+    end function
+
+    ' Seconds with two decimals (1234.567 → "1234.57", -0.5 → "-0.50"); positions stay readable at 3 h
+    function secText(s as float) as string
+        neg = s < 0
+        v = s
+        if neg then v = -v
+        cents = Int(v * 100 + 0.5)
+        whole = cents \ 100
+        frac = cents mod 100
+        out = whole.toStr() + "." + Right("0" + frac.toStr(), 2)
+        if neg and cents > 0 then out = "-" + out
+        return out
+    end function
+
+    ' A rate with three decimals: 1.0 → "1.000", 0.9876 → "0.988"
+    function rateText(r as float) as string
+        neg = r < 0
+        v = r
+        if neg then v = -v
+        k = Int(v * 1000 + 0.5)
+        out = (k \ 1000).toStr() + "." + Right("00" + (k mod 1000).toStr(), 3)
+        if neg and k > 0 then out = "-" + out
+        return out
+    end function
+
+    ' (report − estimate) in whole ms: + = the video is ahead of Cove's clock (subtitles were late)
+    function jumpMsOf(estSec as float, repSec as float) as integer
+        d = (repSec - estSec) * 1000
+        if d >= 0 then return Int(d + 0.5)
+        return -Int(-d + 0.5)
+    end function
+
+    ' "Cove: subclock jump +312 ms (est 1234.10 rep 1234.41)"; more = lines held back by the throttle since
+    function jumpLine(estSec as float, repSec as float, more as integer) as string
+        out = "Cove: subclock jump " + SubSync.signedMs(SubSync.jumpMsOf(estSec, repSec)) + " ms (est " + SubSync.secText(estSec) + " rep " + SubSync.secText(repSec) + ")"
+        if more > 0 then out = out + " +" + more.toStr() + " more"
+        return out
+    end function
+
+    ' How late the 0.1 s subtitle tick came (ms past its period; 0 when on time or not measurable)
+    function tickLateMs(gapMs as integer, periodMs as integer) as integer
+        if gapMs <= 0 then return 0
+        late = gapMs - periodMs
+        if late < 0 then return 0
+        return late
+    end function
+
+    ' Δposition / Δwall (seconds of video per second of wall time); 0 when no wall time passed
+    function rateOf(dPosSec as float, dWallMs as integer) as float
+        if dWallMs <= 0 then return 0
+        return dPosSec * 1000.0 / dWallMs
+    end function
+
+    ' The measured rate outside 0.97–1.03 × the playback speed
+    function rateOff(r as float, speed as float) as boolean
+        sp = speed
+        if sp <= 0 then sp = 1.0
+        q = r / sp
+        return q < 0.97 or q > 1.03
+    end function
+
+    ' "Cove: position rate 1.002 over 60 s (speed 1)"; av: "" or the av position part (avPart)
+    function rateLine(r as float, overSec as integer, speed as float, av as string) as string
+        out = "Cove: position rate " + SubSync.rateText(r) + " over " + overSec.toStr() + " s (speed " + Util.toText(speed) + ")"
+        if av <> "" then out = out + " | " + av
+        return out
+    end function
+
+    ' "Cove: av position 1234.50 video 1234.45 audio 1234.40" from the Video node's positionInfo (any field
+    ' missing is "n/a")
+    function avPart(posSec as float, info as dynamic) as string
+        return "Cove: av position " + SubSync.secText(posSec) + " video " + SubSync.infoSec(info, "video") + " audio " + SubSync.infoSec(info, "audio")
+    end function
+
+    function infoSec(info as dynamic, key as string) as string
+        v = Util.field(info, key)
+        if v = invalid then return "n/a"
+        if GetInterface(v, "ifFloat") = invalid and GetInterface(v, "ifDouble") = invalid and GetInterface(v, "ifInt") = invalid and GetInterface(v, "ifLongInt") = invalid then return "n/a"
+        return SubSync.secText(v)
+    end function
+
+    ' A position report that moved more than limitSec away from where the last report + the wall time since
+    ' (× speed) says it should be (+ = forward); 0 when it didn't
+    function posJumpSec(prevPos as float, prevWallMs as integer, nowPos as float, nowWallMs as integer, speed as float, limitSec as float) as float
+        if prevWallMs < 0 then return 0
+        expected = prevPos + speed * (nowWallMs - prevWallMs) / 1000.0
+        d = nowPos - expected
+        if d > limitSec or d < -limitSec then return d
+        return 0
+    end function
+
+    ' "Cove: seek landed -1240 ms from target"
+    function landedLine(targetSec as float, posSec as float) as string
+        return "Cove: seek landed " + SubSync.signedMs(SubSync.jumpMsOf(targetSec, posSec)) + " ms from target (target " + SubSync.secText(targetSec) + " pos " + SubSync.secText(posSec) + ")"
+    end function
+
+    ' "Cove: cue 412 shown at clock 1234.56 / video 1234.40 (start 1234.52)"
+    function cueLine(index as integer, clockSec as float, videoSec as float, startSec as float) as string
+        return "Cove: cue " + index.toStr() + " shown at clock " + SubSync.secText(clockSec) + " / video " + SubSync.secText(videoSec) + " (start " + SubSync.secText(startSec) + ")"
+    end function
+
+    ' The cue line is due: always (throttled by minGapMs) when clock and video differ by more than 250 ms,
+    ' else once per routineMs
+    function cueDue(clockSec as float, videoSec as float, lastMs as integer, nowMs as integer, routineMs as integer, minGapMs as integer) as boolean
+        d = clockSec - videoSec
+        if d < 0 then d = -d
+        if d > 0.25 then return SubSync.isDue(lastMs, nowMs, minGapMs)
+        return SubSync.isDue(lastMs, nowMs, routineMs)
+    end function
+
+    ' Which stream kind this start plays: "direct", "hls copy" or "hls transcode" (from the session's method;
+    ' the server's own view follows in the "method check" lines)
+    function playlistKind(method as string, streamFormat as string) as string
+        if method = "DirectPlay" then return "direct"
+        fmt = LCase(streamFormat)
+        if fmt = "" then fmt = "hls"
+        if method = "DirectStream" then return fmt + " copy"
+        return fmt + " transcode"
+    end function
+
+    ' The server's start of an HLS segment from its URL (Jellyfin's runtimeTicks=, seconds); -1 when absent
+    ' (Emby). Only this number is read: the URL itself (api_key) is never logged.
+    function segServerStart(segUrl as string) as float
+        q = LCase(segUrl)
+        at = q.instr("runtimeticks=")
+        if at < 0 then return -1
+        rest = segUrl.mid(at + 13)
+        amp = rest.instr("&")
+        if amp >= 0 then rest = rest.left(amp)
+        if rest = "" then return -1
+        for k = 1 to rest.len()
+            ch = Asc(Mid(rest, k, 1))
+            if ch < 48 or ch > 57 then return -1
+        end for
+        return Val(rest) / 10000000.0
+    end function
+
+    ' "Cove: hls segment 412 start 1236.00 server 1236.01 pos 1230.12"; server < 0 → "n/a"
+    function segLine(seq as integer, segStart as float, serverStart as float, posSec as float) as string
+        sv = "n/a"
+        if serverStart >= 0 then sv = SubSync.secText(serverStart)
+        return "Cove: hls segment " + seq.toStr() + " start " + SubSync.secText(segStart) + " server " + sv + " pos " + SubSync.secText(posSec)
+    end function
+
+    ' A segment worth a line: one of the first few after a start or jump, or Roku's segment start and the
+    ' server's differing by more than 0.5 s (throttled by the caller)
+    function segWorth(segStart as float, serverStart as float, sinceJump as integer) as boolean
+        if sinceJump < 2 then return true
+        if serverStart < 0 then return false
+        d = segStart - serverStart
+        return d > 0.5 or d < -0.5
+    end function
+
+    ' ---------------------------------------------------------------- SC-3 clock guards
+
+    ' (SC-3) A position report while a jump is pending: false (ignore it for the subtitle clock) when it is more
+    ' than 2 s from the jump's target, the video hasn't reached "playing" since the jump and 3 s haven't passed
+    function acceptReport(repSec as float, pending as boolean, targetSec as float, sinceMs as integer, sawPlaying as boolean) as boolean
+        if not pending or sawPlaying or sinceMs >= 3000 then return true
+        d = repSec - targetSec
+        return d <= 2 and d >= -2
+    end function
+
+    ' (SC-3) Where the subtitle clock restarts on a state change. paused / buffering: the clock's own value
+    ' (interpolated up to now; the last report can be up to an interval old), or the jump's target while one is
+    ' pending; playing: the reported position, or the target while a pending jump's report is still > 2 s away
+    function anchorFor(st as string, clockNow as float, repSec as float, pending as boolean, targetSec as float) as float
+        if st = "playing"
+            if pending
+                d = repSec - targetSec
+                if d > 2 or d < -2 then return targetSec
+            end if
+            return repSec
+        end if
+        if pending then return targetSec
+        return clockNow
+    end function
+
+end namespace
