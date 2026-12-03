@@ -22,7 +22,7 @@ function t_props(conds as object) as string
 end function
 
 sub test_hevcConditions_full()
-    t_eq(DeviceCaps_hevcConditions(t_caps({}), true).count(), 0, "4K Main 10 with every HDR: no conditions")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({}), true)), "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|HLG|DOVIWithHLG|DOVI", "4K Main 10 with every HDR: one allow-list with every range (v1.8.7 JP-5)")
 end sub
 
 sub test_hevcConditions_noHevc()
@@ -35,14 +35,14 @@ end sub
 
 sub test_hevcConditions_sdrTv()
     c = t_caps({ hdr10: false, hlg: false, dolbyVision: false })
-    t_eq(t_ranges(DeviceCaps_hevcConditions(c, true)), "DOVI,HDR10,HDR10Plus,DOVIWithHDR10,DOVIWithHDR10Plus,HLG,DOVIWithHLG", "SDR TV on Jellyfin")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(c, true)), "SDR|DOVIWithSDR", "SDR TV on Jellyfin: SDR only (v1.8.7 JP-5 allow-list)")
     t_eq(DeviceCaps_hevcConditions(c, false).count(), 0, "Emby: no range types sent")
 end sub
 
 sub test_hevcConditions_hdr10NoDv()
-    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ dolbyVision: false }), true)), "DOVI", "HDR10 + HLG TV without DV: DV-only files converted")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ dolbyVision: false }), true)), "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|HLG|DOVIWithHLG", "HDR10 + HLG TV without DV: DV-only files converted (v1.8.7 JP-5)")
 end sub
 
 sub test_hevcConditions_dvNoHdr10()
-    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ hdr10: false, hlg: false }), true)), "HDR10,HDR10Plus,HLG", "DV TV: DV files with a base layer still play")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ hdr10: false, hlg: false }), true)), "SDR|DOVIWithSDR|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|DOVIWithHLG|DOVI", "DV TV: DV files with a base layer still play (v1.8.7 JP-5)")
 end sub

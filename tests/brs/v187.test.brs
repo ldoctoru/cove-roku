@@ -124,3 +124,18 @@ sub test_jp2_streamFromJellyfin()
     s = Playback_streamFrom({ url: "http://x", token: "k", type: "jellyfin", userId: "u" }, "abc", info, true, opts)
     t_ok(s.url.instr("/master.m3u8?") >= 0, "forced conversion: master playlist")
 end sub
+
+' ---------------------------------------------------------------- JP-5 VideoRangeType allow-list (Jellyfin)
+sub test_jp5_rangeAllowList()
+    caps = { hevc: true, hevc4k: true, hevc10: true, hdr10: true, hlg: false, dolbyVision: false }
+    conds = DeviceCaps_hevcConditions(caps, true)
+    t_eq(conds.count(), 1, "one condition")
+    t_eq(conds[0].Condition, "EqualsAny", "EqualsAny")
+    t_eq(conds[0].Property, "VideoRangeType", "on VideoRangeType")
+    t_eq(conds[0].Value, "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus", "HDR10 TV: the HDR10 family, no HLG / DOVI / DOVIInvalid")
+    caps.hdr10 = false
+    caps.hlg = true
+    t_eq(DeviceCaps_hevcConditions(caps, true)[0].Value, "SDR|DOVIWithSDR|HLG|DOVIWithHLG", "HLG only")
+    t_eq(DeviceCaps_hevcConditions(caps, false).count(), 0, "Emby: no range condition")
+    t_eq(DeviceCaps_badRangeTypes({ hdr10: false, hlg: false, dolbyVision: false }).count(), 7, "Emby keeps badRangeTypes")
+end sub
