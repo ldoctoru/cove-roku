@@ -1,6 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Playback.bs"
+import "pkg:/source/Account.bs"
 
 ' Audio and subtitle tracks, intro / credits markers and quality choices for one item.
 namespace Tracks
@@ -116,31 +117,11 @@ namespace Tracks
     end function
 
     ' (v1.1) The server account's audio preference (Jellyfin and Emby UserConfiguration:
-    ' AudioLanguagePreference, PlayDefaultAudioTrack), kept for the session in m.global.userAudio after one
-    ' GET /Users/{id} per user: { lang, playDefault }, or invalid when it wasn't asked for yet
+    ' AudioLanguagePreference, PlayDefaultAudioTrack). (v1.9.0) Kept by Account (m.global.account, from the
+    ' GET /Users/{id} JSON read at sign-in / the sign-in check): { lang, playDefault, ... }, or invalid when it
+    ' wasn't read yet
     function serverAudioPref(server as dynamic) as dynamic
-        if m.global = invalid or not m.global.hasField("userAudio") then return invalid
-        cache = m.global.userAudio
-        if not Util.isAA(cache) then return invalid
-        return cache[audioCacheKey(server)]
-    end function
-
-    ' json: the GET /Users/{id} answer (invalid after a failure: kept as "no preference" for the session)
-    sub rememberServerAudio(server as dynamic, json as dynamic)
-        if m.global = invalid then return
-        if not m.global.hasField("userAudio") then m.global.addFields({ userAudio: {} })
-        cache = m.global.userAudio
-        if not Util.isAA(cache) or cache.count() > 20 then cache = {}
-        cfg = Util.field(json, "Configuration")
-        e = { lang: LCase(Util.toText(Util.field(cfg, "AudioLanguagePreference")).trim()), playDefault: true }
-        ' (missing: true, the servers' default)
-        if Util.isAA(cfg) and cfg.doesExist("PlayDefaultAudioTrack") then e.playDefault = Util.flag(cfg, "PlayDefaultAudioTrack")
-        cache[audioCacheKey(server)] = e
-        m.global.userAudio = cache
-    end sub
-
-    function audioCacheKey(server as dynamic) as string
-        return Util.toText(Util.field(server, "id")) + ":" + Util.toText(Util.field(server, "userId"))
+        return Account.forServer(server)
     end function
 
     ' The languages startAudio looks for, in order: the series' last choice (Prefs.seriesAudioLang), then the

@@ -1740,7 +1740,7 @@ sub saveSignIn(auth as object)
         s.avatar = Util.toText(auth.User.PrimaryImageTag)
         ' (v1.2 SP-13a) the sign-in answer holds the same user object as GET /Users/{id}: its audio
         ' preference, so the first play skips that request
-        Tracks.rememberServerAudio(s, auth.User)
+        Account.remember(s, auth.User)
     end if
     ' (v1.8.2 A-7) a full registry loses the sign-in: say so instead of asking again at the next launch
     saved = Servers.upsert(s)
@@ -1822,7 +1822,7 @@ sub onValidate(r as object)
         if Util.toText(r.tag.serverId) <> v.serverId or Util.toText(r.tag.userId) <> v.userId then return
         Clock.startupMark("sign-in check answered")
         if r.code = 200
-            Tracks.rememberServerAudio(m.server, r.json)
+            Account.remember(m.server, r.json)
         else if (r.code = 401 or r.code = 403) and topIs("home") and Util.toText(m.server.id) = v.serverId
             ' (as before: the saved sign-in no longer works; Home's own 401 may have led here first, then
             ' the top is no longer Home and nothing is done twice)
@@ -1840,7 +1840,7 @@ sub onValidate(r as object)
     if r.code = 200
         ' (v1.1.1 SP-13a) the same user object the player would ask for: its audio preference, so the first
         ' play of the session skips that request
-        Tracks.rememberServerAudio(m.server, r.json)
+        Account.remember(m.server, r.json)
         showHome(m.server)
     else if r.code = 401 or r.code = 403
         ' (C2-12: a 404 is a proxy path change or a server still starting: "Couldn't reach" below, the token stays)
@@ -2225,6 +2225,8 @@ sub onResumeCheck(r as object)
         Log.line("Cove: sign-in check after the resume -> " + Util.toText(r.code))
         return
     end if
+    ' (v1.9.0 ACCOUNT) the account's settings may have changed in the web app meanwhile
+    Account.remember(m.server, r.json)
     ' rows older than 5 minutes: Home reloads now if it is on top, otherwise when it is shown again
     if nowSecs() - m.homeLoadedAt < 300 then return
     if topIs("home")
