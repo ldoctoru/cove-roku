@@ -225,15 +225,41 @@ namespace Tracks
 
     ' Subtitles start off, except forced ones (foreign-language parts) or the language chosen before
     ' (external text first, then embedded text, then any; forced: external text first, then text)
-    function defaultSub(t as object, preferLang as string) as integer
+    ' (v1.8.7 JF-1) audioLang: the chosen audio track's language. A forced track is meant for viewers of its own
+    ' language, so it starts only when its language is the audio's (2/3-letter aware) or undefined ("", "und"),
+    ' as Jellyfin's OnlyForced rule; Ice Age with Catalan audio no longer starts German forced subtitles. When
+    ' the audio's language is unknown ("" / "und") any forced track is still taken (as before v1.8.7).
+    function defaultSub(t as object, preferLang as string, audioLang = "" as string) as integer
         hit = subByCode(t, preferLang)
         if hit >= 0 then return hit
         for pass = 0 to 1
             for each s in t.subs
-                if s.forced and subPassOk(s, pass) then return s.index
+                if s.forced and subPassOk(s, pass) and forcedFits(Util.toText(s.language), audioLang) then return s.index
             end for
         end for
         return -1
+    end function
+
+    ' (v1.8.7 JF-1) A forced subtitle in language subLang goes with audio in audioLang
+    function forcedFits(subLang as string, audioLang as string) as boolean
+        sl = LCase(subLang.trim())
+        al = LCase(audioLang.trim())
+        if sl = "" or sl = "und" or al = "" or al = "und" then return true
+        for each c in codesOfLanguage(al)
+            if c = sl then return true
+        end for
+        ' (the subtitle's code may be the one Prefs.languages knows, the audio's an unlisted spelling)
+        for each c in codesOfLanguage(sl)
+            if c = al then return true
+        end for
+        return false
+    end function
+
+    ' (v1.8.7 JF-1) The language of an audio track by stream index ("" when not found or unset)
+    function audioLangOf(t as object, index as integer) as string
+        a = findAudio(t, index)
+        if a = invalid then return ""
+        return Util.toText(a.language)
     end function
 
     ' (v1.7.3 T-2) The subtitle in a language code, 2/3-letter aware ("en" finds "eng", "rum" finds "ron"/"ro"):
@@ -258,7 +284,8 @@ namespace Tracks
     ' code: that language, else forced), else Settings → Always load (alwaysLang, "" = not set), else forced
     ' subtitles, else the Roku's caption language (rokuLang, "" unless captions are On; text tracks only),
     ' else off. { index, from: "session" | "series" | "pref" | "forced" | "roku" | "off" }
-    function startSub(t as object, sessionLang as string, seriesPref as string, alwaysLang as string, rokuLang as string) as object
+    ' (v1.8.7 JF-1) audioLang: the language of the audio track the title starts with (forced subtitles follow it)
+    function startSub(t as object, sessionLang as string, seriesPref as string, alwaysLang as string, rokuLang as string, audioLang = "" as string) as object
         pref = sessionLang
         from = "session"
         if pref = ""
@@ -273,7 +300,7 @@ namespace Tracks
             hit = subForLanguage(t, alwaysLang)
             if hit >= 0 then return { index: hit, from: "pref" }
         end if
-        hit = defaultSub(t, "")
+        hit = defaultSub(t, "", audioLang)
         if hit >= 0 then return { index: hit, from: "forced" }
         if pref = "" and rokuLang <> ""
             hit = subForLanguage(t, rokuLang)

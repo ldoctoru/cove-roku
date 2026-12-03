@@ -1627,6 +1627,8 @@ sub onUserAudio(r as object)
     t = Util.toText(m.item.Type)
     if t = "Series" or t = "BoxSet" then return
     m.opts.startAudio = startAudioHere()
+    ' (v1.8.7 JF-1) the start audio may have changed language: forced subtitles follow it
+    if m.opts.subPicked <> true then chooseStartSub()
     ' (the Audio pill shows the track the player will start with)
     if m.opts.audio < 0 then buildMediaRow()
 end sub
@@ -1828,7 +1830,8 @@ sub chooseStartSub()
     if Prefs.subAlways() then alwaysLang = Prefs.subLang()
     rokuLang = ""
     if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
-    st = Tracks.startSub(m.tracks, "", seriesPref, alwaysLang, rokuLang)
+    ' (v1.8.7 JF-1) forced subtitles only in the language of the audio the player will start with
+    st = Tracks.startSub(m.tracks, "", seriesPref, alwaysLang, rokuLang, Tracks.audioLangOf(m.tracks, effectiveAudio()))
     m.opts.sub = st.index
     m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
     Log.line(Tracks.startSubLine(m.tracks, st.index, st.from) + " (details pill)")
@@ -1849,6 +1852,8 @@ sub applyTrackChoice(purpose as string, id as string)
         showAbout(m.item)
     else if purpose = "audio"
         m.opts.audio = id.toInt()
+        ' (v1.8.7 JF-1) forced subtitles follow the audio's language (a subtitle picked by hand stays)
+        if m.opts.subPicked <> true then chooseStartSub()
     else if purpose = "subs"
         v = id.toInt()
         s = Tracks.findSub(m.tracks, v)

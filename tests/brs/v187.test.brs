@@ -26,3 +26,45 @@ sub test_jp1_playbackInfoLine()
     t_eq(Playback_playbackInfoLine({ sourceId: "0123456789abcdef", audio: 4, sub: 9 }), "Cove: playbackinfo source 01234567 audio 4 sub 9", "line with id8")
     t_eq(Playback_playbackInfoLine({ sourceId: "", audio: -1, sub: -1 }), "Cove: playbackinfo source none audio -1 sub -1", "no source")
 end sub
+
+' ---------------------------------------------------------------- JF-1 forced subtitles follow the audio language
+function v187_iceAge() as object
+    return { sourceId: "s", audio: [
+        { index: 4, label: "Catalan", language: "cat", isDefault: true },
+        { index: 10, label: "English", language: "eng", isDefault: false }
+    ], subs: [
+        { index: 0, label: "English", language: "eng", isText: true, forced: false, external: true },
+        { index: 30, label: "Danish Forced", language: "dan", isText: true, forced: true, external: false },
+        { index: 31, label: "German Forced", language: "deu", isText: true, forced: true, external: false }
+    ] }
+end function
+
+sub test_jf1_iceAgeCatalan()
+    t = v187_iceAge()
+    t_eq(Tracks_defaultSub(t, "", "cat"), -1, "cat audio + deu/dan forced: none")
+    st = Tracks_startSub(t, "", "", "", "", "cat")
+    t_eq(st.index, -1, "startSub: off")
+    t_eq(st.from, "off", "from off")
+    t_eq(Tracks_audioLangOf(t, 4), "cat", "audio language by index")
+    t_eq(Tracks_audioLangOf(t, 99), "", "unknown index: no language")
+end sub
+
+sub test_jf1_englishForced()
+    t = v187_iceAge()
+    t.subs.push({ index: 40, label: "English Forced", language: "eng", isText: true, forced: true, external: false })
+    t_eq(Tracks_defaultSub(t, "", "eng"), 40, "eng audio + eng forced: eng forced")
+    t_eq(Tracks_defaultSub(t, "", "en"), 40, "2-letter audio code matches eng forced")
+    t_eq(Tracks_startSub(t, "", "", "", "", "eng").from, "forced", "startSub from forced")
+    t_eq(Tracks_defaultSub(t, "", "cat"), -1, "cat audio: the eng forced track stays off")
+end sub
+
+sub test_jf1_undForcedKept()
+    t = v187_iceAge()
+    t.subs.push({ index: 41, label: "Forced", language: "und", isText: true, forced: true, external: false })
+    t_eq(Tracks_defaultSub(t, "", "cat"), 41, "und forced: kept")
+    t.subs.push({ index: 42, label: "Forced", language: "", isText: true, forced: true, external: true })
+    t_eq(Tracks_defaultSub(t, "", "cat"), 42, "no-language forced (external first): kept")
+    t_eq(Tracks_defaultSub(v187_iceAge(), "", ""), 30, "audio language unknown: any forced, as before")
+    t_eq(Tracks_forcedFits("ger", "deu"), true, "ger / deu: same language")
+    t_eq(Tracks_forcedFits("dan", "cat"), false, "dan / cat")
+end sub

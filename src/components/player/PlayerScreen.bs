@@ -524,6 +524,15 @@ sub chooseStartAudio()
     end if
 end sub
 
+' (v1.8.7 JF-1) The language of the audio track this title plays (or starts) with: a held-back start track,
+' the chosen one, else the file's default
+function chosenAudioLang() as string
+    a = m.opts.audio
+    if m.deferAudio <> invalid and m.deferAudio >= 0 then a = m.deferAudio
+    if a < 0 then a = m.opts.defaultAudio
+    return Tracks.audioLangOf(m.tracks, a)
+end function
+
 ' The audio language chosen by hand, kept for the series (Prefs.seriesLangs)
 sub rememberAudio(index as integer)
     a = Tracks.findAudio(m.tracks, index)
@@ -575,7 +584,8 @@ sub onInfo(r as object)
             if Prefs.subAlways() then alwaysLang = Prefs.subLang()
             rokuLang = ""
             if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
-            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, alwaysLang, rokuLang)
+            ' (v1.8.7 JF-1) forced subtitles only in the start audio's language
+            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, alwaysLang, rokuLang, chosenAudioLang())
             m.opts.sub = st.index
             m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
             Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
@@ -4609,7 +4619,7 @@ sub onStreamsCheck(r as object)
     if m.opts.sub < 0 and lang <> "off" and not picked
         pick = -1
         if Prefs.subAlways() and lang = "" then pick = Tracks.subForLanguage(m.tracks, Prefs.subLang())
-        if pick < 0 and lang <> "" then pick = Tracks.defaultSub(m.tracks, lang)
+        if pick < 0 and lang <> "" then pick = Tracks.defaultSub(m.tracks, lang, chosenAudioLang())
         if pick >= 0
             nt = Tracks.findSub(m.tracks, pick)
             if nt <> invalid and nt.isText
