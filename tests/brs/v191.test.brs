@@ -105,3 +105,10 @@ sub test_v191_anchorFor()
     t_eq(SubSync_anchorFor("playing", 600.1, 598.8, true, 600.0), 598.8, "playing near the target: the report")
     t_eq(SubSync_anchorFor("playing", 100.4, 100.0, false, 0), 100.0, "playing, no jump: the report")
 end sub
+
+' ---- 3: SC-2 the clock's cap follows the 0.5 s report interval
+sub test_v191_clockCapHalfSecond()
+    t_eq(Subs_clockAt(100.0, 0.3, 1.0, true, 0.5), 100.3, "between reports: anchor + elapsed")
+    t_eq(Subs_clockAt(100.0, 2.0, 1.0, true, 0.5), 100.75, "a missed report: capped at 1.5 x 0.5 s")
+    t_eq(Subs_clockAt(100.0, 2.0, 1.0, false, 0.5), 100.0, "paused: the anchor")
+end sub

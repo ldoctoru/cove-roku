@@ -117,7 +117,10 @@ sub init()
     m.top.findNode("upNextFill").color = "0xFFFFFFFF"
     m.video.observeField("state", "onState")
     m.video.observeField("position", "onPosition")
-    m.video.notificationInterval = 1
+    ' (v1.9.1 SC-2) two reports a second: a missed one costs the subtitle clock less (its cap is 1.5 × this,
+    ' Subs.clockAt); everything else on onPosition is idempotent, and the progress reports, Up Next, still
+    ' watching and the sleep timer run on their own timers
+    m.video.notificationInterval = 0.5
     ' (v1.9.1 diagnostics) the wall clock of the sync lines, the segment being streamed, the cue shown
     m.sdWall = createObject("roTimespan")
     if m.video.hasField("streamingSegment") then m.video.observeField("streamingSegment", "onStreamSeg")
@@ -955,7 +958,7 @@ sub clearSubs()
     updateSubNote()
 end sub
 
-' The Video node reports its position once a second: in between, add the time since that report
+' The Video node reports its position every notificationInterval (0.5 s): in between, add the time since
 sub onSubTick()
     ' (v1.9.1 SC-8) a tick much later than its 0.1 s: the render thread was busy (subtitles stood still)
     now = m.sdWall.TotalMilliseconds()
