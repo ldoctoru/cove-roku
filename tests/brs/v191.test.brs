@@ -140,3 +140,23 @@ sub test_v191_subKeysOfItem()
     t_eq(Playback_subKeysOfItem(invalid, "i1").count(), 0, "no cache")
     t_eq(Playback_subKeysOfItem(keys, "").count(), 0, "no item")
 end sub
+
+' ---- 6: SL-1 long cues, SL-2 hh:mm:ss:mmm
+sub test_v191_srtColonMs()
+    t_eq(Subs_srtTime("00:01:02:500"), 62.5, "colon before the milliseconds")
+    t_eq(Subs_srtTime("01:00:00:050"), 3600.05, "an hour")
+    t_eq(Subs_srtTime("00:01:02,500"), 62.5, "the usual comma still")
+    cues = Subs_parseSrt("1" + chr(10) + "00:00:01:000 --> 00:00:02:500" + chr(10) + "Hello" + chr(10))
+    t_eq(cues.count(), 1, "the file parses")
+    t_eq(cues[0].e, 2.5, "its end")
+end sub
+
+sub test_v191_longCue()
+    cues = [{ s: 0.0, e: 120.0, t: "SIGN" }, { s: 90.0, e: 92.0, t: "Talk" }, { s: 95.0, e: 96.0, t: "More" }]
+    ends = Subs_maxEnds(cues)
+    t_eq(ends[2], 120.0, "the running latest end")
+    t_eq(Subs_lookbackFirst(ends, 1, 91.0), 0, "at 91 s the 2-minute sign is still looked at")
+    t_eq(Subs_lookbackFirst(ends, 2, 125.0), 2, "after its end: not any more")
+    short = [{ s: 0.0, e: 2.0, t: "a" }, { s: 3.0, e: 4.0, t: "b" }, { s: 5.0, e: 6.0, t: "c" }]
+    t_eq(Subs_lookbackFirst(Subs_maxEnds(short), 2, 5.5), 2, "short cues: no walk back")
+end sub

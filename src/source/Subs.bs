@@ -110,6 +110,8 @@ namespace Subs
         tok = x.trim().split(" ")
         if tok.count() = 0 then return 0
         parts = tok[0].replace(",", ".").split(":")
+        ' (v1.9.1 SL-2) "00:01:02:500": the milliseconds after a colon
+        if parts.count() = 4 then return parts[0].toInt() * 3600 + parts[1].toInt() * 60 + parts[2].toInt() + Val("0." + parts[3])
         if parts.count() = 3 then return parts[0].toInt() * 3600 + parts[1].toInt() * 60 + Val(parts[2])
         if parts.count() = 2 then return parts[0].toInt() * 60 + Val(parts[1])
         return Val(parts[0])
@@ -358,6 +360,28 @@ namespace Subs
             if o.id = v then return o.label
         end for
         return v
+    end function
+
+    ' (v1.9.1 SL-1) For cues sorted by start: the latest end among cues 0..k, for every k (the look-back for
+    ' cues still running, however long they are)
+    function maxEnds(cues as object) as object
+        out = []
+        top = -1.0
+        for each c in cues
+            if c.e > top then top = c.e
+            out.push(top)
+        end for
+        return out
+    end function
+
+    ' (v1.9.1 SL-1) The first cue that can still run at p, looking back from i (the last cue starting at or
+    ' before p): earlier ones all ended by p
+    function lookbackFirst(ends as object, i as integer, p as float) as integer
+        first = i
+        while first > 0 and ends[first - 1] > p
+            first--
+        end while
+        return first
     end function
 
     ' (v1.7.3 S-1) The subtitle clock between two position reports: the last anchor plus the time since, at the
