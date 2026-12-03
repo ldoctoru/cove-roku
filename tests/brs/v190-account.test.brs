@@ -360,6 +360,20 @@ sub test_jf10_libraryRowDefault()
     t_ok(not Account_excludesLatest(invalid, "x"), "no account")
 end sub
 
+' ---------------------------------------------------------------- 7. JF-8 autoplay
+sub test_jf8_autoNext()
+    v190_clear()
+    t_ok(Prefs_autoNext(), "no account: on")
+    t_eq(Prefs_autoNextFrom().from, "default", "default")
+    Account_remember(v190_server(), v190_user("", "Default"))
+    v190_activate()
+    t_ok(not Prefs_autoNext(), "the account's autoplay off")
+    t_eq(Prefs_autoNextFrom().from, "account", "from the account")
+    Prefs_setFlag("autoNext", true)
+    t_ok(Prefs_autoNext(), "Cove's On wins")
+    t_eq(Prefs_autoNextFrom().from, "cove", "from Cove")
+end sub
+
 sub test_account_summaryLine()
     e = Account_fromUser(v190_user("rum", "Always"))
     t_eq(Account_summaryLine(e), "Cove: account sub rum/Always audio - remember on autonext off hidelatest on excludes 1 admin on", "log line")
