@@ -363,7 +363,17 @@ namespace Prefs
         d = Util.readJson(Prefs.libKey(id))
         if type(d) <> "roAssociativeArray" then d = {}
         if d.nav = invalid then d.nav = true
-        if d.home = invalid then d.home = true
+        if d.home = invalid
+            d.home = true
+            ' (v1.9.0 JF-10) a Row on Home never set here: Off for a library the account leaves out of Latest
+            ' (LatestItemsExcludes, "Display in Latest Media" off in the web app); homeFrom marks it as the
+            ' account's, so it is never written as Cove's own value (compactLibrary)
+            ' (a row switched on here: homeOwn with the default home true, which isn't written)
+            if not Util.flag(d, "homeOwn") and Account.excludesLatest(Account.active(), id)
+                d.home = false
+                d.homeFrom = "account"
+            end if
+        end if
         if d.style = invalid then d.style = "latest"
         if d.sort = invalid then d.sort = "name"
         if d.show = invalid then d.show = "all"
@@ -377,11 +387,23 @@ namespace Prefs
     function compactLibrary(d as object) as object
         out = {}
         defaults = { nav: true, home: true, style: "latest", sort: "name", show: "all", name: "", media: true }
+        ' (v1.9.0 JF-10) the account's default for the Home row stays a default until the row is switched here
+        acctHome = Util.toText(d.homeFrom) = "account" and not Util.flag(d, "homeOwn")
         for each k in d
-            ' (formatJson compares a string with a boolean safely)
-            if not defaults.doesExist(k) or formatJson(d[k]) <> formatJson(defaults[k]) then out[k] = d[k]
+            if LCase(k) = "homefrom" or (k = "home" and acctHome)
+                ' (not saved)
+            else if not defaults.doesExist(k) or formatJson(d[k]) <> formatJson(defaults[k])
+                ' (formatJson compares a string with a boolean safely)
+                out[k] = d[k]
+            end if
         end for
         return out
+    end function
+
+    ' (v1.9.0 JF-10) "account" when a library's Row on Home is the account's default (Prefs.library), else ""
+    function libraryHomeFrom(d as object) as string
+        if Util.toText(d.homeFrom) = "account" and not Util.flag(d, "homeOwn") then return "account"
+        return ""
     end function
 
     sub writeLibrary(id as string, d as object)

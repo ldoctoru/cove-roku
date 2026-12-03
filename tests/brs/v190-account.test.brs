@@ -330,6 +330,36 @@ sub test_jf7_hideWatchedLatest()
     t_ok(Account_flagFrom("", "", true).on, "flagFrom fallback")
 end sub
 
+' ---------------------------------------------------------------- 6. JF-10 LatestItemsExcludes
+sub test_jf10_libraryRowDefault()
+    v190_clear()
+    t_ok(NavPrefs_libraryOnHome("lib2"), "no account: on")
+    Account_remember(v190_server(), v190_user("", "Default"))
+    v190_activate()
+    d = Prefs_library("lib2")
+    t_ok(not d.home, "excluded library: Off")
+    t_eq(Prefs_libraryHomeFrom(d), "account", "from the account")
+    t_ok(not NavPrefs_libraryOnHome("LIB2"), "any case")
+    t_ok(NavPrefs_libraryOnHome("lib3"), "another library: on")
+    ' another setting written for the library keeps the Home row as the account's default
+    Prefs_setLibrary("lib2", "sort", "latest")
+    saved = Util_readJson(Prefs_libKey("lib2"))
+    t_eq(saved.home, invalid, "the account's Off isn't saved as Cove's")
+    t_eq(saved.homeFrom, invalid, "nor its marker")
+    t_eq(saved.sort, "latest", "the other setting is")
+    ' switched on in Cove: Cove wins
+    NavPrefs_setLibraryOnHome("lib2", true)
+    t_ok(NavPrefs_libraryOnHome("lib2"), "switched on in Cove")
+    t_eq(Prefs_libraryHomeFrom(Prefs_library("lib2")), "", "no longer from the account")
+    ' and Off saved in Cove stays Off
+    NavPrefs_setLibraryOnHome("lib2", false)
+    t_eq(Util_readJson(Prefs_libKey("lib2")).home, false, "Cove's Off saved")
+    ' a dashed GUID matches the undashed id
+    e = Account_fromUser({ Configuration: { LatestItemsExcludes: ["f137a2dd-21bb-c1b9-9aa5-c0f6bf02a805"] } })
+    t_ok(Account_excludesLatest(e, "f137a2dd21bbc1b99aa5c0f6bf02a805"), "GUID with or without dashes")
+    t_ok(not Account_excludesLatest(invalid, "x"), "no account")
+end sub
+
 sub test_account_summaryLine()
     e = Account_fromUser(v190_user("rum", "Always"))
     t_eq(Account_summaryLine(e), "Cove: account sub rum/Always audio - remember on autonext off hidelatest on excludes 1 admin on", "log line")

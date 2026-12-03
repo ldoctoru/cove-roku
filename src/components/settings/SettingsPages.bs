@@ -275,7 +275,7 @@ function libraryHomeEntries() as object
     out = []
     for each l in homeLibs()
         id = Util.toText(l.id)
-        out.push({ id: id, label: Util.toText(l.title), on: NavPrefs.libraryOnHome(id) })
+        out.push({ id: id, label: Util.toText(l.title), on: NavPrefs.libraryOnHome(id), from: Prefs.libraryHomeFrom(Prefs.library(id)) })
     end for
     return out
 end function
@@ -302,7 +302,10 @@ end sub
 ' Home → Library Rows: a switch per library (on Home whether or not it's in the sidebar)
 sub homeLibRowsRows(out as object)
     for each e in libraryHomeEntries()
-        out.push(rSwitch("libHome:" + e.id, e.label, e.on))
+        sw = rSwitch("libHome:" + e.id, e.label, e.on)
+        ' (v1.9.0 JF-10) the account's default, until switched here
+        sw.value = Account.rowNote(e.from, srvTypeNow())
+        out.push(sw)
     end for
     if m.libs.count() = 0 then out.push(rNote(libsState()))
     out.push(rNote("A library's row on Home no longer depends on the sidebar or the top bar. What the row shows (Latest, Top Rated, ...) is set in Libraries; its place in Row Order."))
@@ -454,7 +457,10 @@ sub libraryRows(out as object, libId as string)
     out.push(rSwitch("nav:top:" + entryId, "Show in Top Bar", NavPrefs.isShown("top", entryId, libs)))
     out.push(rSwitch("nav:side:" + entryId, "Show in Sidebar", NavPrefs.isShown("side", entryId, libs)))
     onHome = NavPrefs.libraryOnHome(libId)
-    out.push(rSwitch("libHome:" + libId, "Row on Home", onHome))
+    homeRow = rSwitch("libHome:" + libId, "Row on Home", onHome)
+    ' (v1.9.0 JF-10) Off because the account leaves the library out of Latest
+    homeRow.value = Account.rowNote(Prefs.libraryHomeFrom(lp), srvTypeNow())
+    out.push(homeRow)
     out.push(rDim(rChoice("libset:style:" + libId, "Home Row Shows", libStyleOptions(), lp.style), not onHome))
     out.push(rSwitch("libMedia:" + libId, "Show in My Media", NavPrefs.libraryInMyMedia(libId)))
     out.push(rNote("The top bar, the sidebar, its row on Home and its My Media tile are set separately: a library can have a row on Home without being in the sidebar. Sort By and Show are where its page starts: once you pick another sort or show on the page, the page keeps that until you change it here. Name: leave it empty to use the server's name."))
