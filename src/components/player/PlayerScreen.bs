@@ -542,9 +542,11 @@ sub onInfo(r as object)
         m.tracks = Tracks.fromItem(r.json, Util.toText(m.opts.sourceId))
         ' (v1.5.2 P5-4) several versions and none chosen: ask PlaybackInfo for the file the tracks describe, so
         ' the server can't answer with another one first (Jellyfin sorts direct-playable sources first)
-        if Util.toText(m.opts.sourceId) = "" and m.versions.count() > 1 and m.tracks.sourceId <> ""
-            m.opts.sourceId = m.tracks.sourceId
-            Log.line("Cove: player version (first of " + Util.toText(m.versions.count()) + ") fixed for the stream request")
+        ' (v1.8.7 JP-1) one version too: Jellyfin applies the audio / subtitle indexes only to the MediaSourceId
+        ' named in the request, so every request names it
+        if Util.toText(m.opts.sourceId) = ""
+            m.opts.sourceId = Playback.requestSourceId("", r.json)
+            if m.versions.count() > 1 and m.opts.sourceId <> "" then Log.line("Cove: player version (first of " + Util.toText(m.versions.count()) + ") fixed for the stream request")
         end if
         m.marks = Tracks.markers(r.json)
         ' (v1.6 Q-2) no server markers: chapters named Intro / Credits / Recap / Preview stand in for them
@@ -677,6 +679,8 @@ sub start(startSeconds as float, forceTranscode as boolean)
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     ' (v1.7.1 SP6-3) Settings → Playback → Start MKV Files as a Stream: an MKV file goes
     ' through the server's remux (HLS, video and audio copied), as for another audio track
+    ' (v1.8.7 JP-1) every start path (first start, Up Next, retries, audio / quality restarts) names the source
+    if Util.toText(m.opts.sourceId) = "" then m.opts.sourceId = Playback.requestSourceId("", m.info)
     src = Playback.sourceOf(m.info, Util.toText(m.opts.sourceId))
     m.opts.remux = not forceTranscode and (m.forceRemux = true or Playback.wantsMkvStream(src, Playback.mkvStreamOn()))
     ' (v1.8.5 R-7) an automatic start audio that isn't the file's default: Direct Play + switch in place, or the

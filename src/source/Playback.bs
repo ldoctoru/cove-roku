@@ -145,7 +145,7 @@ namespace Playback
     function infoQuery(server as object, forceTranscode as boolean, opts as object) as string
         q = "UserId=" + Util.toText(server.userId) + "&IsPlayback=true&AutoOpenLiveStream=true&MaxStreamingBitrate=" + bitrateOf(opts).toStr()
         if opts.audio >= 0 then q = q + "&AudioStreamIndex=" + opts.audio.toStr()
-        ' a chosen version (several files for one title)
+        ' the version the tracks belong to (v1.8.7 JP-1: always set by the player, Playback.requestSourceId)
         if Util.toText(opts.sourceId) <> "" then q = q + "&MediaSourceId=" + Util.toText(opts.sourceId)
         if opts.burn and opts.sub >= 0
             q = q + "&SubtitleStreamIndex=" + opts.sub.toStr()
@@ -372,6 +372,28 @@ namespace Playback
     ' MKV, because a 7 Mbit/s 1080p MKV sat 6.5 s at 10 % buffer while the Roku read the file's layout
     function mkvStreamMinBitrate() as integer
         return 0
+    end function
+
+    ' (v1.8.7 JP-1) The MediaSourceId every PlaybackInfo request sends: the chosen version, else the item's first
+    ' MediaSources[].Id. Jellyfin applies AudioStreamIndex / SubtitleStreamIndex only to the source named here
+    ' (without it the server decided for the default audio and no subtitle). "" when the item has no sources.
+    function requestSourceId(chosen as string, info as dynamic) as string
+        if chosen <> "" then return chosen
+        src = sourceOf(info, "")
+        if src = invalid then return ""
+        return Util.toText(src.Id)
+    end function
+
+    ' (v1.8.7 JP-1) "Cove: playbackinfo source <id8> audio <i> sub <i>" for a PlaybackInfo request
+    function playbackInfoLine(opts as object) as string
+        sid = Util.toText(Util.field(opts, "sourceId"))
+        if sid = "" then sid = "none"
+        if sid.len() > 8 then sid = sid.left(8)
+        a = -1
+        if Util.field(opts, "audio") <> invalid then a = Int(Util.toNumber(opts.audio))
+        sb = -1
+        if Util.field(opts, "sub") <> invalid then sb = Int(Util.toNumber(opts.sub))
+        return "Cove: playbackinfo source " + sid + " audio " + a.toStr() + " sub " + sb.toStr()
     end function
 
     ' The MediaSources entry with this Id in an item / PlaybackInfo JSON, else the first one, else invalid
