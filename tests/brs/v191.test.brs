@@ -112,3 +112,31 @@ sub test_v191_clockCapHalfSecond()
     t_eq(Subs_clockAt(100.0, 2.0, 1.0, true, 0.5), 100.75, "a missed report: capped at 1.5 x 0.5 s")
     t_eq(Subs_clockAt(100.0, 2.0, 1.0, false, 0.5), 100.0, "paused: the anchor")
 end sub
+
+' ---- 5: SL-3 / SL-4 external subtitle identity, a title's session copies
+sub test_v191_trackSigFile()
+    a = { language: "ro", label: "Romanian - SRT  ·  External", external: true }
+    t_eq(Tracks_trackSig(a), "ro|Romanian - SRT  ·  External|1", "no file known: as before")
+    b = { language: "ro", label: "Romanian - SRT  ·  External", external: true, file: "ep.ro.srt", modified: "" }
+    c = { language: "ro", label: "Romanian - SRT  ·  External", external: true, file: "ep.ro.1.srt", modified: "" }
+    t_ok(Tracks_trackSig(b) <> Tracks_trackSig(c), "two Romanian files: two identities")
+    d = { language: "ro", label: "Romanian - SRT  ·  External", external: true, file: "ep.ro.srt", modified: "2026-12-03T10:00:00Z" }
+    t_ok(Tracks_trackSig(b) <> Tracks_trackSig(d), "the same file with a new date: another identity")
+    t_eq(Tracks_addedTracks([b], [b, c]).count(), 1, "the second file counts as added")
+    t_eq(Tracks_fileNameOf("/media/tv/Show/S01E01.ro.srt"), "S01E01.ro.srt", "unix path")
+    t_eq(Tracks_fileNameOf("C:\x\a.srt"), "a.srt", "windows path")
+    t_eq(Tracks_fileNameOf(""), "", "none")
+    item = { Id: "i1", MediaSources: [{ Id: "s1", MediaStreams: [{ Type: "Subtitle", Index: 3, Codec: "srt", Language: "ron", DisplayTitle: "Romanian", IsExternal: true, Path: "/m/ep.ro.srt" }, { Type: "Subtitle", Index: 4, Codec: "srt", Language: "eng", DisplayTitle: "English" }] }] }
+    tr = Tracks_fromItem(item, "s1")
+    t_eq(tr.subs[0].file, "ep.ro.srt", "external: the file name kept")
+    t_eq(Util_field(tr.subs[1], "file"), invalid, "embedded: none")
+end sub
+
+sub test_v191_subKeysOfItem()
+    keys = ["i1_s1_3_abc", "i1_s1_4", "i10_s1_3", "i2_s1_3"]
+    got = Playback_subKeysOfItem(keys, "i1")
+    t_eq(got.count(), 2, "only this title's keys")
+    t_eq(got[0], "i1_s1_3_abc", "first")
+    t_eq(Playback_subKeysOfItem(invalid, "i1").count(), 0, "no cache")
+    t_eq(Playback_subKeysOfItem(keys, "").count(), 0, "no item")
+end sub

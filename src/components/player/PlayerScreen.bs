@@ -927,6 +927,13 @@ function reuseSubLoad() as boolean
     key = subKeyFor(index)
     cur = Util.toText(m.subCacheKey)
     if m.subLoadReplay <> forReplay then cur = ""
+    ' (v1.9.1 SL-3) the same track picked again in the Subtitles menu: loaded again, from the server
+    if m.subReload = true
+        m.subReload = false
+        forgetSubCache(key)
+        Log.line("Cove: subtitle reload " + key + " (picked again)")
+        return false
+    end if
     how = Playback.subReuse(key, cur, m.subsOn, m.subFetching, m.subFailed, m.subWhole.doesExist(key))
     if how = "" then return false
     Log.line("Cove: subtitle reuse " + key + " (" + how + ")")
@@ -1324,6 +1331,19 @@ sub rememberSubCache(key as string, path as string)
     end while
     m.global.subCache = c
     m.global.subCacheOrder = order
+end sub
+
+' (v1.9.1 SL-3) Every session copy of one title's subtitles (keys start with "<itemId>_"), files included
+sub forgetItemSubCache(itemId as string)
+    if itemId = "" or m.global = invalid or not m.global.hasField("subCache") then return
+    c = m.global.subCache
+    if not Util.isAA(c) then return
+    gone = Playback.subKeysOfItem(c.keys(), itemId)
+    for each k in gone
+        DeleteFile(Util.toText(c[k]))
+        forgetSubCache(k)
+    end for
+    if gone.count() > 0 then Log.line("Cove: subtitle copies dropped after a download (" + gone.count().toStr() + ")")
 end sub
 
 sub forgetSubCache(key as string)
@@ -2440,6 +2460,12 @@ sub onPicked(ev as object)
         else
             loadTextSub()
         end if
+    else if c.purpose = "subs" and v = m.opts.sub and v >= 0 and not m.opts.burn and m.subFailed <> true
+        ' (v1.9.1 SL-3) the same text subtitle again: loaded again from the server (a file replaced in place by a
+        ' download or Bazarr keeps its track number)
+        Log.line("Cove: player subtitle picked again (track " + Util.toText(v) + "): reloading")
+        m.subReload = true
+        loadTextSub()
     else if c.purpose = "subs" and v = m.opts.sub and m.subFailed = true
         ' (v1.3.1 E-3) the same subtitle again after "Subtitles couldn't be loaded": try once more
         Log.line("Cove: player subtitle try again (track " + Util.toText(v) + ")")
@@ -4720,6 +4746,8 @@ sub onSubSearch(ev as object)
             return
         end if
         m.subTries = 0
+        ' (v1.9.1 SL-3) a download can replace a file in place: this title's saved subtitle copies go
+        forgetItemSubCache(Util.toText(m.top.item.id))
         subSearchRequest("GET", "/Users/" + Util.toText(m.top.server.userId) + "/Items/" + m.top.item.id + "?Fields=MediaSources,MediaStreams", { kind: "subRefresh", itemId: m.top.item.id }, 1500)
     else if k = "subRefresh"
         if r.code <> 200 or not Util.isAA(r.json) then return
