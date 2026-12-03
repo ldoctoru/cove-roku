@@ -139,3 +139,11 @@ sub test_jp5_rangeAllowList()
     t_eq(DeviceCaps_hevcConditions(caps, false).count(), 0, "Emby: no range condition")
     t_eq(DeviceCaps_badRangeTypes({ hdr10: false, hlg: false, dolbyVision: false }).count(), 7, "Emby keeps badRangeTypes")
 end sub
+
+' ---------------------------------------------------------------- JA-1 no TotalRecordCount on lists that never read it
+sub test_ja1_withNoCount()
+    t_eq(Items_withNoCount("/Users/u/Items?Recursive=true"), "/Users/u/Items?Recursive=true&EnableTotalRecordCount=false", "appended")
+    t_eq(Items_withNoCount("/Users/u/Views"), "/Users/u/Views", "no query (libraries): unchanged")
+    t_eq(Items_withNoCount("/Items?a=1&EnableTotalRecordCount=false"), "/Items?a=1&EnableTotalRecordCount=false", "never twice")
+    t_eq(Items_withNoCount(""), "", "no fallback stays empty")
+end sub

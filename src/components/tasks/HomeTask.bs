@@ -268,7 +268,7 @@ sub loadBanner(libs as dynamic)
         paths = HomeBanner.queries(source, Util.toText(m.srv.userId), parents, kinds)
         reqs = []
         for each path in paths
-            reqs.push({ url: Util.toText(m.srv.url) + Ratings.withLimit(m.srv, path), headers: m.h })
+            reqs.push({ url: Util.toText(m.srv.url) + Ratings.withLimit(m.srv, Items.withNoCount(path)), headers: m.h })
         end for
         ' (the rows are done: at most two at a time, each with its own deadline)
         answers = Api.executeMany(reqs, 8000, 2)
@@ -465,6 +465,9 @@ end function
 ' (v1.2) The request for a list (an array, or { Items: [...] }), sent later with the others (fetchQueued):
 ' the profile's rating limit applied, and straight to the newer Jellyfin route where only that one answered
 function getList(rawPath as string, rawFallback as string, authOn403 = false as boolean) as object
+    ' (v1.8.7 JA-1) no Home list reads TotalRecordCount: Jellyfin skips its counting query
+    rawPath = Items.withNoCount(rawPath)
+    rawFallback = Items.withNoCount(rawFallback)
     sp = { path: Ratings.withLimit(m.srv, rawPath), fallback: Ratings.withLimit(m.srv, rawFallback), rawFallback: rawFallback, kind: "home:" + Api.routeKind(rawPath), usedNew: false, authOn403: authOn403, done: false }
     if sp.fallback <> "" and Api.knownRoute(m.srv, sp.kind) = "new"
         sp.path = sp.fallback
