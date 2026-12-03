@@ -200,3 +200,129 @@ sub test_jf5a_trickplayKind()
     t_ok(not Admin_trickplayKind("boxsets"), "box sets")
     t_ok(not Admin_trickplayKind("Music"), "music")
 end sub
+
+' ---------------------------------------------------------------- JA-3 user-data changes in place
+function v190h_msg() as object
+    return { UserId: "u1", UserDataList: [
+        { ItemId: "a", Played: true, IsFavorite: false, PlaybackPositionTicks: 0, PlayedPercentage: 0, Key: "x" },
+        { ItemId: "b", Played: false, IsFavorite: true, PlaybackPositionTicks: 18000000000&, PlayedPercentage: 50 },
+        { ItemId: "c", Played: false, UnplayedItemCount: 3 },
+        { ItemId: "a", Played: false }
+    ] }
+end function
+
+sub test_ja3_userDataOf()
+    ud = HomeLive_userDataOf(v190h_msg(), ["a", "b", "zz"])
+    t_eq(ud.count(), 2, "only the changed ids that came")
+    t_ok(ud.a.Played = true, "first entry of an id wins")
+    t_ok(ud.a.doesExist("Key") = false, "only card fields kept")
+    t_ok(ud.b.IsFavorite = true, "favourite")
+    t_eq(HomeLive_userDataOf(invalid, ["a"]).count(), 0, "no message")
+    t_eq(HomeLive_userDataOf({ UserDataList: "x" }, ["a"]).count(), 0, "no list")
+end sub
+
+sub test_ja3_favChanged()
+    seen = {}
+    t_ok(HomeLive_favChanged(v190h_msg(), seen), "unseen ids count as changed")
+    seen = { a: "p0f0b0", b: "p0f1b1", c: "p0f0b0" }
+    t_ok(not HomeLive_favChanged(v190h_msg(), seen), "same favourite flags: no change")
+    seen.b = "p0f0b1"
+    t_ok(HomeLive_favChanged(v190h_msg(), seen), "b became a favourite")
+    t_ok(not HomeLive_favChanged(invalid, {}), "no message")
+end sub
+
+sub test_ja3_cardFields_progress()
+    ' 30 min into a 60 min film (50 %)
+    f = HomeLive_cardFields({ Played: false, IsFavorite: true, PlaybackPositionTicks: 18000000000&, PlayedPercentage: 50 }, 0.0, 0.0)
+    t_ok(f.played = false, "played")
+    t_ok(f.favorite = true, "favourite")
+    t_ok(Abs(f.progress - 0.5) < 0.001, "progress 0.5")
+    t_ok(f.resumable, "resume ring")
+    t_ok(Abs(f.resumeAt - 1800) < 0.01, "resume point")
+    t_eq(f.timeLeft, "30m left", "time left")
+end sub
+
+sub test_ja3_cardFields_watched()
+    f = HomeLive_cardFields({ Played: true, PlaybackPositionTicks: 0, PlayedPercentage: 0 }, 0.4, 1200.0)
+    t_ok(f.played, "watched")
+    t_ok(f.progress = 0, "no progress")
+    t_ok(not f.resumable, "no ring")
+    t_eq(f.timeLeft, "", "nothing left shown")
+    t_ok(not f.doesExist("favorite"), "favourite not sent: not touched")
+end sub
+
+sub test_ja3_cardFields_runtimeFromCard()
+    ' no percentage: the card's own progress / resume point give the runtime (1200 s at 0.2 = 6000 s)
+    f = HomeLive_cardFields({ PlaybackPositionTicks: 30000000000& }, 0.2, 1200.0)
+    t_ok(Abs(f.progress - 0.5) < 0.001, "3000 of 6000 s")
+    t_eq(f.timeLeft, "50m left", "50 min left")
+    g = HomeLive_cardFields({ PlaybackPositionTicks: 200000000& }, 0.0, 0.0)
+    t_ok(not g.resumable, "20 s in: no ring")
+    t_eq(HomeLive_cardFields({ UnplayedItemCount: 4 }, 0.0, 0.0).unplayed, 4, "unplayed count")
+    t_eq(HomeLive_cardFields(invalid, 0.0, 0.0).count(), 0, "nothing")
+end sub
+
+sub test_ja3_leftText()
+    t_eq(HomeLive_leftText(1500), "25m left", "minutes")
+    t_eq(HomeLive_leftText(3600), "1h left", "one hour")
+    t_eq(HomeLive_leftText(3900), "1h 5m left", "hour and minutes")
+    t_eq(HomeLive_leftText(0), "", "nothing")
+end sub
+
+sub test_ja3_refetchIds()
+    shown = ["resume", "nextup", "libraries", "favorites", "Labc"]
+    t_eq(Util_join(HomeLive_refetchIds(shown, false), ","), "resume,nextup", "no favourite change")
+    t_eq(Util_join(HomeLive_refetchIds(shown, true), ","), "resume,nextup,favorites", "favourite changed")
+    t_eq(HomeLive_refetchIds(["Labc", "recent"], true).count(), 0, "none of them on Home")
+end sub
+
+sub test_ja3_inPlaceOk()
+    t_ok(HomeLive_inPlaceOk(["a"], { a: {} }), "known")
+    t_ok(not HomeLive_inPlaceOk(["a", "b"], { a: {} }), "one without its state")
+    t_ok(not HomeLive_inPlaceOk([], {}), "nothing")
+    t_ok(not HomeLive_inPlaceOk(["a"], invalid), "no data")
+    many = []
+    data = {}
+    for i = 1 to 21
+        many.push("i" + i.toStr())
+        data["i" + i.toStr()] = {}
+    end for
+    t_ok(not HomeLive_inPlaceOk(many, data), "more than 20: full reload")
+end sub
+
+sub test_ja3_insertAt()
+    shown = [{ id: "resume", title: "Continue Watching" }, { id: "nextup", title: "Next Up" }, { id: "favorites", title: "Favorites" }, { id: "L1", title: "New in Movies" }]
+    t_eq(HomeLive_insertAt(shown, "nextup", ["Continue Watching", "Favorites", "New in Movies"]), 1, "after Continue Watching")
+    t_eq(HomeLive_insertAt(shown, "resume", ["Next Up", "Favorites"]), 0, "first")
+    t_eq(HomeLive_insertAt(shown, "favorites", ["New in Movies"]), 0, "nothing before it on screen")
+    t_eq(HomeLive_insertAt(shown, "favorites", ["Continue Watching", "Because You Watched X", "New in Movies"]), 1, "after the nearest one on screen")
+end sub
+
+sub test_ja3_userDataLine()
+    t_eq(HomeLive_userDataLine(3, 5, ["resume", "nextup"]), "Cove: live userdata 3 items, in place 5, rows refetched resume,nextup", "line")
+    t_eq(HomeLive_userDataLine(1, 0, []), "Cove: live userdata 1 items, in place 0, rows refetched none", "none")
+end sub
+
+sub test_ja3_patchCard()
+    c = CreateObject("roSGNode", "ContentNode")
+    c.addFields({ itemId: "b", progress: 0.0, resumeAt: 0.0, played: true, favorite: false, resumable: false, timeLeft: "", unplayed: 0 })
+    data = HomeLive_userDataOf(v190h_msg(), ["b"])
+    t_ok(HomeLive_patchCard(c, data), "patched")
+    t_ok(c.favorite = true, "favourite set")
+    t_ok(c.played = false, "unwatched")
+    t_eq(c.timeLeft, "30m left", "time left")
+    t_eq(c.liveRev, 1, "redraw signal")
+    t_ok(HomeLive_patchCard(c, data), "again")
+    t_eq(c.liveRev, 2, "bumped")
+    o = CreateObject("roSGNode", "ContentNode")
+    o.addFields({ itemId: "zz" })
+    t_ok(not HomeLive_patchCard(o, data), "another title")
+    t_ok(not HomeLive_patchCard(invalid, data), "no node")
+    row = CreateObject("roSGNode", "ContentNode")
+    row.appendChild(c)
+    row.appendChild(o)
+    root = CreateObject("roSGNode", "ContentNode")
+    root.appendChild(row)
+    t_eq(HomeLive_patchCards(root, data, true), 1, "rows: one card")
+    t_eq(HomeLive_patchCards(row, data, false), 1, "grid: one card")
+end sub

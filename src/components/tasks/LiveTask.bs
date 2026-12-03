@@ -3,6 +3,7 @@ import "pkg:/source/Api.bs"
 import "pkg:/source/Servers.bs"
 import "pkg:/source/Live.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/HomeLive.bs"
 
 sub init()
     m.top.functionName = "work"
@@ -325,9 +326,11 @@ function onText(ws as object, text as dynamic) as integer
     else if t = "UserDataChanged"
         ' (v1.7.1 LV-8) only a change of watched / favourite / progress step goes to the pages, not every
         ' progress report of a video playing on another device with the same profile
+        ' (v1.9.0 JA-3) with each changed item's new state, so the pages patch their cards in place
+        fav = HomeLive.favChanged(f.data, m.udSeen)
         ids = Live.userDataChanges(f.data, Util.toText(srv.userId), m.udSeen)
         if ids.count() > 0
-            m.top.event = { kind: "userData", ids: ids, serverId: Util.toText(srv.id), userId: Util.toText(srv.userId) }
+            m.top.event = { kind: "userData", ids: ids, data: HomeLive.userDataOf(f.data, ids), favChanged: fav, serverId: Util.toText(srv.id), userId: Util.toText(srv.userId) }
         else
             m.counts["UserDataChanged (progress only)"] = Util.toNumber(m.counts["UserDataChanged (progress only)"]) + 1
         end if

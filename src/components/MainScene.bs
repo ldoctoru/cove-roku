@@ -2456,6 +2456,8 @@ sub liveInit()
     m.liveUnsupported = false
     m.liveOffLogged = false
     m.liveIds = {}
+    ' (v1.9.0 JA-3) the burst's newest user data per item, and whether a favourite changed
+    liveClearUserData()
     m.noticesTask = invalid
     m.noticesReason = ""
     m.noticesToasted = {}
@@ -2594,6 +2596,8 @@ sub onLiveEvent(ev as object)
         for each id in d.ids
             if m.liveIds.count() < 200 then m.liveIds[Util.toText(id)] = true
         end for
+        ' (v1.9.0 JA-3) the newest state of each changed item, for the in-place card update
+        liveKeepUserData(d)
         ' (v1.7.1 LV-8: the wait restarts with each change, but the refresh comes at the latest 10 s after the first;
         ' a refresh already put off for a while just takes the new ids)
         if m.liveLater = true then return
@@ -2620,6 +2624,7 @@ sub liveApplyUserData()
     t = top()
     if n = 0 or t = invalid or m.server = invalid or m.liveSuspended
         m.liveIds = {}
+        liveClearUserData()
         return
     end if
     sid = Util.toText(t.screenId)
@@ -2644,7 +2649,15 @@ sub liveApplyUserData()
         Log.line("Cove: live user data " + Util.toText(n) + " items: " + sid + " in " + Util.toText(plan.wait) + " s")
         return
     end if
+    ' (v1.9.0 JA-3) Home, a library or a See All grid on top: the cards change in place (no full reload)
+    if act <> "none" and act <> "recent" and liveInPlace(t, sid)
+        m.liveIds = {}
+        m.liveDataTimer.duration = 3.0
+        markStale(t, false)
+        return
+    end if
     m.liveIds = {}
+    liveClearUserData()
     m.liveDataTimer.duration = 3.0
     if act = "none" and sid = "player" then return
     ' (the pages under the top one reload when shown again; markStale is no change of Cove's own here)
@@ -2695,6 +2708,7 @@ sub liveSuspend()
     m.liveLater = false
     m.noticesSoonTimer.control = "stop"
     m.liveIds = {}
+    liveClearUserData()
     if m.liveTask <> invalid then Log.line("Cove: live closing (suspended)")
     liveStop()
 end sub
@@ -3006,3 +3020,41 @@ sub restoreBackdrops(s as object)
     s.coveBackdrops = []
     Log.line("Cove: page " + Util.toText(s.screenId) + " shown, " + Util.toText(kept.count()) + " backdrops back")
 end sub
+
+' ---- v1.9.0 HOME
+
+' (JA-3) A user-data push: the newest state per item (at most 200) and whether a favourite changed, kept until
+' the debounced liveApplyUserData
+sub liveKeepUserData(d as object)
+    if m.liveData = invalid then m.liveData = {}
+    if Util.isAA(d.data)
+        for each id in d.data
+            if m.liveData.count() < 200 or m.liveData.doesExist(id) then m.liveData[id] = d.data[id]
+        end for
+    end if
+    if Util.flag(d, "favChanged") then m.liveFav = true
+end sub
+
+sub liveClearUserData()
+    m.liveData = {}
+    m.liveFav = false
+end sub
+
+' (JA-3) Hands the burst's changes to the page on top when it updates its cards in place (Home: cards + the rows
+' whose titles can change; library / See All: the cards). The page itself falls back to a full reload when the
+' change can't be matched. False: the page has no in-place update (the old refresh applies).
+function liveInPlace(t as object, sid as string) as boolean
+    if not t.hasField("liveUserData") then return false
+    if sid <> "home" and sid <> "library" and sid <> "seeall" then return false
+    ids = []
+    for each id in m.liveIds
+        ids.push(id)
+    end for
+    data = m.liveData
+    if not Util.isAA(data) then data = {}
+    t.liveUserData = { ids: ids, data: data, favChanged: Util.flag(m, "liveFav") }
+    liveClearUserData()
+    ' (no 30 / 60 s spacing as for reloads: an in-place update costs at most three lists)
+    if sid = "home" then m.homeStale = false
+    return true
+end function
