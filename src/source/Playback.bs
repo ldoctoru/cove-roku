@@ -42,8 +42,7 @@ namespace Playback
             end for
             tAudio = ordered
         end if
-        tCh = "6"
-        if maxCh > 0 then tCh = maxCh.toStr()
+        tCh = transcodeChannels(maxCh, tAudio[0], jellyfin)
         ' Copy HEVC into the HLS stream when possible; when the server must encode it uses the first: H.264
         tVideo = "h264"
         if caps.hevc then tVideo = "h264,hevc"
@@ -86,6 +85,17 @@ namespace Playback
             "SubtitleProfiles": subtitleProfiles(),
             "MaxWidth": maxW
         }
+    end function
+
+    ' (v1.8.7 JP-4) The stream profile's MaxAudioChannels. Settings → Maximum channels wins; on Auto "6", except on
+    ' Jellyfin with E-AC3 as the first conversion codec: "8", so a 7.1 track in a server stream (Start MKV Files
+    ' as a Stream, another audio track) is copied instead of re-encoded to 5.1 (measured on Jellyfin 12.4; the
+    ' server itself keeps an E-AC3 / AC3 encode at 5.1). AAC or AC3 first: "6". Emby stays at "6": not measured
+    ' there, and ffmpeg's E-AC3 encoder stops at 5.1.
+    function transcodeChannels(maxCh as integer, firstCodec as dynamic, jellyfin as boolean) as string
+        if maxCh > 0 then return maxCh.toStr()
+        if jellyfin and Util.toText(firstCodec) = "eac3" then return "8"
+        return "6"
     end function
 
     ' Text subtitles are shown by the Roku (fetched separately as SRT); image subtitles are burned in
@@ -145,7 +155,7 @@ namespace Playback
     function infoQuery(server as object, forceTranscode as boolean, opts as object) as string
         q = "UserId=" + Util.toText(server.userId) + "&IsPlayback=true&AutoOpenLiveStream=true&MaxStreamingBitrate=" + bitrateOf(opts).toStr()
         if opts.audio >= 0 then q = q + "&AudioStreamIndex=" + opts.audio.toStr()
-        ' a chosen version (several files for one title)
+        ' the version the tracks belong to (v1.8.7 JP-1: always set by the player, Playback.requestSourceId)
         if Util.toText(opts.sourceId) <> "" then q = q + "&MediaSourceId=" + Util.toText(opts.sourceId)
         if opts.burn and opts.sub >= 0
             q = q + "&SubtitleStreamIndex=" + opts.sub.toStr()
@@ -214,6 +224,32 @@ namespace Playback
     ' Stopped hasn't gone out yet. Before the first frame too (Back while loading), never twice (v1.8.2 P-3)
     function stopReportDue(hasSession as boolean, alreadyReported as boolean) as boolean
         return hasSession and not alreadyReported
+    end function
+
+    ' (v1.8.7, decision 1a) How a start played: "direct" (the file itself), "mkv-stream" (the server's stream
+    ' because of Settings → Playback → Start MKV Files as a Stream) or "stream" (any other server stream)
+    function startModeOf(method as string, byMkvSetting as boolean) as string
+        if method = "DirectPlay" then return "direct"
+        if byMkvSetting then return "mkv-stream"
+        return "stream"
+    end function
+
+    ' (v1.8.7, decision 1a) One line per start, to time Start MKV Files as a Stream On vs Off:
+    ' "Cove: player start mode=mkv-stream method=DirectStream format=hls mkv-setting=on first frame 1834 ms"
+    function firstFrameLine(mode as string, method as string, streamFormat as string, settingOn as boolean, ms as integer) as string
+        setting = "off"
+        if settingOn then setting = "on"
+        return "Cove: player start mode=" + mode + " method=" + method + " format=" + streamFormat + " mkv-setting=" + setting + " first frame " + ms.toStr() + " ms"
+    end function
+
+    ' (v1.8.7 JP-8) How a server conversion is ended when a session stops: "none" (Direct Play: nothing to end),
+    ' "onStopFail" (Jellyfin after its Stopped report: the server kills the session's jobs itself, so one DELETE
+    ' /Videos/ActiveEncodings only when that report fails) or "deletes" (Emby, or no Stopped went out for the
+    ' session: a Cinema Mode intro, a superseded stream; the DELETE at once, after 2 s and after 6 s)
+    function encodingDeletes(isJellyfin as boolean, method as string, stoppedSent as boolean) as string
+        if method = "DirectPlay" then return "none"
+        if isJellyfin and stoppedSent then return "onStopFail"
+        return "deletes"
     end function
 
     ' (v1.8.5 R-7) How a start audio track picked by language starts: "default" (none, or the file's default),
@@ -329,6 +365,15 @@ namespace Playback
             t = Util.setQuery(t, "VideoBitrate", capped.toStr())
             Log.line("Cove: stream: forced conversion, video at most " + Util.toText(capped \ 1000000) + " Mbit/s")
         end if
+        ' (v1.8.7 JP-2) Jellyfin: a copied HEVC video (HDR) gets a master playlist that also offers SDR HEVC and
+        ' 4K H.264 re-encodes at the same bandwidth; the variant playlist itself has only the copy
+        if Servers.isJellyfin(server) and not forceTranscode and not (opts.burn and opts.sub >= 0)
+            mainUrl = mainPlaylistUrl(t, r.sourceVideoCodec)
+            if mainUrl <> t
+                t = mainUrl
+                Log.line("Cove: hls main playlist (copy)")
+            end if
+        end if
         ' (v1.7.1) the URL as sent, after Cove's own changes (MaxWidth, subtitle, audio, bitrate)
         Log.line("Cove: stream " + Util.redact(t.mid(base.len())))
         r.url = t
@@ -343,6 +388,20 @@ namespace Playback
         ' (a forced conversion or a burned-in subtitle is always one, whatever the URL says)
         if forceTranscode or (opts.burn and opts.sub >= 0) then r.method = "Transcode"
         return r
+    end function
+
+    ' (v1.8.7 JP-2) A Jellyfin HLS URL that copies an HEVC video (no allowVideoStreamCopy=false): the same URL
+    ' with /master.m3u8 replaced by /main.m3u8 (query kept). Anything else comes back unchanged.
+    function mainPlaylistUrl(url as string, sourceCodec as string) as string
+        if LCase(sourceCodec) <> "hevc" then return url
+        low = LCase(url)
+        if low.instr("allowvideostreamcopy=false") >= 0 then return url
+        q = low.instr("?")
+        path = low
+        if q >= 0 then path = low.left(q)
+        at = path.instr("/master.m3u8")
+        if at < 0 then return url
+        return url.left(at) + "/main.m3u8" + url.mid(at + "/master.m3u8".len())
     end function
 
     ' (v1.3.1 E-6) The video bitrate for a forced conversion: the URL's own when lower, else 20 Mbit/s or the
@@ -372,6 +431,28 @@ namespace Playback
     ' MKV, because a 7 Mbit/s 1080p MKV sat 6.5 s at 10 % buffer while the Roku read the file's layout
     function mkvStreamMinBitrate() as integer
         return 0
+    end function
+
+    ' (v1.8.7 JP-1) The MediaSourceId every PlaybackInfo request sends: the chosen version, else the item's first
+    ' MediaSources[].Id. Jellyfin applies AudioStreamIndex / SubtitleStreamIndex only to the source named here
+    ' (without it the server decided for the default audio and no subtitle). "" when the item has no sources.
+    function requestSourceId(chosen as string, info as dynamic) as string
+        if chosen <> "" then return chosen
+        src = sourceOf(info, "")
+        if src = invalid then return ""
+        return Util.toText(src.Id)
+    end function
+
+    ' (v1.8.7 JP-1) "Cove: playbackinfo source <id8> audio <i> sub <i>" for a PlaybackInfo request
+    function playbackInfoLine(opts as object) as string
+        sid = Util.toText(Util.field(opts, "sourceId"))
+        if sid = "" then sid = "none"
+        if sid.len() > 8 then sid = sid.left(8)
+        a = -1
+        if Util.field(opts, "audio") <> invalid then a = Int(Util.toNumber(opts.audio))
+        sb = -1
+        if Util.field(opts, "sub") <> invalid then sb = Int(Util.toNumber(opts.sub))
+        return "Cove: playbackinfo source " + sid + " audio " + a.toStr() + " sub " + sb.toStr()
     end function
 
     ' The MediaSources entry with this Id in an item / PlaybackInfo JSON, else the first one, else invalid
