@@ -42,8 +42,7 @@ namespace Playback
             end for
             tAudio = ordered
         end if
-        tCh = "6"
-        if maxCh > 0 then tCh = maxCh.toStr()
+        tCh = transcodeChannels(maxCh, tAudio[0], jellyfin)
         ' Copy HEVC into the HLS stream when possible; when the server must encode it uses the first: H.264
         tVideo = "h264"
         if caps.hevc then tVideo = "h264,hevc"
@@ -86,6 +85,17 @@ namespace Playback
             "SubtitleProfiles": subtitleProfiles(),
             "MaxWidth": maxW
         }
+    end function
+
+    ' (v1.8.7 JP-4) The stream profile's MaxAudioChannels. Settings → Maximum channels wins; on Auto "6", except on
+    ' Jellyfin with E-AC3 as the first conversion codec: "8", so a 7.1 track in a server stream (Start MKV Files
+    ' as a Stream, another audio track) is copied instead of re-encoded to 5.1 (measured on Jellyfin 12.4; the
+    ' server itself keeps an E-AC3 / AC3 encode at 5.1). AAC or AC3 first: "6". Emby stays at "6": not measured
+    ' there, and ffmpeg's E-AC3 encoder stops at 5.1.
+    function transcodeChannels(maxCh as integer, firstCodec as dynamic, jellyfin as boolean) as string
+        if maxCh > 0 then return maxCh.toStr()
+        if jellyfin and Util.toText(firstCodec) = "eac3" then return "8"
+        return "6"
     end function
 
     ' Text subtitles are shown by the Roku (fetched separately as SRT); image subtitles are burned in

@@ -80,3 +80,25 @@ sub test_ja2_nextUpForHome()
     rq = SeeAll_request({ kind: "nextup" }, { uid: "u", isJellyfin: false, rewatch: false, cutoff: "", fields: "Fields=X" })
     t_eq(rq.path.instr("enableResumable"), -1, "See All on Emby: unchanged")
 end sub
+
+' ---------------------------------------------------------------- JP-4 7.1 audio copied in Jellyfin streams
+sub test_jp4_transcodeChannels()
+    t_eq(Playback_transcodeChannels(0, "eac3", true), "8", "Auto, Jellyfin, E-AC3 first: 8")
+    t_eq(Playback_transcodeChannels(0, "aac", true), "6", "Auto, AAC first: 6")
+    t_eq(Playback_transcodeChannels(0, "ac3", true), "6", "Auto, AC3 first: 6")
+    t_eq(Playback_transcodeChannels(0, "eac3", false), "6", "Emby: 6 as before")
+    t_eq(Playback_transcodeChannels(2, "aac", true), "2", "Maximum channels 2 wins")
+    t_eq(Playback_transcodeChannels(6, "eac3", true), "6", "Maximum channels 6 wins")
+end sub
+
+sub test_jp4_profile()
+    caps = { hevc: true, hevc4k: true, hevc10: true, hdr10: true, hlg: true, dolbyVision: false, eac3: true, ac3: true, fourK: true }
+    p = Playback_profile(caps, 120000000, true)
+    t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "8", "Jellyfin profile on Auto with E-AC3")
+    t_eq(p["TranscodingProfiles"][0]["AudioCodec"], "eac3,ac3,aac", "E-AC3 first")
+    p = Playback_profile(caps, 120000000, false)
+    t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "6", "Emby profile unchanged")
+    caps.eac3 = false
+    p = Playback_profile(caps, 120000000, true)
+    t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "6", "no E-AC3 on this Roku: 6")
+end sub
