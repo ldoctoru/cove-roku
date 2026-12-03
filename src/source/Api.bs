@@ -53,7 +53,7 @@ namespace Api
     ' → { code (HTTP status, or < 0 for a network error), json (an object / list or invalid), value (a bare JSON
     ' value), error, tag }
     function execute(req as object) as object
-        res = Api.afterAuth(req, Api.executeOnce(req))
+        res = Api.afterAuth(req, Api.legacyRetry(req, Api.executeOnce(req)))
         Api.signalRefused(req, res)
         return res
     end function
@@ -114,7 +114,7 @@ namespace Api
         xfer = createObject("roUrlTransfer")
         port = createObject("roMessagePort")
         xfer.setPort(port)
-        xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
+        xfer.setUrl(Api.urlOfRequest(req))
         ' Always, also for http: a server that redirects http to https needs it for the redirected request.
         ' (checks the server's certificate; no client certificate is needed, so no InitClientCertificates)
         xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
@@ -181,7 +181,146 @@ namespace Api
     ' CollapseBoxSetItems=false, unless the request already chose (the library grid's Group Into Collections).
     function sentUrl(url as string) as string
         if not Api.isJellyfinUrl(url) then return url
+        if Api.newRoutesOn(url) then url = Api.jellyfinRoute(url)
         return Api.groupingUrl(url, true)
+    end function
+
+    ' (v1.9.0 JA-7) The url a request is sent to: sentUrl, or the legacy route as written for a retry after the
+    ' newer route answered 404 (req.legacyRoute)
+    function urlOfRequest(req as object) as string
+        url = Util.toText(req.url)
+        if Util.flag(req, "legacyRoute") then return Api.groupingUrl(url, Api.isJellyfinUrl(url))
+        return Api.sentUrl(url)
+    end function
+
+    ' (v1.9.0 JA-7) A request whose legacy /Users/{id}/... route was sent as the newer Jellyfin route and got a
+    ' 404: ask the legacy route once; when that one answers, this server keeps the legacy routes for the session
+    function legacyRetry(req as object, res as object) as object
+        if Util.toNumber(res.code) <> 404 or Util.flag(req, "legacyRoute") then return res
+        url = Util.toText(req.url)
+        if not Api.isJellyfinUrl(url) or not Api.newRoutesOn(url) or Api.jellyfinRoute(url) = url then return res
+        again = {}
+        again.append(req)
+        again.legacyRoute = true
+        spent = CreateObject("roTimespan")
+        old = Api.executeOnce(again)
+        old.ms = spent.totalMilliseconds()
+        old.legacyRetried = true
+        if old.code >= 200 and old.code < 400
+            Api.rememberLegacyOrigin(Util.originOf(url))
+            Log.line("Cove: route fallback " + Api.pathOf(url) + " " + old.code.toStr() + " (newer route 404, legacy routes kept for this server)")
+        end if
+        return old
+    end function
+
+    ' (v1.9.0 JA-7) Whether Jellyfin's newer routes are used for this url's server: Jellyfin 10.9 or later (version
+    ' known), and the server didn't need the legacy routes earlier this session
+    function newRoutesOn(url as string) as boolean
+        origin = Util.originOf(url)
+        if type(m.apiJfVersions) <> "roAssociativeArray" or not m.apiJfVersions.doesExist(origin)
+            m.apiJfVersions = Api.originVersions(Servers.all())
+            if not m.apiJfVersions.doesExist(origin) then m.apiJfVersions[origin] = ""
+        end if
+        if not Api.routesNewFor(Util.toText(m.apiJfVersions[origin])) then return false
+        if m.global <> invalid and m.global.hasField("apiLegacyOrigins") and Util.isAA(m.global.apiLegacyOrigins)
+            if m.global.apiLegacyOrigins[origin] = true then return false
+        end if
+        return true
+    end function
+
+    sub rememberLegacyOrigin(origin as string)
+        if m.global = invalid then return
+        if not m.global.hasField("apiLegacyOrigins") then m.global.addFields({ apiLegacyOrigins: {} })
+        cache = m.global.apiLegacyOrigins
+        if not Util.isAA(cache) then cache = {}
+        cache[origin] = true
+        m.global.apiLegacyOrigins = cache
+    end sub
+
+    ' Pure: origin -> server version ("" when unknown) for the saved servers
+    function originVersions(list as object) as object
+        out = {}
+        for each s in list
+            if Util.isAA(s) and Util.hostOf(Util.toText(s.url)) <> ""
+                out[Util.originOf(Util.toText(s.url))] = Util.toText(s.version)
+            end if
+        end for
+        return out
+    end function
+
+    ' Pure: whether a Jellyfin version has the newer routes (10.9+); an unknown version keeps the legacy ones
+    function routesNewFor(version as string) as boolean
+        v = version.trim()
+        if v.left(1) = "v" or v.left(1) = "V" then v = v.mid(1)
+        parts = v.split(".")
+        if parts.count() < 2 or parts[0] = "" then return false
+        major = parts[0].toInt()
+        minor = parts[1].toInt()
+        return major > 10 or (major = 10 and minor >= 9)
+    end function
+
+    ' (v1.9.0 JA-7) Pure: a legacy Jellyfin /Users/{u}/... url as the newer route (the same url when there is
+    ' none); the server's own base path (https://h/jellyfin) and the query are kept:
+    '   /Users/u/Items?x              -> /Items?userId=u&x
+    '   /Users/u/Items/{id}           -> /Items/{id}?userId=u           (also Items/Latest, Items/Root)
+    '   /Users/u/Items/Resume         -> /UserItems/Resume?userId=u
+    '   /Users/u/Items/{id}/LocalTrailers | SpecialFeatures | Intros -> /Items/{id}/<same>?userId=u
+    '   /Users/u/Items/{id}/UserData  -> /UserItems/{id}/UserData?userId=u
+    '   /Users/u/Views                -> /UserViews?userId=u
+    '   /Users/u/PlayedItems/{id}     -> /UserPlayedItems/{id}?userId=u
+    '   /Users/u/FavoriteItems/{id}   -> /UserFavoriteItems/{id}?userId=u
+    function jellyfinRoute(url as string) as string
+        q = ""
+        path = url
+        qa = url.instr("?")
+        if qa >= 0
+            q = url.mid(qa + 1)
+            path = url.left(qa)
+        end if
+        fromAt = 0
+        sa = path.instr("://")
+        if sa >= 0 then fromAt = sa + 3
+        at = path.mid(fromAt).instr("/Users/")
+        if at < 0 then return url
+        at = at + fromAt
+        head = path.left(at)
+        rest = path.mid(at + 7)
+        parts = rest.split("/")
+        if parts.count() < 2 then return url
+        uid = parts[0]
+        if uid = "" or LCase(uid) = "public" or LCase(uid) = "me" then return url
+        kind = parts[1]
+        n = parts.count()
+        base = ""
+        if kind = "Views" and n = 2
+            base = "/UserViews"
+        else if kind = "Items" and n = 2
+            base = "/Items"
+        else if kind = "Items" and n = 3 and parts[2] <> ""
+            if parts[2] = "Resume"
+                base = "/UserItems/Resume"
+            else
+                base = "/Items/" + parts[2]
+            end if
+        else if kind = "Items" and n = 4 and parts[2] <> ""
+            sub4 = parts[3]
+            if sub4 = "LocalTrailers" or sub4 = "SpecialFeatures" or sub4 = "Intros"
+                base = "/Items/" + parts[2] + "/" + sub4
+            else if sub4 = "UserData"
+                base = "/UserItems/" + parts[2] + "/UserData"
+            end if
+        else if (kind = "PlayedItems" or kind = "FavoriteItems") and n = 3 and parts[2] <> ""
+            base = "/User" + kind + "/" + parts[2]
+        end if
+        if base = "" then return url
+        out = head + base
+        if Instr(1, "&" + LCase(q), "&userid=") > 0
+            if q <> "" then out = out + "?" + q
+            return out
+        end if
+        out = out + "?userId=" + uid
+        if q <> "" then out = out + "&" + q
+        return out
     end function
 
     ' Pure: the url with CollapseBoxSetItems=false for a Jellyfin list query (path ending in /Items, e.g.
@@ -249,7 +388,7 @@ namespace Api
                 req = reqs[i]
                 xfer = createObject("roUrlTransfer")
                 xfer.setPort(port)
-                xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
+                xfer.setUrl(Api.urlOfRequest(req))
                 xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
                 xfer.enableEncodings(true)
                 xfer.retainBodyOnError(true)
@@ -312,6 +451,14 @@ namespace Api
                 results[job.i].error = "The server didn't answer in time."
             end for
         end while
+        ' (v1.9.0 JA-7) a newer Jellyfin route that answered 404: the old one once, alone
+        for i = 0 to reqs.count() - 1
+            if results[i].code = 404
+                ms = results[i].ms
+                results[i] = Api.legacyRetry(reqs[i], results[i])
+                if Util.flag(results[i], "legacyRetried") then results[i].ms = ms + Util.toNumber(results[i].ms)
+            end if
+        end for
         ' (v1.6 CS-8) the sign-in form check, as in execute
         for i = 0 to reqs.count() - 1
             Api.afterAuth(reqs[i], results[i])

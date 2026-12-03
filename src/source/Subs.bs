@@ -1,5 +1,6 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
+import "pkg:/source/Account.bs"
 
 ' Subtitles drawn by Cove (as on the Mac, Sources/Views.swift subtitleLayer): the server's SRT is parsed into
 ' cues on a Task thread (ApiTask with parse "srt"), and player/SubtitleLayer shows the one for the position,
@@ -267,7 +268,8 @@ namespace Subs
     ' The subtitle language to use when the Roku's captions start them: the language from Settings → Subtitles
     ' when one was chosen there, else the Roku's caption language ("en" → "english"), else English
     function rokuLanguage() as string
-        if Util.readText("subLang") <> "" then return Prefs.subLang()
+        ' (v1.9.0 JF-2: or the account's subtitle language)
+        if Prefs.subPlan().langFrom <> "default" then return Prefs.subLang()
         di = createObject("roDeviceInfo")
         code = ""
         if di <> invalid then code = LCase(Util.toText(di.GetPreferredCaptionLanguage()))
@@ -291,12 +293,62 @@ namespace Subs
     end function
 
     function settingsLanguage() as string
-        saved = Util.readText("subLang")
-        if saved <> "" then return saved
+        ' (v1.9.0 JF-2) the one chosen here, else the account's
+        plan = Prefs.subPlan()
+        if plan.langFrom <> "default" then return plan.lang
         rokuOn = rokuMode() = "On"
         rokuLang = ""
         if rokuOn then rokuLang = rokuLanguage()
         return settingsLangFrom("", Prefs.subAlways(), rokuOn, rokuLang)
+    end function
+
+    ' ---------------------------------------------------------------- v1.9.0 ACCOUNT (JF-2)
+
+    ' A language name as shown ("romanian" → "Romanian"; a code not in Prefs.languages: upper case)
+    function langDisplay(name as string) as string
+        for each l in Prefs.languages()
+            if LCase(l.name) = LCase(name) then return l.name
+        end for
+        return UCase(name)
+    end function
+
+    ' The details page's "Automatic (...)" choice for a series' subtitles: what Automatic does now (plan:
+    ' Prefs.subPlan; rokuLang: the Roku's caption language while its captions are On, else ""; serverType for
+    ' "from your Jellyfin account")
+    function autoLabel(plan as object, rokuLang as string, serverType as string) as string
+        md = Util.toText(plan.mode)
+        lang = Subs.langDisplay(Util.toText(plan.lang))
+        note = Account.sourceNote(serverType)
+        if md = "always"
+            if Util.toText(plan.modeFrom) = "account" or Util.toText(plan.langFrom) = "account" then return "Automatic (" + lang + ", " + note + ")"
+            return "Automatic (" + lang + ", from Settings)"
+        end if
+        if md = "smart" then return "Automatic (" + lang + " when the audio is another language, " + note + ")"
+        if md = "none" then return "Automatic (off, " + note + ")"
+        if md = "forced" then return "Automatic (forced subtitles only, " + note + ")"
+        if rokuLang <> "" then return "Automatic (" + Subs.langDisplay(rokuLang) + ", Roku captions on)"
+        return "Automatic (forced subtitles only)"
+    end function
+
+    ' The short form for the series page's Subtitles pill (no series choice): a language, "Off" or "Automatic"
+    function autoShort(plan as object, rokuLang as string) as string
+        md = Util.toText(plan.mode)
+        if md = "always" then return Subs.langDisplay(Util.toText(plan.lang))
+        if md = "none" then return "Off"
+        if md = "smart" then return "Automatic"
+        if rokuLang <> "" then return Subs.langDisplay(rokuLang)
+        return "Automatic"
+    end function
+
+    ' Settings → Subtitles → Always Load's source note ("" when Cove's own switch decides)
+    function modeNote(plan as object, serverType as string) as string
+        if Util.toText(plan.modeFrom) <> "account" then return ""
+        note = Account.sourceNote(serverType)
+        md = Util.toText(plan.mode)
+        if md = "smart" then return "Smart, " + note
+        if md = "none" then return "None, " + note
+        if md = "forced" then return "Only forced, " + note
+        return UCase(note.left(1)) + note.mid(1)
     end function
 
     ' "Normal" for the saved value ("Roku setting" while it follows the Roku)

@@ -620,9 +620,15 @@ sub showItem(it as object)
     ' (BG-4) the account's settings (once per page): the audio language, so the Audio pill shows the track the
     ' player will start with even before the first playback, and (v1.5) whether the user is an administrator
     ' (⋯ More → Refresh Metadata)
+    ' (v1.9.0 JA-6) both already known this session (sign-in / sign-in check): no request
     if not m.userAudioAsked
         m.userAudioAsked = true
-        get("/Users/" + Util.toText(m.top.server.userId), { kind: "userAudio" })
+        knownAdmin = Account.adminOf(m.top.server)
+        if knownAdmin <> invalid and Account.forServer(m.top.server) <> invalid
+            applyAdmin(knownAdmin = true)
+        else
+            get("/Users/" + Util.toText(m.top.server.userId), { kind: "userAudio" })
+        end if
     end if
     buildMediaRow()
     showProgress(DetailsHead.playedPart(it), DetailsHead.remainingLabel(it))
@@ -1617,12 +1623,9 @@ sub onUserAudio(r as object)
     json = invalid
     if r.code = 200 then json = r.json
     if r.code <> 200 then Log.line("Cove: user settings -> " + Util.toText(r.code))
-    if Tracks.serverAudioPref(m.top.server) = invalid then Tracks.rememberServerAudio(m.top.server, json)
-    ' (v1.5 details) ⋯ More → Refresh Metadata for administrators only; (v1.5.2 CS-1) not under a kids limit
-    wasAdmin = m.isAdmin
-    m.isAdmin = Ratings.effectiveAdmin(m.top.server, DetailsHead.isAdminUser(json))
-    ' (v1.8 #6) the About panel's file path is for admins only: redraw it once the answer says so
-    if m.isAdmin <> wasAdmin and m.item <> invalid then showAbout(m.item)
+    ' (v1.9.0) the account cache (a failure never replaces a good entry)
+    Account.remember(m.top.server, json)
+    applyAdmin(DetailsHead.isAdminUser(json))
     if m.item = invalid or m.tracks = invalid then return
     t = Util.toText(m.item.Type)
     if t = "Series" or t = "BoxSet" then return
@@ -1633,10 +1636,26 @@ sub onUserAudio(r as object)
     if m.opts.audio < 0 then buildMediaRow()
 end sub
 
+' (v1.5 details) ⋯ More → Refresh Metadata for administrators only; (v1.5.2 CS-1) not under a kids limit
+sub applyAdmin(isAdminUser as boolean)
+    wasAdmin = m.isAdmin
+    m.isAdmin = Ratings.effectiveAdmin(m.top.server, isAdminUser)
+    ' (v1.8 #6) the About panel's file path is for admins only: redraw it once the answer says so
+    if m.isAdmin <> wasAdmin and m.item <> invalid then showAbout(m.item)
+end sub
+
+' (v1.9.0 JF-3) The subtitle the server remembered for this title (Jellyfin only; -1 = none)
+function serverSubHere() as integer
+    return Tracks.serverSubOf(m.tracks, Servers.isJellyfin(m.top.server))
+end function
+
 ' (v1.1) What the player picks when no audio is chosen here (PlayerScreen chooseStartAudio)
+' (v1.9.0 JF-3) on Jellyfin the server's own choice comes after the series memory (Tracks.startAudioPick)
 function startAudioHere() as integer
     seriesLang = Prefs.seriesAudioLang(Util.toText(m.item.SeriesId))
-    return Tracks.startAudio(m.tracks, Tracks.wantedAudio(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server)))
+    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server), Servers.isJellyfin(m.top.server))
+    Log.line(Tracks.audioStartLine(pick) + " (details pill)")
+    return pick.index
 end function
 
 ' ---------------------------------------------------------------- (v1.5 details) the media line
@@ -1826,12 +1845,13 @@ end sub
 sub chooseStartSub()
     seriesPref = ""
     if Util.toText(m.item.Type) = "Episode" and Util.toText(m.item.SeriesId) <> "" then seriesPref = Prefs.seriesSubLang(Util.toText(m.item.SeriesId))
-    alwaysLang = ""
-    if Prefs.subAlways() then alwaysLang = Prefs.subLang()
     rokuLang = ""
     if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
     ' (v1.8.7 JF-1) forced subtitles only in the language of the audio the player will start with
-    st = Tracks.startSub(m.tracks, "", seriesPref, alwaysLang, rokuLang, Tracks.audioLangOf(m.tracks, effectiveAudio()))
+    ' (v1.9.0 JF-2) Settings → Subtitles, else the account's subtitle language and mode (Prefs.subPlan)
+    audioLang = Tracks.audioLangOf(m.tracks, effectiveAudio())
+    plan = Prefs.subPlan()
+    st = Tracks.startSub(m.tracks, "", seriesPref, Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none", serverSubHere())
     m.opts.sub = st.index
     m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
     Log.line(Tracks.startSubLine(m.tracks, st.index, st.from) + " (details pill)")
@@ -2786,10 +2806,12 @@ end function
 
 function subPrefLabel() as string
     pref = Prefs.seriesSubLang(subPrefKey())
-    ' Automatic follows Settings → Always load my subtitle language
-    if pref = "" and Prefs.subAlways() then return displayLang(Prefs.subLang())
-    if pref = "" and Subs.rokuMode() = "On" then return displayLang(Subs.rokuLanguage())
-    if pref = "" then return "Automatic"
+    ' Automatic follows Settings → Always load my subtitle language ((v1.9.0 JF-2) or the account's mode)
+    if pref = ""
+        rokuLang = ""
+        if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+        return Subs.autoShort(Prefs.subPlan(), rokuLang)
+    end if
     if pref = "off" then return "Off"
     for each l in m.subLangs
         if l.code = pref then return l.label
@@ -2901,12 +2923,10 @@ sub useBar()
         openPicker("season", "Seasons", o, m.seasonIndex.toStr())
     else
         pref = Prefs.seriesSubLang(subPrefKey())
-        auto = "Automatic (forced subtitles only)"
-        if Prefs.subAlways()
-            auto = "Automatic (" + displayLang(Prefs.subLang()) + ", from Settings)"
-        else if Subs.rokuMode() = "On"
-            auto = "Automatic (" + displayLang(Subs.rokuLanguage()) + ", Roku captions on)"
-        end if
+        ' (v1.9.0 JF-2) what Automatic does now: Settings, the account's subtitle mode, the Roku's captions
+        rokuLang = ""
+        if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+        auto = Subs.autoLabel(Prefs.subPlan(), rokuLang, Util.toText(m.top.server.type))
         o = [{ id: "", label: auto }, { id: "off", label: "Off" }]
         for each l in m.subLangs
             o.push({ id: l.code, label: l.label })
