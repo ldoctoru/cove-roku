@@ -167,3 +167,12 @@ sub test_jp8_encodingDeletes()
     t_eq(Playback_encodingDeletes(true, "DirectStream", false), "deletes", "Jellyfin without a Stopped (intro, superseded): DELETEs")
     t_eq(Playback_encodingDeletes(false, "Transcode", true), "deletes", "Emby: DELETEs as before")
 end sub
+
+' ---------------------------------------------------------------- decision 1a: one first-frame line per start
+sub test_1a_firstFrameLine()
+    t_eq(Playback_startModeOf("DirectPlay", false), "direct", "the file itself")
+    t_eq(Playback_startModeOf("DirectStream", true), "mkv-stream", "stream from the MKV setting")
+    t_eq(Playback_startModeOf("Transcode", false), "stream", "any other stream")
+    t_eq(Playback_firstFrameLine("mkv-stream", "DirectStream", "hls", true, 1834), "Cove: player start mode=mkv-stream method=DirectStream format=hls mkv-setting=on first frame 1834 ms", "line")
+    t_eq(Playback_firstFrameLine("direct", "DirectPlay", "mkv", false, 7800), "Cove: player start mode=direct method=DirectPlay format=mkv mkv-setting=off first frame 7800 ms", "setting off")
+end sub

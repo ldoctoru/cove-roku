@@ -283,6 +283,8 @@ sub begin()
     ' to info ready, PlaybackInfo answered, stream URL set and the first frame
     ' (kept over the switch from the film to its first Cinema Mode intro, so the line counts from OK)
     if not m.keepClock or m.startClock = invalid then m.startClock = createObject("roTimespan")
+    ' (v1.8.7, decision 1a) the first-frame line's clock: from Play (kept over Cinema Mode intros, as above)
+    if not m.keepClock or m.ffClock = invalid then m.ffClock = createObject("roTimespan")
     m.keepClock = false
     it = m.top.item
     ' library Shuffle: the titles still to play (Up next takes them before the series' next episode)
@@ -449,6 +451,17 @@ function startVideoField(name as string) as dynamic
     if not m.video.hasField(name) then return invalid
     return m.video.getField(name)
 end function
+
+' (v1.8.7, decision 1a) "Cove: player start mode=direct|mkv-stream|stream ... first frame <ms> ms", once per
+' start (restarts too), so Start MKV Files as a Stream On vs Off can be timed on the same film
+sub firstFrameLine()
+    if m.ffClock = invalid or m.session = invalid then return
+    ms = m.ffClock.totalMilliseconds()
+    m.ffClock = invalid
+    s = m.session
+    mode = Playback.startModeOf(Util.toText(s.method), m.mkvByPref = true and not Playback.burnsSub(m.opts))
+    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms))
+end sub
 
 ' The first frame: Roku's own start breakdown and the stream it measured
 sub startFirstFrameMarks()
@@ -693,6 +706,10 @@ sub start(startSeconds as float, forceTranscode as boolean)
     if Util.toText(m.opts.sourceId) = "" then m.opts.sourceId = Playback.requestSourceId("", m.info)
     src = Playback.sourceOf(m.info, Util.toText(m.opts.sourceId))
     m.opts.remux = not forceTranscode and (m.forceRemux = true or Playback.wantsMkvStream(src, Playback.mkvStreamOn()))
+    ' (v1.8.7, decision 1a) a stream asked for because of the MKV setting (for the first-frame line)
+    m.mkvByPref = not forceTranscode and m.forceRemux <> true and Playback.wantsMkvStream(src, Playback.mkvStreamOn())
+    ' (the first-frame line counts from Play for the first start, from this request for a restart)
+    if m.ffClock = invalid then m.ffClock = createObject("roTimespan")
     ' (v1.8.5 R-7) an automatic start audio that isn't the file's default: Direct Play + switch in place, or the
     ' server's stream with the track (before reqMode, which follows what is really asked)
     planStartAudio(forceTranscode)
@@ -1279,6 +1296,7 @@ sub onState()
         if not m.started
             m.started = true
             playerMark("first frame")
+            firstFrameLine()
             ' (v1.7.1 SP6-1) the clock runs on for 5 s (onStartDiagTick clears it)
             startFirstFrameMarks()
             ' (SP-15) the thumbnails 8 s into playback, or at the first seek if that comes sooner
