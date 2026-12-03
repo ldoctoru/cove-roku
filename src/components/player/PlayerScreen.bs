@@ -527,9 +527,10 @@ sub chooseStartAudio()
     end if
     seriesLang = ""
     if langKey() <> "" then seriesLang = Prefs.seriesAudioLang(langKey())
-    wanted = Tracks.wantedAudio(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server))
-    a = Tracks.startAudio(m.tracks, wanted)
-    Log.line("Cove: audio wanted [" + Util.join(wanted, ",") + "] -> track " + Util.toText(a) + " (file default " + Util.toText(m.opts.defaultAudio) + ")")
+    ' (v1.9.0 JF-3) on Jellyfin the server's own choice (remembered track, Original Language) after the series'
+    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server), Util.toText(m.top.server.type) = "jellyfin")
+    a = pick.index
+    Log.line(Tracks.audioStartLine(pick) + " (file default " + Util.toText(m.opts.defaultAudio) + ")")
     if a >= 0 and a <> m.opts.defaultAudio
         m.opts.audio = a
         ' (v1.8.5 R-7) start() decides whether it plays the file and switches in place (startAudioPlan)
@@ -548,7 +549,7 @@ end function
 
 ' (v1.9.0 JF-3) The subtitle the server remembered for this title (Jellyfin only; -1 = none)
 function serverSubNow() as integer
-    return -1
+    return Tracks.serverSubOf(m.tracks, Util.toText(m.top.server.type) = "jellyfin")
 end function
 
 ' The audio language chosen by hand, kept for the series (Prefs.seriesLangs)

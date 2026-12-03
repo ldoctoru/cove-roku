@@ -16,7 +16,11 @@ namespace Tracks
     ' { sourceId, audio: [{ index, label, language, isDefault }], subs: [{ index, label, language, isText, forced, isDefault }] }
     ' The tracks of one version (sourceId; "" = the first)
     function fromItem(it as object, sourceId = "" as string) as object
-        t = { sourceId: "", audio: [], subs: [] }
+        ' (v1.9.0 JF-3) serverAudio: the file's DefaultAudioStreamIndex as the server works it out for this user
+        ' (Jellyfin applies OriginalLanguage, Remember audio selections, the language and Play default to it);
+        ' userAudio / userSub: UserData.AudioStreamIndex / SubtitleStreamIndex when the server sends them (-1 =
+        ' not set)
+        t = { sourceId: "", audio: [], subs: [], serverAudio: -1, userAudio: -1, userSub: -1 }
         sources = it.MediaSources
         streams = invalid
         if type(sources) = "roArray" and sources.count() > 0
@@ -26,7 +30,11 @@ namespace Tracks
             end for
             t.sourceId = Util.toText(src.Id)
             streams = src.MediaStreams
+            if Util.field(src, "DefaultAudioStreamIndex") <> invalid then t.serverAudio = Util.toNumber(src.DefaultAudioStreamIndex)
         end if
+        ud = Util.field(it, "UserData")
+        if Util.field(ud, "AudioStreamIndex") <> invalid then t.userAudio = Util.toNumber(ud.AudioStreamIndex)
+        if Util.field(ud, "SubtitleStreamIndex") <> invalid then t.userSub = Util.toNumber(ud.SubtitleStreamIndex)
         if type(streams) <> "roArray" then streams = it.MediaStreams
         if type(streams) <> "roArray" then return t
         for each s in streams
@@ -92,15 +100,7 @@ namespace Tracks
     function startAudio(t as object, wanted as object) as integer
         if t.audio.count() = 0 then return -1
         for each w in wanted
-            codes = codesOfLanguage(Util.toText(w))
-            hit = -1
-            for each a in t.audio
-                if not isCommentary(a.label)
-                    for each c in codes
-                        if a.language = c and (hit < 0 or a.isDefault) then hit = a.index
-                    end for
-                end if
-            end for
+            hit = Tracks.audioInLanguage(t, Util.toText(w))
             if hit >= 0 then return hit
         end for
         d = defaultAudio(t)
@@ -114,6 +114,58 @@ namespace Tracks
             if not isCommentary(a.label) then return a.index
         end for
         return d
+    end function
+
+    ' (v1.9.0) The track in a language (its default-flagged one first, never a commentary); -1 for none
+    function audioInLanguage(t as object, code as string) as integer
+        codes = codesOfLanguage(code)
+        hit = -1
+        for each a in t.audio
+            if not isCommentary(a.label)
+                for each c in codes
+                    if a.language = c and (hit < 0 or a.isDefault) then hit = a.index
+                end for
+            end if
+        end for
+        return hit
+    end function
+
+    ' (v1.9.0 JF-3) The audio track a title starts with and why: { index, from: "series" | "server default" |
+    ' "account" | "file" }. Order: Cove's series memory (seriesLang), then on Jellyfin (useServer) the server's
+    ' own choice (UserData.AudioStreamIndex when it sends one, then the file's DefaultAudioStreamIndex when the
+    ' account's audio preference is OriginalLanguage or Remember audio selections is on), then the account's
+    ' audio language (wantedAudio: not when Play default audio track keeps a flagged one), then the file's
+    ' default (Tracks.startAudio: never a commentary). Emby keeps the v1.1 path (useServer false).
+    function startAudioPick(t as object, seriesLang as string, pref as dynamic, useServer as boolean) as object
+        if t.audio.count() = 0 then return { index: -1, from: "file" }
+        if seriesLang <> ""
+            hit = Tracks.audioInLanguage(t, seriesLang)
+            if hit >= 0 then return { index: hit, from: "series" }
+        end if
+        if useServer
+            ua = Util.toNumber(t.userAudio)
+            if ua >= 0 and findAudio(t, ua) <> invalid then return { index: ua, from: "server default" }
+            sa = Util.toNumber(t.serverAudio)
+            if (Util.flag(pref, "originalLang") or Util.flag(pref, "rememberAudio")) and sa >= 0 and findAudio(t, sa) <> invalid then return { index: sa, from: "server default" }
+        end if
+        for each w in Tracks.wantedAudio(t, "", pref)
+            hit = Tracks.audioInLanguage(t, Util.toText(w))
+            if hit >= 0 then return { index: hit, from: "account" }
+        end for
+        return { index: Tracks.startAudio(t, []), from: "file" }
+    end function
+
+    ' (v1.9.0 JF-3) "Cove: audio start 4 from server default"
+    function audioStartLine(pick as object) as string
+        return "Cove: audio start " + Util.toText(pick.index) + " from " + Util.toText(pick.from)
+    end function
+
+    ' (v1.9.0 JF-3) The subtitle the server remembered for this title on Jellyfin (-1 = none / Emby)
+    function serverSubOf(t as dynamic, useServer as boolean) as integer
+        if not useServer or not Util.isAA(t) then return -1
+        us = Util.toNumber(t.userSub)
+        if us >= 0 and findSub(t, us) <> invalid then return us
+        return -1
     end function
 
     ' (v1.1) The server account's audio preference (Jellyfin and Emby UserConfiguration:
