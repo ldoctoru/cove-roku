@@ -106,6 +106,9 @@ namespace Account
         store[key] = e
         Account.writeSession(store)
         if e.ok then Account.persist(key, e)
+        ' (v1.9.0 JA-6) the admin flag goes into the session's admin cache the library pages, Settings and the
+        ' admin pages already share (m.global.adminCache, "url|userId"), so none of them asks /Users/{id} again
+        if e.admin <> "" then Account.setAdminFlag(server, e.admin = "on")
         Log.line(Account.summaryLine(e))
     end sub
 
@@ -179,16 +182,37 @@ namespace Account
         return Account.byKey(Account.activeKey())
     end function
 
-    ' (v1.9.0 JA-6) IsAdministrator read this session: true / false, invalid when not read yet (never from the
-    ' persisted copy: admin tools need this session's answer)
+    ' (v1.9.0 JA-6) IsAdministrator read this session: true / false, invalid when not read yet. From the shared
+    ' session admin cache (never from the persisted copy; a refused admin request still drops it there, CS-2)
     function adminOf(server as dynamic) as dynamic
-        store = Account.sessionStore()
-        e = store[Account.keyOfServer(server)]
-        if not Util.isAA(e) then return invalid
-        a = Util.toText(e.admin)
-        if a = "" then return invalid
-        return a = "on"
+        cache = invalid
+        if m.global <> invalid
+            if m.global.hasField("adminCache") then cache = m.global.adminCache
+        else
+            cache = m.coveAdmin
+        end if
+        k = Account.adminKeyOf(server)
+        if not Util.isAA(cache) or not cache.doesExist(k) then return invalid
+        return Util.flag(cache, k)
     end function
+
+    ' The adminCache key (Admin.cacheKey / MissingArt.adminKey: "<server url>|<user id>")
+    function adminKeyOf(server as dynamic) as string
+        return Util.toText(Util.field(server, "url")) + "|" + Util.toText(Util.field(server, "userId"))
+    end function
+
+    sub setAdminFlag(server as dynamic, isAdmin as boolean)
+        if m.global = invalid
+            if not Util.isAA(m.coveAdmin) then m.coveAdmin = {}
+            m.coveAdmin[Account.adminKeyOf(server)] = isAdmin
+            return
+        end if
+        if not m.global.hasField("adminCache") then m.global.addFields({ adminCache: {} })
+        cache = m.global.adminCache
+        if not Util.isAA(cache) or cache.count() >= 16 then cache = {}
+        cache[Account.adminKeyOf(server)] = isAdmin
+        m.global.adminCache = cache
+    end sub
 
     ' ---------------------------------------------------------------- defaults (pure)
 

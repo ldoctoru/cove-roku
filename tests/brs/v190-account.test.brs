@@ -7,6 +7,7 @@ sub v190_clear()
     end for
     sec.flush()
     m.coveAccount = invalid
+    m.coveAdmin = invalid
 end sub
 
 ' The KongMax account as measured in review 11, with a subtitle language and mode set
@@ -90,6 +91,7 @@ sub test_account_persistedCopy()
     Account_remember(srv, v190_user("rum", "Always"))
     ' a cold start: the session store is empty, the registry copy is read
     m.coveAccount = invalid
+    m.coveAdmin = invalid
     e = Account_forServer(srv)
     t_ok(e <> invalid, "read back from the registry")
     t_eq(e.hideLatest, "on", "its values")
@@ -110,6 +112,22 @@ sub test_account_active()
     v190_activate()
     t_eq(Account_activeKey(), "srv1:abcdef01", "active key")
     t_eq(Account_active().subMode, "Smart", "the active profile's entry")
+end sub
+
+' ---------------------------------------------------------------- 2. JA-6 admin flag from the cache
+sub test_ja6_adminCacheShared()
+    v190_clear()
+    srv = { id: "srv1", url: "https://jf.example", userId: "abcdef0123456789" }
+    t_eq(Account_adminOf(srv), invalid, "not known before the sign-in")
+    Account_remember(srv, v190_user("", "Default"))
+    t_eq(Account_adminKeyOf(srv), "https://jf.example|abcdef0123456789", "the key library pages and Settings use")
+    t_eq(Account_adminKeyOf(srv), Admin_cacheKey("https://jf.example", "abcdef0123456789"), "same as Admin.cacheKey")
+    t_eq(Account_adminOf(srv), true, "admin from the sign-in JSON")
+    Account_remember(srv, { Configuration: {}, Policy: { IsAdministrator: false } })
+    t_eq(Account_adminOf(srv), false, "a later answer replaces it")
+    ' an answer without Policy leaves the flag alone
+    Account_remember(srv, { Configuration: {} })
+    t_eq(Account_adminOf(srv), false, "no Policy: unchanged")
 end sub
 
 sub test_account_summaryLine()
