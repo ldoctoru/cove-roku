@@ -2446,6 +2446,9 @@ end sub
 ' Playing wants it, and the New count (Home's menu entry)
 sub liveInit()
     m.global.addFields({ liveSessions: {}, liveWantSessions: false, noticesCount: 0 })
+    ' (v1.9.0 JA-5) whether the socket is open (Home counts Now Playing from its push instead of polling) and
+    ' whether Home on top wants that push
+    m.global.addFields({ liveOpen: false, liveHomeSessions: false })
     m.liveTask = invalid
     m.liveKey = ""
     m.liveAuthKey = ""
@@ -2535,6 +2538,7 @@ sub liveStop()
     t.command = "close"
     m.liveTask = invalid
     m.liveKey = ""
+    m.global.liveOpen = false
     m.global.liveSessions = {}
     ' (v1.8.2 A-14) the next socket starts without the session push unless Now Playing is still on top
     if not topIs("nowplaying") then m.global.liveWantSessions = false
@@ -2542,6 +2546,11 @@ end sub
 
 sub onLiveState(ev as object)
     st = Util.toText(ev.getData())
+    ' (v1.9.0 JA-5) only the current socket's state counts
+    if m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
+        isOpen = st = "open"
+        if m.global.liveOpen <> isOpen then m.global.liveOpen = isOpen
+    end if
     ' (no roWebSocket on this Roku OS: not asked again this session; polling as before. v1.7.1 LV-13: a server
     ' address with no socket says "noaddress" and only that server goes without)
     if st = "unsupported" then m.liveUnsupported = true

@@ -107,3 +107,33 @@ sub test_ja7_originVersions()
     t_eq(vs["https://a.example.com:8920"], "10.9.0", "by origin")
     t_eq(vs.count(), 1, "only servers with an address")
 end sub
+
+' ---------------------------------------------------------------- JA-5 Home's Now Playing count from the socket
+sub test_ja5_sessionsMode()
+    t_eq(Live_sessionsMode(true, false), "np", "Now Playing open")
+    t_eq(Live_sessionsMode(true, true), "np", "Now Playing wins over Home")
+    t_eq(Live_sessionsMode(false, true), "home", "Home only")
+    t_eq(Live_sessionsMode(false, false), "", "nobody")
+end sub
+
+sub test_ja5_sessionsModeFrame()
+    t_eq(Live_sessionsModeFrame("np"), "{""MessageType"":""SessionsStart"",""Data"":""0,1500""}", "Now Playing: every 1.5 s")
+    t_eq(Live_sessionsModeFrame("home"), "{""MessageType"":""SessionsStart"",""Data"":""0,10000""}", "Home: every 10 s")
+    t_eq(Live_sessionsModeFrame(""), "{""MessageType"":""SessionsStop""}", "off: stop")
+end sub
+
+sub test_ja5_pushedSessionsFor()
+    d = { serverId: "s1", userId: "u1", list: [{ Id: "a" }], at: 1 }
+    t_eq(HomeLive_pushedSessionsFor(d, "s1", "u1").count(), 1, "this server and profile")
+    t_ok(HomeLive_pushedSessionsFor(d, "s2", "u1") = invalid, "another server")
+    t_ok(HomeLive_pushedSessionsFor(d, "s1", "u2") = invalid, "another profile")
+    t_ok(HomeLive_pushedSessionsFor({}, "s1", "u1") = invalid, "nothing pushed yet")
+    t_ok(HomeLive_pushedSessionsFor(invalid, "s1", "u1") = invalid, "invalid")
+    t_ok(HomeLive_pushedSessionsFor({ serverId: "s1", userId: "u1", list: "x" }, "s1", "u1") = invalid, "not a list")
+end sub
+
+sub test_ja5_pollDue()
+    t_ok(not HomeLive_sessionsPollDue(true), "socket open: no polling")
+    t_ok(HomeLive_sessionsPollDue(false), "socket closed: polling")
+    t_ok(HomeLive_sessionsPollDue(invalid), "no field: polling")
+end sub

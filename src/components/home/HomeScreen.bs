@@ -11,6 +11,7 @@ import "pkg:/source/Hints.bs"
 import "pkg:/source/NavUtil.bs"
 import "pkg:/source/Clock.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/HomeLive.bs"
 
 sub init()
     Clock.startupMark("HomeScreen init")
@@ -90,6 +91,10 @@ sub init()
     ' (v1.7 LIVE M-3) the New entry follows the unread count (MainScene's notices)
     ' (v1.7.1 CR-1) scoped: onReleased removes only this Home's observer when the Home is replaced
     if m.global.hasField("noticesCount") then m.global.observeFieldScoped("noticesCount", "buildNav")
+    ' (v1.9.0 JA-5) with the live socket open, the Now Playing count comes from the server's session push
+    m.sessionsFromLive = false
+    if m.global.hasField("liveOpen") then m.global.observeFieldScoped("liveOpen", "onLiveOpenChanged")
+    if m.global.hasField("liveSessions") then m.global.observeFieldScoped("liveSessions", "onPushedSessions")
     m.top.findNode("hero").visible = false
     m.picker = invalid
     m.menuItem = invalid
@@ -415,6 +420,17 @@ end sub
 ' How many are playing on the server right now (the Now Playing badge)
 sub loadSessions()
     if m.top.released = true then return
+    ' (v1.9.0 JA-5) the socket is open: its session push gives the count, no /Sessions request
+    wantPush = m.top.isInFocusChain() and m.global.hasField("liveHomeSessions")
+    if wantPush and m.global.liveHomeSessions <> true then m.global.liveHomeSessions = true
+    if wantPush and not HomeLive.sessionsPollDue(m.global.liveOpen)
+        if not m.sessionsFromLive then Log.line("Cove: home sessions from the live socket (no polling)")
+        m.sessionsFromLive = true
+        onPushedSessions()
+        return
+    end if
+    if m.sessionsFromLive then Log.line("Cove: home sessions polling (live socket not open)")
+    m.sessionsFromLive = false
     ' (v1.8.2 H-5) only the newest answer counts: the previous request is dropped
     if m.sessionsTask <> invalid
         m.sessionsTask.unobserveField("response")
@@ -441,6 +457,34 @@ sub onSessions(ev as object)
         m.nowPlaying = n
         buildNav()
     end if
+end sub
+
+' (v1.9.0 JA-5) The session push changed: the Now Playing count from it (this server and profile only)
+sub onPushedSessions()
+    if m.top.released = true or not m.sessionsFromLive then return
+    if not m.global.hasField("liveSessions") then return
+    list = HomeLive.pushedSessionsFor(m.global.liveSessions, Util.toText(m.top.server.id), Util.toText(m.top.server.userId))
+    if list = invalid then return
+    n = 0
+    for each s in list
+        if Util.isAA(s) and Util.isAA(s.NowPlayingItem) and Ratings.allowed(m.top.server, s.NowPlayingItem) then n = n + 1
+    end for
+    if n <> m.nowPlaying
+        m.nowPlaying = n
+        buildNav()
+    end if
+end sub
+
+' (v1.9.0 JA-5) The socket opened or closed: count from the push, or poll again at once (the 30 s timer
+' keeps running and polls only while the socket is down)
+sub onLiveOpenChanged()
+    if m.top.released = true or m.timersPaused then return
+    if m.rows <> invalid and m.rows.visible then loadSessions()
+end sub
+
+' (v1.9.0 JA-5) Home hidden or gone: the socket stops the Home session push
+sub stopSessionsPush()
+    if m.global.hasField("liveHomeSessions") and m.global.liveHomeSessions = true then m.global.liveHomeSessions = false
 end sub
 
 ' The hero shows up to 8 titles: the first two with a backdrop from each row, as on the Mac. (v1.3.2) Or the
@@ -1067,6 +1111,7 @@ sub onFocusChanged()
     if not m.top.isInFocusChain()
         if not m.timersPaused
             m.timersPaused = true
+            stopSessionsPush()
             m.heroTimer.control = "stop"
             m.sessionsTimer.control = "stop"
             m.backdropTimer.control = "stop"
@@ -1110,6 +1155,7 @@ end sub
 sub onSuspended()
     if m.top.suspended
         m.timersPaused = true
+        stopSessionsPush()
         m.heroTimer.control = "stop"
         m.sessionsTimer.control = "stop"
         m.backdropTimer.control = "stop"
@@ -1687,6 +1733,9 @@ end sub
 sub onReleased()
     if m.top.released <> true then return
     if m.global.hasField("noticesCount") then m.global.unobserveFieldScoped("noticesCount")
+    if m.global.hasField("liveOpen") then m.global.unobserveFieldScoped("liveOpen")
+    if m.global.hasField("liveSessions") then m.global.unobserveFieldScoped("liveSessions")
+    stopSessionsPush()
     m.timersPaused = true
     for each tm in [m.heroTimer, m.sessionsTimer, m.backdropTimer, m.watchdog, m.bannerTick]
         if tm <> invalid then tm.control = "stop"
