@@ -64,7 +64,7 @@ sub test_seeAll_requests()
     t_eq(SeeAll_request({ kind: "nextup" }, o).path, "/Shows/NextUp?UserId=u1&Fields=X", "next up on Emby")
     o.isJellyfin = true
     o.rewatch = true
-    t_eq(SeeAll_request({ kind: "nextup" }, o).path, "/Shows/NextUp?UserId=u1&enableRewatching=true&Fields=X", "next up keeps the rewatch option (Jellyfin)")
+    t_eq(SeeAll_request({ kind: "nextup" }, o).path, "/Shows/NextUp?UserId=u1&enableRewatching=true&enableResumable=false&Fields=X", "next up keeps the rewatch option, no started episodes (Jellyfin, v1.8.7 JA-2)")
     t_eq(SeeAll_request({ kind: "upcoming" }, o).path, "/Shows/Upcoming?UserId=u1&Fields=X", "upcoming")
     t_eq(SeeAll_request({ kind: "section", sectionId: "42" }, o).path, "/Users/u1/Sections/42/Items?Fields=X", "Emby section")
     fav = SeeAll_request({ kind: "favorites" }, o)

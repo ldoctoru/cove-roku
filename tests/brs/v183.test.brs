@@ -63,7 +63,14 @@ sub test_r2_sharedTable()
     for each x in conds
         if x.Property = "VideoRangeType" then names.push(x.Value)
     end for
-    t_eq(names.join(","), DeviceCaps_badRangeTypes(c).join(","), "Jellyfin conditions = badRangeTypes")
+    ' (v1.8.7 JP-5) one EqualsAny allow-list now: none of Emby's bad types is in it
+    t_eq(names.count(), 1, "Jellyfin: one allow-list")
+    allowed = "|" + names[0] + "|"
+    overlap = []
+    for each bad in DeviceCaps_badRangeTypes(c)
+        if allowed.instr("|" + bad + "|") >= 0 then overlap.push(bad)
+    end for
+    t_eq(overlap.join(","), "", "the allow-list and badRangeTypes don't overlap")
     t_eq(DeviceCaps_hevcConditions(c, false).count(), 0, "Emby: no VideoRangeType conditions")
 end sub
 

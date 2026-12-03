@@ -283,6 +283,8 @@ sub begin()
     ' to info ready, PlaybackInfo answered, stream URL set and the first frame
     ' (kept over the switch from the film to its first Cinema Mode intro, so the line counts from OK)
     if not m.keepClock or m.startClock = invalid then m.startClock = createObject("roTimespan")
+    ' (v1.8.7, decision 1a) the first-frame line's clock: from Play (kept over Cinema Mode intros, as above)
+    if not m.keepClock or m.ffClock = invalid then m.ffClock = createObject("roTimespan")
     m.keepClock = false
     it = m.top.item
     ' library Shuffle: the titles still to play (Up next takes them before the series' next episode)
@@ -450,6 +452,17 @@ function startVideoField(name as string) as dynamic
     return m.video.getField(name)
 end function
 
+' (v1.8.7, decision 1a) "Cove: player start mode=direct|mkv-stream|stream ... first frame <ms> ms", once per
+' start (restarts too), so Start MKV Files as a Stream On vs Off can be timed on the same film
+sub firstFrameLine()
+    if m.ffClock = invalid or m.session = invalid then return
+    ms = m.ffClock.totalMilliseconds()
+    m.ffClock = invalid
+    s = m.session
+    mode = Playback.startModeOf(Util.toText(s.method), m.mkvByPref = true and not Playback.burnsSub(m.opts))
+    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms))
+end sub
+
 ' The first frame: Roku's own start breakdown and the stream it measured
 sub startFirstFrameMarks()
     if m.startClock = invalid then return
@@ -524,6 +537,15 @@ sub chooseStartAudio()
     end if
 end sub
 
+' (v1.8.7 JF-1) The language of the audio track this title plays (or starts) with: a held-back start track,
+' the chosen one, else the file's default
+function chosenAudioLang() as string
+    a = m.opts.audio
+    if m.deferAudio <> invalid and m.deferAudio >= 0 then a = m.deferAudio
+    if a < 0 then a = m.opts.defaultAudio
+    return Tracks.audioLangOf(m.tracks, a)
+end function
+
 ' The audio language chosen by hand, kept for the series (Prefs.seriesLangs)
 sub rememberAudio(index as integer)
     a = Tracks.findAudio(m.tracks, index)
@@ -542,9 +564,11 @@ sub onInfo(r as object)
         m.tracks = Tracks.fromItem(r.json, Util.toText(m.opts.sourceId))
         ' (v1.5.2 P5-4) several versions and none chosen: ask PlaybackInfo for the file the tracks describe, so
         ' the server can't answer with another one first (Jellyfin sorts direct-playable sources first)
-        if Util.toText(m.opts.sourceId) = "" and m.versions.count() > 1 and m.tracks.sourceId <> ""
-            m.opts.sourceId = m.tracks.sourceId
-            Log.line("Cove: player version (first of " + Util.toText(m.versions.count()) + ") fixed for the stream request")
+        ' (v1.8.7 JP-1) one version too: Jellyfin applies the audio / subtitle indexes only to the MediaSourceId
+        ' named in the request, so every request names it
+        if Util.toText(m.opts.sourceId) = ""
+            m.opts.sourceId = Playback.requestSourceId("", r.json)
+            if m.versions.count() > 1 and m.opts.sourceId <> "" then Log.line("Cove: player version (first of " + Util.toText(m.versions.count()) + ") fixed for the stream request")
         end if
         m.marks = Tracks.markers(r.json)
         ' (v1.6 Q-2) no server markers: chapters named Intro / Credits / Recap / Preview stand in for them
@@ -573,7 +597,8 @@ sub onInfo(r as object)
             if Prefs.subAlways() then alwaysLang = Prefs.subLang()
             rokuLang = ""
             if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
-            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, alwaysLang, rokuLang)
+            ' (v1.8.7 JF-1) forced subtitles only in the start audio's language
+            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, alwaysLang, rokuLang, chosenAudioLang())
             m.opts.sub = st.index
             m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
             Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
@@ -677,8 +702,14 @@ sub start(startSeconds as float, forceTranscode as boolean)
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     ' (v1.7.1 SP6-3) Settings → Playback → Start MKV Files as a Stream: an MKV file goes
     ' through the server's remux (HLS, video and audio copied), as for another audio track
+    ' (v1.8.7 JP-1) every start path (first start, Up Next, retries, audio / quality restarts) names the source
+    if Util.toText(m.opts.sourceId) = "" then m.opts.sourceId = Playback.requestSourceId("", m.info)
     src = Playback.sourceOf(m.info, Util.toText(m.opts.sourceId))
     m.opts.remux = not forceTranscode and (m.forceRemux = true or Playback.wantsMkvStream(src, Playback.mkvStreamOn()))
+    ' (v1.8.7, decision 1a) a stream asked for because of the MKV setting (for the first-frame line)
+    m.mkvByPref = not forceTranscode and m.forceRemux <> true and Playback.wantsMkvStream(src, Playback.mkvStreamOn())
+    ' (the first-frame line counts from Play for the first start, from this request for a restart)
+    if m.ffClock = invalid then m.ffClock = createObject("roTimespan")
     ' (v1.8.5 R-7) an automatic start audio that isn't the file's default: Direct Play + switch in place, or the
     ' server's stream with the track (before reqMode, which follows what is really asked)
     planStartAudio(forceTranscode)
@@ -1265,6 +1296,7 @@ sub onState()
         if not m.started
             m.started = true
             playerMark("first frame")
+            firstFrameLine()
             ' (v1.7.1 SP6-1) the clock runs on for 5 s (onStartDiagTick clears it)
             startFirstFrameMarks()
             ' (SP-15) the thumbnails 8 s into playback, or at the first seek if that comes sooner
@@ -3261,9 +3293,20 @@ sub stopEncoding()
     stopEncodingFor(m.session)
 end sub
 
+function encodingsPath(s as object) as string
+    return "/Videos/ActiveEncodings?DeviceId=" + Util.deviceId() + "&PlaySessionId=" + Util.toText(s.playSessionId)
+end function
+
 sub stopEncodingFor(s as dynamic)
     if s = invalid or s.method = "DirectPlay" then return
-    path = "/Videos/ActiveEncodings?DeviceId=" + Util.deviceId() + "&PlaySessionId=" + Util.toText(s.playSessionId)
+    ' (v1.8.7 JP-8) Jellyfin: this session's Stopped went out (it ends the conversion; its own DELETE follows only
+    ' if it fails). Sessions without a Stopped (an intro, a superseded stream) still get the DELETEs below.
+    stopped = Util.toText(s.playSessionId) <> "" and Util.toText(s.playSessionId) = Util.toText(m.stoppedSession)
+    if Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), stopped) = "onStopFail"
+        Log.line("Cove: player conversion ended by the Stopped report (no DELETEs)")
+        return
+    end if
+    path = encodingsPath(s)
     fire("DELETE", path, "")
     ' again after 2 s and 6 s: a conversion the server was still starting can survive the first one
     fire("DELETE", path, "", 2000)
@@ -3312,7 +3355,13 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
     ' (v1.8.1 T-4) with the audio and subtitle tracks playing (-1: subtitles off), for the server's Now Playing
     subIndex = -1
     if m.opts <> invalid then subIndex = m.opts.sub
-    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex))
+    ' (v1.8.7 JP-8) Jellyfin ends this session's conversion itself on Stopped: one DELETE only if Stopped fails
+    onFail = ""
+    if path = "/Sessions/Playing/Stopped" and Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), true) = "onStopFail"
+        m.stoppedSession = Util.toText(s.playSessionId)
+        onFail = encodingsPath(s)
+    end if
+    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex), 0, "", onFail)
 end sub
 
 ' ---------------------------------------------------------------- requests
@@ -3456,11 +3505,13 @@ end function
 
 ' A request whose answer nobody waits for. The task is parked in the scene's "tasks" group so it keeps running
 ' after this screen is gone (finished ones are cleared each time).
-sub fire(method as string, path as string, body as string, delay = 0 as integer, fallbackPath = "" as string)
+' (v1.8.7 JP-8) onFailPath: a DELETE sent only when this request fails (ApiTask onFail)
+sub fire(method as string, path as string, body as string, delay = 0 as integer, fallbackPath = "" as string, onFailPath = "" as string)
     holder = tasksHolder()
     t = createObject("roSGNode", "ApiTask")
     req = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: body, delay: delay, tag: { kind: "fire" } }
     if fallbackPath <> "" then req.fallbackUrl = Util.toText(m.top.server.url) + fallbackPath
+    if onFailPath <> "" then req.onFail = { method: "DELETE", url: Util.toText(m.top.server.url) + onFailPath }
     t.request = req
     if holder = invalid
         ' (no scene any more: keep it referenced here instead)
@@ -4605,7 +4656,7 @@ sub onStreamsCheck(r as object)
     if m.opts.sub < 0 and lang <> "off" and not picked
         pick = -1
         if Prefs.subAlways() and lang = "" then pick = Tracks.subForLanguage(m.tracks, Prefs.subLang())
-        if pick < 0 and lang <> "" then pick = Tracks.defaultSub(m.tracks, lang)
+        if pick < 0 and lang <> "" then pick = Tracks.defaultSub(m.tracks, lang, chosenAudioLang())
         if pick >= 0
             nt = Tracks.findSub(m.tracks, pick)
             if nt <> invalid and nt.isText

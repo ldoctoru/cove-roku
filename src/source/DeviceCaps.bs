@@ -42,10 +42,31 @@ namespace DeviceCaps
         if not Util.flag(caps, "hevc4k") then out.push(profileCondition("LessThanEqual", "Width", "1920"))
         ' (v1.8.3 R-2) Emby has no VideoRangeType condition: the player checks the file itself (convertReason)
         if not jellyfin then return out
-        for each v in badRangeTypes(caps)
-            out.push(profileCondition("NotEquals", "VideoRangeType", v))
-        end for
+        ' (v1.8.7 JP-5) one allow-list instead of a NotEquals per bad type: Jellyfin 12's newer names
+        ' (DOVIWithEL, DOVIWithELHDR10Plus, DOVIInvalid) are no longer let through by being missing from it
+        out.push(profileCondition("EqualsAny", "VideoRangeType", Util.join(goodRangeTypes(caps), "|")))
         return out
+    end function
+
+    ' (v1.8.7 JP-5) The video ranges (Jellyfin VideoRangeType names) this Roku + TV shows: SDR always; HDR10 adds the
+    ' HDR10 family (Dolby Vision with an HDR10 base layer, enhancement-layer files included); HLG adds HLG; a
+    ' Dolby Vision display adds DOVI and, as before, DV files whose base layer the TV lacks
+    function goodRangeTypes(caps as object) as object
+        dv = Util.flag(caps, "dolbyVision")
+        hdr10Family = ["HDR10", "HDR10Plus", "DOVIWithHDR10", "DOVIWithHDR10Plus", "DOVIWithEL", "DOVIWithELHDR10Plus"]
+        good = ["SDR", "DOVIWithSDR"]
+        if Util.flag(caps, "hdr10")
+            good.append(hdr10Family)
+        else if dv
+            good.append(["DOVIWithHDR10", "DOVIWithHDR10Plus", "DOVIWithEL", "DOVIWithELHDR10Plus"])
+        end if
+        if Util.flag(caps, "hlg")
+            good.append(["HLG", "DOVIWithHLG"])
+        else if dv
+            good.push("DOVIWithHLG")
+        end if
+        if dv then good.push("DOVI")
+        return good
     end function
 
     ' (v1.8.3 R-2) The video ranges (Jellyfin's VideoRangeType names) this Roku + TV can't show: one table for
