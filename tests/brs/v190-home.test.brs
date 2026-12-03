@@ -148,3 +148,55 @@ sub test_ja8_totalLine()
     t_eq(HomeLive_homeTotalLine(812, 9, 2, ""), "Cove: home total 812 ms (9 lists, 2 at a time)", "line")
     t_eq(HomeLive_homeTotalLine(1200, 10, 4, "with Upcoming"), "Cove: home total 1200 ms (10 lists, 4 at a time) with Upcoming", "with a note")
 end sub
+
+' ---------------------------------------------------------------- JF-5a Manage Server hints (Jellyfin)
+function v190h_folders() as object
+    return [
+        { Name: "Movies", CollectionType: "movies", LibraryOptions: { EnableTrickplayImageExtraction: false } },
+        { Name: "Shows", CollectionType: "tvshows", LibraryOptions: { EnableTrickplayImageExtraction: true } },
+        { Name: "Documentary", LibraryOptions: { EnableTrickplayImageExtraction: false } },
+        { Name: "Collections", CollectionType: "boxsets", LibraryOptions: { EnableTrickplayImageExtraction: false } },
+        { Name: "Music", CollectionType: "music", LibraryOptions: { EnableTrickplayImageExtraction: false } }
+    ]
+end function
+
+sub test_jf5a_trickplayCounts()
+    c = Admin_trickplayCounts(v190h_folders())
+    t_eq(c.off, 2, "off in films + no-kind library")
+    t_eq(c.total, 3, "box sets and music don't count")
+    t_ok(Admin_trickplayCounts([{ Name: "Old", CollectionType: "movies", LibraryOptions: {} }]) = invalid, "no field (before 10.9): unknown")
+    t_ok(Admin_trickplayCounts(invalid) = invalid, "no answer")
+    t_ok(Admin_trickplayCounts([]) = invalid, "no libraries")
+end sub
+
+sub test_jf5a_trickplayLine()
+    t_eq(Admin_trickplayLine(v190h_folders()), "Seek thumbnails (trickplay): off in 2 of 3 libraries  ·  turn on in Dashboard → Libraries", "line")
+    allOn = [{ Name: "Movies", CollectionType: "movies", LibraryOptions: { EnableTrickplayImageExtraction: true } }]
+    t_eq(Admin_trickplayLine(allOn), "", "all on: no line")
+    t_eq(Admin_trickplayLine(invalid), "", "unknown: no line")
+end sub
+
+sub test_jf5a_segmentProviders()
+    t_eq(Admin_segmentProviders({ MediaSegmentProviders: [] }, invalid), "no", "AvailableOptions: none")
+    t_eq(Admin_segmentProviders({ MediaSegmentProviders: [{ Name: "Intro Skipper" }] }, invalid), "yes", "AvailableOptions: one")
+    t_eq(Admin_segmentProviders({ MediaSegmentProviders: [] }, [{ Name: "Intro Skipper" }]), "no", "AvailableOptions decides first")
+    t_eq(Admin_segmentProviders({}, [{ Name: "Intro Skipper" }]), "yes", "plugins: Intro Skipper")
+    t_eq(Admin_segmentProviders({}, [{ Name: "Chapter Segments Provider" }]), "yes", "plugins: chapter segments")
+    t_eq(Admin_segmentProviders({}, [{ Name: "TMDb" }, { Name: "OpenSubtitles" }]), "no", "plugins: none")
+    t_eq(Admin_segmentProviders({}, invalid), "", "nothing known")
+    t_eq(Admin_segmentProviders(invalid, invalid), "", "no answers")
+end sub
+
+sub test_jf5a_segmentLine()
+    t_eq(Admin_segmentLine({ MediaSegmentProviders: [] }, invalid), "Skip markers: no segment provider (Skip Intro uses chapter names only)", "none: the line")
+    t_eq(Admin_segmentLine({}, [{ Name: "Intro Skipper" }]), "", "a provider: no line")
+    t_eq(Admin_segmentLine({}, invalid), "", "unknown: no line")
+end sub
+
+sub test_jf5a_trickplayKind()
+    t_ok(Admin_trickplayKind("movies"), "movies")
+    t_ok(Admin_trickplayKind(""), "no kind")
+    t_ok(Admin_trickplayKind("homevideos"), "home videos")
+    t_ok(not Admin_trickplayKind("boxsets"), "box sets")
+    t_ok(not Admin_trickplayKind("Music"), "music")
+end sub
