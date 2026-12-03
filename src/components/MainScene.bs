@@ -2473,6 +2473,8 @@ sub liveInit()
     if m.ownChangeAt = invalid then m.ownChangeAt = -1
     m.liveSyncTimer = liveTimer(1.0, false, "liveSync")
     m.liveDataTimer = liveTimer(3.0, false, "liveApplyUserData")
+    ' (v1.9.0 JA-12) titles added: Home's Recently Added / Latest rows, 10 s after the last LibraryChanged
+    m.liveLibTimer = liveTimer(10.0, false, "onLiveLibraryTimer")
     ' (v1.7.1 LV-1) a socket task that stopped on an error is started again a minute later
     m.liveRetryTimer = liveTimer(60.0, false, "liveQueueSync")
     m.noticesSoonTimer = liveTimer(4.0, false, "onNoticesSoon")
@@ -2612,6 +2614,8 @@ sub onLiveEvent(ev as object)
         ' (M-3) new items: a look for new episodes once the server has their details (30 s later)
         Log.line("Cove: live library changed, " + Util.toText(d.ids.count()) + " added")
         noticesSoon("library", 30)
+        m.liveLibTimer.control = "stop"
+        m.liveLibTimer.control = "start"
     end if
 end sub
 
@@ -2705,6 +2709,7 @@ sub liveSuspend()
     m.liveSuspended = true
     m.liveSyncTimer.control = "stop"
     m.liveDataTimer.control = "stop"
+    m.liveLibTimer.control = "stop"
     m.liveLater = false
     m.noticesSoonTimer.control = "stop"
     m.liveIds = {}
@@ -3058,3 +3063,10 @@ function liveInPlace(t as object, sid as string) as boolean
     if sid = "home" then m.homeStale = false
     return true
 end function
+
+' (JA-12) The debounced library change: Home on top refetches only its rows of new titles
+sub onLiveLibraryTimer()
+    t = top()
+    if t = invalid or m.liveSuspended or Util.toText(t.screenId) <> "home" or not t.hasField("liveLibrary") then return
+    t.liveLibrary = true
+end sub

@@ -76,6 +76,7 @@ sub init()
     m.pendingBackdrop = ""
     m.libraries = []
     m.shownRows = []          ' (v1.9.0 JA-3) the last load's rows in order: [{ id, title }]
+    m.loadLibs = []           ' (v1.9.0 JA-12) the last load's libraries (HomeTask.libraries)
     m.liveRowsTask = invalid
     m.nowPlaying = 0
     m.navReturn = "hero"
@@ -238,6 +239,8 @@ sub onContent(ev as object)
     ' (v1.9.0 JA-3) which rows this load queued (a live change refetches some of them and puts them in place)
     srcRows = ev.getRoSGNode().shownRows
     if type(srcRows) = "roArray" then m.shownRows = srcRows
+    srcLibs = ev.getRoSGNode().libraries
+    if type(srcLibs) = "roArray" then m.loadLibs = srcLibs
     ' Per row: 16:9 cards for Continue Watching / Next Up, My Media's library tiles, 2:3 posters with title and year otherwise
     sizeRows(content)
     ' (v1.2) the full rows after a first part: a reload (keep the focus, don't jump to the hero)
@@ -1812,11 +1815,14 @@ end sub
 
 sub startLiveRows(rows as object)
     if m.liveRowsTask <> invalid
+        ' (v1.9.0 JA-12: the rows the running one was asked for are asked again with these)
+        rows = HomeLive.mergedIds(m.liveRowsTask.refetch, rows)
         m.liveRowsTask.unobserveField("liveRows")
         m.liveRowsTask.control = "stop"
     end if
     t = createObject("roSGNode", "HomeTask")
     t.server = m.top.server
+    t.libraries = m.loadLibs
     t.refetch = rows
     t.observeField("liveRows", "onLiveRows")
     m.liveRowsTask = t
@@ -1911,3 +1917,21 @@ end function
 function isBecauseRowNode(row as dynamic) as boolean
     return row <> invalid and row.hasField("because") and row.because = true
 end function
+
+' ---- v1.9.0 HOME (JA-12)
+
+' Titles were added on the server: only the rows of new titles are fetched again and put in place
+sub onLiveLibrary()
+    if m.top.released = true or m.rows.content = invalid or not m.rows.visible then return
+    shownIds = []
+    for each r in m.shownRows
+        if Util.isAA(r) then shownIds.push(Util.toText(r.id))
+    end for
+    rows = HomeLive.latestRowIds(shownIds)
+    if rows.count() = 0
+        Log.line("Cove: live library added: no Recently Added / library rows on Home")
+        return
+    end if
+    Log.line("Cove: live library added: home rows refetched " + Util.join(rows, ","))
+    startLiveRows(rows)
+end sub

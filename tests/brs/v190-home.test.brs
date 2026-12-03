@@ -326,3 +326,14 @@ sub test_ja3_patchCard()
     t_eq(HomeLive_patchCards(root, data, true), 1, "rows: one card")
     t_eq(HomeLive_patchCards(row, data, false), 1, "grid: one card")
 end sub
+
+' ---------------------------------------------------------------- JA-12 library additions
+sub test_ja12_latestRowIds()
+    t_eq(Util_join(HomeLive_latestRowIds(["resume", "recent", "Labc", "libraries", "L", "favorites", "Ldef"]), ","), "recent,Labc,Ldef", "Recently Added and library rows")
+    t_eq(HomeLive_latestRowIds(["resume", "nextup"]).count(), 0, "none")
+end sub
+
+sub test_ja12_mergedIds()
+    t_eq(Util_join(HomeLive_mergedIds(["resume", "nextup"], ["recent", "resume"]), ","), "resume,nextup,recent", "union in order")
+    t_eq(Util_join(HomeLive_mergedIds(invalid, ["recent"]), ","), "recent", "nothing running")
+end sub

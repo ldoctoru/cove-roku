@@ -889,6 +889,30 @@ sub queueLiveRow(id as string, uid as string, f as string, nuq as string)
     if m.pendingRows.count() > 0 then m.pendingRows.peek().rowId = id
 end sub
 
+' (v1.9.0 JA-12) A row of new titles: Recently Added, or a library's row in its Latest style (libs: the last
+' load's libraries); false when the id is none of those
+function queueLatestRow(id as string, uid as string, f as string, unw as string, libs as dynamic) as boolean
+    if id = "recent"
+        queueRow("Recently Added", getList("/Users/" + uid + "/Items/Latest?Limit=20" + unw + "&" + f, "/Items/Latest?userId=" + uid + "&Limit=20" + unw + "&" + f), false)
+        m.pendingRows.peek().preset = { kind: "recent" }
+        m.pendingRows.peek().rowId = id
+        return true
+    end if
+    if id.left(1) <> "L" or type(libs) <> "roArray" then return false
+    for each l in libs
+        if Util.isAA(l) and HomeLayout.libRowId(Util.toText(l.id)) = id
+            lp = Prefs.library(Util.toText(l.id))
+            if lp.style <> "latest" then return false
+            queueRow(rowTitle(lp.style, Util.toText(l.title)), libraryRow(uid, l, lp.style, f, unw), false)
+            m.pendingRows.peek().libRow = true
+            m.pendingRows.peek().preset = { kind: "library", libId: l.id, collectionType: l.collectionType, style: lp.style }
+            m.pendingRows.peek().rowId = id
+            return true
+        end if
+    end for
+    return false
+end function
+
 ' (JA-3) Only the given rows (refetch: "resume", "nextup", "favorites"), each built as in a full load and handed
 ' over as liveRows (one child per row that answered, with its rowId; an empty answer = no child) and liveRowIds
 ' (the rows that answered: those not among liveRows are empty now). A failed list keeps its row as it is.
@@ -908,8 +932,14 @@ sub refetchRows(wanted as object)
     m.listsAsked = 0
     m.firstLogged = true
     m.pendingRows = []
+    unw = HomeLayout.unwatchedQuery(Prefs.hideWatchedLatest())
     for each id in wanted
-        queueLiveRow(Util.toText(id), uid, f, nuq)
+        rid = Util.toText(id)
+        if rid = "resume" or rid = "nextup" or rid = "favorites"
+            queueLiveRow(rid, uid, f, nuq)
+        else
+            queueLatestRow(rid, uid, f, unw, m.top.libraries)
+        end if
     end for
     fetchQueued(false)
     if m.top.authFailed then return
