@@ -3275,9 +3275,20 @@ sub stopEncoding()
     stopEncodingFor(m.session)
 end sub
 
+function encodingsPath(s as object) as string
+    return "/Videos/ActiveEncodings?DeviceId=" + Util.deviceId() + "&PlaySessionId=" + Util.toText(s.playSessionId)
+end function
+
 sub stopEncodingFor(s as dynamic)
     if s = invalid or s.method = "DirectPlay" then return
-    path = "/Videos/ActiveEncodings?DeviceId=" + Util.deviceId() + "&PlaySessionId=" + Util.toText(s.playSessionId)
+    ' (v1.8.7 JP-8) Jellyfin: this session's Stopped went out (it ends the conversion; its own DELETE follows only
+    ' if it fails). Sessions without a Stopped (an intro, a superseded stream) still get the DELETEs below.
+    stopped = Util.toText(s.playSessionId) <> "" and Util.toText(s.playSessionId) = Util.toText(m.stoppedSession)
+    if Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), stopped) = "onStopFail"
+        Log.line("Cove: player conversion ended by the Stopped report (no DELETEs)")
+        return
+    end if
+    path = encodingsPath(s)
     fire("DELETE", path, "")
     ' again after 2 s and 6 s: a conversion the server was still starting can survive the first one
     fire("DELETE", path, "", 2000)
@@ -3326,7 +3337,13 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
     ' (v1.8.1 T-4) with the audio and subtitle tracks playing (-1: subtitles off), for the server's Now Playing
     subIndex = -1
     if m.opts <> invalid then subIndex = m.opts.sub
-    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex))
+    ' (v1.8.7 JP-8) Jellyfin ends this session's conversion itself on Stopped: one DELETE only if Stopped fails
+    onFail = ""
+    if path = "/Sessions/Playing/Stopped" and Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), true) = "onStopFail"
+        m.stoppedSession = Util.toText(s.playSessionId)
+        onFail = encodingsPath(s)
+    end if
+    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex), 0, "", onFail)
 end sub
 
 ' ---------------------------------------------------------------- requests
@@ -3470,11 +3487,13 @@ end function
 
 ' A request whose answer nobody waits for. The task is parked in the scene's "tasks" group so it keeps running
 ' after this screen is gone (finished ones are cleared each time).
-sub fire(method as string, path as string, body as string, delay = 0 as integer, fallbackPath = "" as string)
+' (v1.8.7 JP-8) onFailPath: a DELETE sent only when this request fails (ApiTask onFail)
+sub fire(method as string, path as string, body as string, delay = 0 as integer, fallbackPath = "" as string, onFailPath = "" as string)
     holder = tasksHolder()
     t = createObject("roSGNode", "ApiTask")
     req = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: body, delay: delay, tag: { kind: "fire" } }
     if fallbackPath <> "" then req.fallbackUrl = Util.toText(m.top.server.url) + fallbackPath
+    if onFailPath <> "" then req.onFail = { method: "DELETE", url: Util.toText(m.top.server.url) + onFailPath }
     t.request = req
     if holder = invalid
         ' (no scene any more: keep it referenced here instead)

@@ -25,6 +25,13 @@ sub work()
             alt.delay = 0
             r = timedExecute(alt)
         end if
+        ' (v1.8.7 JP-8) a follow-up request only when this one failed (the player's Jellyfin Stopped report: the
+        ' DELETE that ends the conversion, which the server already does itself after a Stopped)
+        if Util.isAA(req.onFail) and (r.code < 200 or r.code >= 300)
+            Log.line("Cove: " + Util.toText(req.method) + " failed (" + Util.toText(r.code) + "), sending its follow-up " + Util.toText(req.onFail.method))
+            follow = { method: Util.toText(req.onFail.method), url: Util.toText(req.onFail.url), headers: req.headers, body: "", delay: 0 }
+            timedExecute(follow)
+        end if
         ' a download nobody wants any more (the player closed): don't leave it in tmp:
         if req.saveTo <> invalid and m.top.discard then DeleteFile(req.saveTo)
         ' subtitles: parsed here, off the render thread

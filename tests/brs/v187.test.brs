@@ -159,3 +159,11 @@ sub test_ja10_quickConnectPolls()
     t_eq(Api_quickConnectPolls(3), 200, "every 3 s for 10 minutes")
     t_eq(Api_quickConnectPolls(0), 0, "no interval: none")
 end sub
+
+' ---------------------------------------------------------------- JP-8 no redundant DELETEs after a Jellyfin Stopped
+sub test_jp8_encodingDeletes()
+    t_eq(Playback_encodingDeletes(true, "DirectPlay", true), "none", "Direct Play: nothing to end")
+    t_eq(Playback_encodingDeletes(true, "Transcode", true), "onStopFail", "Jellyfin after Stopped: one DELETE only if Stopped fails")
+    t_eq(Playback_encodingDeletes(true, "DirectStream", false), "deletes", "Jellyfin without a Stopped (intro, superseded): DELETEs")
+    t_eq(Playback_encodingDeletes(false, "Transcode", true), "deletes", "Emby: DELETEs as before")
+end sub

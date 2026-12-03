@@ -226,6 +226,16 @@ namespace Playback
         return hasSession and not alreadyReported
     end function
 
+    ' (v1.8.7 JP-8) How a server conversion is ended when a session stops: "none" (Direct Play: nothing to end),
+    ' "onStopFail" (Jellyfin after its Stopped report: the server kills the session's jobs itself, so one DELETE
+    ' /Videos/ActiveEncodings only when that report fails) or "deletes" (Emby, or no Stopped went out for the
+    ' session: a Cinema Mode intro, a superseded stream; the DELETE at once, after 2 s and after 6 s)
+    function encodingDeletes(isJellyfin as boolean, method as string, stoppedSent as boolean) as string
+        if method = "DirectPlay" then return "none"
+        if isJellyfin and stoppedSent then return "onStopFail"
+        return "deletes"
+    end function
+
     ' (v1.8.5 R-7) How a start audio track picked by language starts: "default" (none, or the file's default),
     ' "inplace" (Direct Play of the file, the Roku switches to the track after the first frame) or "stream"
     ' (the server's stream carries the track: the request isn't Direct Play anyway (remux setting, burned-in
