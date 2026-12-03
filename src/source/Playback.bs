@@ -339,6 +339,15 @@ namespace Playback
             t = Util.setQuery(t, "VideoBitrate", capped.toStr())
             Log.line("Cove: stream: forced conversion, video at most " + Util.toText(capped \ 1000000) + " Mbit/s")
         end if
+        ' (v1.8.7 JP-2) Jellyfin: a copied HEVC video (HDR) gets a master playlist that also offers SDR HEVC and
+        ' 4K H.264 re-encodes at the same bandwidth; the variant playlist itself has only the copy
+        if Servers.isJellyfin(server) and not forceTranscode and not (opts.burn and opts.sub >= 0)
+            mainUrl = mainPlaylistUrl(t, r.sourceVideoCodec)
+            if mainUrl <> t
+                t = mainUrl
+                Log.line("Cove: hls main playlist (copy)")
+            end if
+        end if
         ' (v1.7.1) the URL as sent, after Cove's own changes (MaxWidth, subtitle, audio, bitrate)
         Log.line("Cove: stream " + Util.redact(t.mid(base.len())))
         r.url = t
@@ -353,6 +362,20 @@ namespace Playback
         ' (a forced conversion or a burned-in subtitle is always one, whatever the URL says)
         if forceTranscode or (opts.burn and opts.sub >= 0) then r.method = "Transcode"
         return r
+    end function
+
+    ' (v1.8.7 JP-2) A Jellyfin HLS URL that copies an HEVC video (no allowVideoStreamCopy=false): the same URL
+    ' with /master.m3u8 replaced by /main.m3u8 (query kept). Anything else comes back unchanged.
+    function mainPlaylistUrl(url as string, sourceCodec as string) as string
+        if LCase(sourceCodec) <> "hevc" then return url
+        low = LCase(url)
+        if low.instr("allowvideostreamcopy=false") >= 0 then return url
+        q = low.instr("?")
+        path = low
+        if q >= 0 then path = low.left(q)
+        at = path.instr("/master.m3u8")
+        if at < 0 then return url
+        return url.left(at) + "/main.m3u8" + url.mid(at + "/master.m3u8".len())
     end function
 
     ' (v1.3.1 E-6) The video bitrate for a forced conversion: the URL's own when lower, else 20 Mbit/s or the
