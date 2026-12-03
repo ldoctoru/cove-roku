@@ -32,6 +32,11 @@ sub init()
     m.running = []              ' ApiTasks in flight (kept so they aren't freed)
     m.dialogFor = ""
     m.dialogTask = invalid
+    ' (v1.9.0 JF-5a) Jellyfin hints under Library: trickplay off, no segment provider (answers, invalid until read)
+    m.hintFolders = invalid
+    m.hintOptions = invalid
+    m.hintPlugins = invalid
+    m.hintsLogged = false
     drawRows()
 end sub
 
@@ -64,7 +69,33 @@ sub loadAll()
     sendAdmin("GET", "/System/Info", { kind: "info" })
     sendAdmin("GET", "/Sessions?ActiveWithinSeconds=960", { kind: "sessions" })
     loadTasks()
+    loadHints()
 end sub
+
+' (v1.9.0 JF-5a) Jellyfin only, best effort: the libraries' trickplay switch and the segment providers
+sub loadHints()
+    if m.top.server = invalid or not Servers.isJellyfin(m.top.server) then return
+    m.hintsLogged = false
+    sendAdmin("GET", "/Library/VirtualFolders", { kind: "hint:folders" })
+    sendAdmin("GET", "/Libraries/AvailableOptions?LibraryContentType=movies", { kind: "hint:options" })
+    sendAdmin("GET", "/Plugins", { kind: "hint:plugins" })
+end sub
+
+' The hint lines known so far
+function hintLines() as object
+    out = []
+    tp = Admin.trickplayLine(m.hintFolders)
+    if tp <> "" then out.push(tp)
+    ' (the plugin list decides only when AvailableOptions has no MediaSegmentProviders; both must be in)
+    opts = m.hintOptions
+    if opts <> invalid and (Util.field(opts, "MediaSegmentProviders") <> invalid or m.hintPlugins <> invalid)
+        pl = m.hintPlugins
+        if type(pl) <> "roArray" then pl = invalid
+        sg = Admin.segmentLine(opts, pl)
+        if sg <> "" then out.push(sg)
+    end if
+    return out
+end function
 
 sub loadTasks()
     m.pollTimer.control = "stop"
@@ -81,6 +112,11 @@ sub onAdminAnswer(ev as object)
     if not Util.isAA(tag) or m.top.server = invalid or Util.toText(tag.serverId) <> Util.toText(m.top.server.id) then return
     kind = Util.toText(tag.kind)
     code = Util.toNumber(r.code)
+    ' (v1.9.0 JF-5a) a hint request: best effort, never the page's state
+    if kind.left(5) = "hint:"
+        onHintAnswer(kind, code, r)
+        return
+    end if
     if (code = 401 or code = 403) and kind <> "ping"
         m.denied = true
         m.taskBusy = false
@@ -207,6 +243,9 @@ sub drawRows()
     end if
     rows.push({ kind: "head", id: "h:lib", label: "Library" })
     rows.push({ kind: "row", id: "scan", label: "Scan All Libraries", value: "" })
+    for each line in hintLines()
+        rows.push({ kind: "note", id: "", label: line })
+    end for
     ' (v1.8 fix 4c) Restart Server right under Library, before the long task list
     rows.push({ kind: "head", id: "h:server", label: "Server" })
     rows.push({ kind: "row", id: "restart", label: "Restart Server", value: "" })
@@ -329,4 +368,30 @@ sub setActive(isOn as boolean)
         m.pollTimer.control = "stop"
         m.restartTimer.control = "stop"
     end if
+end sub
+
+' ---- v1.9.0 HOME (JF-5a)
+
+' One hint answer: kept (a failure counts as an empty answer, so the other one can still decide), rows redrawn
+sub onHintAnswer(kind as string, code as integer, r as object)
+    ok = code = 200
+    if kind = "hint:folders"
+        if ok and type(r.json) = "roArray" then m.hintFolders = r.json else m.hintFolders = []
+    else if kind = "hint:options"
+        if ok and Util.isAA(r.json) then m.hintOptions = r.json else m.hintOptions = {}
+    else if kind = "hint:plugins"
+        if ok and type(r.json) = "roArray" then m.hintPlugins = r.json else m.hintPlugins = {}
+    end if
+    if m.hintFolders <> invalid and m.hintOptions <> invalid and m.hintPlugins <> invalid and not m.hintsLogged
+        m.hintsLogged = true
+        c = Admin.trickplayCounts(m.hintFolders)
+        tp = "unknown"
+        if c <> invalid then tp = "off in " + c.off.toStr() + " of " + c.total.toStr()
+        pl = m.hintPlugins
+        if type(pl) <> "roArray" then pl = invalid
+        sg = Admin.segmentProviders(m.hintOptions, pl)
+        if sg = "" then sg = "unknown"
+        Log.line("Cove: manage server hints trickplay " + tp + ", segment providers " + sg)
+    end if
+    if not m.denied then drawRows()
 end sub

@@ -7,6 +7,7 @@ import "pkg:/source/Toasts.bs"
 import "pkg:/source/LibGrid.bs"
 import "pkg:/source/MissingArt.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/HomeLive.bs"
 
 sub init()
     m.grid = m.top.findNode("grid")
@@ -1458,4 +1459,27 @@ sub onFocusChanged()
     else if not m.inBar and m.errorPanel.visible
         m.errorPanel.setFocus(true)
     end if
+end sub
+
+' ---- v1.9.0 HOME (JA-3)
+
+' A live watched / favourite / progress change: the cards change in place. With a Watched / Unwatched /
+' Favourites filter (titles can come or go) or a change that can't be matched: the page reloads as before.
+sub onLiveUserData()
+    d = m.top.liveUserData
+    if not Util.isAA(d) then return
+    ids = d.ids
+    if type(ids) <> "roArray" then ids = []
+    data = d.data
+    if not Util.isAA(data) then data = {}
+    shown = Util.toText(m.show)
+    filtered = shown = "unwatched" or shown = "watched" or shown = "favourites" or feed() = "favorites"
+    if HomeLive.inPlaceOk(ids, data) and not filtered
+        k = HomeLive.patchCards(m.grid.content, data, false)
+        Log.line(HomeLive.userDataLine(ids.count(), k, []) + " (library)")
+        return
+    end if
+    Log.line("Cove: live userdata " + Util.toText(ids.count()) + " items: library reloads")
+    m.top.stale = true
+    if m.filterPanel = invalid and m.menu = invalid and m.grid.isInFocusChain() then m.top.setFocus(true)
 end sub
