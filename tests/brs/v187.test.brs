@@ -147,3 +147,9 @@ sub test_ja1_withNoCount()
     t_eq(Items_withNoCount("/Items?a=1&EnableTotalRecordCount=false"), "/Items?a=1&EnableTotalRecordCount=false", "never twice")
     t_eq(Items_withNoCount(""), "", "no fallback stays empty")
 end sub
+
+' ---------------------------------------------------------------- JA-4 Upcoming in the first Home round on Jellyfin
+sub test_ja4_upcomingLate()
+    t_eq(HomeLayout_upcomingLate(true), false, "Jellyfin: with the other rows")
+    t_eq(HomeLayout_upcomingLate(false), true, "Emby: late, as before")
+end sub

@@ -143,7 +143,8 @@ sub load()
                 m.pendingRows.peek().preset = { kind: "nextup" }
             else if id = "upcoming"
                 ' (v1.1) episodes not aired yet (both servers); no row when the server has none
-                queueRow("Upcoming", getList("/Shows/Upcoming?UserId=" + uid + "&Limit=20&" + f, ""), true, true)
+                ' (v1.8.7 JA-4) fetched after the others on Emby only; on Jellyfin with the first round
+                queueRow("Upcoming", getList("/Shows/Upcoming?UserId=" + uid + "&Limit=20&" + f, ""), true, true, HomeLayout.upcomingLate(Servers.isJellyfin(srv)))
                 m.pendingRows.peek().preset = { kind: "upcoming" }
             else if id = "released"
                 rq = HomeLayout.releasedQuery(Dates.isoNow(), Prefs.hideWatchedLatest()) + "&" + f
@@ -185,6 +186,7 @@ sub load()
     end for
     ' (v1.2) every row's request at once, except Upcoming: on Emby it took 7 s (or never answered) while the
     ' other lists ran, and ~0.1 s alone. Home shows the other rows first; Upcoming follows on its own.
+    ' (v1.8.7 JA-4) Emby only: on Jellyfin Upcoming is in this first round (HomeLayout.upcomingLate)
     fetchQueued(false)
     if m.top.authFailed then return
     if m.top.timing then Clock.startupMark("home lists fetched")
@@ -325,8 +327,9 @@ function shuffled(list as object) as object
 end function
 
 ' A row to load: "what" is a request from getList ({ path, fallback, ... }) or a list already known (Libraries)
-sub queueRow(title as string, what as object, isLandscape as boolean, isUpcoming = false as boolean)
-    p = { title: title, list: [], landscape: isLandscape, upcoming: isUpcoming, spec: invalid, preset: invalid, sectionKind: "", ms: 0 }
+' (v1.8.7 JA-4) fetchLate: asked for in the second round, after the other rows are shown (Emby's Upcoming)
+sub queueRow(title as string, what as object, isLandscape as boolean, isUpcoming = false as boolean, fetchLate = false as boolean)
+    p = { title: title, list: [], landscape: isLandscape, upcoming: isUpcoming, fetchLate: fetchLate, spec: invalid, preset: invalid, sectionKind: "", ms: 0 }
     if type(what) = "roArray"
         p.list = what
     else
@@ -345,7 +348,7 @@ sub fetchQueued(late as boolean)
         which = []
         for i = 0 to m.pendingRows.count() - 1
             sp = m.pendingRows[i].spec
-            if sp <> invalid and not sp.done and (late or not m.pendingRows[i].upcoming)
+            if sp <> invalid and not sp.done and (late or not m.pendingRows[i].fetchLate)
                 reqs.push({ url: Util.toText(m.srv.url) + sp.path, headers: m.h })
                 which.push(i)
             end if
