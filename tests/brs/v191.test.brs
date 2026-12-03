@@ -87,3 +87,21 @@ sub test_v191_playlistAndSegments()
     t_ok(not SubSync_segWorth(30, 30.2, 5), "within 0.5 s")
     t_ok(SubSync_segWorth(30, 29.0, 5), "1 s apart")
 end sub
+
+' ---- 2: SC-3 clock guards
+sub test_v191_acceptReport()
+    t_ok(SubSync_acceptReport(50.0, false, 600.0, 0, false), "no jump pending: every report")
+    t_ok(not SubSync_acceptReport(50.0, true, 600.0, 400, false), "the old position right after a seek: ignored")
+    t_ok(SubSync_acceptReport(599.0, true, 600.0, 400, false), "within 2 s of the target")
+    t_ok(SubSync_acceptReport(50.0, true, 600.0, 400, true), "after playing: taken")
+    t_ok(SubSync_acceptReport(50.0, true, 600.0, 3000, false), "after 3 s: taken")
+end sub
+
+sub test_v191_anchorFor()
+    t_eq(SubSync_anchorFor("paused", 100.4, 100.0, false, 0), 100.4, "paused: the interpolated clock, not the stale report")
+    t_eq(SubSync_anchorFor("buffering", 100.4, 100.0, false, 0), 100.4, "buffering: the same")
+    t_eq(SubSync_anchorFor("buffering", 50.7, 50.0, true, 600.0), 600.0, "buffering after a seek: the target")
+    t_eq(SubSync_anchorFor("playing", 50.7, 50.0, true, 600.0), 600.0, "playing with the old report: the target")
+    t_eq(SubSync_anchorFor("playing", 600.1, 598.8, true, 600.0), 598.8, "playing near the target: the report")
+    t_eq(SubSync_anchorFor("playing", 100.4, 100.0, false, 0), 100.0, "playing, no jump: the report")
+end sub

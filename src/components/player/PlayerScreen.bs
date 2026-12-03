@@ -991,7 +991,7 @@ end sub
 
 ' Every seek / skip / jump: its target, for "seek landed" and the clock's guard (SC-3)
 sub noteJump(t as float)
-    m.subJump = { at: t, wall: m.sdWall.TotalMilliseconds(), playing: false }
+    m.subJump = { at: t, wall: m.sdWall.TotalMilliseconds(), playing: false, ignored: false }
     m.sd.rate0Wall = -1
     m.sd.lastRepWall = -1
     m.sd.segSince = 0
@@ -1422,8 +1422,14 @@ sub onState()
     ' (v1.7.3 S-1) the subtitle clock restarts from here, so a pause or a stall isn't added on top. Buffering
     ' keeps the last anchor (a seek's target: the position may still be the old one until the seek lands)
     if st = "playing" or st = "paused" or st = "buffering"
-        anchorAt = m.video.position
-        if st = "buffering" then anchorAt = m.subPos
+        ' (v1.9.1 SC-3) paused / buffering: the clock's own value up to now (the last report can be an interval
+        ' old), or a pending jump's target; playing: the report, unless a pending jump's report is still far off
+        pending = m.subJump <> invalid and m.sdWall.TotalMilliseconds() - m.subJump.wall < 3000
+        target = 0.0
+        if pending then target = m.subJump.at
+        clockNow = m.subPos
+        if m.subClock <> invalid then clockNow = Subs.clockAt(m.subPos, m.subClock.TotalMilliseconds() / 1000.0, m.speed, prevState = "playing", m.video.notificationInterval)
+        anchorAt = SubSync.anchorFor(st, clockNow, m.video.position, pending, target)
         syncSubClock(anchorAt)
         if m.subsOn then Log.line("Cove: subtitle clock re-anchor " + st + " " + Util.toText(Int(anchorAt * 10) / 10.0))
     end if
@@ -1682,9 +1688,17 @@ end sub
 sub onPosition()
     rep = m.video.position
     now = m.sdWall.TotalMilliseconds()
+    ' (v1.9.1 SC-3) while a jump is pending, a report > 2 s from its target is the old position: the clock keeps
+    ' the target until "playing" or 3 s
+    keep = false
+    if m.subJump <> invalid then keep = not SubSync.acceptReport(rep, true, m.subJump.at, now - m.subJump.wall, m.subJump.playing)
+    if keep and m.subJump.ignored <> true
+        m.subJump.ignored = true
+        Log.line("Cove: subtitle clock keeps the jump target " + SubSync.secText(m.subJump.at) + " (report " + SubSync.secText(rep) + ")")
+    end if
     if m.video.state = "playing" then subSyncReport(rep, now)
     m.sd.repWall = now
-    syncSubClock(rep)
+    if not keep then syncSubClock(rep)
     if m.osdShown and m.seekTarget < 0 then updateBar(m.video.position)
     p = m.video.position
     if m.video.state <> "playing" or m.upNext.visible or m.still.visible then return
