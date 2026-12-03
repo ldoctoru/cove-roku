@@ -1,6 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/HomeBanner.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/Account.bs"
 
 ' Settings kept on the Roku (registry), with the same defaults as Cove for macOS (Sources/Settings.swift):
 ' accent / background (read by Theme.bs), "Always load my subtitle language" + the language, skip intros and
@@ -21,15 +22,47 @@ namespace Prefs
         end if
     end sub
 
+    ' (v1.9.0 JF-2) Always Load in effect: Cove's switch when it was set, else the account's subtitle mode Always
     function subAlways() as boolean
-        return flagOn("subAlways", false)
+        return Prefs.subPlan().mode = "always"
     end function
 
-    ' The language name, lower case ("romanian"); default English as on the Mac
+    ' The language name, lower case ("romanian"); (v1.9.0 JF-2) while it was never set in Cove, the account's
+    ' subtitle language; default English as on the Mac
     function subLang() as string
-        v = Util.readText("subLang")
-        if v = "" then v = "english"
-        return v
+        return Prefs.subPlan().lang
+    end function
+
+    ' (v1.9.0 JF-2) Settings → Subtitles in effect: { mode, modeFrom, lang, langFrom } (Account.subModeOf: mode
+    ' "always" | "forced" | "none" | "smart" | "default"; from "cove" | "account" | "default"). A value saved in
+    ' Cove always wins; the account's (Jellyfin / Emby SubtitleLanguagePreference, SubtitleMode) is used only
+    ' while the key is empty for this profile.
+    function subPlan() as object
+        acct = Account.active()
+        md = Account.subModeOf(Util.readText("subAlways"), acct)
+        plan = { mode: md.mode, modeFrom: md.from, lang: "english", langFrom: "default" }
+        saved = Util.readText("subLang")
+        if saved <> ""
+            plan.lang = saved
+            plan.langFrom = "cove"
+        else if Util.isAA(acct) and Util.toText(acct.subLang) <> ""
+            plan.lang = Prefs.langNameOfCode(Util.toText(acct.subLang))
+            plan.langFrom = "account"
+        end if
+        return plan
+    end function
+
+    ' (v1.9.0 JF-2) A server language code ("rum", "ron", "en") → Cove's language name ("romanian"); a code
+    ' that isn't in Prefs.languages stays as it is (lower case), so tracks in it are still found by code
+    function langNameOfCode(code as string) as string
+        c = LCase(code.trim())
+        if c = "" then return ""
+        for each l in Prefs.languages()
+            for each k in l.codes
+                if k = c then return LCase(l.name)
+            end for
+        end for
+        return c
     end function
 
     ' Settings → Playback → Are you still watching?: after this many episodes started by Up next without a

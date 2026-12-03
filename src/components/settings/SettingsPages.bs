@@ -472,14 +472,24 @@ end function
 
 sub subtitleRows(out as object)
     out.push(rHead("Language"))
-    out.push(rSwitch("subAlways", "Always Load My Subtitle Language", Prefs.subAlways()))
+    ' (v1.9.0 JF-2) while they were never set here, both follow the account's subtitle settings, with a note
+    plan = Prefs.subPlan()
+    srvType = ""
+    if m.top.server <> invalid then srvType = Util.toText(m.top.server.type)
+    sw = rSwitch("subAlways", "Always Load My Subtitle Language", plan.mode = "always")
+    sw.value = Subs.modeNote(plan, srvType)
+    out.push(sw)
     langs = []
     for each l in Prefs.languages()
         langs.push({ id: LCase(l.name), label: l.name })
     end for
     ' (v1.8.6 S-4) the language in use (the Roku's caption language while it chooses), as the details page says
-    out.push(rDim(rChoice("subLang", "Language", langs, Subs.settingsLanguage()), not Prefs.subAlways()))
-    out.push(rNote("Movies and episodes start with subtitles in this language when they have them. You can still turn them off in the player."))
+    lr = rChoice("subLang", "Language", langs, Subs.settingsLanguage())
+    if plan.langFrom = "account" then lr.value = Subs.langDisplay(plan.lang) + " (" + Account.sourceNote(srvType) + ")"
+    out.push(rDim(lr, plan.mode <> "always" and plan.mode <> "smart"))
+    note = "Movies and episodes start with subtitles in this language when they have them. You can still turn them off in the player."
+    if plan.modeFrom = "account" or plan.langFrom = "account" then note = note + " Until you set them here, Always Load and Language follow your account's subtitle settings on the server (Smart: subtitles when the audio is in another language)."
+    out.push(rNote(note))
     out.push(rHead("Style"))
     for each ch in Subs.styleChoices()
         out.push(rChoice(ch.key, SetRows.titleCase(ch.label), ch.options, Subs.current(ch)))

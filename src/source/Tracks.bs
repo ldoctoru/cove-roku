@@ -266,7 +266,11 @@ namespace Tracks
     ' subtitles, else the Roku's caption language (rokuLang, "" unless captions are On; text tracks only),
     ' else off. { index, from: "session" | "series" | "pref" | "forced" | "roku" | "off" }
     ' (v1.8.7 JF-1) audioLang: the language of the audio track the title starts with (forced subtitles follow it)
-    function startSub(t as object, sessionLang as string, seriesPref as string, alwaysLang as string, rokuLang as string, audioLang = "" as string) as object
+    ' (v1.9.0 JF-2) noForced: the account's subtitle mode None (no forced subtitles either). alwaysLang comes
+    ' from Tracks.planSubLang (Always Load / the account's Always or Smart).
+    ' (v1.9.0 JF-3) serverSub: the subtitle the server remembered for this title (Jellyfin UserData
+    ' SubtitleStreamIndex; -1 = none), used after the session / series choice
+    function startSub(t as object, sessionLang as string, seriesPref as string, alwaysLang as string, rokuLang as string, audioLang = "" as string, noForced = false as boolean, serverSub = -1 as integer) as object
         pref = sessionLang
         from = "session"
         if pref = ""
@@ -277,17 +281,39 @@ namespace Tracks
         if pref <> ""
             hit = subByCode(t, pref)
             if hit >= 0 then return { index: hit, from: from }
-        else if alwaysLang <> ""
-            hit = subForLanguage(t, alwaysLang)
-            if hit >= 0 then return { index: hit, from: "pref" }
+        else
+            if serverSub >= 0 and findSub(t, serverSub) <> invalid then return { index: serverSub, from: "server" }
+            if alwaysLang <> ""
+                hit = subForLanguage(t, alwaysLang)
+                if hit >= 0 then return { index: hit, from: "pref" }
+            end if
         end if
-        hit = defaultSub(t, "", audioLang)
-        if hit >= 0 then return { index: hit, from: "forced" }
+        if not noForced
+            hit = defaultSub(t, "", audioLang)
+            if hit >= 0 then return { index: hit, from: "forced" }
+        end if
         if pref = "" and rokuLang <> ""
             hit = subForLanguage(t, rokuLang)
             if hit >= 0 and findSub(t, hit).isText then return { index: hit, from: "roku" }
         end if
         return { index: -1, from: "off" }
+    end function
+
+    ' (v1.9.0 JF-2) The language Always Load turns on for a title ("" = none). plan: Prefs.subPlan. Always: the
+    ' plan's language. Smart (the account's mode): the plan's language when the audio is in another language
+    ' (2/3-letter aware), else none (forced subtitles only); unknown audio ("" / "und"): none.
+    function planSubLang(plan as dynamic, audioLang as string) as string
+        if not Util.isAA(plan) then return ""
+        md = Util.toText(plan.mode)
+        lang = Util.toText(plan.lang)
+        if md = "always" then return lang
+        if md <> "smart" or lang = "" then return ""
+        al = LCase(audioLang.trim())
+        if al = "" or al = "und" then return ""
+        for each c in Prefs.codesFor(lang)
+            if Tracks.sameLanguage(c, al) then return ""
+        end for
+        return lang
     end function
 
     ' (v1.7.3) "Cove: subtitle start eng/3 from series" ("off" when no track)

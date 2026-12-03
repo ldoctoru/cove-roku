@@ -546,6 +546,11 @@ function chosenAudioLang() as string
     return Tracks.audioLangOf(m.tracks, a)
 end function
 
+' (v1.9.0 JF-3) The subtitle the server remembered for this title (Jellyfin only; -1 = none)
+function serverSubNow() as integer
+    return -1
+end function
+
 ' The audio language chosen by hand, kept for the series (Prefs.seriesLangs)
 sub rememberAudio(index as integer)
     a = Tracks.findAudio(m.tracks, index)
@@ -593,12 +598,13 @@ sub onInfo(r as object)
         if picked
             Log.line(Tracks.startSubLine(m.tracks, m.opts.sub, "pick"))
         else
-            alwaysLang = ""
-            if Prefs.subAlways() then alwaysLang = Prefs.subLang()
             rokuLang = ""
             if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
             ' (v1.8.7 JF-1) forced subtitles only in the start audio's language
-            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, alwaysLang, rokuLang, chosenAudioLang())
+            ' (v1.9.0 JF-2) Settings → Subtitles, else the account's subtitle language and mode (Prefs.subPlan)
+            audioLang = chosenAudioLang()
+            plan = Prefs.subPlan()
+            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none", serverSubNow())
             m.opts.sub = st.index
             m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
             Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
@@ -4655,7 +4661,9 @@ sub onStreamsCheck(r as object)
     picked = m.top.item.options <> invalid and m.top.item.options.subPicked = true
     if m.opts.sub < 0 and lang <> "off" and not picked
         pick = -1
-        if Prefs.subAlways() and lang = "" then pick = Tracks.subForLanguage(m.tracks, Prefs.subLang())
+        ' (v1.9.0 JF-2) Always Load, or the account's Always / Smart
+        alwaysNow = Tracks.planSubLang(Prefs.subPlan(), chosenAudioLang())
+        if alwaysNow <> "" and lang = "" then pick = Tracks.subForLanguage(m.tracks, alwaysNow)
         if pick < 0 and lang <> "" then pick = Tracks.defaultSub(m.tracks, lang, chosenAudioLang())
         if pick >= 0
             nt = Tracks.findSub(m.tracks, pick)

@@ -130,6 +130,114 @@ sub test_ja6_adminCacheShared()
     t_eq(Account_adminOf(srv), false, "no Policy: unchanged")
 end sub
 
+' ---------------------------------------------------------------- 3. JF-2 subtitle language + mode
+sub test_jf2_subModeOf()
+    acct = Account_fromUser(v190_user("rum", "Always"))
+    t_eq(Account_subModeOf("on", acct).mode, "always", "Cove on wins")
+    t_eq(Account_subModeOf("off", acct).mode, "default", "Cove off wins over the account's Always")
+    t_eq(Account_subModeOf("off", acct).from, "cove", "from Cove")
+    t_eq(Account_subModeOf("", acct).mode, "always", "unset: the account's Always")
+    t_eq(Account_subModeOf("", acct).from, "account", "from the account")
+    t_eq(Account_subModeOf("", Account_fromUser(v190_user("", "OnlyForced"))).mode, "forced", "OnlyForced")
+    t_eq(Account_subModeOf("", Account_fromUser(v190_user("", "None"))).mode, "none", "None")
+    t_eq(Account_subModeOf("", Account_fromUser(v190_user("", "Smart"))).mode, "smart", "Smart")
+    d = Account_subModeOf("", Account_fromUser(v190_user("", "Default")))
+    t_eq(d.mode, "default", "Default keeps Cove's behaviour (decision 2a)")
+    t_eq(d.from, "default", "and isn't shown as from the account")
+    t_eq(Account_subModeOf("", invalid).mode, "default", "no account")
+end sub
+
+sub test_jf2_subPlan()
+    v190_clear()
+    t_eq(Prefs_subPlan().lang, "english", "nothing set: English")
+    t_eq(Prefs_subPlan().mode, "default", "nothing set: forced only")
+    Account_remember(v190_server(), v190_user("rum", "Always"))
+    v190_activate()
+    plan = Prefs_subPlan()
+    t_eq(plan.lang, "romanian", "the account's rum mapped to Romanian")
+    t_eq(plan.langFrom, "account", "language from the account")
+    t_eq(plan.mode, "always", "mode Always")
+    t_ok(Prefs_subAlways(), "subAlways in effect")
+    t_eq(Prefs_subLang(), "romanian", "subLang in effect")
+    t_eq(Subs_settingsLanguage(), "romanian", "Settings shows it")
+    ' a value saved in Cove wins (personal key of this profile)
+    Util_writeText("subLang", "french")
+    Prefs_setFlag("subAlways", false)
+    plan = Prefs_subPlan()
+    t_eq(plan.lang, "french", "Cove's language wins")
+    t_eq(plan.langFrom, "cove", "from Cove")
+    t_eq(plan.mode, "default", "Cove's Off wins")
+    t_ok(not Prefs_subAlways(), "Always Load off")
+    t_eq(Prefs_langNameOfCode("ron"), "romanian", "ron")
+    t_eq(Prefs_langNameOfCode("EN"), "english", "2-letter, any case")
+    t_eq(Prefs_langNameOfCode("cat"), "cat", "a code Cove doesn't list stays")
+end sub
+
+function v190_tracks() as object
+    return { sourceId: "s", audio: [
+        { index: 1, label: "English", language: "eng", isDefault: true },
+        { index: 2, label: "Romanian", language: "rum", isDefault: false }
+    ], subs: [
+        { index: 3, label: "Romanian", language: "rum", isText: true, forced: false, external: false },
+        { index: 4, label: "English Forced", language: "eng", isText: true, forced: true, external: false },
+        { index: 5, label: "English", language: "eng", isText: true, forced: false, external: true }
+    ] }
+end function
+
+sub test_jf2_planSubLang()
+    always = { mode: "always", lang: "romanian" }
+    smart = { mode: "smart", lang: "romanian" }
+    t_eq(Tracks_planSubLang(always, "eng"), "romanian", "Always: the language")
+    t_eq(Tracks_planSubLang(smart, "eng"), "romanian", "Smart, English audio: Romanian subtitles")
+    t_eq(Tracks_planSubLang(smart, "ron"), "", "Smart, Romanian audio (other code): none")
+    t_eq(Tracks_planSubLang(smart, "ro"), "", "Smart, 2-letter code: none")
+    t_eq(Tracks_planSubLang(smart, ""), "", "Smart, unknown audio: none")
+    t_eq(Tracks_planSubLang({ mode: "forced", lang: "romanian" }, "eng"), "", "OnlyForced: none")
+    t_eq(Tracks_planSubLang({ mode: "default", lang: "romanian" }, "eng"), "", "Default: none")
+    t_eq(Tracks_planSubLang(invalid, "eng"), "", "no plan")
+end sub
+
+sub test_jf2_startSubModes()
+    tr = v190_tracks()
+    ' Always (Romanian) with English audio
+    st = Tracks_startSub(tr, "", "", Tracks_planSubLang({ mode: "always", lang: "romanian" }, "eng"), "", "eng")
+    t_eq(st.index, 3, "Always: Romanian")
+    ' OnlyForced / Default: the English forced track goes with English audio (JF-1)
+    st = Tracks_startSub(tr, "", "", "", "", "eng")
+    t_eq(st.index, 4, "forced only")
+    t_eq(st.from, "forced", "from forced")
+    ' None: off even forced
+    st = Tracks_startSub(tr, "", "", "", "", "eng", true)
+    t_eq(st.index, -1, "None: no forced subtitles")
+    ' None still honours the series' own choice
+    st = Tracks_startSub(tr, "", "eng", "", "", "eng", true)
+    t_eq(st.index, 5, "None: a series choice still applies")
+    ' Smart with Romanian audio: forced only (here: none in Romanian -> off)
+    st = Tracks_startSub(tr, "", "", Tracks_planSubLang({ mode: "smart", lang: "romanian" }, "rum"), "", "rum")
+    t_eq(st.index, -1, "Smart, same language: forced only (none in Romanian)")
+    ' Smart with English audio: Romanian
+    st = Tracks_startSub(tr, "", "", Tracks_planSubLang({ mode: "smart", lang: "romanian" }, "eng"), "", "eng")
+    t_eq(st.index, 3, "Smart, other language: Romanian")
+end sub
+
+sub test_jf2_labels()
+    note = "from your Jellyfin account"
+    t_eq(Account_sourceNote("jellyfin"), note, "Jellyfin")
+    t_eq(Account_sourceNote("emby"), "from your Emby account", "Emby")
+    t_eq(Subs_autoLabel({ mode: "always", modeFrom: "account", lang: "romanian", langFrom: "account" }, "", "jellyfin"), "Automatic (Romanian, from your Jellyfin account)", "account Always")
+    t_eq(Subs_autoLabel({ mode: "always", modeFrom: "cove", lang: "romanian", langFrom: "cove" }, "", "jellyfin"), "Automatic (Romanian, from Settings)", "Cove Always")
+    t_eq(Subs_autoLabel({ mode: "none", modeFrom: "account", lang: "english", langFrom: "default" }, "", "emby"), "Automatic (off, from your Emby account)", "None")
+    t_eq(Subs_autoLabel({ mode: "default", modeFrom: "default", lang: "english", langFrom: "default" }, "", "jellyfin"), "Automatic (forced subtitles only)", "Default as before")
+    t_eq(Subs_autoLabel({ mode: "default", modeFrom: "default", lang: "english", langFrom: "default" }, "german", "jellyfin"), "Automatic (German, Roku captions on)", "Roku captions as before")
+    t_ok(Subs_autoLabel({ mode: "smart", modeFrom: "account", lang: "romanian", langFrom: "account" }, "", "jellyfin").instr("Romanian when the audio is another language") > 0, "Smart")
+    t_eq(Subs_autoShort({ mode: "always", lang: "romanian" }, ""), "Romanian", "pill: Always")
+    t_eq(Subs_autoShort({ mode: "none", lang: "romanian" }, ""), "Off", "pill: None")
+    t_eq(Subs_autoShort({ mode: "default", lang: "english" }, ""), "Automatic", "pill: Default")
+    t_eq(Subs_modeNote({ mode: "always", modeFrom: "account" }, "jellyfin"), "From your Jellyfin account", "Settings note: Always")
+    t_eq(Subs_modeNote({ mode: "smart", modeFrom: "account" }, "jellyfin"), "Smart, from your Jellyfin account", "Settings note: Smart")
+    t_eq(Subs_modeNote({ mode: "always", modeFrom: "cove" }, "jellyfin"), "", "no note when set in Cove")
+end sub
+
 sub test_account_summaryLine()
     e = Account_fromUser(v190_user("rum", "Always"))
     t_eq(Account_summaryLine(e), "Cove: account sub rum/Always audio - remember on autonext off hidelatest on excludes 1 admin on", "log line")
