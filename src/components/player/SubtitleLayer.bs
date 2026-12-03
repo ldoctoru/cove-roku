@@ -7,6 +7,7 @@ sub init()
     m.shown = ""            ' the cue text as given (m.text is what's drawn)
     ' a Label used only to measure text widths
     m.probe = createObject("roSGNode", "Label")
+    m.top.window = [0.0, 0.0]
     applyStyle()
 end sub
 
@@ -21,14 +22,30 @@ end sub
 
 sub onCues()
     ' (kept in m: reading the field copies the whole array each time)
-    m.cueList = m.top.cues
-    if m.cueList = invalid then m.cueList = []
+    useCues(m.top.cues)
+end sub
+
+' (v1.9.1 SC-1) the cues from a task's field: one copy, and the task lets go of them
+sub onCueSource()
+    src = m.top.cueSource
+    if src = invalid then return
+    list = src.cues
+    src.cues = []
+    useCues(list)
+end sub
+
+sub useCues(list as dynamic)
+    m.cueList = list
+    if type(m.cueList) <> "roArray" then m.cueList = []
     m.ci = 0
+    m.top.window = [0.0, 0.0]
     setText("")
     onPosition()
 end sub
 
 sub onClear()
+    ' (the next position draws again)
+    m.top.window = [0.0, 0.0]
     setText("")
 end sub
 
@@ -42,11 +59,13 @@ end sub
 sub onPosition()
     cues = m.cueList
     n = cues.count()
+    d = m.top.delay
     if n = 0
+        m.top.window = [-1000000000.0, 1000000000.0]
         setText("")
         return
     end if
-    p = m.top.position - m.top.delay
+    p = m.top.position - d
     i = m.ci
     if i >= n then i = n - 1
     if i < 0 then i = 0
@@ -66,6 +85,7 @@ sub onPosition()
         end while
         if i < 0
             m.ci = 0
+            m.top.window = [-1000000000.0, cues[0].s + d]
             setText("")
             return
         end if
@@ -83,14 +103,24 @@ sub onPosition()
         first--
     end while
     last = -1
+    ' (v1.9.1 SC-1) the span around p where this text stays: from the latest start / end at or before p to the
+    ' next start / end after it (the 60 s look-back's edge counts as an end)
+    lo = cues[i].s
+    hi = 1000000000.0
+    if i + 1 < n then hi = cues[i + 1].s
     for j = first to i
         c = cues[j]
         if c.s <= p and p < c.e
             if txt <> "" then txt = txt + chr(10)
             txt = txt + c.t
             last = j
+            if c.e < hi then hi = c.e
+            if c.s + 60 < hi then hi = c.s + 60
+        else if c.e <= p and c.e > lo
+            lo = c.e
         end if
     end for
+    m.top.window = [lo + d, hi + d]
     ' (v1.9.1 diagnostics) a new cue on screen: its index and start for the player's "cue shown" line
     if txt <> m.shown and last >= 0
         m.top.shownStart = cues[last].s
