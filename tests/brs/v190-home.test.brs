@@ -137,3 +137,14 @@ sub test_ja5_pollDue()
     t_ok(HomeLive_sessionsPollDue(false), "socket closed: polling")
     t_ok(HomeLive_sessionsPollDue(invalid), "no field: polling")
 end sub
+
+' ---------------------------------------------------------------- JA-8 Jellyfin: 2 Home lists at a time
+sub test_ja8_inFlight()
+    t_eq(HomeLive_homeInFlight(true), 2, "Jellyfin 2")
+    t_eq(HomeLive_homeInFlight(false), 4, "Emby 4")
+end sub
+
+sub test_ja8_totalLine()
+    t_eq(HomeLive_homeTotalLine(812, 9, 2, ""), "Cove: home total 812 ms (9 lists, 2 at a time)", "line")
+    t_eq(HomeLive_homeTotalLine(1200, 10, 4, "with Upcoming"), "Cove: home total 1200 ms (10 lists, 4 at a time) with Upcoming", "with a note")
+end sub

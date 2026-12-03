@@ -10,6 +10,7 @@ import "pkg:/source/Servers.bs"
 import "pkg:/source/Clock.bs"
 import "pkg:/source/HomeBanner.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/HomeLive.bs"
 
 sub init()
     m.top.functionName = "work"
@@ -60,6 +61,10 @@ sub load()
     root = createObject("roSGNode", "ContentNode")
     m.failures = 0
     m.requests = 0
+    ' (v1.9.0 JA-8) Jellyfin: 2 lists at a time; the Home total is logged to compare
+    m.inFlight = HomeLive.homeInFlight(Servers.isJellyfin(srv))
+    m.homeWatch = createObject("roTimespan")
+    m.listsAsked = 0
 
     ' The libraries first (the rows depend on them); Jellyfin 10.9+ also has /UserItems, /UserViews, while the
     ' /Users/{id}/... routes work on Emby and Jellyfin
@@ -216,6 +221,7 @@ sub load()
             m.top.rowsAdded = m.top.rowsAdded + 1
             m.pendingRows = []
             m.delivered = true
+            Log.line(HomeLive.homeTotalLine(m.homeWatch.totalMilliseconds(), m.listsAsked, m.inFlight, "with Upcoming"))
             return
         end if
     end if
@@ -235,6 +241,7 @@ sub load()
     m.top.partial = false
     m.top.content = root
     m.delivered = true
+    Log.line(HomeLive.homeTotalLine(m.homeWatch.totalMilliseconds(), m.listsAsked, m.inFlight, ""))
 end sub
 
 ' (v1.3.2) Settings → Home → Banner shows: Newest / Random Picks / Favorites from the libraries on Home, at
@@ -354,7 +361,8 @@ sub fetchQueued(late as boolean)
             end if
         end for
         if reqs.count() = 0 then exit while
-        answers = Api.executeMany(reqs, 8000, 4)
+        m.listsAsked = m.listsAsked + reqs.count()
+        answers = Api.executeMany(reqs, 8000, m.inFlight)
         ' (v1.5.2 CS-4) requests with no answer at all: asked again together (one Upcoming request never
         ' answered while 7 others ran), not one after another; when none of them answered the server is stuck,
         ' so Home shows its error panel now instead of after 8 s per row
