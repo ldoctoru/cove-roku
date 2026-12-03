@@ -86,3 +86,22 @@ sub test_v192_listTypes()
     t_ok(not PicMem_isListType("Poster"), "a Poster is not a list")
     t_ok(not PicMem_isListType("Group"), "Group")
 end sub
+
+' ---- 3: leak fixes
+sub test_v192_keepsPictures()
+    t_eq(PicMem_keptPages(), 4, "top + 3 keep their cards")
+    t_ok(PicMem_keepsPictures(0, 1), "a lone page")
+    t_ok(PicMem_keepsPictures(0, 4), "4 pages: the bottom one keeps them")
+    t_ok(not PicMem_keepsPictures(0, 5), "5 pages: the bottom one gives them up")
+    t_ok(PicMem_keepsPictures(1, 5), "5 pages: the second keeps them")
+    t_ok(not PicMem_keepsPictures(7, 12), "12 pages: index 7 gives them up")
+    t_ok(PicMem_keepsPictures(8, 12), "12 pages: index 8 keeps them")
+end sub
+
+sub test_v192_isRemote()
+    t_ok(PicMem_isRemote("http://10.0.0.2:8096/Items/1/Images/Primary?maxWidth=264"), "http")
+    t_ok(PicMem_isRemote("HTTPS://emby.example/x"), "https, any case")
+    t_ok(not PicMem_isRemote("pkg:/images/ui/icon_home_28.png"), "packaged icon")
+    t_ok(not PicMem_isRemote(""), "empty")
+    t_ok(not PicMem_isRemote("tmp:/cove_th1_2.jpg"), "a trickplay frame file")
+end sub

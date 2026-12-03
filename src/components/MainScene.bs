@@ -146,6 +146,8 @@ sub push(s as object)
     m.stack.push(s)
     ' (v1.8.6 R-2) covered pages let go of their backdrops (see onScreenVisible)
     s.observeField("visible", "onScreenVisible")
+    ' (v1.9.2 leak) only the pages near the top keep their card pictures
+    holdDeepCards()
     s.setFocus(true)
     ' the server list / sign-in shown before Home is a dialog for Roku's launch timing
     sid = Util.toText(s.screenId)
@@ -3184,7 +3186,7 @@ sub collectCards(n as object, out as object, depth as integer)
         if c <> invalid
             if c.getChildCount() > 0
                 collectCards(c, out, depth + 1)
-            else if Util.toText(c.hdPosterUrl) <> ""
+            else if PicMem.isRemote(Util.toText(c.hdPosterUrl))
                 out.push({ node: c, url: c.hdPosterUrl })
                 c.hdPosterUrl = ""
                 bumpLiveRev(c)
@@ -3264,4 +3266,16 @@ sub reloadHomePictures(why as string)
         Log.line("Cove: home pictures reload when Home shows again (" + why + ")")
         m.homePicsWanted = true
     end if
+end sub
+
+' (v1.9.2 leak) The stack holds up to 12 pages and each kept a screenful of card pictures while covered: pages
+' deeper than PicMem.keptPages() under the top give them up (back when they show again)
+sub holdDeepCards()
+    n = m.stack.count()
+    for i = 0 to n - 1
+        if not PicMem.keepsPictures(i, n)
+            k = holdCards(m.stack[i])
+            if k > 0 then Log.line("Cove: page " + Util.toText(m.stack[i].screenId) + " deep in the stack, " + Util.toText(k) + " card pictures released")
+        end if
+    end for
 end sub
