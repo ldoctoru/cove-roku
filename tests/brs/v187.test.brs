@@ -153,3 +153,9 @@ sub test_ja4_upcomingLate()
     t_eq(HomeLayout_upcomingLate(true), false, "Jellyfin: with the other rows")
     t_eq(HomeLayout_upcomingLate(false), true, "Emby: late, as before")
 end sub
+
+' ---------------------------------------------------------------- JA-10 Quick Connect waits 10 minutes
+sub test_ja10_quickConnectPolls()
+    t_eq(Api_quickConnectPolls(3), 200, "every 3 s for 10 minutes")
+    t_eq(Api_quickConnectPolls(0), 0, "no interval: none")
+end sub
