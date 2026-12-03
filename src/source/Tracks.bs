@@ -53,6 +53,11 @@ namespace Tracks
                 ' (v1.3.1 E-2) a file next to the video (.srt from Bazarr or Cove's subtitle search): loads at once,
                 ' while an embedded track is extracted from the whole file first
                 entry.external = Util.flag(s, "IsExternal")
+                ' (v1.9.1 SL-3/SL-4) an external file's name and date, when the server gives them: part of its identity
+                if entry.external
+                    entry.file = fileNameOf(Util.toText(s.Path))
+                    entry.modified = Util.toText(Util.field(s, "DateModified"))
+                end if
                 if entry.external and LCase(entry.label).instr("external") < 0 then entry.label = entry.label + "  ·  External"
                 if not entry.isText then entry.label = entry.label + "  (burned in)"
                 t.subs.push(entry)
@@ -519,7 +524,20 @@ namespace Tracks
         if not Util.isAA(t) then return ""
         ext = "0"
         if Util.flag(t, "external") then ext = "1"
-        return Util.toText(t.language) + "|" + Util.toText(t.label) + "|" + ext
+        sig = Util.toText(t.language) + "|" + Util.toText(t.label) + "|" + ext
+        ' (v1.9.1 SL-3/SL-4) an external file's name and date: a file replaced in place, or a second file of the
+        ' same language, is another track (cached cues aren't served for it)
+        f = Util.toText(Util.field(t, "file"))
+        md = Util.toText(Util.field(t, "modified"))
+        if f <> "" or md <> "" then sig = sig + "|" + f + "|" + md
+        return sig
+    end function
+
+    ' "/media/tv/Show/S01E01.ro.srt" or "C:\x\a.srt" → the file name ("" for "")
+    function fileNameOf(path as string) as string
+        parts = path.replace("\", "/").split("/")
+        if parts.count() = 0 then return ""
+        return parts[parts.count() - 1]
     end function
 
     ' (v1.5.2 P5-11) The index in newList of the track that had index in oldList: the same index when it still

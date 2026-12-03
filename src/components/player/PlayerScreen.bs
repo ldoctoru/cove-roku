@@ -12,6 +12,7 @@ import "pkg:/source/Clock.bs"
 import "pkg:/source/Toasts.bs"
 import "pkg:/source/PlayerNav.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/SubSync.bs"
 
 sub init()
     m.video = m.top.findNode("video")
@@ -116,7 +117,14 @@ sub init()
     m.top.findNode("upNextFill").color = "0xFFFFFFFF"
     m.video.observeField("state", "onState")
     m.video.observeField("position", "onPosition")
-    m.video.notificationInterval = 1
+    ' (v1.9.1 SC-2) two reports a second: a missed one costs the subtitle clock less (its cap is 1.5 × this,
+    ' Subs.clockAt); everything else on onPosition is idempotent, and the progress reports, Up Next, still
+    ' watching and the sleep timer run on their own timers
+    m.video.notificationInterval = 0.5
+    ' (v1.9.1 diagnostics) the wall clock of the sync lines, the segment being streamed, the cue shown
+    m.sdWall = createObject("roTimespan")
+    if m.video.hasField("streamingSegment") then m.video.observeField("streamingSegment", "onStreamSeg")
+    m.subLayer.observeField("shownCue", "onCueShown")
     m.top.observeField("focusedChild", "onFocusChanged")
     m.pending = []
     m.infoAnswer = invalid  ' (v1.2) the item's details, waiting for the audio preference (startWhenReady)
@@ -187,6 +195,7 @@ sub resetState()
     m.subPos = 0.0
     ' (v1.7.3 S-1) no Mark left over from the previous title
     m.subClock = invalid
+    resetSubSync()
     ' Subtitle delay (Subtitles menu), for this title only: a new title starts at 0
     m.subDelayMs = 0
     m.subLayer.delay = 0.0
@@ -460,7 +469,8 @@ sub firstFrameLine()
     m.ffClock = invalid
     s = m.session
     mode = Playback.startModeOf(Util.toText(s.method), m.mkvByPref = true and not Playback.burnsSub(m.opts))
-    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms))
+    ' (v1.9.1 SS-8) plus the playlist kind and the server
+    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms) + " playlist " + SubSync.playlistKind(Util.toText(s.method), Util.toText(s.streamFormat)) + " server " + Util.toText(m.top.server.type))
 end sub
 
 ' The first frame: Roku's own start breakdown and the stream it measured
@@ -917,6 +927,13 @@ function reuseSubLoad() as boolean
     key = subKeyFor(index)
     cur = Util.toText(m.subCacheKey)
     if m.subLoadReplay <> forReplay then cur = ""
+    ' (v1.9.1 SL-3) the same track picked again in the Subtitles menu: loaded again, from the server
+    if m.subReload = true
+        m.subReload = false
+        forgetSubCache(key)
+        Log.line("Cove: subtitle reload " + key + " (picked again)")
+        return false
+    end if
     how = Playback.subReuse(key, cur, m.subsOn, m.subFetching, m.subFailed, m.subWhole.doesExist(key))
     if how = "" then return false
     Log.line("Cove: subtitle reuse " + key + " (" + how + ")")
@@ -948,13 +965,152 @@ sub clearSubs()
     updateSubNote()
 end sub
 
-' The Video node reports its position once a second: in between, add the time since that report
+' The Video node reports its position every notificationInterval (0.5 s): in between, add the time since
 sub onSubTick()
-    ' (v1.7.3 S-1) capped at 1.5 × the report interval (Subs.clockAt)
-    p = m.subPos
-    if m.subClock <> invalid then p = Subs.clockAt(m.subPos, m.subClock.TotalMilliseconds() / 1000.0, m.speed, m.video.state = "playing", m.video.notificationInterval)
+    ' (v1.9.1 SC-8) a tick much later than its 0.1 s: the render thread was busy (subtitles stood still)
+    now = m.sdWall.TotalMilliseconds()
+    if m.sd.tickAt >= 0 and m.video.state = "playing"
+        late = SubSync.tickLateMs(now - m.sd.tickAt, 100)
+        if late > 400 and SubSync.isDue(m.sd.tickLast, now, 10000)
+            m.sd.tickLast = now
+            Log.line("Cove: subtick late " + late.toStr() + " ms at " + SubSync.secText(m.subPos))
+        end if
+    end if
+    m.sd.tickAt = now
+    ' (v1.9.1 SC-1) the layer redraws only when a cue starts or ends: inside the span where its text stays the
+    ' same (its window, in clock time), the position isn't written at all
+    p = subClockNow()
+    w = m.subLayer.window
+    if type(w) = "roArray" and w.count() = 2 and p >= w[0] and p < w[1] then return
     m.subLayer.position = p
 end sub
+
+' (v1.7.3 S-1) The subtitle clock now: the last anchor plus the time since, capped at 1.5 × the report
+' interval (Subs.clockAt)
+function subClockNow() as float
+    p = m.subPos
+    if m.subClock <> invalid then p = Subs.clockAt(m.subPos, m.subClock.TotalMilliseconds() / 1000.0, m.speed, m.video.state = "playing", m.video.notificationInterval)
+    return p
+end function
+
+' ---------------------------------------------------------------- v1.9.1 SUBTITLE SYNC DIAGNOSTICS
+' (review 12 SC-8 / SS-8 / SL) One log of a slip must tell the cause: Cove's clock (subclock jump, subtick
+' late), the stream's position (position rate, video position jump, hls segment, seek landed) or the audio
+' (av position). Throttled (SubSync.isDue) to about 200 lines per 2-hour film.
+
+sub resetSubSync()
+    m.sd = { jumpLast: -1, jumpMore: 0, tickAt: -1, tickLast: -1, rate0Pos: 0.0, rate0Wall: -1, rateOffLast: -1, lastRep: 0.0, lastRepWall: -1, repWall: -1, posJumpLast: -1, segLast: -1, segSince: 0, cueLast: -1 }
+    ' (a jump in flight: { at: target s, wall: ms, playing: reached "playing" since })
+    m.subJump = invalid
+end sub
+
+' Every seek / skip / jump: its target, for "seek landed" and the clock's guard (SC-3)
+sub noteJump(t as float)
+    m.subJump = { at: t, wall: m.sdWall.TotalMilliseconds(), playing: false, ignored: false }
+    m.sd.rate0Wall = -1
+    m.sd.lastRepWall = -1
+    m.sd.segSince = 0
+end sub
+
+' A position report while playing, before it re-anchors the clock (est = the clock's own value now)
+sub subSyncReport(rep as float, now as integer)
+    sd = m.sd
+    if m.subJump <> invalid
+        ' (the first report after "playing": where the jump really landed)
+        if m.subJump.playing or now - m.subJump.wall >= 3000
+            Log.line(SubSync.landedLine(m.subJump.at, rep))
+            m.subJump = invalid
+        end if
+    else if m.subsOn and m.subClock <> invalid
+        est = subClockNow()
+        jm = SubSync.jumpMsOf(est, rep)
+        if jm > 250 or jm < -250
+            if SubSync.isDue(sd.jumpLast, now, 10000)
+                Log.line(SubSync.jumpLine(est, rep, sd.jumpMore))
+                sd.jumpLast = now
+                sd.jumpMore = 0
+            else
+                sd.jumpMore = sd.jumpMore + 1
+            end if
+        end if
+    end if
+    ' (a report > 2 s from where the last one + the time since says, without a seek)
+    if m.subJump = invalid and m.seekTarget < 0
+        pj = SubSync.posJumpSec(sd.lastRep, sd.lastRepWall, rep, now, m.speed, 2.0)
+        if pj <> 0
+            if SubSync.isDue(sd.posJumpLast, now, 5000)
+                sd.posJumpLast = now
+                Log.line("Cove: video position jump " + SubSync.signedSec(pj) + " s (at " + SubSync.secText(rep) + ")")
+            end if
+            sd.rate0Wall = -1
+        end if
+    end if
+    sd.lastRep = rep
+    sd.lastRepWall = now
+    ' (Δposition / Δwall once a minute, at once when it is off by more than 3 %)
+    if m.subJump <> invalid then return
+    if sd.rate0Wall < 0
+        sd.rate0Pos = rep
+        sd.rate0Wall = now
+        return
+    end if
+    dw = now - sd.rate0Wall
+    r = SubSync.rateOf(rep - sd.rate0Pos, dw)
+    if dw >= 60000
+        av = ""
+        if m.subsOn then av = SubSync.avPart(rep, videoNodeObject("positionInfo"))
+        Log.line(SubSync.rateLine(r, Int(dw / 1000 + 0.5), m.speed, av))
+        sd.rate0Pos = rep
+        sd.rate0Wall = now
+    else if dw >= 10000 and SubSync.rateOff(r, m.speed) and SubSync.isDue(sd.rateOffLast, now, 30000)
+        sd.rateOffLast = now
+        Log.line(SubSync.rateLine(r, Int(dw / 1000 + 0.5), m.speed, "") + " off")
+        sd.rate0Pos = rep
+        sd.rate0Wall = now
+    end if
+end sub
+
+' The HLS segment the Roku streams: Roku's segment start against the server's (Jellyfin's runtimeTicks) and
+' the position; the first two after a start or jump, then only a > 0.5 s mismatch (once per 30 s)
+sub onStreamSeg()
+    seg = videoNodeObject("streamingSegment")
+    if seg = invalid or m.sd = invalid then return
+    ' (audio and caption segments don't carry the picture's time)
+    kind = Util.toNumber(Util.field(seg, "segType"))
+    if kind = 1 or kind = 3 then return
+    now = m.sdWall.TotalMilliseconds()
+    segStart = Util.toNumber(Util.field(seg, "segStart"))
+    server = SubSync.segServerStart(Util.toText(Util.field(seg, "segUrl")))
+    if not SubSync.segWorth(segStart, server, m.sd.segSince)
+        m.sd.segSince = m.sd.segSince + 1
+        return
+    end if
+    gap = 30000
+    if m.sd.segSince < 2 then gap = 0
+    m.sd.segSince = m.sd.segSince + 1
+    if not SubSync.isDue(m.sd.segLast, now, gap) then return
+    m.sd.segLast = now
+    Log.line(SubSync.segLine(Int(Util.toNumber(Util.field(seg, "segSequence"))), segStart, server, m.video.position))
+end sub
+
+' SubtitleLayer showed a cue: the clock that showed it against the video's own position (positionInfo, else
+' the last report plus the time since); once per 2 minutes, and whenever they differ by more than 250 ms
+sub onCueShown()
+    if m.sd = invalid or m.video.state <> "playing" then return
+    now = m.sdWall.TotalMilliseconds()
+    clockNow = subClockNow()
+    vid = Util.field(videoNodeObject("positionInfo"), "video")
+    if vid = invalid or (GetInterface(vid, "ifFloat") = invalid and GetInterface(vid, "ifDouble") = invalid)
+        age = 0
+        if m.sd.repWall >= 0 then age = now - m.sd.repWall
+        if age > 2000 then age = 2000
+        vid = m.video.position + m.speed * age / 1000.0
+    end if
+    if not SubSync.cueDue(clockNow, vid, m.sd.cueLast, now, 120000, 2000) then return
+    m.sd.cueLast = now
+    Log.line(SubSync.cueLine(m.subLayer.shownCue, clockNow, vid, m.subLayer.shownStart))
+end sub
+' ---------------------------------------------------------------- end v1.9.1 DIAGNOSTICS
 
 ' (called on every position report and after a jump)
 sub syncSubClock(atSec as float)
@@ -1024,7 +1180,7 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
     t = createObject("roSGNode", "ApiTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
+    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", cuesApart: true, tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
     if part = "piece" then req.timeout = 120000
     if delayMs > 0 then req.delay = delayMs
     if readFrom <> ""
@@ -1042,7 +1198,8 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
     t.control = "RUN"
 end sub
 
-sub onSubProbe(r as object)
+' (v1.9.1 SC-1) src: the ApiTask, whose cues field holds the cues (handed to the layer once, never copied here)
+sub onSubProbe(r as object, src as object)
     tg = r.tag
     ' (a whole track saved in tmp:/ is kept for the session, also when its answer is no longer wanted)
     if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
@@ -1052,8 +1209,7 @@ sub onSubProbe(r as object)
     if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return
     isReplay = tg.replay = true
     if Util.toNumber(tg.gen) <> m.subGen then isReplay = m.subLoadReplay
-    n = 0
-    if r.cues <> invalid then n = r.cues.count()
+    n = Int(Util.toNumber(r.cueCount))
     ms = 0
     if m.subLoadClock <> invalid then ms = m.subLoadClock.TotalMilliseconds()
     Log.line("Cove: subtitle " + Util.toText(part) + " -> " + Util.toText(r.code) + ", " + Util.toText(n) + " cues, " + Util.toText(ms) + " ms")
@@ -1067,16 +1223,16 @@ sub onSubProbe(r as object)
         ' (the instant-replay subtitle: kept hidden; nothing to fall back to if it fails)
         if m.opts.sub >= 0 or n = 0 then return
         m.subLayer.visible = false
-        showCues(r.cues)
+        showCues(src)
         m.replayReady = true
         return
     end if
     if m.opts.sub <> tg.index or m.opts.burn then return
     st = Playback.cueStep(r.code, n, part = "piece", m.subsOn)
     if st = "use"
-        showCues(r.cues)
+        showCues(src)
         m.subUpTo = -1.0
-        if part = "piece" and r.cues[n - 1].e <= tg.endSec + 120 then m.subUpTo = tg.endSec
+        if part = "piece" and Util.toNumber(r.cueLastEnd) <= tg.endSec + 120 then m.subUpTo = tg.endSec
         m.subFetching = m.subUpTo >= 0
         if part = "piece"
             Log.line("Cove: player subtitle piece loaded " + Util.toText(ms) + " ms (" + Util.toText(n) + " cues, up to " + Util.toText(Int(tg.endSec)) + " s)")
@@ -1130,11 +1286,13 @@ sub retryWholeSub()
     updateSubNote()
 end sub
 
-sub showCues(cues as object)
+' (v1.9.1 SC-1) src: the ApiTask holding the cues; the layer reads them once and empties the task's field
+sub showCues(src as object)
     m.subLayer.restyle = true
     liftSubs(m.osdShown)
-    m.subLayer.cues = cues
+    m.subLayer.cueSource = src
     m.subsOn = true
+    m.sd.tickAt = -1
     if m.video.state = "playing" then m.subTimer.control = "start"
 end sub
 
@@ -1173,6 +1331,19 @@ sub rememberSubCache(key as string, path as string)
     end while
     m.global.subCache = c
     m.global.subCacheOrder = order
+end sub
+
+' (v1.9.1 SL-3) Every session copy of one title's subtitles (keys start with "<itemId>_"), files included
+sub forgetItemSubCache(itemId as string)
+    if itemId = "" or m.global = invalid or not m.global.hasField("subCache") then return
+    c = m.global.subCache
+    if not Util.isAA(c) then return
+    gone = Playback.subKeysOfItem(c.keys(), itemId)
+    for each k in gone
+        DeleteFile(Util.toText(c[k]))
+        forgetSubCache(k)
+    end for
+    if gone.count() > 0 then Log.line("Cove: subtitle copies dropped after a download (" + gone.count().toStr() + ")")
 end sub
 
 sub forgetSubCache(key as string)
@@ -1269,11 +1440,25 @@ sub onState()
         startModeMark("", false)
     end if
     if st = "buffering" and m.started then showLoading(0, "")
+    ' (v1.9.1) the sync lines measure only an uninterrupted play
+    m.sd.tickAt = -1
+    if st <> "playing"
+        m.sd.rate0Wall = -1
+        m.sd.lastRepWall = -1
+    else if m.subJump <> invalid
+        m.subJump.playing = true
+    end if
     ' (v1.7.3 S-1) the subtitle clock restarts from here, so a pause or a stall isn't added on top. Buffering
     ' keeps the last anchor (a seek's target: the position may still be the old one until the seek lands)
     if st = "playing" or st = "paused" or st = "buffering"
-        anchorAt = m.video.position
-        if st = "buffering" then anchorAt = m.subPos
+        ' (v1.9.1 SC-3) paused / buffering: the clock's own value up to now (the last report can be an interval
+        ' old), or a pending jump's target; playing: the report, unless a pending jump's report is still far off
+        pending = m.subJump <> invalid and m.sdWall.TotalMilliseconds() - m.subJump.wall < 3000
+        target = 0.0
+        if pending then target = m.subJump.at
+        clockNow = m.subPos
+        if m.subClock <> invalid then clockNow = Subs.clockAt(m.subPos, m.subClock.TotalMilliseconds() / 1000.0, m.speed, prevState = "playing", m.video.notificationInterval)
+        anchorAt = SubSync.anchorFor(st, clockNow, m.video.position, pending, target)
         syncSubClock(anchorAt)
         if m.subsOn then Log.line("Cove: subtitle clock re-anchor " + st + " " + Util.toText(Int(anchorAt * 10) / 10.0))
     end if
@@ -1530,7 +1715,19 @@ end sub
 ' ---------------------------------------------------------------- skip intro / next episode
 
 sub onPosition()
-    syncSubClock(m.video.position)
+    rep = m.video.position
+    now = m.sdWall.TotalMilliseconds()
+    ' (v1.9.1 SC-3) while a jump is pending, a report > 2 s from its target is the old position: the clock keeps
+    ' the target until "playing" or 3 s
+    keep = false
+    if m.subJump <> invalid then keep = not SubSync.acceptReport(rep, true, m.subJump.at, now - m.subJump.wall, m.subJump.playing)
+    if keep and m.subJump.ignored <> true
+        m.subJump.ignored = true
+        Log.line("Cove: subtitle clock keeps the jump target " + SubSync.secText(m.subJump.at) + " (report " + SubSync.secText(rep) + ")")
+    end if
+    if m.video.state = "playing" then subSyncReport(rep, now)
+    m.sd.repWall = now
+    if not keep then syncSubClock(rep)
     if m.osdShown and m.seekTarget < 0 then updateBar(m.video.position)
     p = m.video.position
     if m.video.state <> "playing" or m.upNext.visible or m.still.visible then return
@@ -1547,6 +1744,7 @@ sub onPosition()
         m.introDismissed = true
         Log.line("Cove: player segment auto-skipped intro " + Util.toText(Int(mk.introStart)) + "-" + Util.toText(Int(mk.introEnd)) + " s")
         m.video.seek = mk.introEnd
+        noteJump(mk.introEnd)
         ' (v1.1 P-2, as on the Mac: a notice to go back)
         showSkipNotice(mk.introStart, "Intro skipped · Watch Intro")
     else if inIntro and not m.introDismissed and so.intro = "ask"
@@ -1671,11 +1869,13 @@ sub useAction()
     if k = "intro"
         m.introDismissed = true
         m.video.seek = m.marks.introEnd
+        noteJump(m.marks.introEnd)
     else if k = "watch" and m.watchAt >= 0
         ' (v1.1) Watch Intro / Watch Recap: back to its start; it isn't skipped again in this play
         Log.line("Cove: watch the skipped part from " + Util.toText(Int(m.watchAt)) + " s")
         m.noticeTimer.control = "stop"
         m.video.seek = m.watchAt
+        noteJump(m.watchAt)
         syncSubClock(m.watchAt)
         m.subLayer.position = m.watchAt
     else if k = "next"
@@ -1725,6 +1925,7 @@ sub skipTo(t as float)
         return
     end if
     m.video.seek = t
+    noteJump(t)
     syncSubClock(t)
     m.subLayer.position = t
 end sub
@@ -2118,6 +2319,7 @@ sub resumeVideo()
         if t < 0 then t = 0
         Log.line("Cove: rewind on resume after " + Util.toText(m.pauseClock.TotalSeconds()) + " s paused, to " + Util.toText(Int(t)) + " s")
         m.video.seek = t
+        noteJump(t)
         syncSubClock(t)
         m.subLayer.position = t
     end if
@@ -2258,6 +2460,12 @@ sub onPicked(ev as object)
         else
             loadTextSub()
         end if
+    else if c.purpose = "subs" and v = m.opts.sub and v >= 0 and not m.opts.burn and m.subFailed <> true
+        ' (v1.9.1 SL-3) the same text subtitle again: loaded again from the server (a file replaced in place by a
+        ' download or Bazarr keeps its track number)
+        Log.line("Cove: player subtitle picked again (track " + Util.toText(v) + "): reloading")
+        m.subReload = true
+        loadTextSub()
     else if c.purpose = "subs" and v = m.opts.sub and m.subFailed = true
         ' (v1.3.1 E-3) the same subtitle again after "Subtitles couldn't be loaded": try once more
         Log.line("Cove: player subtitle try again (track " + Util.toText(v) + ")")
@@ -2348,6 +2556,8 @@ sub restartAt(atSec as float)
     m.progressTimer.control = "stop"
     m.watchdog.control = "stop"
     clearSubText("restart")
+    m.sd.segSince = 0
+    m.subJump = invalid
     startTitle(atSec)
 end sub
 
@@ -3034,6 +3244,7 @@ sub applySeek()
     m.seekTimer.control = "stop"
     if m.seekTarget < 0 then return
     m.video.seek = m.seekTarget
+    noteJump(m.seekTarget)
     syncSubClock(m.seekTarget)
     m.subLayer.position = m.seekTarget
     m.seekTarget = -1
@@ -3421,7 +3632,7 @@ sub onResponse(ev as object)
     else if k = "bif"
         onBif(r)
     else if k = "subProbe"
-        onSubProbe(r)
+        onSubProbe(r, ev.getRoSGNode())
     else if (k = "segments" or k = "episodes" or k = "epSeries") and r.tag.itemId <> m.top.item.id
         ' (the previous episode's answer after Next / Episodes)
         return
@@ -3613,6 +3824,7 @@ sub seekToChapter(c as object)
     m.seekTarget = -1
     m.seekTimer.control = "stop"
     m.video.seek = c.start
+    noteJump(c.start)
     syncSubClock(c.start)
     m.subLayer.position = c.start
     if m.video.state = "paused" then m.video.control = "resume"
@@ -4208,6 +4420,7 @@ sub jumpTo(t as float)
     m.seekTimer.control = "stop"
     m.seekTarget = -1
     m.video.seek = t
+    noteJump(t)
     syncSubClock(t)
     m.subLayer.position = t
     if m.video.state = "paused" then m.video.control = "resume"
@@ -4533,6 +4746,8 @@ sub onSubSearch(ev as object)
             return
         end if
         m.subTries = 0
+        ' (v1.9.1 SL-3) a download can replace a file in place: this title's saved subtitle copies go
+        forgetItemSubCache(Util.toText(m.top.item.id))
         subSearchRequest("GET", "/Users/" + Util.toText(m.top.server.userId) + "/Items/" + m.top.item.id + "?Fields=MediaSources,MediaStreams", { kind: "subRefresh", itemId: m.top.item.id }, 1500)
     else if k = "subRefresh"
         if r.code <> 200 or not Util.isAA(r.json) then return
