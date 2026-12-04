@@ -4492,12 +4492,20 @@ sub downloadSubtitle(id as string)
     subSearchRequest("POST", "/Items/" + m.top.item.id + "/RemoteSearch/Subtitles/" + subId.encodeUriComponent(), { kind: "subGet", itemId: m.top.item.id }, 0)
 end sub
 
-sub subSearchRequest(method as string, path as string, tag as object, delay as integer)
+sub subSearchRequest(method as string, path as string, tag as object, delay as integer, timeout = 60000 as integer)
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: 60000, delay: delay }
+    t.request = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: timeout, delay: delay }
     t.observeField("response", "onSubSearch")
     m.subSearchTask = t
     t.control = "RUN"
+end sub
+
+sub showEmptySubSearch(provider as string)
+    if provider = "no"
+        subSearchNote("No subtitle downloader is installed on the server")
+    else
+        subSearchNote("No subtitles found.")
+    end if
 end sub
 
 ' (answers for another title, after the player closed, or with the menu gone are dropped)
@@ -4511,20 +4519,37 @@ sub onSubSearch(ev as object)
         onStreamsCheck(r)
         return
     end if
-    if k = "subSearch"
+    if m.subSearchTask = invalid or not m.subSearchTask.isSameNode(ev.getRoSGNode()) then return
+    if k = "subProviders"
+        if not waiting then return
+        provider = ""
+        if r.code = 200 then provider = Subs.downloaderStatus(r.json)
+        if provider <> "" then m.subProviderStatus = { key: Account.adminKeyOf(m.top.server), value: provider }
+        showEmptySubSearch(provider)
+    else if k = "subSearch"
         if not waiting then return
         if r.code = 401 or r.code = 403
             subSearchNote("Your user on the server isn't allowed to download subtitles.")
             return
         end if
-        o = []
-        if r.code = 200 and type(r.json) = "roArray"
-            for each x in r.json
-                if Util.isAA(x) and Util.toText(x.Id) <> "" and o.count() < 25 then o.push({ id: "r:" + Util.toText(x.Id), label: subResultLabel(x) })
-            end for
+        if r.code <> 200 or type(r.json) <> "roArray"
+            subSearchNote("The server couldn't search for subtitles. Try again.")
+            return
         end if
+        o = []
+        for each x in r.json
+            if Util.isAA(x) and Util.toText(x.Id) <> "" and o.count() < 25 then o.push({ id: "r:" + Util.toText(x.Id), label: subResultLabel(x) })
+        end for
         if o.count() = 0
-            subSearchNote("No subtitles found. Check that the server has a subtitle provider (e.g. OpenSubtitles).")
+            admin = Account.adminOf(m.top.server)
+            cached = m.subProviderStatus
+            if Util.isAA(cached) and cached.key = Account.adminKeyOf(m.top.server)
+                showEmptySubSearch(cached.value)
+            else if admin = true
+                subSearchRequest("GET", "/Libraries/AvailableOptions?LibraryContentType=movies", { kind: "subProviders", itemId: m.top.item.id }, 0, 8000)
+            else
+                showEmptySubSearch("")
+            end if
             return
         end if
         openPicker("subresults", "Subtitles found", o, "")

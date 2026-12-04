@@ -89,3 +89,9 @@ sub test_v200_forcedOnlyDefault()
     t_eq(Tracks_startSub(tracks, "", "", "", "", "eng", false, 4).index, 5, "Default mode selects matching forced subtitle")
     t_eq(Tracks_startSub(tracks, "", "", "", "", "spa").index, -1, "Default mode ignores external and mismatched forced tracks")
 end sub
+
+sub test_v200_downloaderStatus()
+    t_eq(Subs_downloaderStatus({ SubtitleFetchers: [] }), "no", "server confirmed no subtitle downloader")
+    t_eq(Subs_downloaderStatus({ SubtitleFetchers: [{ Name: "Example" }] }), "yes", "provider exists even when search is empty")
+    t_eq(Subs_downloaderStatus({}), "", "missing options leave provider status unknown")
+end sub
