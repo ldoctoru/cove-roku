@@ -96,6 +96,139 @@ namespace Servers
         Log.line("Cove: moved " + Util.toText(old) + " saved sign-ins into profiles")
     end sub
 
+    ' Remove only explicitly identified Emby servers. Unclassified records stay for the public-info gate.
+    ' Apply cleanup first so the saved records remain available to retry if an earlier write fails.
+    function migrateEmby() as boolean
+        sec = CreateObject("roRegistrySection", "Cove")
+        if not sec.exists("servers") then return true
+        raw = ParseJson(sec.read("servers"))
+        if type(raw) <> "roArray" then return true
+        kept = []
+        removed = []
+        for each s in raw
+            if Util.isAA(s) and LCase(Util.toText(s.type)) = "emby"
+                removed.push(normalized(s))
+            else
+                kept.push(s)
+            end if
+        end for
+        if removed.count() = 0 then return true
+
+        keepKeys = migrationKeys(kept)
+        dropKeys = migrationKeys(removed)
+        activeId = ""
+        if sec.exists("active") then activeId = sec.read("active")
+        if dropKeys.ids.doesExist(activeId) and not keepKeys.ids.doesExist(activeId)
+            if not sec.write("jfChooseProfile", "1") then return false
+            if not sec.delete("active") then return false
+        end if
+        for each key in sec.getKeyList()
+            at = key.instr("@")
+            base = key
+            if at >= 0
+                suffix = key.mid(at + 1)
+                if PrefScope.isPersonal(key.left(at)) and dropKeys.users.doesExist(suffix) and not keepKeys.users.doesExist(suffix)
+                    if not sec.delete(key) then return false
+                end if
+                base = key.left(at)
+            end if
+            if sec.exists(key)
+                if dropKeys.settings.doesExist(base) and not keepKeys.settings.doesExist(base)
+                    if not sec.delete(key) then return false
+                else if base.startsWith("lib:") and migrationDrops(base.mid(4), 8, dropKeys.tags, keepKeys.tags)
+                    if not sec.delete(key) then return false
+                else if base = "libFilters" or base = "seriesLangs" or base = "newMedia" or base = "authShape"
+                    if not migrateList(sec, key, base, dropKeys, keepKeys) then return false
+                end if
+            end if
+        end for
+        if not migrateMap(sec, "pinWait", 12, dropKeys.pinTags, keepKeys.pinTags) then return false
+        if not migrateMap(sec, "acctCache", 0, dropKeys.ids, keepKeys.ids) then return false
+        if not sec.write("jfRemovedNotice", "1") then return false
+        if not sec.write("servers", FormatJson(kept)) or not sec.flush() then return false
+        Log.line("Cove: servers migrated, removed " + Util.toText(removed.count()) + " Emby servers")
+        return true
+    end function
+
+    function migrationKeys(list as object) as object
+        lookups = { ids: {}, tags: {}, pinTags: {}, users: {}, origins: {}, settings: {} }
+        for each rec in list
+            if Util.isAA(rec)
+                s = {}
+                s.append(rec)
+                s = normalized(s)
+                sid = Util.toText(s.id)
+                if sid <> ""
+                    lookups.ids[sid] = true
+                    tag = sid.left(8)
+                    lookups.tags[tag] = true
+                    lookups.pinTags[sid.left(12)] = true
+                    lookups.settings["homeRows:" + sid] = true
+                    lookups.settings["libOrder:" + sid] = true
+                    lookups.settings["navtop:" + tag] = true
+                    lookups.settings["navside:" + tag] = true
+                end if
+                origin = Util.originOf(Util.toText(s.url))
+                if origin <> "" then lookups.origins[origin] = true
+                for each u in s.users
+                    lookups.users[PrefScope.tagOfUser(Util.toText(u.i))] = true
+                end for
+            end if
+        end for
+        return lookups
+    end function
+
+    function migrationDrops(compoundKey as string, width as integer, removed as object, kept as object) as boolean
+        at = compoundKey.instr(":")
+        if at <= 0 or (width > 0 and at > width) then return false
+        prefix = compoundKey.left(at)
+        return removed.doesExist(prefix) and not kept.doesExist(prefix)
+    end function
+
+    function migrateList(sec as object, key as string, base as string, removed as object, kept as object) as boolean
+        raw = sec.read(key)
+        if raw = "" then return true
+        list = ParseJson(raw)
+        if type(list) <> "roArray" then return true
+        rest = []
+        for each entry in list
+            drop = false
+            if base = "authShape"
+                origin = Util.toText(Util.field(entry, "o"))
+                drop = removed.origins.doesExist(origin) and not kept.origins.doesExist(origin)
+            else
+                entryKey = Util.toText(Util.field(entry, "id"))
+                if base = "newMedia" then entryKey = Util.toText(Util.field(entry, "k"))
+                drop = migrationDrops(entryKey, 8, removed.tags, kept.tags)
+            end if
+            if not drop then rest.push(entry)
+        end for
+        if rest.count() = list.count() then return true
+        return sec.write(key, FormatJson(rest))
+    end function
+
+    function migrateMap(sec as object, key as string, width as integer, removed as object, kept as object) as boolean
+        if not sec.exists(key) then return true
+        data = ParseJson(sec.read(key))
+        if not Util.isAA(data) then return true
+        changed = false
+        for each entryKey in data.keys()
+            if migrationDrops(entryKey, width, removed, kept)
+                data.delete(entryKey)
+                changed = true
+            end if
+        end for
+        if not changed then return true
+        if type(data.order) = "roArray"
+            order = []
+            for each entryKey in data.order
+                if not migrationDrops(Util.toText(entryKey), width, removed, kept) then order.push(entryKey)
+            end for
+            data.order = order
+        end if
+        return sec.write(key, FormatJson(data))
+    end function
+
     function userOf(s as object, userId as string) as dynamic
         if userId = "" or type(s.users) <> "roArray" then return invalid
         for each u in s.users

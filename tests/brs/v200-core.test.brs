@@ -16,3 +16,47 @@ sub test_supported_server()
     info.ProductName = "Not Jellyfin Server"
     t_ok(Servers_supportError(info) <> "", "lookalike product is rejected")
 end sub
+
+sub test_Emby_migration_preserves_Jellyfin()
+    sec = CreateObject("roRegistrySection", "Cove")
+    emby = { id: "emby1234abcd", type: "emby", url: "http://emby.test", cur: "goneuser1234", users: [{ i: "goneuser1234", r: "PG" }, { i: "sameuser1234" }] }
+    jellyfin = { id: "jell1234abcd", type: "jellyfin", url: "https://jellyfin.test", cur: "sameuser1234", users: [{ i: "sameuser1234", t: "fixture" }] }
+    sec.write("servers", FormatJson([emby, jellyfin]))
+    sec.write("active", emby.id)
+    sec.write("homeRows:" + emby.id + "@sameuser", "old")
+    sec.write("homeRows:" + jellyfin.id + "@sameuser", "keep")
+    sec.write("lib:emby1234:movies", "old")
+    sec.write("lib:jell1234:movies", "keep")
+    sec.write("subLang@goneuser", "old")
+    sec.write("subLang@sameuser", "keep")
+    sec.write("seriesLangs@sameuser", FormatJson([{ id: "emby1234:gone" }, { id: "jell1234:keep" }, { id: "legacy" }]))
+    sec.write("newMedia", FormatJson([{ k: "emby1234:goneuser" }, { k: "jell1234:sameuser" }]))
+    gone = emby.id + ":goneuser"
+    keep = jellyfin.id + ":sameuser"
+    cache = { order: [gone, keep] }
+    cache[gone] = { lang: "eng" }
+    cache[keep] = { lang: "ron" }
+    sec.write("acctCache", FormatJson(cache))
+    sec.flush()
+
+    t_ok(Servers_migrateEmby(), "migration succeeds")
+    t_eq(ParseJson(sec.read("servers")), [jellyfin], "Jellyfin record is preserved")
+    t_ok(not sec.exists("active"), "removed server is no longer active")
+    t_eq(sec.read("jfChooseProfile"), "1", "require an explicit profile choice")
+    t_eq(sec.read("jfRemovedNotice"), "1", "notice is pending")
+    t_ok(not sec.exists("homeRows:" + emby.id + "@sameuser"), "delete Emby scoped rows")
+    t_eq(sec.read("homeRows:" + jellyfin.id + "@sameuser"), "keep", "preserve Jellyfin scoped rows")
+    t_ok(not sec.exists("lib:emby1234:movies"), "delete Emby library")
+    t_eq(sec.read("lib:jell1234:movies"), "keep", "preserve Jellyfin library")
+    t_ok(not sec.exists("subLang@goneuser"), "delete removed profile preferences")
+    t_eq(sec.read("subLang@sameuser"), "keep", "preserve shared profile tag")
+    t_eq(ParseJson(sec.read("seriesLangs@sameuser")), [{ id: "jell1234:keep" }, { id: "legacy" }], "preserve identifiable Jellyfin and ambiguous legacy preferences")
+    t_eq(ParseJson(sec.read("newMedia")), [{ k: "jell1234:sameuser" }], "only Jellyfin notices stay")
+    savedCache = ParseJson(sec.read("acctCache"))
+    t_eq(savedCache.order, [keep], "only Jellyfin account cache order stays")
+    t_eq(savedCache[keep], cache[keep], "Jellyfin account defaults stay")
+    t_ok(not savedCache.doesExist(gone), "Emby account defaults removed")
+    sec.delete("jfRemovedNotice")
+    t_ok(Servers_migrateEmby(), "migration is repeatable")
+    t_ok(not sec.exists("jfRemovedNotice"), "notice does not repeat")
+end sub

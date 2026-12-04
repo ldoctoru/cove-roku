@@ -72,8 +72,6 @@ sub init()
     m.found = []
     m.discovery = invalid
     m.scanned = false
-    ' (v0.9.0: saved sign-ins become profiles, several per server)
-    Servers.migrate()
     ' (C2-1) the profile with a rating limit that is or was last active ({ serverId, userId }): until a parent PIN
     ' or a profile without a limit takes over, the server list asks for a parent PIN before it adds, removes or
     ' opens another server, and a sign-in as someone else waits for one too
@@ -104,9 +102,27 @@ end sub
 
 ' Signed in before: check the saved sign-in still works, otherwise show the server list
 sub start()
-    s = Servers.active()
+    m.chooseAfterEmby = Util.readText("jfChooseProfile") = "1"
+    m.jfMigrationOk = m.global.hasField("jfMigrationOk") and m.global.jfMigrationOk
     showServers("")
-    if s <> invalid then checkSavedServer(s, true)
+    if not m.jfMigrationOk
+        showNotice("Server migration incomplete", "Cove couldn't save the Jellyfin-only server list. Restart Cove to retry.")
+    else if Util.readText("jfRemovedNotice") = "1"
+        m.migrationNotice = true
+        showNotice("Jellyfin servers only", "Saved Emby servers were removed from this Roku. Their device entries can still be removed in Emby.")
+        Util.deletePref("jfRemovedNotice")
+    else
+        startSavedServer()
+    end if
+end sub
+
+sub startSavedServer()
+    server = Servers.active()
+    if m.chooseAfterEmby and server = invalid
+        saved = Servers.all()
+        if saved.count() = 1 then server = saved[0]
+    end if
+    if server <> invalid then checkSavedServer(server, true)
 end sub
 
 ' ---------------------------------------------------------------- toasts
@@ -1155,11 +1171,16 @@ end sub
 
 sub onNoticeButton()
     closeDialog()
+    if m.migrationNotice = true
+        m.migrationNotice = false
+        startSavedServer()
+    end if
 end sub
 
 ' ---------------------------------------------------------------- user actions
 
 sub onSelected(ev as object)
+    if not m.jfMigrationOk then return
     s = ev.getRoSGNode()
     id = ev.getData().id
     if s.screenId = "servers" or s.screenId = "address"
@@ -1219,6 +1240,7 @@ sub listPick(id as string)
 end sub
 
 sub onOptions(ev as object)
+    if not m.jfMigrationOk then return
     s = ev.getRoSGNode()
     id = ev.getData().id
     if s.screenId = "servers" and id.startsWith("srv:")
@@ -1334,7 +1356,13 @@ end sub
 ' must not close the next one (username → password).
 sub onDialogClosed(ev as object)
     d = ev.getRoSGNode()
-    if m.top.dialog <> invalid and d.isSameNode(m.top.dialog) then closeDialog()
+    if m.top.dialog <> invalid and d.isSameNode(m.top.dialog)
+        if m.migrationNotice = true
+            onNoticeButton()
+        else
+            closeDialog()
+        end if
+    end if
 end sub
 
 ' Stop listening to the dialog before closing it, so its late "wasClosed" can't reach the next dialog
@@ -1678,7 +1706,9 @@ sub onSavedServer(r as object)
     server.version = Util.toText(r.json.Version)
     rememberVerifiedServer(server)
     Servers.refreshInfo(server)
-    if check.atLaunch and wantsWho(server)
+    if m.chooseAfterEmby
+        openServer(server)
+    else if check.atLaunch and wantsWho(server)
         showWho(server, "", false)
     else if check.atLaunch and Util.toText(server.token) <> ""
         validate(server, true)
@@ -1694,8 +1724,12 @@ sub openServer(server as dynamic)
         return
     end if
     ' (several profiles, or the last one used has a PIN: Who's watching? asks for it)
-    if Servers.profiles(server).count() >= 2 or Servers.pinOf(server, Util.toText(server.userId)) <> ""
-        showWho(server, "", topIs("servers"))
+    if m.chooseAfterEmby and Servers.profiles(server).count() = 0
+        openSignIn(server, "Choose who will watch by signing in to Jellyfin.")
+    else if m.chooseAfterEmby or Servers.profiles(server).count() >= 2 or Servers.pinOf(server, Util.toText(server.userId)) <> ""
+        status = ""
+        if m.chooseAfterEmby then status = "Choose who will watch on Jellyfin."
+        showWho(server, status, topIs("servers"))
     else if isOnHome(server)
         ' (SC-5) the server already on Home, picked from the list opened over it: just go back
         backToHome()

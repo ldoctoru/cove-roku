@@ -47,9 +47,12 @@ sub main(args as dynamic)
     end if
     ' (the registry is 16 KB per app, shared by the sign-ins and the settings)
     try
+        migrationOk = Servers.migrateEmby()
+        glob.addFields({ jfMigrationOk: migrationOk })
+        if migrationOk then Servers.migrate()
         Prefs.migrateSeriesLangs()
         ' (v1.5.2 ST-1) library settings per server: the old shared keys go to the active (else the first) server
-        Prefs.migrateScoped(scopeServerId())
+        if migrationOk and Util.readText("jfChooseProfile") <> "1" then Prefs.migrateScoped(scopeServerId())
         ' (v1.6 ST-9) the personal settings of the active profile (after the moves above, which work on the
         ' shared keys)
         PrefScope.sync()
