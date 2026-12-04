@@ -53,25 +53,21 @@ sub test_fromSections_latestAll_and_empty()
 end sub
 
 function t16_opts() as object
-    return { uid: "u1", isJellyfin: false, rewatch: false, cutoff: "", hideWatched: false, nowIso: "", fields: "Fields=X" }
+    return { uid: "u1", rewatch: false, cutoff: "", hideWatched: false, nowIso: "", fields: "Fields=X" }
 end function
 
 sub test_seeAll_requests()
     o = t16_opts()
     r = SeeAll_request({ kind: "resume" }, o)
-    t_eq(r.path, "/Users/u1/Items/Resume?MediaTypes=Video&Fields=X", "resume")
-    t_eq(r.fallback, "/UserItems/Resume?userId=u1&MediaTypes=Video&Fields=X", "resume, newer Jellyfin route")
-    t_eq(SeeAll_request({ kind: "nextup" }, o).path, "/Shows/NextUp?UserId=u1&Fields=X", "next up on Emby")
-    o.isJellyfin = true
+    t_eq(r.path, "/UserItems/Resume?userId=u1&MediaTypes=Video&Fields=X", "resume")
     o.rewatch = true
     t_eq(SeeAll_request({ kind: "nextup" }, o).path, "/Shows/NextUp?UserId=u1&enableRewatching=true&enableResumable=false&Fields=X", "next up keeps the rewatch option, no started episodes (Jellyfin, v1.8.7 JA-2)")
     t_eq(SeeAll_request({ kind: "upcoming" }, o).path, "/Shows/Upcoming?UserId=u1&Fields=X", "upcoming")
-    t_eq(SeeAll_request({ kind: "section", sectionId: "42" }, o).path, "/Users/u1/Sections/42/Items?Fields=X", "Emby section")
+    t_eq(SeeAll_request({ kind: "section", sectionId: "42" }, o).path, "", "retired Home section has no list")
     fav = SeeAll_request({ kind: "favorites" }, o)
-    t_eq(fav.path, "/Users/u1/Items?Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video&SortBy=SortName&Fields=X", "favorites")
-    t_eq(fav.fallback, "/Items?userId=u1&Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video&SortBy=SortName&Fields=X", "favorites fallback")
+    t_eq(fav.path, "/Items?userId=u1&CollapseBoxSetItems=false&Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video&SortBy=SortName&Fields=X", "favorites")
     o.hideWatched = true
-    t_eq(SeeAll_request({ kind: "recent" }, o).path, "/Users/u1/Items?Recursive=true&IncludeItemTypes=Movie,Series&SortBy=DateCreated,SortName&SortOrder=Descending&IsPlayed=false&Fields=X", "recent, hide watched")
+    t_eq(SeeAll_request({ kind: "recent" }, o).path, "/Items/Latest?userId=u1&Limit=100&GroupItems=true&IncludeItemTypes=Movie,Series,Episode&IsPlayed=false&Fields=X", "recent, hide watched")
     rel = SeeAll_request({ kind: "released" }, o).path
     t_ok(Instr(1, rel, "Limit=") = 0, "released: no row limit")
     t_ok(Instr(1, rel, "IsPlayed=false") > 0, "released: hide watched")
@@ -82,7 +78,7 @@ end sub
 sub test_seeAll_library()
     o = t16_opts()
     lib = SeeAll_request({ kind: "library", libId: "m1", collectionType: "movies", style: "latest" }, o)
-    t_eq(lib.path, "/Users/u1/Items?ParentId=m1&Recursive=true&SortBy=DateCreated,SortName&SortOrder=Descending&IncludeItemTypes=Movie&Fields=X", "films, newest first, no limit")
+    t_eq(lib.path, "/Items?userId=u1&CollapseBoxSetItems=false&ParentId=m1&Recursive=true&SortBy=DateCreated,SortName&SortOrder=Descending&IncludeItemTypes=Movie&Fields=X", "films, newest first, no limit")
     t_ok(lib.paged, "paged")
     tv = SeeAll_request({ kind: "library", libId: "t1", collectionType: "tvshows", style: "latest" }, o)
     t_ok(Instr(1, tv.path, "SortBy=DateLastContentAdded,SortName") > 0, "shows by their newest episode")

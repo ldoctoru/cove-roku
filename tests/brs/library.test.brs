@@ -46,15 +46,15 @@ end sub
 
 ' (v1.2 NV-14) the library position kept for the session
 sub test_positionKey()
-    a = LibGrid_positionKey("http://emby:8096", "u1", "lib1", "main", "name", "", "all", "", "")
-    t_eq(a, "http://emby:8096|u1|lib1|main|name||all||", "every part in order")
-    t_ok(a <> LibGrid_positionKey("http://emby:8096", "u1", "lib1", "main", "added", "", "all", "", ""), "another sort: another key")
-    t_ok(a <> LibGrid_positionKey("http://emby:8096", "u1", "lib1", "main", "name", "desc", "all", "", ""), "another order: another key")
-    t_ok(a <> LibGrid_positionKey("http://emby:8096", "u1", "lib1", "main", "name", "", "unwatched", "", ""), "another filter: another key")
-    t_ok(a <> LibGrid_positionKey("http://emby:8096", "u2", "lib1", "main", "name", "", "all", "", ""), "another profile: another key")
+    a = LibGrid_positionKey("http://jellyfin:8096", "u1", "lib1", "main", "name", "", "all", "", "")
+    t_eq(a, "http://jellyfin:8096|u1|lib1|main|name||all||", "every part in order")
+    t_ok(a <> LibGrid_positionKey("http://jellyfin:8096", "u1", "lib1", "main", "added", "", "all", "", ""), "another sort: another key")
+    t_ok(a <> LibGrid_positionKey("http://jellyfin:8096", "u1", "lib1", "main", "name", "desc", "all", "", ""), "another order: another key")
+    t_ok(a <> LibGrid_positionKey("http://jellyfin:8096", "u1", "lib1", "main", "name", "", "unwatched", "", ""), "another filter: another key")
+    t_ok(a <> LibGrid_positionKey("http://jellyfin:8096", "u2", "lib1", "main", "name", "", "all", "", ""), "another profile: another key")
     t_ok(a <> LibGrid_positionKey("http://other:8096", "u1", "lib1", "main", "name", "", "all", "", ""), "another server: another key")
-    t_ok(a <> LibGrid_positionKey("http://emby:8096", "u1", "lib1", "collections", "name", "", "all", "", ""), "the Collections tab: another key")
-    t_eq(a, LibGrid_positionKey("http://emby:8096", "u1", "lib1", "main", "name", "", "all", "", ""), "same page and filters: same key")
+    t_ok(a <> LibGrid_positionKey("http://jellyfin:8096", "u1", "lib1", "collections", "name", "", "all", "", ""), "the Collections tab: another key")
+    t_eq(a, LibGrid_positionKey("http://jellyfin:8096", "u1", "lib1", "main", "name", "", "all", "", ""), "same page and filters: same key")
 end sub
 
 sub test_restoreLimit()

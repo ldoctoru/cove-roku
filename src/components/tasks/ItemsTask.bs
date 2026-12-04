@@ -14,7 +14,6 @@ sub work()
         spent = createObject("roTimespan")
         ' (the profile's rating limit, v0.9.0: asked of the server, and checked again below)
         r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, m.top.path), headers: h, timeout: 20000 })
-        if r.code = 404 and m.top.fallback <> "" then r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, m.top.fallback), headers: h, timeout: 20000 })
         ' (v1.1.1: the time per request, so a device test gives real numbers)
         Log.line("Cove: items " + Util.toText(m.top.path.split("?")[0]) + " -> " + Util.toText(r.code) + " (" + Util.toText(spent.TotalMilliseconds()) + " ms)")
         if r.code <> 200 or r.json = invalid
@@ -36,11 +35,10 @@ sub work()
         ' (served: what the server sent, before the rating filter; the caller pages from it, R-3)
         served = list.count()
         kept = []
-        ' (v0.9.1: the series ratings of unrated episodes, one request)
-        if m.top.kind <> "person" then Ratings.prefetchSeries(srv, list)
         for each it in list
-            if Util.isAA(it) and (m.top.kind = "person" or Ratings.allowed(srv, it)) then kept.push(it)
+            if Util.isAA(it) then kept.push(it)
         end for
+        if m.top.kind <> "person" then kept = Ratings.keepChecked(srv, kept)
         list = kept
         if total = 0 then total = list.count()
         kind = m.top.kind

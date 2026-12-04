@@ -22,42 +22,6 @@ sub test_g_canGroup()
 end sub
 
 ' ---------------------------------------------------------------- the query
-sub test_g_groupQuery_emby()
-    q = LibGrid_groupQuery("Movie", "emby", true)
-    t_eq(q.types, "Movie,BoxSet", "Emby: BoxSet added")
-    t_eq(q.extra, "&GroupItemsIntoCollections=true", "Emby: GroupItemsIntoCollections")
-    q = LibGrid_groupQuery("Movie,BoxSet", "", true)
-    t_eq(q.types, "Movie,BoxSet", "BoxSet not added twice; an unknown kind is Emby")
-end sub
-
-sub test_g_groupQuery_jellyfin()
-    q = LibGrid_groupQuery("Movie", "jellyfin", true)
-    t_eq(q.types, "Movie", "Jellyfin: the types unchanged")
-    t_eq(q.extra, "&CollapseBoxSetItems=true", "Jellyfin: CollapseBoxSetItems")
-    q = LibGrid_groupQuery("Movie", "Jellyfin", true)
-    t_eq(q.extra, "&CollapseBoxSetItems=true", "case of the server type")
-end sub
-
-sub test_g_groupQuery_off()
-    q = LibGrid_groupQuery("Movie", "emby", false)
-    t_eq(q.types, "Movie", "Emby off: types unchanged")
-    t_eq(q.extra, "", "Emby off: no parameter")
-    q = LibGrid_groupQuery("Movie", "jellyfin", false)
-    t_eq(q.types, "Movie", "Jellyfin off: types unchanged")
-    t_eq(q.extra, "&CollapseBoxSetItems=false", "Jellyfin off: says no grouping (server setting may group)")
-end sub
-
-sub test_g_groupQuery_notApplicable()
-    ' (the screen only asks when canGroup; a page with no types never gets a parameter)
-    q = LibGrid_groupQuery("", "emby", true)
-    t_eq(q.types, "", "no types: nothing added")
-    t_eq(q.extra, "", "no types: no parameter")
-    applies = LibGrid_canGroup("", "tvshows", "main") and true
-    q = LibGrid_groupQuery("Series", "emby", applies)
-    t_eq(q.types, "Series", "TV library: types unchanged")
-    t_eq(q.extra, "", "TV library: no parameter")
-end sub
-
 sub test_g_positionTab()
     t_eq(LibGrid_positionTab("main", false), "main", "off: the tab")
     t_eq(LibGrid_positionTab("main", true), "main+group", "on: its own key")

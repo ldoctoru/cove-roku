@@ -32,24 +32,20 @@ sub test_jg_groupingUrl_unchanged()
     t_eq(Api_groupingUrl(u, true), u, "one item")
     u = "https://jf.example.com/Shows/NextUp?UserId=abc"
     t_eq(Api_groupingUrl(u, true), u, "other route")
-    u = "https://emby.example.com/Users/abc/Items?IncludeItemTypes=Movie"
-    t_eq(Api_groupingUrl(u, false), u, "Emby unchanged")
 end sub
 
 sub test_jg_jellyfinOrigins()
-    list = [{ url: "https://JF.example.com/", type: "jellyfin" }, { url: "http://192.168.1.5:8096", type: "emby" }, "x", { url: "", type: "jellyfin" }]
+    list = [{ url: "https://JF.example.com/", type: "jellyfin" }, "x", { url: "", type: "jellyfin" }]
     o = Api_jellyfinOrigins(list)
     t_eq(o["https://jf.example.com:443"], true, "Jellyfin origin")
-    t_eq(o["http://192.168.1.5:8096"], false, "Emby origin")
-    t_eq(o.count(), 2, "bad entries skipped")
+    t_eq(o.count(), 1, "bad entries skipped")
 end sub
 
 sub test_jg_sentUrl_bySavedServer()
     t186_clearReg()
     m.apiJfOrigins = invalid
-    Servers_saveAll([{ id: "j1", name: "KongMax", url: "https://jf.example.com", type: "jellyfin", users: [] }, { id: "e1", name: "KongFlix", url: "https://emby.example.com", type: "emby", users: [] }])
+    Servers_saveAll([{ id: "j1", name: "KongMax", url: "https://jf.example.com", type: "jellyfin", users: [] }])
     t_eq(Api_sentUrl("https://jf.example.com/Users/a/Items?Limit=1"), "https://jf.example.com/Users/a/Items?Limit=1&CollapseBoxSetItems=false", "saved Jellyfin")
-    t_eq(Api_sentUrl("https://emby.example.com/Users/a/Items?Limit=1"), "https://emby.example.com/Users/a/Items?Limit=1", "saved Emby")
     t_eq(Api_sentUrl("https://new.example.com/Users/a/Items?Limit=1"), "https://new.example.com/Users/a/Items?Limit=1", "unknown server")
     ' a server added later in the same thread is picked up
     Servers_saveAll([{ id: "j2", name: "New", url: "https://new2.example.com", type: "jellyfin", users: [] }])

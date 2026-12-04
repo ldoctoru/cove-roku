@@ -23,7 +23,7 @@ end sub
 sub test_mediaLine()
     src = { MediaStreams: [{ Type: "Video", Codec: "h264", Width: 1920, Height: 1080 }, { Type: "Audio", Codec: "eac3" }] }
     t_eq(DetailsHead_videoLabel(src), "1080p H264", "1080p H264")
-    uhd = { MediaStreams: [{ Type: "Video", Codec: "hevc", Width: 3840, Height: 2160, VideoRange: "HDR 10" }] }
+    uhd = { MediaStreams: [{ Type: "Video", Codec: "hevc", Width: 3840, Height: 2160, VideoRangeType: "HDR10" }] }
     t_eq(DetailsHead_videoLabel(uhd), "4K HEVC HDR10", "4K HDR")
     scope = { MediaStreams: [{ Type: "Video", Codec: "h264", Width: 1920, Height: 800 }] }
     t_eq(DetailsHead_videoLabel(scope), "1080p H264", "scope 1920x800 is 1080p")

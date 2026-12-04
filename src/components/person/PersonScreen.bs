@@ -47,9 +47,9 @@ sub load()
     uid = Util.toText(srv.userId)
     m.top.findNode("name").text = Util.toText(p.name)
     ' the person: photo, birth, biography
-    sendRequest("GET", "/Users/" + uid + "/Items/" + p.id + "?Fields=Overview,ProductionLocations,PremiereDate", { kind: "person" })
+    sendRequest("GET", "/Items/" + p.id + "?userId=" + uid + "&Fields=Overview,ProductionLocations,PremiereDate", { kind: "person" })
     ' their titles on this server, newest first (one request per row)
-    base = "/Users/" + uid + "/Items?PersonIds=" + p.id + "&Recursive=true&SortBy=ProductionYear,SortName&SortOrder=Descending&Limit=100" + Items.noCount() + "&" + Items.fields()
+    base = "/Items?userId=" + uid + "&CollapseBoxSetItems=false&PersonIds=" + p.id + "&Recursive=true&SortBy=ProductionYear,SortName&SortOrder=Descending&Limit=100" + Items.noCount() + "&" + Items.fields()
     m.gen = m.gen + 1
     m.waiting = 2
     ' (placeholders only while there are no rows: a reload keeps the cards on screen)
@@ -60,7 +60,6 @@ sub load()
         t = createObject("roSGNode", "ItemsTask")
         t.server = srv
         t.path = base + "&IncludeItemTypes=" + row.types
-        t.fallback = ""
         t.kind = ""
         t.gen = m.gen
         t.addFields({ rowKey: row.key })
@@ -299,22 +298,16 @@ sub leaveHead()
     m.rows.setFocus(true)
 end sub
 
-' POST / DELETE /Users/{id}/FavoriteItems/{person} (Jellyfin 10.9+: /UserFavoriteItems/{person})
+' POST / DELETE /UserFavoriteItems/{person}
 sub toggleFavourite()
     if m.favBusy then return
     m.favBusy = true
     method = "POST"
     if m.isFav then method = "DELETE"
-    sendRequest(method, "/Users/" + Util.toText(m.top.server.userId) + "/FavoriteItems/" + Util.toText(m.top.person.id), { kind: "fav", method: method, newRoute: false })
+    sendRequest(method, "/UserFavoriteItems/" + Util.toText(m.top.person.id) + "?userId=" + Util.toText(m.top.server.userId), { kind: "fav", method: method })
 end sub
 
 sub onFavourite(r as object)
-    if r.code = 404 and not r.tag.newRoute
-        sendRequest(r.tag.method, "/UserFavoriteItems/" + Util.toText(m.top.person.id) + "?userId=" + Util.toText(m.top.server.userId), { kind: "fav", method: r.tag.method, newRoute: true })
-        return
-    end if
-    m.favBusy = false
-    Log.line("Cove: person favourite " + Util.toText(r.tag.method) + " -> " + Util.toText(r.code))
     if r.code >= 200 and r.code < 300
         m.isFav = r.tag.method = "POST"
         m.top.action = { id: "changed" }

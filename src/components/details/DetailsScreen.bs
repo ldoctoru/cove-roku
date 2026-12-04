@@ -213,7 +213,7 @@ sub onOpenSeason()
 end sub
 
 function itemPath() as string
-    return "/Users/" + Util.toText(m.top.server.userId) + "/Items/" + m.top.itemId + "?Fields=Overview,People,Genres,MediaSources,MediaStreams,Chapters,Trickplay,Taglines,Studios,DateCreated,Path,ProviderIds&EnableImageTypes=Primary,Backdrop,Thumb,Logo"
+    return "/Items/" + m.top.itemId + "?userId=" + Util.toText(m.top.server.userId) + "&Fields=Overview,People,Genres,MediaSources,MediaStreams,Chapters,Trickplay,Taglines,Studios,DateCreated,Path,ProviderIds&EnableImageTypes=Primary,Backdrop,Thumb,Logo"
 end function
 
 sub load()
@@ -1321,46 +1321,30 @@ end sub
 ' A collection's titles in release order, oldest first (a film series reads in the order it came out)
 sub loadBoxItems()
     srv = m.top.server
-    get("/Users/" + Util.toText(srv.userId) + "/Items?ParentId=" + Util.toText(m.item.Id) + "&SortBy=" + QuickPlay.collectionSortBy(m.item.DisplayOrder) + "&SortOrder=Ascending" + Items.noCount() + "&" + Items.fields(), { kind: "boxItems" })
+    get("/Items?userId=" + Util.toText(srv.userId) + "&CollapseBoxSetItems=false&ParentId=" + Util.toText(m.item.Id) + "&SortBy=" + QuickPlay.collectionSortBy(m.item.DisplayOrder) + "&SortOrder=Ascending" + Items.noCount() + "&" + Items.fields(), { kind: "boxItems" })
 end sub
 
-' The collections a movie or show is in. Jellyfin has its own call (newer servers; older ones answer with an
-' error, so the row stays away); Emby filters BoxSets with ListItemIds.
+' The collections a movie or show is in.
 sub loadIncludedIn(it as object)
     srv = m.top.server
     id = Util.toText(it.Id)
-    if Util.toText(srv.type) = "jellyfin"
-        get("/Items/" + id + "/Collections?userId=" + Util.toText(srv.userId) + Items.noCount() + "&" + Items.fields(), { kind: "includedIn" })
-    else
-        get("/Users/" + Util.toText(srv.userId) + "/Items?Recursive=true&IncludeItemTypes=BoxSet&ListItemIds=" + id + Items.noCount() + "&" + Items.fields(), { kind: "includedIn" })
-    end if
+    get("/Items/" + id + "/Collections?userId=" + Util.toText(srv.userId) + Items.noCount() + "&" + Items.fields(), { kind: "includedIn" })
 end sub
 
 ' ---------------------------------------------------------------- trailers (stored on the server)
 
-' GET /Users/{id}/Items/{item}/LocalTrailers (Jellyfin 10.9+: /Items/{item}/LocalTrailers?userId=). Asked when
-' the server says the title has some, or doesn't say (LocalTrailerCount isn't sent by every server version).
+' Ask for local trailers unless the server reports there are none.
 sub loadTrailers(it as object)
     m.trailers = []
     t = Util.toText(it.Type)
     if t = "BoxSet" or t = "Person" then return
     if it.LocalTrailerCount <> invalid and Util.toNumber(it.LocalTrailerCount) <= 0 then return
-    ' (v1.1.1 SP-11) straight to the route that answered before on this server
-    if Api.knownRoute(m.top.server, "trailers") = "new"
-        get("/Items/" + Util.toText(it.Id) + "/LocalTrailers?userId=" + Util.toText(m.top.server.userId), { kind: "trailers", itemId: Util.toText(it.Id), newRoute: true })
-        return
-    end if
-    get("/Users/" + Util.toText(m.top.server.userId) + "/Items/" + Util.toText(it.Id) + "/LocalTrailers", { kind: "trailers", itemId: Util.toText(it.Id), newRoute: false })
+    get("/Items/" + Util.toText(it.Id) + "/LocalTrailers?userId=" + Util.toText(m.top.server.userId), { kind: "trailers", itemId: Util.toText(it.Id) })
 end sub
 
 sub onTrailers(r as object)
     if m.item = invalid or r.tag.itemId <> Util.toText(m.item.Id) then return
-    if (r.code = 404 or r.code = 405) and not r.tag.newRoute
-        get("/Items/" + r.tag.itemId + "/LocalTrailers?userId=" + Util.toText(m.top.server.userId), { kind: "trailers", itemId: r.tag.itemId, newRoute: true })
-        return
-    end if
     if r.code <> 200 then return
-    Api.rememberRoute(m.top.server, "trailers", r.tag.newRoute = true)
     list = []
     for each tr in listOf(r.json)
         if Util.isAA(tr) and Util.toText(tr.Id) <> "" then list.push(tr)
@@ -1387,32 +1371,22 @@ end sub
 
 ' ---------------------------------------------------------------- extras (v1.0 F-9)
 
-' GET /Users/{id}/Items/{item}/SpecialFeatures (Emby, Jellyfin up to 10.8); Jellyfin 10.9+:
-' /Items/{item}/SpecialFeatures?userId=. Skipped when the server says there are none (SpecialFeatureCount).
+' Ask for special features unless the server reports there are none.
 sub loadExtras(it as object)
     m.extrasList = []
     t = Util.toText(it.Type)
     if t = "BoxSet" or t = "Person" then return
     if it.SpecialFeatureCount <> invalid and Util.toNumber(it.SpecialFeatureCount) <= 0 then return
     if not m.rowsTimed then m.rowWait["extras"] = true
-    if Api.knownRoute(m.top.server, "extras") = "new"
-        get("/Items/" + Util.toText(it.Id) + "/SpecialFeatures?userId=" + Util.toText(m.top.server.userId), { kind: "extras", itemId: Util.toText(it.Id), newRoute: true })
-        return
-    end if
-    get("/Users/" + Util.toText(m.top.server.userId) + "/Items/" + Util.toText(it.Id) + "/SpecialFeatures", { kind: "extras", itemId: Util.toText(it.Id), newRoute: false })
+    get("/Items/" + Util.toText(it.Id) + "/SpecialFeatures?userId=" + Util.toText(m.top.server.userId), { kind: "extras", itemId: Util.toText(it.Id) })
 end sub
 
 sub onExtras(r as object)
     if m.item = invalid or r.tag.itemId <> Util.toText(m.item.Id) then return
-    if (r.code = 404 or r.code = 405) and not r.tag.newRoute
-        get("/Items/" + r.tag.itemId + "/SpecialFeatures?userId=" + Util.toText(m.top.server.userId), { kind: "extras", itemId: r.tag.itemId, newRoute: true })
-        return
-    end if
     if r.code <> 200
         rowAnswered("extras")
         return
     end if
-    Api.rememberRoute(m.top.server, "extras", r.tag.newRoute = true)
     list = []
     ' (the profile's rating limit applies to extras too)
     for each x in Ratings.keep(m.top.server, listOf(r.json))
@@ -1471,7 +1445,7 @@ sub loadSeriesPlay(mode as string)
     m.seriesPlay = mode
     m.status.text = "Getting the episodes..."
     if mode = "shuffle"
-        path = "/Users/" + uid + "/Items?ParentId=" + sid + "&Recursive=true&IncludeItemTypes=Episode&SortBy=Random&Limit=100&Fields=PrimaryImageAspectRatio&EnableUserData=false&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
+        path = "/Items?userId=" + uid + "&CollapseBoxSetItems=false&ParentId=" + sid + "&Recursive=true&IncludeItemTypes=Episode&SortBy=Random&Limit=100&Fields=PrimaryImageAspectRatio&EnableUserData=false&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"
         get(Ratings.withLimit(srv, path), { kind: "seriesPlay", mode: mode, itemId: sid })
     else
         ' (v1.8.6 D-9) From the Beginning: only the first episodes of the first regular season (not the whole series);
@@ -1530,19 +1504,14 @@ end sub
 
 ' ---------------------------------------------------------------- favourite
 
-' POST / DELETE /Users/{id}/FavoriteItems/{item} (Jellyfin 10.9+: /UserFavoriteItems/{item})
 sub toggleFavourite()
     if m.item = invalid then return
     method = "POST"
     if m.isFav then method = "DELETE"
-    send(method, "/Users/" + Util.toText(m.top.server.userId) + "/FavoriteItems/" + Util.toText(m.item.Id), { kind: "fav", method: method, newRoute: false })
+    send(method, "/UserFavoriteItems/" + Util.toText(m.item.Id) + "?userId=" + Util.toText(m.top.server.userId), { kind: "fav", method: method })
 end sub
 
 sub onFavourite(r as object)
-    if r.code = 404 and not r.tag.newRoute
-        send(r.tag.method, "/UserFavoriteItems/" + Util.toText(m.item.Id) + "?userId=" + Util.toText(m.top.server.userId), { kind: "fav", method: r.tag.method, newRoute: true })
-        return
-    end if
     if r.code >= 200 and r.code < 300
         m.isFav = r.tag.method = "POST"
         if m.item.UserData = invalid then m.item.UserData = {}
@@ -1558,7 +1527,6 @@ sub onFavourite(r as object)
     end if
 end sub
 
-' POST / DELETE /Users/{id}/PlayedItems/{item} (Jellyfin 10.9+: /UserPlayedItems/{item}); then reload
 ' * on an episode card: resume / from the beginning / watched / its own page
 sub episodeMenu()
     f = m.rows.rowItemFocused
@@ -1588,14 +1556,10 @@ end sub
 sub markPlayed(itemId as string, played as boolean, name = "" as string)
     method = "DELETE"
     if played then method = "POST"
-    send(method, "/Users/" + Util.toText(m.top.server.userId) + "/PlayedItems/" + itemId, { kind: "watched", method: method, newRoute: false, itemId: itemId, name: name })
+    send(method, "/UserPlayedItems/" + itemId + "?userId=" + Util.toText(m.top.server.userId), { kind: "watched", method: method, itemId: itemId, name: name })
 end sub
 
 sub onWatched(r as object)
-    if r.code = 404 and not r.tag.newRoute
-        send(r.tag.method, "/UserPlayedItems/" + r.tag.itemId + "?userId=" + Util.toText(m.top.server.userId), { kind: "watched", method: r.tag.method, newRoute: true, itemId: r.tag.itemId, name: Util.toText(r.tag.name) })
-        return
-    end if
     if r.code >= 200 and r.code < 300
         m.top.changed = true
         ' (SC5-10) the page's own ✓ worked: Play focused after the refresh (an episode marked from a row keeps
@@ -2033,13 +1997,13 @@ sub useMore(id as string)
     else if id = "addcoll"
         closeMenu()
         m.status.text = "Getting your collections..."
-        get("/Users/" + Util.toText(m.top.server.userId) + "/Items?IncludeItemTypes=BoxSet&Recursive=true&SortBy=SortName&SortOrder=Ascending&Fields=ProductionYear&EnableImageTypes=Primary&ImageTypeLimit=1&Limit=300" + Items.noCount(), { kind: "lists", which: "coll", itemId: Util.toText(it.Id) })
+        get("/Items?userId=" + Util.toText(m.top.server.userId) + "&CollapseBoxSetItems=false&IncludeItemTypes=BoxSet&Recursive=true&SortBy=SortName&SortOrder=Ascending&Fields=ProductionYear&EnableImageTypes=Primary&ImageTypeLimit=1&Limit=300" + Items.noCount(), { kind: "lists", which: "coll", itemId: Util.toText(it.Id) })
         ' (SC5-9) ⋯ closed: Play focused while the list loads (and when it fails)
         focusPlayButton()
     else if id = "addlist"
         closeMenu()
         m.status.text = "Getting your playlists..."
-        get("/Users/" + Util.toText(m.top.server.userId) + "/Items?IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName&SortOrder=Ascending&Limit=300" + Items.noCount(), { kind: "lists", which: "list", itemId: Util.toText(it.Id) })
+        get("/Items?userId=" + Util.toText(m.top.server.userId) + "&CollapseBoxSetItems=false&IncludeItemTypes=Playlist&Recursive=true&SortBy=SortName&SortOrder=Ascending&Limit=300" + Items.noCount(), { kind: "lists", which: "list", itemId: Util.toText(it.Id) })
         ' (SC5-9) ⋯ closed: Play focused while the list loads (and when it fails)
         focusPlayButton()
     else if id = "gocoll"
@@ -2353,7 +2317,7 @@ end sub
 sub loadNextUp()
     srv = m.top.server
     ' (BG-5) Settings → Home → Include rewatching (Jellyfin), as Home's Next Up row; no date cutoff here
-    nuq = HomeLayout.nextUpQuery(Servers.isJellyfin(srv), Prefs.nextUpRewatch(), "")
+    nuq = HomeLayout.nextUpQuery(true, Prefs.nextUpRewatch(), "")
     ' (SC5-5) the profile's rating limit on every episode query of the page
     m.nextUpGen = m.nextUpGen + 1
     get(Ratings.withLimit(srv, "/Shows/NextUp?SeriesId=" + Util.toText(m.item.Id) + "&UserId=" + Util.toText(srv.userId) + "&Limit=1" + nuq + "&" + Items.fields()), { kind: "nextUp", gen: m.nextUpGen })
@@ -2945,7 +2909,7 @@ end sub
 sub loadEpisodeStreams(ep as dynamic)
     if ep = invalid or Util.toText(ep.Id) = m.streamsFor then return
     m.streamsFor = Util.toText(ep.Id)
-    get("/Users/" + Util.toText(m.top.server.userId) + "/Items/" + m.streamsFor + "?Fields=MediaStreams,MediaSources", { kind: "epStreams" })
+    get("/Items/" + m.streamsFor + "?userId=" + Util.toText(m.top.server.userId) + "&Fields=MediaStreams,MediaSources", { kind: "epStreams" })
 end sub
 
 sub onEpisodeStreams(json as object)

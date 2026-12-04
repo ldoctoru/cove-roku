@@ -333,8 +333,7 @@ function filterQuery() as string
     return q
 end function
 
-' (v1.1) A genre / studio page (from the pills on a details page): GenreIds / StudioIds on both Emby and
-' Jellyfin; without an id the name (Genres= / Studios=, "|" separates several names, so it is dropped)
+' Genre and studio pages filter by ID.
 function tagQuery(lib as object) as string
     id = Util.toText(lib.tagId)
     name = Util.toText(lib.tagName).replace("|", " ")
@@ -378,7 +377,6 @@ sub loadGenres()
     t = createObject("roSGNode", "ItemsTask")
     t.server = m.top.server
     t.path = "/Genres?" + q
-    t.fallback = ""
     t.kind = "names"
     t.observeField("result", "onGenres")
     m.genreTask = t
@@ -1023,7 +1021,7 @@ sub loadPage(startIndex as integer, limit as integer)
     uid = Util.toText(m.top.server.userId)
     if feed() = "recent"
         fields = Items.slimFields(false).replace("EnableImageTypes=Primary", "EnableImageTypes=Primary,Backdrop")
-        requestItems(LibGrid.recentlyAddedPath(uid, Prefs.hideWatchedLatest()) + "&" + fields, "", 0, "latest")
+        requestItems(LibGrid.recentlyAddedPath(uid, Prefs.hideWatchedLatest()) + "&" + fields, 0, "latest")
         return
     end if
     types = Items.typesFor(Util.toText(lib.collectionType))
@@ -1035,36 +1033,26 @@ sub loadPage(startIndex as integer, limit as integer)
     if startIndex > 0 then q = q + Items.noCount()
     if Util.toText(lib.id) <> "" then q = "ParentId=" + Util.toText(lib.id) + "&" + q
     ' A library: everything of its kind inside it; a folder / collection: just what it contains
-    ' (v1.8.4) Group Into Collections: Emby GroupItemsIntoCollections + BoxSet, Jellyfin CollapseBoxSetItems
-    ' (the server itself shows single films when a filter or sort turns grouping off)
-    grouped = { types: types, extra: "" }
-    if groupApplies()
-        grouped = LibGrid.groupQuery(types, Util.toText(m.top.server.type), m.group)
-        if startIndex = 0
-            kindName = "emby"
-            if LCase(Util.toText(m.top.server.type)) = "jellyfin" then kindName = "jellyfin"
-            Log.line("Cove: library group collections " + LCase(groupLabel()) + " " + kindName)
-        end if
-    end if
+    q = q + LibGrid.groupQuery(groupingOn())
+    if groupApplies() and startIndex = 0 then Log.line("Cove: library group collections " + LCase(groupLabel()))
     if feed() = "tag"
         q = q + "&Recursive=true&IncludeItemTypes=" + tagTypesOf(lib) + tagQuery(lib)
     else if feed() = "favorites"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video,BoxSet"
     else if types <> ""
-        q = q + "&Recursive=true&IncludeItemTypes=" + grouped.types + grouped.extra
+        q = q + "&Recursive=true&IncludeItemTypes=" + types
     else if Util.toText(lib.itemType) = "CollectionFolder" or Util.toText(lib.itemType) = "UserView"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series,Video"
     end if
     q = q + filterQuery()
-    requestItems("/Users/" + uid + "/Items?" + q, "/Items?userId=" + uid + "&" + q, startIndex, "")
+    requestItems("/Items?userId=" + uid + "&" + q, startIndex, "")
 end sub
 
-sub requestItems(path as string, fallback as string, startIndex as integer, kind as string)
+sub requestItems(path as string, startIndex as integer, kind as string)
     m.loading = true
     t = createObject("roSGNode", "ItemsTask")
     t.server = m.top.server
     t.path = path
-    t.fallback = fallback
     t.kind = kind
     t.startIndex = startIndex
     t.gen = m.gen
