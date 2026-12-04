@@ -13,3 +13,9 @@ sub test_v200l_sortParam_other()
     t_eq(LibGrid_sortParam("year", true, "tvshows"), "SortBy=ProductionYear,PremiereDate,SortName&SortOrder=Descending", "year")
     t_eq(LibGrid_sortParam("rating", true, "movies"), "SortBy=CommunityRating,SortName&SortOrder=Descending", "rating")
 end sub
+
+sub test_v200l_recentlyAddedPath()
+    path = "/Items/Latest?userId=user&Limit=100&GroupItems=true&IncludeItemTypes=Movie,Series,Episode"
+    t_eq(LibGrid_recentlyAddedPath("user", false), path, "Latest uses one grouped request in server order")
+    t_eq(LibGrid_recentlyAddedPath("user", true), path + "&IsPlayed=false", "Latest follows Home's hide-watched setting")
+end sub
