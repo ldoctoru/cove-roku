@@ -136,3 +136,11 @@ sub test_jc9_restart_retry_window()
     t_eq(Live_restartRetrySecs(10, 120000), Live_retrySecs(10), "ordinary backoff after window")
     t_eq(Live_restartRetrySecs(0, -1), Live_retrySecs(0), "ordinary close")
 end sub
+
+sub test_jc6_quick_connect_visible_code()
+    t_ok(Api_quickConnectCodeValid("081234"), "six digits including the leading zero")
+    t_ok(not Api_quickConnectCodeValid("secret"), "a secret-shaped string never renders as the visible code")
+    t_ok(not Api_quickConnectCodeValid("1234567"), "seven digits")
+    t_ok(not Api_quickConnectCodeValid("12345"), "five digits")
+    t_ok(not Api_quickConnectCodeValid("123456" + chr(10)), "a code followed by a newline")
+end sub

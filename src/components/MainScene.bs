@@ -280,6 +280,10 @@ end function
 sub detachScreen(s as dynamic)
     if s = invalid then return
     s.unobserveField("visible")
+    if s.screenId = "signin"
+        s.unobserveField("selected")
+        if m.qcOwner <> invalid and s.isSameNode(m.qcOwner) then stopQuickConnect()
+    end if
     ' (v1.9.2) the card pictures it gave up under memory pressure: nothing to give back (and the list mustn't
     ' keep the removed page alive)
     forgetHeldCards(s)
@@ -1192,15 +1196,20 @@ sub onSelected(ev as object)
         end if
         listPick(id)
     else if s.screenId = "signin"
-        if id = "manual"
+        if not isTopScreen(s) then return
+        if id = "cancelqc"
+            stopQuickConnect()
+            setStatus("signin", "")
+        else if s.busy or s.quickActive or m.top.dialog <> invalid or m.nextAsk <> invalid
+            return
+        else if id = "manual"
             askText("username", "Username", "Your username on " + Util.toText(m.server.name), "", false)
         else if id = "quick"
             startQuickConnect()
-        else if id = "cancelqc"
-            stopQuickConnect()
-            showSignInItems("")
         else if id.startsWith("user:")
-            u = m.users[id.mid(5).toInt()]
+            at = id.mid(5).toInt()
+            if at < 0 or at >= m.users.count() then return
+            u = m.users[at]
             if not Util.isAA(u) then return
             m.pendingUser = Util.toText(u.Name)
             ' (Jellyfin 12 no longer fills in HasPassword: it is always true there, so the keyboard takes an empty
@@ -1321,14 +1330,14 @@ end sub
 ' Opening a keyboard while the previous one is still closing leaves the new one on screen without focus
 ' (the closing dialog hands focus back to the page), so the user can't type. Wait until it has gone.
 sub askTextLater(purpose as string, title as string, message as string, text as string, secure as boolean)
-    m.nextAsk = { purpose: purpose, title: title, message: message, text: text, secure: secure }
+    m.nextAsk = { purpose: purpose, title: title, message: message, text: text, secure: secure, owner: top() }
     m.dialogTimer.control = "start"
 end sub
 
 sub onDialogTimer()
     a = m.nextAsk
     m.nextAsk = invalid
-    if a <> invalid then askText(a.purpose, a.title, a.message, a.text, a.secure)
+    if a <> invalid and isTopScreen(a.owner) then askText(a.purpose, a.title, a.message, a.text, a.secure)
 end sub
 
 sub onKeyboardButton()
@@ -1416,18 +1425,24 @@ sub dispatchResponse(r as object)
         onProbe(r)
     else if kind = "savedServer"
         onSavedServer(r)
-    else if (kind = "users" or kind = "qcEnabled") and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id))
-        Log.line("Cove: ignored a sign-in answer from another server")
-    else if kind = "users"
-        onUsers(r)
-    else if kind = "qcEnabled"
-        m.quickConnect = r.code = 200 and Util.flag({ v: r.value }, "v")
-        showSignInItems("")
-    else if kind = "signin" and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or not topIs("signin"))
-        ' (C2-5: Back and another server picked meanwhile: its token must not be saved under, or sent to, that one)
-        Log.line("Cove: ignored a sign-in answer for another server or a closed sign-in")
-    else if kind = "signin"
-        onSignIn(r)
+    else if kind = "users" or kind = "qcEnabled" or kind = "loginBranding" or kind = "signin"
+        if signInCurrent(r.tag)
+            if kind = "users"
+                if r.code = 200 and type(r.json) = "roArray" then m.users = r.json
+                showSignInItems()
+            else if kind = "qcEnabled"
+                m.quickConnect = r.code = 200 and Util.flag({ v: r.value }, "v")
+                showSignInItems()
+            else if kind = "loginBranding"
+                if r.code = 200
+                    text = Util.toText(Util.field(r.json, "LoginDisclaimer"))
+                    top().disclaimer = CreateObject("roRegex", "<[^>]*>", "").replaceAll(text.left(4000), " ").trim()
+                end if
+            else if r.tag.attempt = m.signInAttempt
+                top().busy = false
+                onSignIn(r)
+            end if
+        end if
     else if kind = "validate"
         onValidate(r)
     else if kind = "deeplinkSeries"
@@ -1756,12 +1771,20 @@ end sub
 
 sub openSignIn(server as object, status as string)
     if not serverVerified(server) then return
+    stopQuickConnect()
     m.server = server
+    m.signInGen = nextReqId()
+    m.signInAttempt = 0
     m.users = []
     m.quickConnect = false
+    m.pendingUser = ""
+    m.emptyTry = ""
     line = Servers.typeName(server) + " " + Util.toText(server.version) + "   ·   " + Util.toText(server.url)
     if Util.isPlainHttp(Util.toText(server.url)) then line = line + "   ·   Not encrypted"
-    sc = newMenu("signin", "Sign in to " + Util.toText(server.name), line, [{ id: "manual", label: "Enter Username and Password..." }])
+    sc = createObject("roSGNode", "SignInScreen")
+    sc.heading = "Sign in to " + Util.toText(server.name)
+    sc.subtitle = line
+    sc.observeField("selected", "onSelected")
     if status = "" and Util.isPlainRemote(Util.toText(server.url)) then status = "This connection isn't encrypted: your password can be read on the networks in between."
     sc.status = status
     if topIs("servers") or topIs("profiles") or topIs("settings")
@@ -1772,39 +1795,44 @@ sub openSignIn(server as object, status as string)
         showServers("")
         push(sc)
     end if
-    ' (tagged with the server: a slow answer from the server opened before must not fill this list)
     sid = Util.toText(server.id)
-    request("GET", server, "/Users/Public", false, "", { kind: "users", serverId: sid })
-    request("GET", server, "/QuickConnect/Enabled", false, "", { kind: "qcEnabled", serverId: sid })
+    request("GET", server, "/Users/Public", false, "", { kind: "users", serverId: sid, generation: m.signInGen })
+    request("GET", server, "/QuickConnect/Enabled", false, "", { kind: "qcEnabled", serverId: sid, generation: m.signInGen })
+    request("GET", server, "/Branding/Configuration", false, "", { kind: "loginBranding", serverId: sid, generation: m.signInGen })
 end sub
 
-sub onUsers(r as object)
-    if r.code = 200 and type(r.json) = "roArray" then m.users = r.json
-    showSignInItems("")
-end sub
+function signInCurrent(tag as object) as boolean
+    if not topIs("signin") or m.server = invalid then return false
+    return tag.generation = m.signInGen and Util.toText(tag.serverId) = Util.toText(m.server.id)
+end function
 
-' The sign-in menu: the server's visible users, manual entry, Quick Connect (Jellyfin)
-sub showSignInItems(status as string)
+sub showSignInItems()
     if not topIs("signin") then return
-    items = []
+    users = []
     for i = 0 to m.users.count() - 1
-        if Util.isAA(m.users[i]) then items.push({ id: "user:" + i.toStr(), label: Util.toText(m.users[i].Name) })
+        u = m.users[i]
+        name = Util.toText(Util.field(u, "Name")).trim()
+        if name <> ""
+            image = ""
+            uid = Util.field(u, "Id")
+            imageTag = Util.field(u, "PrimaryImageTag")
+            if Util.isSafeId(uid, false) and Util.isSafeId(imageTag, false) then image = avatarUrl(m.server, Util.toText(uid), Util.toText(imageTag))
+            users.push({ id: "user:" + i.toStr(), name: name, avatar: image })
+        end if
     end for
-    items.push({ id: "manual", label: "Enter Username and Password..." })
-    if m.quickConnect then items.push({ id: "quick", label: "Quick Connect (approve from another Jellyfin app)" })
-    t = top()
-    t.code = ""
-    t.items = items
-    if status <> "" then t.status = status
+    top().model = { users: users, quick: m.quickConnect }
 end sub
 
 sub signIn(name as string, password as string)
-    setStatus("signin", "Signing in as " + name + "...")
-    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id) })
+    if not topIs("signin") or m.server = invalid then return
+    top().busy = true
+    m.signInAttempt = nextReqId()
+    setStatus("signin", "Signing in as " + name + "…")
+    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id), generation: m.signInGen, attempt: m.signInAttempt })
 end sub
 
 sub onSignIn(r as object)
-    if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> ""
+    if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> "" and Util.toText(Util.field(r.json.User, "Id")) <> ""
         signedIn(r.json)
     else if r.code = 401 and Util.toText(m.emptyTry) <> "" and Util.toText(m.emptyTry) = Util.toText(m.pendingUser) and topIs("signin")
         ' a user tile tried without a password and the server wants one: ask for it instead of failing
@@ -1854,10 +1882,11 @@ end sub
 ' ---------------------------------------------------------------- Quick Connect (Jellyfin)
 
 sub startQuickConnect()
-    stopQuickConnect()
+    if not topIs("signin") or not m.quickConnect or m.qcTask <> invalid then return
     t = top()
-    t.items = [{ id: "cancelqc", label: "Cancel" }]
-    t.status = "Getting a code..."
+    t.status = ""
+    t.quickActive = true
+    m.qcOwner = t
     m.qcTask = createObject("roSGNode", "QuickConnectTask")
     m.qcTask.server = m.server
     m.qcTask.observeField("code", "onQcCode")
@@ -1867,34 +1896,40 @@ sub startQuickConnect()
 end sub
 
 sub stopQuickConnect()
-    if m.qcTask <> invalid
-        m.qcTask.unobserveField("code")
-        m.qcTask.unobserveField("result")
-        m.qcTask.unobserveField("error")
-        m.qcTask.cancel = true
-        m.qcTask = invalid
+    if m.qcTask = invalid then return
+    m.qcTask.unobserveField("code")
+    m.qcTask.unobserveField("result")
+    m.qcTask.unobserveField("error")
+    m.qcTask.cancel = true
+    m.qcTask = invalid
+    owner = m.qcOwner
+    m.qcOwner = invalid
+    if owner <> invalid
+        owner.quickActive = false
+        owner.code = ""
     end if
 end sub
 
-sub onQcCode()
-    if not topIs("signin") or m.qcTask = invalid then return
-    t = top()
-    t.code = m.qcTask.code
-    t.status = "In another signed-in Jellyfin app: Settings → Quick Connect, enter this code."
+function currentQuickConnect(ev as object) as boolean
+    return m.qcTask <> invalid and m.qcTask.isSameNode(ev.getRoSGNode()) and m.qcOwner <> invalid and isTopScreen(m.qcOwner)
+end function
+
+sub onQcCode(ev as object)
+    if currentQuickConnect(ev) then m.qcOwner.code = Util.toText(ev.getData())
 end sub
 
-sub onQcResult()
-    if m.qcTask = invalid then return
-    auth = m.qcTask.result
+sub onQcResult(ev as object)
+    if not currentQuickConnect(ev) then return
+    auth = ev.getData()
     stopQuickConnect()
     signedIn(auth)
 end sub
 
-sub onQcError()
-    if m.qcTask = invalid then return
-    msg = m.qcTask.error
+sub onQcError(ev as object)
+    if not currentQuickConnect(ev) then return
+    msg = Util.toText(ev.getData())
     stopQuickConnect()
-    showSignInItems(msg)
+    setStatus("signin", msg)
 end sub
 
 ' ---------------------------------------------------------------- saved sign-in
@@ -2232,7 +2267,9 @@ sub customSuspend(args as dynamic)
     m.suspendedAt = nowSecs()
     try
         stopNextAsk()
+        hadQuickConnect = m.qcTask <> invalid
         stopQuickConnect()
+        if hadQuickConnect then setStatus("signin", "Quick Connect stopped. Choose it again for a new code.")
         ' (the player is taken off the stack: when the app comes back the user is on the page it was started from)
         stopPlayers()
         for each s in m.stack
@@ -2273,9 +2310,6 @@ sub customResume(args as dynamic)
         else if topIs("connecting")
             ' (still checking the saved sign-in when the app was suspended: try again)
             validate(m.server)
-        else if topIs("signin") and Util.toText(top().code) <> ""
-            ' (C2-11: customSuspend stopped the Quick Connect polling, so the code on screen no longer works)
-            showSignInItems("The Quick Connect code was stopped. Choose Quick Connect again.")
         end if
         if Util.isAA(args) and Util.isAA(args.launchParams)
             lp = args.launchParams
