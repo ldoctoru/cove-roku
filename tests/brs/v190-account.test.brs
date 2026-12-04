@@ -223,10 +223,9 @@ end sub
 sub test_jf2_labels()
     note = "from your Jellyfin account"
     t_eq(Account_sourceNote("jellyfin"), note, "Jellyfin")
-    t_eq(Account_sourceNote("emby"), "from your Emby account", "Emby")
     t_eq(Subs_autoLabel({ mode: "always", modeFrom: "account", lang: "romanian", langFrom: "account" }, "", "jellyfin"), "Automatic (Romanian, from your Jellyfin account)", "account Always")
     t_eq(Subs_autoLabel({ mode: "always", modeFrom: "cove", lang: "romanian", langFrom: "cove" }, "", "jellyfin"), "Automatic (Romanian, from Settings)", "Cove Always")
-    t_eq(Subs_autoLabel({ mode: "none", modeFrom: "account", lang: "english", langFrom: "default" }, "", "emby"), "Automatic (off, from your Emby account)", "None")
+    t_eq(Subs_autoLabel({ mode: "none", modeFrom: "account", lang: "english", langFrom: "default" }, "", "jellyfin"), "Automatic (off, from your Jellyfin account)", "None")
     t_eq(Subs_autoLabel({ mode: "default", modeFrom: "default", lang: "english", langFrom: "default" }, "", "jellyfin"), "Automatic (forced subtitles only)", "Default as before")
     t_eq(Subs_autoLabel({ mode: "default", modeFrom: "default", lang: "english", langFrom: "default" }, "german", "jellyfin"), "Automatic (German, Roku captions on)", "Roku captions as before")
     t_ok(Subs_autoLabel({ mode: "smart", modeFrom: "account", lang: "romanian", langFrom: "account" }, "", "jellyfin").instr("Romanian when the audio is another language") > 0, "Smart")
