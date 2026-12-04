@@ -114,3 +114,10 @@ sub test_core_migration_discards_old_authorization_memory()
     t_ok(Servers_migrateEmby(), "migration succeeds without retired servers")
     t_ok(not sec.exists("authShape"), "retired authorization cache removed")
 end sub
+
+sub test_jc2_startup_rows()
+    enabled = ["libraries", "favorites", "Lmusic", "resume", "released", "because", "upcoming", "nextup", "recent"]
+    t_eq(HomeLayout_startupRows(enabled, false), ["favorites", "resume", "released", "upcoming", "nextup", "recent"], "only rows independent of Views, in requested order")
+    t_eq(HomeLayout_startupRows([], false), [], "Cove rows disabled")
+    t_eq(HomeLayout_startupRows(enabled, true), ["resume", "nextup"], "server mode preloads only candidates from Jellyfin's layout")
+end sub

@@ -63,22 +63,39 @@ sub load()
     f = Items.fields()
     root = createObject("roSGNode", "ContentNode")
     m.failures = 0
-    m.requests = 0
-    ' (v1.9.0 JA-8) Jellyfin: 2 lists at a time; the Home total is logged to compare
-    m.inFlight = 2
+    m.inFlight = 4
     m.homeWatch = createObject("roTimespan")
     m.listsAsked = 0
+    m.slowestMs = 0
+    m.firstLogged = not m.top.timing
 
-    ' The libraries first (the rows depend on them); Jellyfin 10.9+ also has /UserItems, /UserViews, while the
-    ' (C2-12: Jellyfin answers 403 for a revoked token too: the libraries request then asks for the sign-in)
-    views = fetchList("/UserViews?userId=" + uid, true)
+    sid = Util.toText(srv.id)
+    serverMode = HomeLayout.useServerLayout(sid)
+    unw = HomeLayout.unwatchedQuery(Prefs.hideWatchedLatest())
+    cutoff = ""
+    if Prefs.nextUpDays() > 0 then cutoff = Dates.isoDaysAgo(Prefs.nextUpDays())
+    nuq = HomeLayout.nextUpQuery(true, Prefs.nextUpRewatch(), cutoff, true)
+    m.nowIso = Dates.isoNow()
+    enabled = []
+    for each id in HomeLayout.orderedIds(sid, [])
+        if HomeLayout.isOn(sid, id) then enabled.push(id)
+    end for
+    viewsSpec = getList("/UserViews?userId=" + uid, true)
+    paths = [viewsSpec.path]
+    if serverMode then paths.push("/DisplayPreferences/usersettings?userId=" + uid + "&client=emby")
+    m.pendingRows = []
+    for each id in HomeLayout.startupRows(enabled, serverMode)
+        queueIndependent(id, uid, f, nuq, unw)
+        paths.push(m.pendingRows.peek().spec.path)
+    end for
+    initial = fetchBatch(paths)
+    views = readList(initial[0], viewsSpec)
     if m.top.authFailed then return
     ' Settings → Libraries: their order and names, which are in the sidebar / on Home, and what the row shows
     libs = []
     for each v in views
         libs.push({ id: Util.toText(v.Id), title: Util.toText(v.Name), itemType: Util.toText(v.Type), collectionType: LCase(Util.toText(v.CollectionType)), view: v })
     end for
-    sid = Util.toText(srv.id)
     libs = Prefs.orderLibraries(libs, sid)
     ' (v1.5) a library hidden from the sidebar had no Home row before: it keeps none (once per library)
     migrated = NavPrefs.migrateHome(libs)
@@ -100,9 +117,10 @@ sub load()
 
     ' Settings → Home → Rows: the order and switches, or the server's Home layout (its web app's Home sections)
     ids = HomeLayout.orderedIds(sid, libs)
-    serverMode = HomeLayout.useServerLayout(sid)
     if serverMode
-        fromSrv = HomeLayout.fromServer(displayPrefs(uid), libs)
+        prefsAnswer = initial[1]
+        fromSrv = invalid
+        if prefsAnswer.code = 200 then fromSrv = HomeLayout.fromServer(prefsAnswer.json, libs)
         if fromSrv = invalid
             Log.line("Cove: home: the server's Home layout couldn't be read, using Cove's")
             serverMode = false
@@ -111,16 +129,12 @@ sub load()
         end if
     end if
     Log.line("Cove: home rows order " + Util.toText(Util.join(ids, ",").len()) + " chars, server layout " + Util.toText(serverMode))
-    ' (v1.1) Settings → Home → Row options
-    unw = HomeLayout.unwatchedQuery(Prefs.hideWatchedLatest())
-    cutoff = ""
-    if Prefs.nextUpDays() > 0 then cutoff = Dates.isoDaysAgo(Prefs.nextUpDays())
-    nuq = HomeLayout.nextUpQuery(true, Prefs.nextUpRewatch(), cutoff, true)
-    ' (v1.1.1 SP-4) the lists are fetched first and the rows built after, so a kids limit asks for the series
-    ' ratings of all rows in one request instead of one per row
+    early = {}
+    for i = 1 to paths.count() - 1
+        early[paths[i]] = initial[i]
+    end for
     m.pendingRows = []
-    m.firstLogged = not m.top.timing
-    ' (v1.9.0 JA-3) the rows queued, in order ({ id, title }): Home places a refetched row by them
+    ' Home places a refetched row by its position in this order.
     shownRows = []
     for each id in ids
         queuedBefore = m.pendingRows.count()
@@ -133,20 +147,7 @@ sub load()
             isShown = HomeLayout.isOn(sid, id)
         end if
         if isShown
-            if id = "resume" or id = "nextup" or id = "favorites"
-                queueLiveRow(id, uid, f, nuq)
-            else if id = "upcoming"
-                ' (v1.1) episodes not aired yet. no row when the server has none
-                queueRow("Upcoming", getList("/Shows/Upcoming?UserId=" + uid + "&Limit=20&" + f), true, true)
-                m.pendingRows.peek().preset = { kind: "upcoming" }
-            else if id = "released"
-                rq = HomeLayout.releasedQuery(Dates.isoNow(), Prefs.hideWatchedLatest()) + "&" + f
-                queueRow("Recently Released", getList("/Items?userId=" + uid + "&" + rq), false)
-                m.pendingRows.peek().preset = { kind: "released" }
-            else if id = "recent"
-                queueRow("Recently Added", latestList(uid, "", Items.homeTypesFor(""), f, unw), false)
-                m.pendingRows.peek().preset = { kind: "recent" }
-            else if id = "because"
+            if id = "because"
                 ' (v1.7 NAV M-6) fetched after the rows are delivered (loadBecause); placed after the rows
                 ' queued before it
                 before = {}
@@ -165,12 +166,14 @@ sub load()
                 queueRow(rowTitle(lp.style, l.title), libraryRow(uid, l, lp.style, f, unw), false)
                 m.pendingRows.peek().libRow = true
                 m.pendingRows.peek().preset = { kind: "library", libId: l.id, collectionType: l.collectionType, style: lp.style }
+            else
+                queueIndependent(id, uid, f, nuq, unw)
             end if
         end if
         if m.pendingRows.count() > queuedBefore then shownRows.push({ id: id, title: m.pendingRows.peek().title })
     end for
     m.top.shownRows = shownRows
-    fetchQueued()
+    fetchQueued(early)
     if m.top.authFailed then return
     if m.top.timing then Clock.startupMark("home lists fetched")
     buildRows(root)
@@ -188,7 +191,7 @@ sub load()
     if m.top.timing then Log.line("Cove: home all rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch")
     m.top.content = root
     m.delivered = true
-    Log.line(HomeLive.homeTotalLine(m.homeWatch.totalMilliseconds(), m.listsAsked, m.inFlight, ""))
+    Log.line(HomeLive.homeTotalLine(m.homeWatch.totalMilliseconds(), m.listsAsked, 4, "slowest list " + m.slowestMs.toStr() + " ms"))
 end sub
 
 ' (v1.3.2) Settings → Home → Banner shows: Newest / Random Picks / Favorites from the libraries on Home, at
@@ -289,56 +292,69 @@ sub queueRow(title as string, what as object, isLandscape as boolean, isUpcoming
     m.pendingRows.push(p)
 end sub
 
-' The queued rows share one pool. Only partially timed-out batches can retry silent requests.
-sub fetchQueued()
-    reqs = []
-    which = []
-    for i = 0 to m.pendingRows.count() - 1
-        sp = m.pendingRows[i].spec
-        if sp <> invalid and not sp.done
-            reqs.push({ url: Util.toText(m.srv.url) + sp.path, headers: m.h })
-            which.push(i)
-        end if
-    end for
-    if reqs.count() = 0 then return
-    m.listsAsked = m.listsAsked + reqs.count()
-    answers = Api.executeMany(reqs, 8000, m.inFlight)
-    ' (v1.5.2 CS-4) requests with no answer at all: asked again together (one Upcoming request never
-    ' answered while 7 others ran), not one after another; when none of them answered the server is stuck,
-    ' so Home shows its error panel now instead of after 8 s per row
-    silent = []
-    for k = 0 to answers.count() - 1
-        Log.line("Cove: " + Util.redact(Api.timingLine("GET", m.pendingRows[which[k]].spec.path, answers[k].code, answers[k].ms)))
-        if answers[k].timedOut = true then silent.push(k)
-    end for
-    if Api.retriesSilent(silent.count(), answers.count())
-        Log.line("Cove: home " + Util.toText(silent.count()) + " lists didn't answer, asking again together")
-        again = []
-        for each k in silent
-            again.push(reqs[k])
-        end for
-        retried = Api.executeMany(again, 8000, 2)
-        for j = 0 to silent.count() - 1
-            r = retried[j]
-            Log.line("Cove: " + Util.redact(Api.timingLine("GET", m.pendingRows[which[silent[j]]].spec.path, r.code, r.ms)))
-            r.timedOut = false
-            answers[silent[j]] = r
-        end for
-    else if silent.count() > 0
-        Log.line("Cove: home " + Util.toText(silent.count()) + " of " + Util.toText(answers.count()) + " lists didn't answer, not asking again")
-    end if
-    for k = 0 to answers.count() - 1
-        p = m.pendingRows[which[k]]
+sub fetchQueued(early = invalid as dynamic)
+    paths = []
+    pending = []
+    for each p in m.pendingRows
         sp = p.spec
-        r = answers[k]
-        sp.done = true
-        p.list = readList(r, sp)
-        if not m.firstLogged and p.list.count() > 0
-            m.firstLogged = true
-            Log.line("Cove: home first rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch")
+        if sp <> invalid and not sp.done
+            if early <> invalid and early.doesExist(sp.path)
+                acceptRow(p, early[sp.path])
+            else
+                paths.push(sp.path)
+                pending.push(p)
+            end if
         end if
+    end for
+    if paths.count() = 0 or m.top.authFailed then return
+    answers = fetchBatch(paths)
+    for i = 0 to answers.count() - 1
+        acceptRow(pending[i], answers[i])
     end for
 end sub
+
+sub acceptRow(p as object, answer as object)
+    p.spec.done = true
+    p.list = readList(answer, p.spec)
+    if not m.firstLogged and p.list.count() > 0
+        m.firstLogged = true
+        Log.line("Cove: home first rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch")
+    end if
+end sub
+
+function fetchBatch(paths as object) as object
+    reqs = []
+    base = Util.toText(m.srv.url)
+    for each path in paths
+        reqs.push({ url: base + path, headers: m.h })
+    end for
+    m.listsAsked = m.listsAsked + reqs.count()
+    answers = Api.executeMany(reqs, 8000, m.inFlight)
+    silent = []
+    for i = 0 to answers.count() - 1
+        r = answers[i]
+        if r.ms > m.slowestMs then m.slowestMs = r.ms
+        Log.line("Cove: " + Util.redact(Api.timingLine("GET", paths[i], r.code, r.ms)))
+        if r.timedOut then silent.push(i)
+    end for
+    if silent.count() > 0 then m.inFlight = 2
+    if Api.retriesSilent(silent.count(), answers.count())
+        Log.line("Cove: home " + Util.toText(silent.count()) + " lists timed out, retrying two at a time")
+        again = []
+        for each i in silent
+            again.push(reqs[i])
+        end for
+        retried = Api.executeMany(again, 8000, m.inFlight)
+        for j = 0 to silent.count() - 1
+            r = retried[j]
+            i = silent[j]
+            if r.ms > m.slowestMs then m.slowestMs = r.ms
+            Log.line("Cove: " + Util.redact(Api.timingLine("GET", paths[i], r.code, r.ms)))
+            answers[i] = r
+        end for
+    end if
+    return answers
+end function
 
 ' (SP-4) One series-ratings request for every row's unrated episodes, then the rows
 sub buildRows(root as object)
@@ -393,32 +409,10 @@ function libraryRow(uid as string, l as object, style as string, f as string, un
     return getList("/Items?userId=" + uid + "&" + q)
 end function
 
-' The web app's Home sections (GET /DisplayPreferences/usersettings?client=emby), or invalid
-function displayPrefs(uid as string) as dynamic
-    Log.line("Cove: GET /DisplayPreferences/usersettings")
-    r = Api.execute({ method: "GET", url: Util.toText(m.srv.url) + "/DisplayPreferences/usersettings?userId=" + uid + "&client=emby", headers: m.h, timeout: 15000 })
-    Log.line("Cove:   -> " + Util.toText(r.code))
-    if r.code <> 200 or not Util.isAA(r.json) then return invalid
-    return r.json
-end function
-
-' One GET with its timing line ("Cove: http GET /UserItems/Resume 200 143")
-function timedGet(path as string, timeoutMs = 20000 as integer) as object
-    stopwatch = createObject("roTimespan")
-    r = Api.execute({ method: "GET", url: Util.toText(m.srv.url) + path, headers: m.h, timeout: timeoutMs })
-    Log.line("Cove: " + Util.redact(Api.timingLine("GET", path, r.code, stopwatch.totalMilliseconds())))
-    return r
-end function
-
 ' Prepare a list request with the profile limit and omit the unused total count.
 function getList(path as string, authOn403 = false as boolean) as object
     path = Ratings.withLimit(m.srv, Items.withNoCount(path))
     return { path: path, authOn403: authOn403, done: false }
-end function
-
-function fetchList(path as string, authOn403 = false as boolean) as object
-    sp = getList(path, authOn403)
-    return readList(timedGet(sp.path), sp)
 end function
 
 function readList(r as object, sp as object) as object
@@ -709,6 +703,22 @@ end sub
 
 ' ---- v1.9.0 HOME (JA-3)
 
+sub queueIndependent(id as string, uid as string, f as string, nuq as string, unw as string)
+    if id = "resume" or id = "nextup" or id = "favorites"
+        queueLiveRow(id, uid, f, nuq)
+    else if id = "upcoming"
+        queueRow("Upcoming", getList("/Shows/Upcoming?UserId=" + uid + "&Limit=20&" + f), true, true)
+        m.pendingRows.peek().preset = { kind: "upcoming" }
+    else if id = "released"
+        rq = HomeLayout.releasedQuery(m.nowIso, unw <> "") + "&" + f
+        queueRow("Recently Released", getList("/Items?userId=" + uid + "&" + rq), false)
+        m.pendingRows.peek().preset = { kind: "released" }
+    else if id = "recent"
+        queueRow("Recently Added", latestList(uid, "", Items.homeTypesFor(""), f, unw), false)
+        m.pendingRows.peek().preset = { kind: "recent" }
+    end if
+end sub
+
 ' The rows a watched / favourite / progress change can add titles to or take them from: Continue Watching, Next Up,
 ' Favorites (the same queries as a full load)
 sub queueLiveRow(id as string, uid as string, f as string, nuq as string)
@@ -763,8 +773,8 @@ sub refetchRows(wanted as object)
     if Prefs.nextUpDays() > 0 then cutoff = Dates.isoDaysAgo(Prefs.nextUpDays())
     nuq = HomeLayout.nextUpQuery(true, Prefs.nextUpRewatch(), cutoff, true)
     m.failures = 0
-    m.requests = 0
-    m.inFlight = 2
+    m.inFlight = 4
+    m.slowestMs = 0
     m.listsAsked = 0
     m.firstLogged = true
     m.pendingRows = []
