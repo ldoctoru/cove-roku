@@ -1,0 +1,44 @@
+sub test_v200_playbackInfoDto()
+    srv = { userId: "u1" }
+    caps = { hevc: true, fourK: true, eac3: true, ac3: true }
+    opts = { audio: -1, sub: 8, burn: false, defaultAudio: 3, sourceId: "", maxBitrate: 8000000 }
+    body = parseJson(Playback_infoBody(srv, caps, false, opts))
+    t_eq(body.UserId, "u1", "user in DTO")
+    t_eq(body.MaxStreamingBitrate, 8000000, "numeric quality cap")
+    t_eq(body.AutoOpenLiveStream, true, "typed live flag")
+    t_eq(body.SubtitleStreamIndex, -1, "app-drawn subtitle stays out of playback")
+    t_eq(body.AudioStreamIndex, invalid, "default audio omitted")
+    t_eq(body.MediaSourceId, invalid, "unspecified version omitted")
+    t_eq(body.EnableDirectPlay, invalid, "direct play uses server default")
+    t_eq(body.EnableDirectStream, invalid, "direct stream uses server default")
+
+    opts.sourceId = Playback_requestSourceId("", { MediaSources: [{ Id: "src1" }] })
+    opts.audio = 4
+    body = parseJson(Playback_infoBody(srv, caps, false, opts))
+    t_eq(body.MediaSourceId, "src1", "version sent with selected tracks")
+    t_eq(body.AudioStreamIndex, 4, "numeric audio index")
+    t_eq(body.EnableDirectPlay, false, "alternate audio needs server stream")
+    t_eq(body.EnableDirectStream, false, "alternate audio uses HLS")
+    t_eq(body.AllowVideoStreamCopy, true, "compatible video copied")
+    t_eq(body.AllowAudioStreamCopy, true, "compatible audio copied")
+
+    body = parseJson(Playback_infoBody(srv, caps, true, opts))
+    t_eq(body.EnableDirectPlay, false, "conversion disables direct play")
+    t_eq(body.EnableDirectStream, false, "conversion disables direct stream")
+    t_eq(body.AllowVideoStreamCopy, false, "conversion wins over remux")
+
+    opts.remux = true
+    opts.burn = true
+    body = parseJson(Playback_infoBody(srv, caps, false, opts))
+    t_eq(body.SubtitleStreamIndex, 8, "burn target sent")
+    t_eq(body.EnableDirectPlay, false, "burn disables direct play")
+    t_eq(body.AllowVideoStreamCopy, invalid, "remux copy flag omitted for burn")
+    t_eq(body.EnableDirectStream, invalid, "remux stream flag omitted for burn")
+
+    opts.burn = false
+    opts.audio = 3
+    body = parseJson(Playback_infoBody(srv, caps, false, opts))
+    t_eq(body.EnableDirectPlay, false, "explicit remux disables direct play")
+    t_eq(body.EnableDirectStream, false, "explicit remux uses HLS")
+    t_eq(body.AllowVideoStreamCopy, true, "explicit remux permits video copy")
+end sub

@@ -61,8 +61,6 @@ namespace Playback
         if hevcConds.count() > 0 then codecProfiles.push({ "Type": "Video", "Codec": "hevc", "Conditions": hevcConds })
         ' Settings → Playback → Audio → Maximum channels: a track with more is converted (downmixed) by the server
         if maxCh > 0 then codecProfiles.push({ "Type": "VideoAudio", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": maxCh.toStr(), "IsRequired": false }] })
-        maxW = "1920"
-        if caps.fourK then maxW = "3840"
 
         return {
             "Name": "Cove Roku",
@@ -76,14 +74,12 @@ namespace Playback
                 {
                     "Container": "ts", "Type": "Video", "Protocol": "hls", "Context": "Streaming",
                     "VideoCodec": tVideo, "AudioCodec": Util.join(tAudio, ","), "MaxAudioChannels": tCh,
-                    "MinSegments": "1", "BreakOnNonKeyFrames": true
+                    "MinSegments": "1"
                 }
             ],
             "ContainerProfiles": [],
             "CodecProfiles": codecProfiles,
-            "ResponseProfiles": [],
-            "SubtitleProfiles": subtitleProfiles(),
-            "MaxWidth": maxW
+            "SubtitleProfiles": subtitleProfiles()
         }
     end function
 
@@ -126,36 +122,35 @@ namespace Playback
         return 120000000
     end function
 
-    ' JSON for POST /Items/{id}/PlaybackInfo
-    function infoBody(caps as object, opts as object) as string
-        return formatJson({ "DeviceProfile": profile(caps, bitrateOf(opts)) })
+    ' PlaybackInfoDto. Leave optional choices absent when Jellyfin should use its defaults.
+    function infoBody(server as object, caps as object, forceTranscode as boolean, opts as object) as string
+        dto = {
+            "UserId": Util.toText(server.userId),
+            "AutoOpenLiveStream": true,
+            "MaxStreamingBitrate": bitrateOf(opts),
+            "DeviceProfile": profile(caps, bitrateOf(opts)),
+            "SubtitleStreamIndex": -1
+        }
+        if opts.audio >= 0 then dto["AudioStreamIndex"] = opts.audio
+        if Util.toText(opts.sourceId) <> "" then dto["MediaSourceId"] = Util.toText(opts.sourceId)
+        if burnsSub(opts) then dto["SubtitleStreamIndex"] = opts.sub
+        noDirect = noDirectOf(forceTranscode, opts)
+        if noDirect then dto["EnableDirectPlay"] = false
+        if forceTranscode
+            dto["EnableDirectStream"] = false
+            dto["AllowVideoStreamCopy"] = false
+        else if noDirect and not burnsSub(opts)
+            ' Request HLS while permitting copies of compatible audio and video.
+            dto["EnableDirectStream"] = false
+            dto["AllowVideoStreamCopy"] = true
+            dto["AllowAudioStreamCopy"] = true
+        end if
+        return formatJson(dto)
     end function
 
     ' A subtitle is to be burned into the picture (an image one, or a text one the Roku couldn't load)
     function burnsSub(opts as object) as boolean
         return Util.flag(opts, "burn") and Util.toNumber(opts.sub) >= 0
-    end function
-
-    ' Query for PlaybackInfo. forceTranscode: after a playback error, the server converts the video.
-    ' Another audio track than the file's default, or burned-in subtitles, need the server too (remux / convert).
-    function infoQuery(server as object, forceTranscode as boolean, opts as object) as string
-        q = "UserId=" + Util.toText(server.userId) + "&IsPlayback=true&AutoOpenLiveStream=true&MaxStreamingBitrate=" + bitrateOf(opts).toStr()
-        if opts.audio >= 0 then q = q + "&AudioStreamIndex=" + opts.audio.toStr()
-        ' the version the tracks belong to (v1.8.7 JP-1: always set by the player, Playback.requestSourceId)
-        if Util.toText(opts.sourceId) <> "" then q = q + "&MediaSourceId=" + Util.toText(opts.sourceId)
-        if opts.burn and opts.sub >= 0
-            q = q + "&SubtitleStreamIndex=" + opts.sub.toStr()
-        else
-            q = q + "&SubtitleStreamIndex=-1"
-        end if
-        noDirect = noDirectOf(forceTranscode, opts)
-        if noDirect then q = q + "&EnableDirectPlay=false"
-        if forceTranscode then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=false"
-        ' (v1.7.1) Start MKV Files as a Stream, another audio track than the file's default, a "remux" retry:
-        ' no direct stream either, so the server gives its HLS stream with the video and audio still copied
-        ' (EnableDirectPlay=false alone can answer with no conversion URL)
-        if not forceTranscode and not burnsSub(opts) and noDirect then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
-        return q
     end function
 
     ' (v1.8.2 P-1) How a stream request asks the server: "convert" (forced conversion), "remux" (no direct

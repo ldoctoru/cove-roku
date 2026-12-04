@@ -79,16 +79,3 @@ sub test_v18f_whole_rows_height()
     t_eq(Util_wholeRowsHeight(tops, hs, 0, 40), 40, "no whole row fits: the full view")
     t_eq(Util_wholeRowsHeight([], [], 0, 700), 700, "empty: the full view")
 end sub
-
-' ---- 3c. an MKV remux with a burned-in subtitle asks only once for the video options (no "false,true")
-sub test_v18f_remux_with_burn_query()
-    srv = { url: "http://jf:8096", userId: "u1", type: "jellyfin" }
-    o = { audio: -1, defaultAudio: -1, sub: 3, burn: true, maxBitrate: 0, sourceId: "", remux: true }
-    q = Playback_infoQuery(srv, false, o)
-    t_ok(q.split("AllowVideoStreamCopy=").count() - 1 <= 1, "at most one AllowVideoStreamCopy: " + q)
-    t_ok(q.split("EnableDirectStream=").count() - 1 <= 1, "at most one EnableDirectStream")
-    o.burn = false
-    o.sub = -1
-    q = Playback_infoQuery(srv, false, o)
-    t_ok(q.instr("AllowVideoStreamCopy=true") > 0, "remux alone: copied as before")
-end sub

@@ -83,10 +83,6 @@ end sub
 sub test_remuxQueryAndStream()
     o = sp_opts()
     o.remux = true
-    q = Playback_infoQuery(sp_emby(), false, o)
-    t_ok(q.instr("EnableDirectPlay=false") > 0, "remux: the server is asked not to direct play")
-    t_ok(q.instr("AllowVideoStreamCopy=false") < 0, "remux: the video is still copied")
-    t_ok(Playback_infoQuery(sp_emby(), false, sp_opts()).instr("EnableDirectPlay") < 0, "no remux: unchanged query")
     info = { PlaySessionId: "ps1", MediaSources: [sp_src("mkv", 62000000)] }
     s = Playback_streamFrom(sp_emby(), "it1", info, false, o)
     t_eq(s.streamFormat, "hls", "remux: the server's HLS stream")
@@ -142,18 +138,6 @@ sub test_startBufStep()
     t_eq(Playback_startBufStep(100), 100, "100 %")
     t_eq(Playback_startBufStep(130), 100, "capped")
     t_eq(Playback_startBufStep(invalid), 0, "missing")
-end sub
-
-sub test_mkvRemuxQuery()
-    srv = { userId: "u" }
-    opts = { audio: -1, sub: -1, burn: false, remux: true, defaultAudio: 1 }
-    q = Playback_infoQuery(srv, false, opts)
-    t_ok(q.instr("EnableDirectPlay=false") >= 0, "remux: no direct play")
-    t_ok(q.instr("EnableDirectStream=false") >= 0, "remux: no direct stream, so the server gives its HLS stream")
-    t_ok(q.instr("AllowVideoStreamCopy=true") >= 0, "remux: the video is copied")
-    opts.remux = false
-    q = Playback_infoQuery(srv, false, opts)
-    t_ok(q.instr("EnableDirectStream") < 0, "no remux: unchanged")
 end sub
 
 sub test_copyMaxWidth()

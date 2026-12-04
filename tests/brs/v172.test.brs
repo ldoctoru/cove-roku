@@ -106,8 +106,8 @@ sub test_burnIn()
     t_eq(Playback_burnsSub(plain), false, "text shown by the Roku: no burn-in")
     t_eq(Playback_burnsSub({ burn: true, sub: -1 }), false, "no track: no burn-in")
     ' (v2.0.0) one burn-in path: text stays External in the profile, images Encode, the stream URL asks Encode
-    t_eq(v172_subMethod(Playback_infoBody(v172_caps(), burn), "srt"), "External", "burn: srt profile unchanged")
-    t_eq(v172_subMethod(Playback_infoBody(v172_caps(), plain), "pgs"), "Encode", "image subs stay Encode")
+    t_eq(v172_subMethod(Playback_infoBody({ userId: "u" }, v172_caps(), false, burn), "srt"), "External", "burn: srt profile unchanged")
+    t_eq(v172_subMethod(Playback_infoBody({ userId: "u" }, v172_caps(), false, plain), "pgs"), "Encode", "image subs stay Encode")
     info = { PlaySessionId: "ps1", MediaSources: [{ Id: "src1", Container: "mkv", SupportsDirectPlay: false, TranscodingUrl: "/videos/it1/master.m3u8?MediaSourceId=src1&AllowVideoStreamCopy=true", MediaStreams: [{ Type: "Video", Codec: "h264" }] }] }
     s = Playback_streamFrom(jelly, "it1", info, false, burn)
     t_ok(s.url.instr("SubtitleMethod=Encode") > 0, "burn URL: SubtitleMethod=Encode")

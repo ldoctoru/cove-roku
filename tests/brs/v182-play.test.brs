@@ -9,38 +9,6 @@ function t_v182p_opts() as object
     return { audio: -1, sub: -1, burn: false, maxBitrate: 0, defaultAudio: 1, sourceId: "" }
 end function
 
-' ---- R-1: every forced non-direct request sends the full flag set
-sub test_v182p_r1_audio_track_full_flags()
-    o = t_v182p_opts()
-    o.audio = 2
-    for each kind in ["jellyfin"]
-        q = Playback_infoQuery(t_v182p_srv(kind), false, o)
-        t_ok(q.instr("EnableDirectPlay=false") > 0, kind + " other audio: no direct play")
-        t_ok(q.instr("EnableDirectStream=false") > 0, kind + " other audio: no direct stream either")
-        t_ok(q.instr("AllowVideoStreamCopy=true") > 0, kind + " other audio: video copied")
-        t_ok(q.instr("AllowAudioStreamCopy=true") > 0, kind + " other audio: audio copy allowed")
-        t_eq(q.split("EnableDirectStream=").count() - 1, 1, kind + " one EnableDirectStream")
-    end for
-    o.audio = 1
-    q = Playback_infoQuery(t_v182p_srv("jellyfin"), false, o)
-    t_ok(q.instr("EnableDirectPlay") < 0 and q.instr("EnableDirectStream") < 0, "the default audio: unchanged query")
-end sub
-
-sub test_v182p_r1_stricter_flags_win()
-    o = t_v182p_opts()
-    o.audio = 2
-    q = Playback_infoQuery(t_v182p_srv("jellyfin"), true, o)
-    t_eq(q.split("AllowVideoStreamCopy=").count() - 1, 1, "forced: one AllowVideoStreamCopy")
-    t_ok(q.instr("AllowVideoStreamCopy=false") > 0, "forced: the video is converted")
-    o.sub = 3
-    o.burn = true
-    q = Playback_infoQuery(t_v182p_srv("jellyfin"), false, o)
-    t_ok(q.instr("AllowVideoStreamCopy") < 0, "burn-in: the stream URL asks Encode, the query no copy flags")
-    o.remux = true
-    q = Playback_infoQuery(t_v182p_srv("jellyfin"), false, o)
-    t_ok(q.split("EnableDirectStream=").count() - 1 <= 1, "burn-in + remux: at most one EnableDirectStream")
-end sub
-
 ' ---- P-1: the request's mode and the next, different one
 sub test_v182p_requestMode()
     o = t_v182p_opts()
@@ -70,16 +38,6 @@ sub test_v182p_nextStartMode_never_repeats()
             t_ok(Playback_nextStartMode(last, burns) <> last, "never the same request: " + last)
         end for
     end for
-end sub
-
-' the remux retry really asks without direct play and without direct stream, copies allowed
-sub test_v182p_remux_retry_query()
-    o = t_v182p_opts()
-    o.remux = true
-    q = Playback_infoQuery(t_v182p_srv("emby"), false, o)
-    t_ok(q.instr("EnableDirectPlay=false") > 0 and q.instr("EnableDirectStream=false") > 0, "remux: neither direct way")
-    t_ok(q.instr("AllowVideoStreamCopy=true") > 0, "remux: copy where the codecs fit")
-    t_ok(q <> Playback_infoQuery(t_v182p_srv("emby"), false, t_v182p_opts()), "differs from the plain request")
 end sub
 
 ' ---- P-2: per title and version, the mode it needed
