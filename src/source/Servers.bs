@@ -3,7 +3,7 @@ import "pkg:/source/Log.bs"
 
 ' Saved servers, kept in the Roku's registry for this app (one JSON key, "servers"). Each server keeps its
 ' signed-in users (profiles), compactly:
-'   { id, name, url, type ("emby" | "jellyfin"), version, cur (the active user's id), ask ("off" = don't ask
+'   { id, name, url, type ("jellyfin" when verified), version, cur (the active user's id), ask ("off" = don't ask
 '     who's watching at start), users: [{ i: userId, n: name, t: token, a: avatar image tag, p: PIN salt+hash,
 '     r: maximum rating, h: "1" = hide unrated titles (with a rating limit) }] }
 ' Records read back get the active user's fields on top, as before (userId, userName, token) plus avatar,
@@ -100,6 +100,9 @@ namespace Servers
     ' Apply cleanup first so the saved records remain available to retry if an earlier write fails.
     function migrateEmby() as boolean
         sec = CreateObject("roRegistrySection", "Cove")
+        if sec.exists("authShape")
+            if not sec.delete("authShape") or not sec.flush() then return false
+        end if
         if not sec.exists("servers") then return true
         raw = ParseJson(sec.read("servers"))
         if type(raw) <> "roArray" then return true
@@ -137,7 +140,7 @@ namespace Servers
                     if not sec.delete(key) then return false
                 else if base.startsWith("lib:") and migrationDrops(base.mid(4), 8, dropKeys.tags, keepKeys.tags)
                     if not sec.delete(key) then return false
-                else if base = "libFilters" or base = "seriesLangs" or base = "newMedia" or base = "authShape"
+                else if base = "libFilters" or base = "seriesLangs" or base = "newMedia"
                     if not migrateList(sec, key, base, dropKeys, keepKeys) then return false
                 end if
             end if
@@ -151,7 +154,7 @@ namespace Servers
     end function
 
     function migrationKeys(list as object) as object
-        lookups = { ids: {}, tags: {}, pinTags: {}, users: {}, origins: {}, settings: {} }
+        lookups = { ids: {}, tags: {}, pinTags: {}, users: {}, settings: {} }
         for each rec in list
             if Util.isAA(rec)
                 s = {}
@@ -168,8 +171,6 @@ namespace Servers
                     lookups.settings["navtop:" + tag] = true
                     lookups.settings["navside:" + tag] = true
                 end if
-                origin = Util.originOf(Util.toText(s.url))
-                if origin <> "" then lookups.origins[origin] = true
                 for each u in s.users
                     lookups.users[PrefScope.tagOfUser(Util.toText(u.i))] = true
                 end for
@@ -192,16 +193,9 @@ namespace Servers
         if type(list) <> "roArray" then return true
         rest = []
         for each entry in list
-            drop = false
-            if base = "authShape"
-                origin = Util.toText(Util.field(entry, "o"))
-                drop = removed.origins.doesExist(origin) and not kept.origins.doesExist(origin)
-            else
-                entryKey = Util.toText(Util.field(entry, "id"))
-                if base = "newMedia" then entryKey = Util.toText(Util.field(entry, "k"))
-                drop = migrationDrops(entryKey, 8, removed.tags, kept.tags)
-            end if
-            if not drop then rest.push(entry)
+            entryKey = Util.toText(Util.field(entry, "id"))
+            if base = "newMedia" then entryKey = Util.toText(Util.field(entry, "k"))
+            if not migrationDrops(entryKey, 8, removed.tags, kept.tags) then rest.push(entry)
         end for
         if rest.count() = list.count() then return true
         return sec.write(key, FormatJson(rest))
@@ -557,16 +551,6 @@ namespace Servers
             for each u in srv.users
                 PrefScope.forgetProfile(Util.toText(u.i))
             end for
-            ' (v1.6 CS-8) and the sign-in form its address accepted (Api.authShapeOf)
-            shapes = Util.readJson("authShape")
-            origin = Util.originOf(Util.toText(srv.url))
-            if type(shapes) = "roArray"
-                keptShapes = []
-                for each e in shapes
-                    if Util.isAA(e) and Util.toText(e.o) <> origin then keptShapes.push(e)
-                end for
-                if keptShapes.count() <> shapes.count() then sec.write("authShape", formatJson(keptShapes))
-            end if
         end if
         if not sec.flush() then Log.line("Cove: registry flush failed after forgetting a server")
         Log.line("Cove: forgot the settings of a removed server (" + Util.toText(gone) + " keys)")

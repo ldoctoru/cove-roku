@@ -3,8 +3,7 @@ import "pkg:/source/Api.bs"
 
 ' (v1.7 LIVE) The live connection to the server (M-5) and the new-episode notices (M-3): pure helpers, so the
 ' socket task (components/tasks/LiveTask), the notices task (NoticesTask), MainScene and the tests share them.
-'   - M-5: one WebSocket to the active server (Jellyfin /socket with the Authorization header, Emby
-'     /embywebsocket?api_key=...), KeepAlive answers, reconnect backoff 2 -> 60 s, and the messages Cove uses:
+'   - M-5: one WebSocket to the active server (/socket with Authorization), KeepAlive answers, reconnect backoff 2 -> 60 s, and the messages Cove uses:
 '     UserDataChanged (watched / progress changed elsewhere), LibraryChanged (new items), Sessions (Now Playing).
 '     Remote control (Play, Playstate, GeneralCommand) is ignored and only logged (owner's decision).
 '   - M-3: a high-water mark (the newest DateCreated seen) per server + profile in ONE bounded registry key
@@ -33,10 +32,8 @@ namespace Live
 
     ' ---------------------------------------------------------------- M-5 socket
 
-    ' The socket address for a server: ws(s)://host[:port][/path]/socket?deviceId=... (Jellyfin, the token goes in
-    ' the Authorization header) or .../embywebsocket?api_key=...&deviceId=... (Emby). "" when the server address
-    ' isn't http(s), or the token would leave the server's own origin (Util.tokenSafeTarget).
-    function socketUrl(serverUrl as string, jellyfin as boolean, token as string, deviceId as string) as string
+    ' The socket carries the token in Authorization and stays on the server's own origin.
+    function socketUrl(serverUrl as string, deviceId as string) as string
         base = serverUrl.trim()
         while base.right(1) = "/"
             base = base.left(base.len() - 1)
@@ -44,12 +41,7 @@ namespace Live
         sch = LCase(Util.schemeOf(base))
         if sch <> "http" and sch <> "https" then return ""
         if Util.hostOf(base) = "" then return ""
-        if jellyfin
-            httpForm = base + "/socket?deviceId=" + deviceId.encodeUriComponent()
-        else
-            if token = "" then return ""
-            httpForm = base + "/embywebsocket?api_key=" + token.encodeUriComponent() + "&deviceId=" + deviceId.encodeUriComponent()
-        end if
+        httpForm = base + "/socket?deviceId=" + deviceId.encodeUriComponent()
         if not Util.tokenSafeTarget(serverUrl, httpForm) then return ""
         if sch = "https" then return "wss" + httpForm.mid(5)
         return "ws" + httpForm.mid(4)
@@ -107,7 +99,7 @@ namespace Live
 
     ' --- v1.7.1 LIVE (LV-2): a half-open socket is closed and opened again ---
     ' true when nothing came back for too long: twice the keep-alive interval (+5 s) once the server has answered a
-    ' Ping / KeepAlive on this connection, 10 minutes when it never answers them (Emby may not echo KeepAlive)
+    ' Ping / KeepAlive on this connection, 10 minutes when it never answers them
     function isSilent(silentMs as integer, keepEvery as integer, answers as boolean) as boolean
         if answers then return silentMs > 2 * keepEvery + 5000
         return silentMs > 600000

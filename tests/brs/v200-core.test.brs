@@ -102,3 +102,15 @@ sub test_jc10_canonical_routes_without_version_cache()
     t_eq(Api_sentUrl(base + "/Users/u/Items/id"), base + "/Items/id?userId=u", "item detail keeps its distinct route")
     t_eq(Api_sentUrl(base + "/Users/u"), base + "/Users/u", "user detail remains a user route")
 end sub
+
+sub test_core_next_up_uses_jellyfin_options_for_legacy_callers()
+    t_eq(HomeLayout_nextUpQuery(false, true, "", true), "&enableRewatching=true&enableResumable=false", "legacy compatibility flag never disables Jellyfin Home options")
+end sub
+
+sub test_core_migration_discards_old_authorization_memory()
+    sec = CreateObject("roRegistrySection", "Cove")
+    sec.write("authShape", "[]")
+    sec.flush()
+    t_ok(Servers_migrateEmby(), "migration succeeds without retired servers")
+    t_ok(not sec.exists("authShape"), "retired authorization cache removed")
+end sub

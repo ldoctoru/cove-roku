@@ -86,7 +86,6 @@ end sub
 sub test_rowQueries()
     t_eq(HomeLayout_unwatchedQuery(true), "&IsPlayed=false", "hide watched")
     t_eq(HomeLayout_unwatchedQuery(false), "", "show watched")
-    t_eq(HomeLayout_nextUpQuery(false, true, "2026-01-01T00:00:00Z"), "", "Emby: nothing")
     t_eq(HomeLayout_nextUpQuery(true, false, ""), "", "Jellyfin defaults")
     t_eq(HomeLayout_nextUpQuery(true, true, ""), "&enableRewatching=true", "rewatching")
     t_eq(HomeLayout_nextUpQuery(true, true, "2026-08-19T10:00:00Z"), "&enableRewatching=true&nextUpDateCutoff=2026-08-19T10%3A00%3A00Z", "cutoff encoded")
@@ -100,7 +99,6 @@ end sub
 
 ' (BG-5) the series Play paths (MainScene Play key, DetailsScreen loadNextUp) send no date cutoff
 sub test_nextUpQuerySeriesPlay()
-    t_eq(HomeLayout_nextUpQuery(false, true, ""), "", "Emby: nothing")
     t_eq(HomeLayout_nextUpQuery(true, true, ""), "&enableRewatching=true", "Jellyfin + rewatch, no cutoff")
     t_eq(HomeLayout_nextUpQuery(true, false, ""), "", "Jellyfin without rewatch")
 end sub

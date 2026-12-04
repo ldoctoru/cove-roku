@@ -74,11 +74,10 @@ sub test_ja2_nextUpForHome()
     t_eq(HomeLayout_nextUpQuery(true, false, "", true), "&enableResumable=false", "Jellyfin Home: no resumable")
     t_eq(HomeLayout_nextUpQuery(true, true, "", true), "&enableRewatching=true&enableResumable=false", "with rewatch")
     t_eq(HomeLayout_nextUpQuery(true, true, ""), "&enableRewatching=true", "series page / quick play: unchanged")
-    t_eq(HomeLayout_nextUpQuery(false, true, "", true), "", "Emby: nothing")
     rq = SeeAll_request({ kind: "nextup" }, { uid: "u", isJellyfin: true, rewatch: false, cutoff: "", fields: "Fields=X" })
     t_ok(rq.path.instr("&enableResumable=false") >= 0, "See All Next Up: no resumable")
     rq = SeeAll_request({ kind: "nextup" }, { uid: "u", isJellyfin: false, rewatch: false, cutoff: "", fields: "Fields=X" })
-    t_eq(rq.path.instr("enableResumable"), -1, "See All on Emby: unchanged")
+    t_ok(rq.path.instr("enableResumable=false") >= 0, "See All uses Jellyfin with the compatibility flag off")
 end sub
 
 ' ---------------------------------------------------------------- JP-4 7.1 audio copied in Jellyfin streams
@@ -146,12 +145,6 @@ sub test_ja1_withNoCount()
     t_eq(Items_withNoCount("/Users/u/Views"), "/Users/u/Views", "no query (libraries): unchanged")
     t_eq(Items_withNoCount("/Items?a=1&EnableTotalRecordCount=false"), "/Items?a=1&EnableTotalRecordCount=false", "never twice")
     t_eq(Items_withNoCount(""), "", "no fallback stays empty")
-end sub
-
-' ---------------------------------------------------------------- JA-4 Upcoming in the first Home round on Jellyfin
-sub test_ja4_upcomingLate()
-    t_eq(HomeLayout_upcomingLate(true), false, "Jellyfin: with the other rows")
-    t_eq(HomeLayout_upcomingLate(false), true, "Emby: late, as before")
 end sub
 
 ' ---------------------------------------------------------------- JA-10 Quick Connect waits 10 minutes
