@@ -1120,11 +1120,11 @@ sub startSubLoad(index as integer, forReplay as boolean)
     m.subFetching = not forReplay
     m.subNoteTimer.control = "stop"
     if m.subFetching then m.subNoteTimer.control = "start"
-    requestSubTrack(index, forReplay, subCachePath(m.subCacheKey))
+    requestSubTrack(index, subCachePath(m.subCacheKey))
     updateSubNote()
 end sub
 
-sub requestSubTrack(index as integer, forReplay as boolean, readFrom as string, delayMs = 0 as integer)
+sub requestSubTrack(index as integer, readFrom as string, delayMs = 0 as integer)
     part = "cache"
     if readFrom = ""
         part = "whole"
@@ -1132,8 +1132,8 @@ sub requestSubTrack(index as integer, forReplay as boolean, readFrom as string, 
         m.subWhole[m.subCacheKey] = true
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
-    t = createObject("roSGNode", "ApiTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", cuesApart: true, tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, cacheKey: m.subCacheKey }, timeout: 600000 }
+    t = createObject("roSGNode", "SubtitleTask")
+    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index), headers: Playback.subtitleHeaders(m.top.server), tag: { kind: "subProbe", itemId: m.top.item.id, index: index, gen: m.subGen, part: part, cacheKey: m.subCacheKey }, timeout: 600000 }
     if delayMs > 0 then req.delay = delayMs
     if readFrom <> ""
         req.readFrom = readFrom
@@ -1156,7 +1156,7 @@ sub onSubProbe(r as object, src as object)
     n = Int(Util.toNumber(r.cueCount))
     if part = "cache" and n = 0
         forgetSubCache(Util.toText(tg.cacheKey))
-        requestSubTrack(tg.index, isReplay, "")
+        requestSubTrack(tg.index, "")
         return
     end if
     if isReplay
@@ -1169,7 +1169,7 @@ sub onSubProbe(r as object, src as object)
     if m.opts.sub <> tg.index or m.opts.burn then return
     if Playback.subRetryWhole(r.code, Util.flag(r, "timedOut"), m.subAutoRetried)
         m.subAutoRetried = true
-        requestSubTrack(tg.index, false, "", 5000)
+        requestSubTrack(tg.index, "", 5000)
         return
     end if
     m.subFetching = false
@@ -1192,7 +1192,7 @@ sub retryWholeSub()
     startSubLoad(m.subIndex, false)
 end sub
 
-' (v1.9.1 SC-1) src: the ApiTask holding the cues; the layer reads them once and empties the task's field
+' (v1.9.1 SC-1) src: the SubtitleTask holding the cues; the layer reads them once and empties the task's field
 sub showCues(src as object)
     m.subLayer.restyle = true
     liftSubs(m.osdShown)

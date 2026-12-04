@@ -64,3 +64,17 @@ sub test_v200_plannedVideoWidth()
     opts.devMaxW = 1920
     t_eq(Playback_plannedVideoWidth("/x?VideoCodec=hevc", "h264", true, opts), "1920", "1080p Roku caps HEVC too")
 end sub
+
+sub test_v200_subtitleEncoding()
+    bytes = createObject("roByteArray")
+    bytes.fromAsciiString("ă ș ț î â Ă Ș Ț Î Â 😀")
+    t_ok(Subs_isUtf8(bytes), "valid UTF-8 including non-BMP")
+    t_eq(bytes.toAsciiString(), "ă ș ț î â Ă Ș Ț Î Â 😀", "valid UTF-8 kept")
+    bytes.fromHexString("E320BA20FE20EE20E220C320AA20DE20CE20C2")
+    t_ok(not Subs_isUtf8(bytes), "legacy Romanian bytes are not UTF-8")
+    t_eq(Subs_decode1250(bytes), "ă ș ț î â Ă Ș Ț Î Â", "legacy Romanian with comma-below")
+    for each hex in ["C080", "E08080", "EDA080", "F0808080", "F4908080", "E282", "80"]
+        bytes.fromHexString(hex)
+        t_ok(not Subs_isUtf8(bytes), "reject malformed UTF-8: " + hex)
+    end for
+end sub
