@@ -55,18 +55,6 @@ end sub
 sub test_subtitlePieceUrl()
     srv = { url: "http://nas:8096" }
     t_eq(Playback_subtitleUrl(srv, "it1", "src1", 3), "http://nas:8096/Videos/it1/src1/Subtitles/3/Stream.srt", "the whole track")
-    t_eq(Playback_subtitleUrl(srv, "it1", "src1", 3, 600.0), "http://nas:8096/Videos/it1/src1/Subtitles/3/0/Stream.srt?EndPositionTicks=6000000000", "up to 10 minutes")
-end sub
-
-sub test_cueStep()
-    t_eq(Playback_cueStep(200, 40, true, false), "use", "first part came")
-    t_eq(Playback_cueStep(200, 0, true, false), "askAll", "first part empty: the whole track")
-    t_eq(Playback_cueStep(-1, 0, true, false), "askAll", "first part timed out: the whole track")
-    t_eq(Playback_cueStep(404, 0, true, false), "askAll", "first-part route missing (older server): the whole track")
-    t_eq(Playback_cueStep(200, 900, false, true), "use", "whole track came")
-    t_eq(Playback_cueStep(-1, 0, false, true), "keep", "whole track timed out after the first part: keep it")
-    t_eq(Playback_cueStep(500, 0, false, false), "burnIn", "the server can't send it as text: burn in")
-    t_eq(Playback_cueStep(-1, 0, false, false), "failed", "no answer in time: a note, no burn-in")
 end sub
 
 sub test_subCacheKey()

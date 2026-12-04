@@ -33,9 +33,10 @@ sub init()
     m.subLayer = m.top.findNode("subLayer")
     m.subTimer = m.top.findNode("subTimer")
     m.subTimer.observeField("fire", "onSubTick")
+    m.subNoteTimer = m.top.findNode("subNoteTimer")
+    m.subNoteTimer.observeField("fire", "updateSubNote")
     m.subGen = 0            ' (v1.3.1 E-3) the subtitle load answers belong to (clearSubs / startSubLoad)
     m.subFetching = false
-    m.subUpTo = -1.0
     m.subsOn = false        ' cues loaded (the subtitle timer runs only while they are and the video plays)
     m.subCacheKey = ""      ' the cache key of the subtitle load in use (startSubLoad)
     m.subLoadReplay = false ' (that load is the hidden instant-replay subtitle)
@@ -919,7 +920,6 @@ function reuseSubLoad() as boolean
     if how = "in flight" and not m.subFetching and not forReplay
         ' (turned off and on again while the whole track was coming: wait for it)
         m.subFailed = false
-        m.subUpTo = 0.0
         m.subFetching = true
     end if
     updateSubNote()
@@ -934,13 +934,13 @@ end function
 sub clearSubs()
     if m.subLayer = invalid then return
     m.subTimer.control = "stop"
+    m.subNoteTimer.control = "stop"
     m.subsOn = false
     m.subLayer.cues = []
     ' (v1.3.1 E-3) answers for the subtitle loaded before are dropped (subGen)
     m.subGen = m.subGen + 1
     m.subFetching = false
     m.subFailed = false
-    m.subUpTo = -1.0
     updateSubNote()
 end sub
 
@@ -1108,98 +1108,58 @@ sub liftSubs(controlsShown as boolean)
     updateSubNote()
 end sub
 
-' (v1.3.1 E-3) Subtitles in two parts, as Cove for macOS loadCues: the next 5 minutes from the playback
-' position first (the server reads an embedded track from the start of the file up to there, so they come
-' quickly), then the whole track (a large MKV can take minutes the first time). Playback never waits for
-' them. (E-10) A whole track downloaded before in this session comes from tmp:/ at once (a restart for
-' another audio track, quality or version doesn't download it again).
+' Load a whole track from the session cache or Jellyfin while playback continues.
 sub startSubLoad(index as integer, forReplay as boolean)
     m.subGen = m.subGen + 1
     m.subIndex = index
     m.subFailed = false
-    m.subLoadClock = createObject("roTimespan")
     m.subAutoRetried = false
     m.subCacheKey = subKeyFor(index)
     m.subLoadReplay = forReplay
-    Log.line("Cove: subtitle cache key " + m.subCacheKey)
-    cached = subCachePath(m.subCacheKey)
-    if cached <> ""
-        m.subUpTo = 0.0
-        m.subFetching = not forReplay
-        requestSubPart("cache", index, forReplay, -1.0, cached)
-        return
-    end if
-    startSubDownload(index, forReplay)
-end sub
-
-sub startSubDownload(index as integer, forReplay as boolean)
-    if forReplay
-        ' (the hidden instant-replay subtitle: the whole track, nothing on screen waits for it)
-        m.subFetching = false
-        requestSubPart("whole", index, true, -1.0, "")
-        return
-    end if
-    m.subUpTo = 0.0
-    m.subFetching = true
-    at = m.video.position
-    if not m.started or at < 1 then at = m.startAt
-    requestSubPart("piece", index, false, at + 300, "")
+    m.subLoadClock = createObject("roTimespan")
+    m.subFetching = not forReplay
+    m.subNoteTimer.control = "stop"
+    if m.subFetching then m.subNoteTimer.control = "start"
+    requestSubTrack(index, forReplay, subCachePath(m.subCacheKey))
     updateSubNote()
 end sub
 
-' One subtitle download: part "piece" (up to endSec), "whole" or "cache" (readFrom: the tmp:/ file)
-sub requestSubPart(part as string, index as integer, forReplay as boolean, endSec as float, readFrom as string, delayMs = 0 as integer)
-    ' (v1.8.1 L-3) one whole download per track: the one on its way answers this load too (subAnswerWanted)
-    if part = "whole" and readFrom = ""
-        if m.subWhole.doesExist(m.subCacheKey)
-            Log.line("Cove: subtitle reuse " + m.subCacheKey + " (in flight)")
-            return
-        end if
+sub requestSubTrack(index as integer, forReplay as boolean, readFrom as string, delayMs = 0 as integer)
+    part = "cache"
+    if readFrom = ""
+        part = "whole"
+        if m.subWhole.doesExist(m.subCacheKey) then return
         m.subWhole[m.subCacheKey] = true
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
     t = createObject("roSGNode", "ApiTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", cuesApart: true, tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
-    if part = "piece" then req.timeout = 120000
+    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", cuesApart: true, tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, cacheKey: m.subCacheKey }, timeout: 600000 }
     if delayMs > 0 then req.delay = delayMs
     if readFrom <> ""
         req.readFrom = readFrom
     else
-        ' (the whole track is kept for the session: a piece only when the server sent it all anyway)
         req.cacheTo = Playback.subCacheFile(m.subCacheKey)
-        req.cacheIfPast = -1.0
-        if part = "piece" then req.cacheIfPast = endSec + 120
     end if
-    Log.line("Cove: player subtitle " + Util.toText(part) + " asked (track " + Util.toText(index) + ")")
     t.request = req
     t.observeField("response", "onResponse")
     m.pending.push(t)
     t.control = "RUN"
 end sub
 
-' (v1.9.1 SC-1) src: the ApiTask, whose cues field holds the cues (handed to the layer once, never copied here)
 sub onSubProbe(r as object, src as object)
     tg = r.tag
-    ' (a whole track saved in tmp:/ is kept for the session, also when its answer is no longer wanted)
     if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
     part = Util.toText(tg.part)
     if part = "whole" then m.subWhole.delete(Util.toText(tg.cacheKey))
-    ' (v1.8.1 L-3) a whole track asked before a restart that kept the same track still counts
     if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return
-    isReplay = tg.replay = true
-    if Util.toNumber(tg.gen) <> m.subGen then isReplay = m.subLoadReplay
+    isReplay = m.subLoadReplay
     n = Int(Util.toNumber(r.cueCount))
-    ms = 0
-    if m.subLoadClock <> invalid then ms = m.subLoadClock.TotalMilliseconds()
-    Log.line("Cove: subtitle " + Util.toText(part) + " -> " + Util.toText(r.code) + ", " + Util.toText(n) + " cues, " + Util.toText(ms) + " ms")
-    ' (the tmp:/ copy is gone: download it again)
     if part = "cache" and n = 0
         forgetSubCache(Util.toText(tg.cacheKey))
-        startSubDownload(tg.index, isReplay)
+        requestSubTrack(tg.index, isReplay, "")
         return
     end if
     if isReplay
-        ' (the instant-replay subtitle: kept hidden; nothing to fall back to if it fails)
         if m.opts.sub >= 0 or n = 0 then return
         m.subLayer.visible = false
         showCues(src)
@@ -1207,62 +1167,29 @@ sub onSubProbe(r as object, src as object)
         return
     end if
     if m.opts.sub <> tg.index or m.opts.burn then return
-    st = Playback.cueStep(r.code, n, part = "piece", m.subsOn)
-    if st = "use"
+    if Playback.subRetryWhole(r.code, Util.flag(r, "timedOut"), m.subAutoRetried)
+        m.subAutoRetried = true
+        requestSubTrack(tg.index, false, "", 5000)
+        return
+    end if
+    m.subFetching = false
+    m.subNoteTimer.control = "stop"
+    if n > 0
         showCues(src)
-        m.subUpTo = -1.0
-        if part = "piece" and Util.toNumber(r.cueLastEnd) <= tg.endSec + 120 then m.subUpTo = tg.endSec
-        m.subFetching = m.subUpTo >= 0
-        if part = "piece"
-            Log.line("Cove: player subtitle piece loaded " + Util.toText(ms) + " ms (" + Util.toText(n) + " cues, up to " + Util.toText(Int(tg.endSec)) + " s)")
-        else
-            Log.line("Cove: player subtitle whole track loaded " + Util.toText(ms) + " ms (" + Util.toText(n) + " cues, " + Util.toText(part) + ")")
-        end if
-        if m.subFetching then requestSubPart("whole", tg.index, false, -1.0, "")
-    else if st = "askAll"
-        ' (no cues in these minutes yet, or the route is missing on an older server: the whole track)
-        requestSubPart("whole", tg.index, false, -1.0, "")
-    else if st = "keep"
-        ' (v1.8.1 L-2) a network failure: once more after 5 s, before the toast
-        if part = "whole" and Playback.subRetryWhole(r.code, Util.flag(r, "timedOut"), m.subAutoRetried)
-            m.subAutoRetried = true
-            Log.line("Cove: player subtitle whole track failed (" + Util.toText(r.code) + "), trying again in 5 s")
-            requestSubPart("whole", tg.index, false, -1.0, "", 5000)
-            updateSubNote()
-            return
-        end if
-        ' (the rest failed: the first minutes stay)
-        m.subFetching = false
-        ' (v1.8.1 L-2) the same track in the Subtitles menu tries the rest again
-        m.subFailed = true
-        Log.line("Cove: player subtitle whole track failed (" + Util.toText(r.code) + "), keeping the first part")
-        Toasts.notify("The rest of the subtitles couldn't be loaded", "info")
-    else if st = "burnIn"
-        m.subFetching = false
-        Log.line("Cove: text subtitle failed, burning it in")
+    else if r.code >= 400
         m.opts.burn = true
-        ' (the line stays under the loading ring)
         m.loadNote = "The subtitles couldn't load as text. Adding them to the picture..."
         restartAt(m.video.position)
         return
     else
-        ' (no answer in time: playback goes on without them; burning in would need the same extraction)
-        m.subFetching = false
         m.subFailed = true
-        Log.line("Cove: player subtitle timed out (" + Util.toText(r.code) + ") after " + Util.toText(ms) + " ms")
         Toasts.notify("Subtitles couldn't be loaded. Try again from the Subtitles menu.", "info")
     end if
     updateSubNote()
 end sub
 
-' (v1.8.1 L-2) After "The rest of the subtitles couldn't be loaded": the whole track again, the first part stays
 sub retryWholeSub()
-    m.subFailed = false
-    m.subAutoRetried = false
-    m.subFetching = true
-    m.subLoadClock = createObject("roTimespan")
-    requestSubPart("whole", m.subIndex, false, -1.0, "")
-    updateSubNote()
+    startSubLoad(m.subIndex, false)
 end sub
 
 ' (v1.9.1 SC-1) src: the ApiTask holding the cues; the layer reads them once and empties the task's field
@@ -1275,12 +1202,12 @@ sub showCues(src as object)
     if m.video.state = "playing" then m.subTimer.control = "start"
 end sub
 
-' "Loading subtitles..." while the position is past the part downloaded so far and the rest is coming
+' Show the loading notice only for a foreground track that is taking a while.
 sub updateSubNote()
     note = m.top.findNode("subNote")
     if note = invalid then return
-    show = m.subFetching = true and m.subUpTo <> invalid and m.subUpTo >= 0 and m.started and m.subLayer.visible
-    if show then show = m.video.position - m.subLayer.delay >= m.subUpTo
+    show = m.subFetching = true and m.started and m.subLayer.visible
+    if show then show = m.subLoadClock.TotalMilliseconds() >= 3000
     if show then note.translation = [790, 1080 - m.subLayer.lift - 52]
     note.visible = show
 end sub
