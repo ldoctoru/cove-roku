@@ -42,3 +42,10 @@ sub test_v200_playbackInfoDto()
     t_eq(body.EnableDirectStream, false, "explicit remux uses HLS")
     t_eq(body.AllowVideoStreamCopy, true, "explicit remux permits video copy")
 end sub
+
+sub test_v200_mainPlaylistUrl()
+    t_eq(Playback_mainPlaylistUrl("http://x/Videos/id/Master.m3u8?VideoCodec=h264&x=/master.m3u8#frag"), "http://x/Videos/id/main.m3u8?VideoCodec=h264&x=/master.m3u8#frag", "only the playlist filename changes")
+    t_eq(Playback_mainPlaylistUrl("/videos/id/master.m3u8#frag?x=1"), "/videos/id/main.m3u8#frag?x=1", "fragment without a query")
+    t_eq(Playback_mainPlaylistUrl("/videos/id/master.m3u8/other"), "/videos/id/master.m3u8/other", "playlist name must end the path")
+    t_eq(Playback_mainPlaylistUrl("/Videos/id/stream?static=true&x=/master.m3u8"), "/Videos/id/stream?static=true&x=/master.m3u8", "direct stream unchanged")
+end sub

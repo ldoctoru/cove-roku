@@ -87,24 +87,13 @@ sub test_jp4_profile()
     t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "6", "no E-AC3 on this Roku: 6")
 end sub
 
-' ---------------------------------------------------------------- JP-2 Jellyfin main playlist for a copied HEVC
-sub test_jp2_mainPlaylistUrl()
-    u = "http://x/videos/abc/master.m3u8?DeviceId=d&VideoCodec=hevc,h264&MaxWidth=3840&ApiKey=k"
-    t_eq(Playback_mainPlaylistUrl(u, "hevc"), "http://x/videos/abc/main.m3u8?DeviceId=d&VideoCodec=hevc,h264&MaxWidth=3840&ApiKey=k", "copied HEVC: main.m3u8, query kept")
-    t_eq(Playback_mainPlaylistUrl(u, "h264"), u, "H.264 source: unchanged")
-    enc = "http://x/videos/abc/master.m3u8?VideoCodec=hevc&allowVideoStreamCopy=false"
-    t_eq(Playback_mainPlaylistUrl(enc, "hevc"), enc, "an encode: unchanged")
-    t_eq(Playback_mainPlaylistUrl("http://x/Videos/abc/stream?static=true", "hevc"), "http://x/Videos/abc/stream?static=true", "no master playlist: unchanged")
-    t_eq(Playback_mainPlaylistUrl("http://x/Videos/abc/Master.m3u8?a=/master.m3u8", "HEVC"), "http://x/Videos/abc/main.m3u8?a=/master.m3u8", "case-insensitive, path only")
-end sub
-
 sub test_jp2_streamFromJellyfin()
     info = { PlaySessionId: "ps", MediaSources: [{ Id: "s1", Container: "mkv", SupportsDirectPlay: false, TranscodingUrl: "/videos/abc/master.m3u8?MediaSourceId=s1&VideoCodec=hevc&AudioCodec=eac3&MaxWidth=1920&ApiKey=k", MediaStreams: [{ Type: "Video", Codec: "hevc" }, { Type: "Audio", Index: 1, Codec: "eac3" }] }] }
     opts = { audio: -1, sub: -1, burn: false, maxBitrate: 0, defaultAudio: 1, sourceId: "s1", remux: true, devMaxW: 3840 }
     s = Playback_streamFrom({ url: "http://x", token: "k", type: "jellyfin", userId: "u" }, "abc", info, false, opts)
     t_ok(s.url.instr("/videos/abc/main.m3u8?") >= 0, "Jellyfin copy: main playlist")
     s = Playback_streamFrom({ url: "http://x", token: "k", type: "jellyfin", userId: "u" }, "abc", info, true, opts)
-    t_ok(s.url.instr("/master.m3u8?") >= 0, "forced conversion: master playlist")
+    t_ok(s.url.instr("/main.m3u8?") >= 0, "forced conversion: main playlist")
 end sub
 
 ' ---------------------------------------------------------------- JP-5 VideoRangeType allow-list (Jellyfin)
