@@ -24,12 +24,11 @@ sub test_liveSettings()
 end sub
 
 sub test_socketUrl()
-    t_eq(Live_socketUrl("https://jf.example.com/", true, "TOKEN", "dev 1"), "wss://jf.example.com/socket?deviceId=dev%201", "Jellyfin wss, no token in the link")
-    t_eq(Live_socketUrl("http://192.168.1.5:8096", true, "TOKEN", "d"), "ws://192.168.1.5:8096/socket?deviceId=d", "Jellyfin ws with a port")
-    t_eq(Live_socketUrl("https://emby.example.com:8920/emby", false, "abc", "d"), "wss://emby.example.com:8920/emby/embywebsocket?api_key=abc&deviceId=d", "Emby with the path and api_key")
-    t_eq(Live_socketUrl("http://h:8096", false, "", "d"), "", "Emby without a token: none")
-    t_eq(Live_socketUrl("ftp://h", true, "t", "d"), "", "not http(s)")
-    t_eq(Live_socketUrl("", true, "t", "d"), "", "no address")
+    t_eq(Live_socketUrl("https://jf.example.com/", "dev 1"), "wss://jf.example.com/socket?deviceId=dev%201", "Jellyfin wss, no token in the link")
+    t_eq(Live_socketUrl("http://192.168.1.5:8096", "d"), "ws://192.168.1.5:8096/socket?deviceId=d", "Jellyfin ws with a port")
+    t_eq(Live_socketUrl("https://jf.example.com:8920/jellyfin/", "d"), "wss://jf.example.com:8920/jellyfin/socket?deviceId=d", "preserves the base path")
+    t_eq(Live_socketUrl("ftp://h", "d"), "", "not http(s)")
+    t_eq(Live_socketUrl("", "d"), "", "no address")
 end sub
 
 sub test_parseFrame()

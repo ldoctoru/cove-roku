@@ -38,36 +38,15 @@ sub loadActivity()
         return
     end if
     users = Admin.usersOf(r.json)
-    ' (Emby 4.8 leaves these out of list answers unless asked)
-    q = "?Ids=" + itemId + "&Fields=UserData,DateCreated,RecursiveItemCount,ChildCount,UserDataPlayCount,UserDataLastPlayedDate&EnableImages=false&EnableTotalRecordCount=false"
-    useNew = Api.knownRoute(srv, "home:Items") = "new"
+    q = "&Ids=" + itemId + "&Fields=UserData,DateCreated,RecursiveItemCount,ChildCount,UserDataPlayCount,UserDataLastPlayedDate&EnableImages=false&EnableTotalRecordCount=false"
     reqs = []
     for each u in users
-        path = "/Users/" + u.id + "/Items" + q
-        if useNew then path = Api.newRoute(path, u.id)
-        reqs.push({ url: base + path, headers: h, path: path, uid: u.id })
+        reqs.push({ url: base + "/Items?userId=" + u.id + q, headers: h })
     end for
     results = Api.executeMany(reqs, 8000, 4)
-    ' (the newer Jellyfin route for the ones that answered 404)
-    again = []
-    againAt = []
     for i = 0 to results.count() - 1
         Log.line("Cove: " + Api.timingLine("GET", reqs[i].url, results[i].code, results[i].ms))
-        if results[i].code = 404 and not useNew
-            alt = Api.newRoute(reqs[i].path, reqs[i].uid)
-            if alt <> ""
-                again.push({ url: base + alt, headers: h })
-                againAt.push(i)
-            end if
-        end if
     end for
-    if again.count() > 0
-        more = Api.executeMany(again, 8000, 4)
-        for j = 0 to more.count() - 1
-            Log.line("Cove: " + Api.timingLine("GET", again[j].url, more[j].code, more[j].ms))
-            results[againAt[j]] = more[j]
-        end for
-    end if
     entries = []
     failed = 0
     for i = 0 to results.count() - 1

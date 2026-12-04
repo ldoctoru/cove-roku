@@ -103,15 +103,8 @@ sub onServer()
     m.libError = ""
     m.libsLoaded = false
     t = createObject("roSGNode", "ApiTask")
-    ' (v1.5.2 ST-5) the newer Jellyfin route on a 404, or first when Home only got an answer there
-    path = "/Users/" + Util.toText(srv.userId) + "/Views"
-    alt = Api.newRoute(path, Util.toText(srv.userId))
-    if Api.knownRoute(srv, "home:" + Api.routeKind(path)) = "new"
-        tmp = path
-        path = alt
-        alt = tmp
-    end if
-    t.request = { method: "GET", url: Util.toText(srv.url) + path, fallbackUrl: Util.toText(srv.url) + alt, headers: Api.headers(srv, true), body: "", tag: { kind: "views" }, timeout: 15000 }
+    path = "/UserViews?userId=" + Util.toText(srv.userId)
+    t.request = { method: "GET", url: Util.toText(srv.url) + path, headers: Api.headers(srv, true), body: "", tag: { kind: "views" }, timeout: 15000 }
     t.observeField("response", "onViews")
     m.libTask = t
     t.control = "RUN"
@@ -1484,7 +1477,17 @@ sub checkAdminV18()
     t.control = "RUN"
 end sub
 
+sub onAccountChanged()
+    if m.v18AdminTask <> invalid
+        m.v18AdminTask.unobserveField("result")
+        m.v18AdminTask = invalid
+    end if
+    checkAdminV18()
+    draw()
+end sub
+
 sub onAdminV18(ev as object)
+    if m.v18AdminTask = invalid or not m.v18AdminTask.isSameNode(ev.getRoSGNode()) then return
     r = ev.getData()
     m.v18AdminTask = invalid
     srv = m.top.server

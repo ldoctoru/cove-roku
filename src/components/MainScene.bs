@@ -72,14 +72,14 @@ sub init()
     m.found = []
     m.discovery = invalid
     m.scanned = false
-    ' (v0.9.0: saved sign-ins become profiles, several per server)
-    Servers.migrate()
     ' (C2-1) the profile with a rating limit that is or was last active ({ serverId, userId }): until a parent PIN
     ' or a profile without a limit takes over, the server list asks for a parent PIN before it adds, removes or
     ' opens another server, and a sign-in as someone else waits for one too
     m.lock = invalid
     m.heldAuth = invalid
     noteLock(Servers.active())
+    m.verifiedServers = {}
+    m.serverCheck = invalid
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
     m.homeLoadedAt = 0          ' when Home last loaded its rows
@@ -102,17 +102,27 @@ end sub
 
 ' Signed in before: check the saved sign-in still works, otherwise show the server list
 sub start()
-    s = Servers.active()
-    if s <> invalid and wantsWho(s)
-        ' Who's watching? (2 or more profiles on the server, Settings → Profiles)
-        showWho(s, "", false)
-    else if s <> invalid and Util.toText(s.token) <> ""
-        ' (v1.2) Home at once (its cached rows) while the saved sign-in is checked; a refused sign-in still
-        ' leads to the sign-in page (onValidate), anything else shows on Home's own error panel
-        validate(s, true)
+    m.chooseAfterEmby = Util.readText("jfChooseProfile") = "1"
+    m.jfMigrationOk = m.global.hasField("jfMigrationOk") and m.global.jfMigrationOk
+    showServers("")
+    if not m.jfMigrationOk
+        showNotice("Server migration incomplete", "Cove couldn't save the Jellyfin-only server list. Restart Cove to retry.")
+    else if Util.readText("jfRemovedNotice") = "1"
+        m.migrationNotice = true
+        showNotice("Jellyfin servers only", "Saved Emby servers were removed from this Roku. Their device entries can still be removed in Emby.")
+        Util.deletePref("jfRemovedNotice")
     else
-        showServers("")
+        startSavedServer()
     end if
+end sub
+
+sub startSavedServer()
+    server = Servers.active()
+    if m.chooseAfterEmby and server = invalid
+        saved = Servers.all()
+        if saved.count() = 1 then server = saved[0]
+    end if
+    if server <> invalid then checkSavedServer(server, true)
 end sub
 
 ' ---------------------------------------------------------------- toasts
@@ -270,6 +280,10 @@ end function
 sub detachScreen(s as dynamic)
     if s = invalid then return
     s.unobserveField("visible")
+    if s.screenId = "signin"
+        s.unobserveField("selected")
+        if m.qcOwner <> invalid and s.isSameNode(m.qcOwner) then stopQuickConnect()
+    end if
     ' (v1.9.2) the card pictures it gave up under memory pressure: nothing to give back (and the list mustn't
     ' keep the removed page alive)
     forgetHeldCards(s)
@@ -472,7 +486,7 @@ sub pickFound(index as integer)
 end sub
 
 sub askAddress()
-    askText("address", "Add Server", "The server's address, e.g. 192.168.1.20:8096 or https://emby.example.com", "", false)
+    askText("address", "Add Server", "The server's address, e.g. 192.168.1.20:8096 or https://jellyfin.example.com", "", false)
 end sub
 
 ' "Liviu", "Liviu, Ana", "3 profiles" or "not signed in" for the server list
@@ -487,6 +501,7 @@ function profileNames(s as object) as string
 end function
 
 sub showHome(server as object)
+    if not serverVerified(server) then return
     ' (v1.7.1 NV6-11) another profile or server: Diagnostics doesn't show the previous one's last title
     if m.global.hasField("lastPlay") and homeOwnerKey(m.server) <> homeOwnerKey(server) then m.global.lastPlay = {}
     Servers.setActive(Util.toText(server.id))
@@ -594,7 +609,7 @@ sub openDeepLink(link as object)
         closeDialog()
     end if
     stopPlayers()
-    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
+    request("GET", m.server, "/Items/" + Util.toText(link.contentId) + "?userId=" + Util.toText(m.server.userId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
 end sub
 
 ' A link while a video plays: end that player properly (video, stop report, timers) before the new title,
@@ -797,7 +812,7 @@ sub openItem(a as object)
             ' (lists don't carry the series: ask the server, then come back here)
             rid = nextReqId()
             m.seasonPending = { id: rid, screen: top() }
-            request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(a.itemId), true, "", { kind: "seasonOpen", reqId: rid })
+            request("GET", m.server, "/Items/" + Util.toText(a.itemId) + "?userId=" + Util.toText(m.server.userId), true, "", { kind: "seasonOpen", reqId: rid })
             return
         end if
         a = { itemId: a.seriesId, itemType: "Series", title: Util.toText(a.seriesName), seasonId: a.itemId }
@@ -966,7 +981,7 @@ sub playFromCard(a as object)
     rid = nextReqId()
     m.quickPending = { id: rid, screen: top(), at: nowSecs(), title: Util.toText(a.title), card: { itemId: id, itemType: Util.toText(a.itemType) } }
     Log.line("Cove: play key on " + Util.toText(a.itemType) + " " + Util.toText(id))
-    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + id, true, "", { kind: "qpItem", reqId: rid })
+    request("GET", m.server, "/Items/" + id + "?userId=" + Util.toText(m.server.userId), true, "", { kind: "qpItem", reqId: rid })
 end sub
 
 ' The answer still belongs to the last Play press, from the page on top (else it is dropped)
@@ -1025,7 +1040,7 @@ sub quickRated(it as object)
         ' (its unrated episodes inherit this rating: keep it for Ratings.keep below)
         Ratings.rememberSeries(m.server, [id], [it])
         ' (BG-5) Include rewatching (Jellyfin), as Home's Next Up row; no date cutoff here
-        nuq = HomeLayout.nextUpQuery(Servers.isJellyfin(m.server), Prefs.nextUpRewatch(), "")
+        nuq = HomeLayout.nextUpQuery(true, Prefs.nextUpRewatch(), "")
         request("GET", m.server, "/Shows/NextUp?SeriesId=" + id + "&UserId=" + uid + "&Limit=1" + nuq + "&Fields=OfficialRating&EnableUserData=true", true, "", { kind: "qpList", phase: "nextUp", reqId: rid, seriesId: id })
     else if k = "season"
         sid = Util.toText(it.SeriesId)
@@ -1042,7 +1057,7 @@ sub quickRated(it as object)
     else if k = "box"
         ' (v1.7, Liviu) the Play key on a collection plays the whole collection, as its page's Play Collection:
         ' the collection's order, from its first unwatched film, watched ones after it play too
-        request("GET", m.server, Ratings.withLimit(m.server, "/Users/" + uid + "/Items?ParentId=" + id + "&SortBy=" + QuickPlay.collectionSortBy(it.DisplayOrder) + "&SortOrder=Ascending&Fields=OfficialRating,ProductionYear,PremiereDate,RunTimeTicks,SeriesName,SeriesId&EnableUserData=true"), true, "", { kind: "qpList", phase: "box", reqId: rid, boxId: id, boxName: Util.toText(it.Name) })
+        request("GET", m.server, Ratings.withLimit(m.server, "/Items?userId=" + uid + "&ParentId=" + id + "&SortBy=" + QuickPlay.collectionSortBy(it.DisplayOrder) + "&SortOrder=Ascending&Fields=OfficialRating,ProductionYear,PremiereDate,RunTimeTicks,SeriesName,SeriesId&EnableUserData=true"), true, "", { kind: "qpList", phase: "box", reqId: rid, boxId: id, boxName: Util.toText(it.Name) })
     else
         quickFailed("Nothing to play here")
     end if
@@ -1100,6 +1115,7 @@ sub quickStart(it as object, extra = invalid as dynamic)
 end sub
 
 sub openPlayer(item as object)
+    if not serverVerified(m.server) then return
     p = createObject("roSGNode", "PlayerScreen")
     p.server = m.server
     p.observeField("done", "onPlayerDone")
@@ -1159,11 +1175,16 @@ end sub
 
 sub onNoticeButton()
     closeDialog()
+    if m.migrationNotice = true
+        m.migrationNotice = false
+        startSavedServer()
+    end if
 end sub
 
 ' ---------------------------------------------------------------- user actions
 
 sub onSelected(ev as object)
+    if not m.jfMigrationOk then return
     s = ev.getRoSGNode()
     id = ev.getData().id
     if s.screenId = "servers" or s.screenId = "address"
@@ -1175,15 +1196,20 @@ sub onSelected(ev as object)
         end if
         listPick(id)
     else if s.screenId = "signin"
-        if id = "manual"
+        if not isTopScreen(s) then return
+        if id = "cancelqc"
+            stopQuickConnect()
+            setStatus("signin", "")
+        else if s.busy or s.quickActive or m.top.dialog <> invalid or m.nextAsk <> invalid
+            return
+        else if id = "manual"
             askText("username", "Username", "Your username on " + Util.toText(m.server.name), "", false)
         else if id = "quick"
             startQuickConnect()
-        else if id = "cancelqc"
-            stopQuickConnect()
-            showSignInItems("")
         else if id.startsWith("user:")
-            u = m.users[id.mid(5).toInt()]
+            at = id.mid(5).toInt()
+            if at < 0 or at >= m.users.count() then return
+            u = m.users[at]
             if not Util.isAA(u) then return
             m.pendingUser = Util.toText(u.Name)
             ' (Jellyfin 12 no longer fills in HasPassword: it is always true there, so the keyboard takes an empty
@@ -1223,6 +1249,7 @@ sub listPick(id as string)
 end sub
 
 sub onOptions(ev as object)
+    if not m.jfMigrationOk then return
     s = ev.getRoSGNode()
     id = ev.getData().id
     if s.screenId = "servers" and id.startsWith("srv:")
@@ -1303,14 +1330,14 @@ end sub
 ' Opening a keyboard while the previous one is still closing leaves the new one on screen without focus
 ' (the closing dialog hands focus back to the page), so the user can't type. Wait until it has gone.
 sub askTextLater(purpose as string, title as string, message as string, text as string, secure as boolean)
-    m.nextAsk = { purpose: purpose, title: title, message: message, text: text, secure: secure }
+    m.nextAsk = { purpose: purpose, title: title, message: message, text: text, secure: secure, owner: top() }
     m.dialogTimer.control = "start"
 end sub
 
 sub onDialogTimer()
     a = m.nextAsk
     m.nextAsk = invalid
-    if a <> invalid then askText(a.purpose, a.title, a.message, a.text, a.secure)
+    if a <> invalid and isTopScreen(a.owner) then askText(a.purpose, a.title, a.message, a.text, a.secure)
 end sub
 
 sub onKeyboardButton()
@@ -1338,7 +1365,13 @@ end sub
 ' must not close the next one (username → password).
 sub onDialogClosed(ev as object)
     d = ev.getRoSGNode()
-    if m.top.dialog <> invalid and d.isSameNode(m.top.dialog) then closeDialog()
+    if m.top.dialog <> invalid and d.isSameNode(m.top.dialog)
+        if m.migrationNotice = true
+            onNoticeButton()
+        else
+            closeDialog()
+        end if
+    end if
 end sub
 
 ' Stop listening to the dialog before closing it, so its late "wasClosed" can't reach the next dialog
@@ -1390,18 +1423,26 @@ sub dispatchResponse(r as object)
     kind = Util.toText(Util.field(r.tag, "kind"))
     if kind = "probe"
         onProbe(r)
-    else if (kind = "users" or kind = "qcEnabled") and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id))
-        Log.line("Cove: ignored a sign-in answer from another server")
-    else if kind = "users"
-        onUsers(r)
-    else if kind = "qcEnabled"
-        m.quickConnect = r.code = 200 and Util.flag({ v: r.value }, "v")
-        showSignInItems("")
-    else if kind = "signin" and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or not topIs("signin"))
-        ' (C2-5: Back and another server picked meanwhile: its token must not be saved under, or sent to, that one)
-        Log.line("Cove: ignored a sign-in answer for another server or a closed sign-in")
-    else if kind = "signin"
-        onSignIn(r)
+    else if kind = "savedServer"
+        onSavedServer(r)
+    else if kind = "users" or kind = "qcEnabled" or kind = "loginBranding" or kind = "signin"
+        if signInCurrent(r.tag)
+            if kind = "users"
+                if r.code = 200 and type(r.json) = "roArray" then m.users = r.json
+                showSignInItems()
+            else if kind = "qcEnabled"
+                m.quickConnect = r.code = 200 and Util.flag({ v: r.value }, "v")
+                showSignInItems()
+            else if kind = "loginBranding"
+                if r.code = 200
+                    text = Util.toText(Util.field(r.json, "LoginDisclaimer"))
+                    top().disclaimer = CreateObject("roRegex", "<[^>]*>", "").replaceAll(text.left(4000), " ").trim()
+                end if
+            else if r.tag.attempt = m.signInAttempt
+                top().busy = false
+                onSignIn(r)
+            end if
+        end if
     else if kind = "validate"
         onValidate(r)
     else if kind = "deeplinkSeries"
@@ -1429,6 +1470,8 @@ sub dispatchResponse(r as object)
         end if
     else if kind = "resumeCheck"
         onResumeCheck(r)
+    else if kind = "liveAccount"
+        onLiveAccount(r)
     else if kind = "authExpired"
         onAuthExpiredCheck(r)
     else if kind = "moveCheck"
@@ -1460,14 +1503,14 @@ sub startProbe(candidates as object, typed as string)
     probe(candidates, 0, typed)
 end sub
 
-' Tries the typed address as https / http / :8096 until one answers like an Emby or Jellyfin server
+' Tries the typed address as https / http / :8096 until one answers like a Jellyfin server
 sub probe(candidates as object, index as integer, typed as string)
     if index >= candidates.count()
-        probeStatus("Couldn't find an Emby or Jellyfin server at " + typed + ". Check the address and that the server is running.")
+        probeStatus("Couldn't find a Jellyfin server at " + typed + ". Check the address and that the server is running.")
         return
     end if
     probeStatus("Looking for the server at " + candidates[index] + "...")
-    request("GET", { url: candidates[index], type: "emby" }, "/System/Info/Public", false, "", { kind: "probe", candidates: candidates, index: index, typed: typed, gen: m.probeGen })
+    request("GET", { url: candidates[index], type: "jellyfin" }, "/System/Info/Public", false, "", { kind: "probe", candidates: candidates, index: index, typed: typed, gen: m.probeGen })
 end sub
 
 ' (the server list, or Add a server when the address was typed or picked there)
@@ -1485,14 +1528,17 @@ sub onProbe(r as object)
     j = r.json
     if r.code = 200 and j <> invalid and GetInterface(j, "ifAssociativeArray") <> invalid and Util.toText(j.Id) <> ""
         url = r.tag.candidates[r.tag.index]
-        kind = "emby"
-        if LCase(Util.toText(j.ProductName)).instr("jellyfin") >= 0 then kind = "jellyfin"
+        problem = Servers.supportError(j)
+        if problem <> ""
+            probeStatus(problem)
+            return
+        end if
         srv = Servers.find(Util.toText(j.Id))
         if srv = invalid then srv = { id: Util.toText(j.Id), userId: "", userName: "", token: "" }
         ' (v1.8.3 A-8) a server already saved keeps its name (the user's own, from Settings → Rename)
         srv.name = Servers.keptName(Util.toText(srv.name), Util.toText(j.ServerName))
         srv.url = url
-        srv.type = kind
+        srv.type = "jellyfin"
         srv.version = Util.toText(j.Version)
         ' plain http outside the home network: say so before anything (the password) is sent
         if Util.isPlainRemote(url)
@@ -1532,6 +1578,7 @@ end sub
 ' checked there (the same server Id and the token accepted): everyone stays signed in when it is the same
 ' server; only a refused token or another server's Id signs the profiles out.
 sub addProbed(srv as object)
+    rememberVerifiedServer(srv)
     prev = Servers.find(Util.toText(srv.id))
     if prev <> invalid
         plan = Servers.addressMovePlan(Util.toText(prev.url), Util.toText(srv.url), Servers.sessions(prev).count() > 0)
@@ -1634,11 +1681,72 @@ end sub
 
 ' ---------------------------------------------------------------- sign in
 
+function serverVerified(server as dynamic) as boolean
+    if not Util.isAA(server) or not Servers.isJellyfin(server) then return false
+    return m.verifiedServers.doesExist(serverCheckKey(server))
+end function
+
+function serverCheckKey(server as object) as string
+    return Util.toText(server.id) + "|" + Util.toText(server.url)
+end function
+
+sub rememberVerifiedServer(server as object)
+    m.verifiedServers[serverCheckKey(server)] = true
+end sub
+
+sub checkSavedServer(server as object, atLaunch as boolean)
+    seq = nextReqId()
+    m.serverCheck = { seq: seq, screen: top(), server: server, atLaunch: atLaunch, probeGen: m.probeGen }
+    top().status = "Checking Jellyfin server…"
+    request("GET", { url: server.url, type: "jellyfin" }, "/System/Info/Public", false, "", { kind: "savedServer", seq: seq })
+end sub
+
+sub onSavedServer(r as object)
+    check = m.serverCheck
+    if check = invalid or check.seq <> r.tag.seq then return
+    m.serverCheck = invalid
+    if not isTopScreen(check.screen) or check.probeGen <> m.probeGen then return
+    server = check.server
+    problem = "Couldn't verify the Jellyfin server. " + Api.describeFailure(r)
+    if r.code = 200
+        problem = Servers.supportError(r.json)
+        if problem = "" and Util.toText(r.json.Id) <> Util.toText(server.id)
+            problem = "A different server answered at this address. Add it as a new server to continue."
+        end if
+    end if
+    if problem <> ""
+        top().status = problem
+        dialogStarted()
+        return
+    end if
+    server.type = "jellyfin"
+    server.version = Util.toText(r.json.Version)
+    rememberVerifiedServer(server)
+    Servers.refreshInfo(server)
+    if m.chooseAfterEmby
+        openServer(server)
+    else if check.atLaunch and wantsWho(server)
+        showWho(server, "", false)
+    else if check.atLaunch and Util.toText(server.token) <> ""
+        validate(server, true)
+    else
+        openServer(server)
+    end if
+end sub
+
 sub openServer(server as dynamic)
     if server = invalid then return
+    if not serverVerified(server)
+        checkSavedServer(server, false)
+        return
+    end if
     ' (several profiles, or the last one used has a PIN: Who's watching? asks for it)
-    if Servers.profiles(server).count() >= 2 or Servers.pinOf(server, Util.toText(server.userId)) <> ""
-        showWho(server, "", topIs("servers"))
+    if m.chooseAfterEmby and Servers.profiles(server).count() = 0
+        openSignIn(server, "Choose who will watch by signing in to Jellyfin.")
+    else if m.chooseAfterEmby or Servers.profiles(server).count() >= 2 or Servers.pinOf(server, Util.toText(server.userId)) <> ""
+        status = ""
+        if m.chooseAfterEmby then status = "Choose who will watch on Jellyfin."
+        showWho(server, status, topIs("servers"))
     else if isOnHome(server)
         ' (SC-5) the server already on Home, picked from the list opened over it: just go back
         backToHome()
@@ -1662,12 +1770,21 @@ sub backToHome()
 end sub
 
 sub openSignIn(server as object, status as string)
+    if not serverVerified(server) then return
+    stopQuickConnect()
     m.server = server
+    m.signInGen = nextReqId()
+    m.signInAttempt = 0
     m.users = []
     m.quickConnect = false
+    m.pendingUser = ""
+    m.emptyTry = ""
     line = Servers.typeName(server) + " " + Util.toText(server.version) + "   ·   " + Util.toText(server.url)
     if Util.isPlainHttp(Util.toText(server.url)) then line = line + "   ·   Not encrypted"
-    sc = newMenu("signin", "Sign in to " + Util.toText(server.name), line, [{ id: "manual", label: "Enter Username and Password..." }])
+    sc = createObject("roSGNode", "SignInScreen")
+    sc.heading = "Sign in to " + Util.toText(server.name)
+    sc.subtitle = line
+    sc.observeField("selected", "onSelected")
     if status = "" and Util.isPlainRemote(Util.toText(server.url)) then status = "This connection isn't encrypted: your password can be read on the networks in between."
     sc.status = status
     if topIs("servers") or topIs("profiles") or topIs("settings")
@@ -1678,39 +1795,44 @@ sub openSignIn(server as object, status as string)
         showServers("")
         push(sc)
     end if
-    ' (tagged with the server: a slow answer from the server opened before must not fill this list)
     sid = Util.toText(server.id)
-    request("GET", server, "/Users/Public", false, "", { kind: "users", serverId: sid })
-    if Servers.isJellyfin(server) then request("GET", server, "/QuickConnect/Enabled", false, "", { kind: "qcEnabled", serverId: sid })
+    request("GET", server, "/Users/Public", false, "", { kind: "users", serverId: sid, generation: m.signInGen })
+    request("GET", server, "/QuickConnect/Enabled", false, "", { kind: "qcEnabled", serverId: sid, generation: m.signInGen })
+    request("GET", server, "/Branding/Configuration", false, "", { kind: "loginBranding", serverId: sid, generation: m.signInGen })
 end sub
 
-sub onUsers(r as object)
-    if r.code = 200 and type(r.json) = "roArray" then m.users = r.json
-    showSignInItems("")
-end sub
+function signInCurrent(tag as object) as boolean
+    if not topIs("signin") or m.server = invalid then return false
+    return tag.generation = m.signInGen and Util.toText(tag.serverId) = Util.toText(m.server.id)
+end function
 
-' The sign-in menu: the server's visible users, manual entry, Quick Connect (Jellyfin)
-sub showSignInItems(status as string)
+sub showSignInItems()
     if not topIs("signin") then return
-    items = []
+    users = []
     for i = 0 to m.users.count() - 1
-        if Util.isAA(m.users[i]) then items.push({ id: "user:" + i.toStr(), label: Util.toText(m.users[i].Name) })
+        u = m.users[i]
+        name = Util.toText(Util.field(u, "Name")).trim()
+        if name <> ""
+            image = ""
+            uid = Util.field(u, "Id")
+            imageTag = Util.field(u, "PrimaryImageTag")
+            if Util.isSafeId(uid, false) and Util.isSafeId(imageTag, false) then image = avatarUrl(m.server, Util.toText(uid), Util.toText(imageTag))
+            users.push({ id: "user:" + i.toStr(), name: name, avatar: image })
+        end if
     end for
-    items.push({ id: "manual", label: "Enter Username and Password..." })
-    if m.quickConnect then items.push({ id: "quick", label: "Quick Connect (approve from another Jellyfin app)" })
-    t = top()
-    t.code = ""
-    t.items = items
-    if status <> "" then t.status = status
+    top().model = { users: users, quick: m.quickConnect }
 end sub
 
 sub signIn(name as string, password as string)
-    setStatus("signin", "Signing in as " + name + "...")
-    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id) })
+    if not topIs("signin") or m.server = invalid then return
+    top().busy = true
+    m.signInAttempt = nextReqId()
+    setStatus("signin", "Signing in as " + name + "…")
+    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id), generation: m.signInGen, attempt: m.signInAttempt })
 end sub
 
 sub onSignIn(r as object)
-    if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> ""
+    if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> "" and Util.toText(Util.field(r.json.User, "Id")) <> ""
         signedIn(r.json)
     else if r.code = 401 and Util.toText(m.emptyTry) <> "" and Util.toText(m.emptyTry) = Util.toText(m.pendingUser) and topIs("signin")
         ' a user tile tried without a password and the server wants one: ask for it instead of failing
@@ -1760,10 +1882,11 @@ end sub
 ' ---------------------------------------------------------------- Quick Connect (Jellyfin)
 
 sub startQuickConnect()
-    stopQuickConnect()
+    if not topIs("signin") or not m.quickConnect or m.qcTask <> invalid then return
     t = top()
-    t.items = [{ id: "cancelqc", label: "Cancel" }]
-    t.status = "Getting a code..."
+    t.status = ""
+    t.quickActive = true
+    m.qcOwner = t
     m.qcTask = createObject("roSGNode", "QuickConnectTask")
     m.qcTask.server = m.server
     m.qcTask.observeField("code", "onQcCode")
@@ -1773,39 +1896,46 @@ sub startQuickConnect()
 end sub
 
 sub stopQuickConnect()
-    if m.qcTask <> invalid
-        m.qcTask.unobserveField("code")
-        m.qcTask.unobserveField("result")
-        m.qcTask.unobserveField("error")
-        m.qcTask.cancel = true
-        m.qcTask = invalid
+    if m.qcTask = invalid then return
+    m.qcTask.unobserveField("code")
+    m.qcTask.unobserveField("result")
+    m.qcTask.unobserveField("error")
+    m.qcTask.cancel = true
+    m.qcTask = invalid
+    owner = m.qcOwner
+    m.qcOwner = invalid
+    if owner <> invalid
+        owner.quickActive = false
+        owner.code = ""
     end if
 end sub
 
-sub onQcCode()
-    if not topIs("signin") or m.qcTask = invalid then return
-    t = top()
-    t.code = m.qcTask.code
-    t.status = "In another signed-in Jellyfin app: Settings → Quick Connect, enter this code."
+function currentQuickConnect(ev as object) as boolean
+    return m.qcTask <> invalid and m.qcTask.isSameNode(ev.getRoSGNode()) and m.qcOwner <> invalid and isTopScreen(m.qcOwner)
+end function
+
+sub onQcCode(ev as object)
+    if currentQuickConnect(ev) then m.qcOwner.code = Util.toText(ev.getData())
 end sub
 
-sub onQcResult()
-    if m.qcTask = invalid then return
-    auth = m.qcTask.result
+sub onQcResult(ev as object)
+    if not currentQuickConnect(ev) then return
+    auth = ev.getData()
     stopQuickConnect()
     signedIn(auth)
 end sub
 
-sub onQcError()
-    if m.qcTask = invalid then return
-    msg = m.qcTask.error
+sub onQcError(ev as object)
+    if not currentQuickConnect(ev) then return
+    msg = Util.toText(ev.getData())
     stopQuickConnect()
-    showSignInItems(msg)
+    setStatus("signin", msg)
 end sub
 
 ' ---------------------------------------------------------------- saved sign-in
 
 sub validate(server as object, homeFirst = false as boolean)
+    if not serverVerified(server) then return
     m.server = server
     if homeFirst
         m.validating = { serverId: Util.toText(server.id), userId: Util.toText(server.userId) }
@@ -1930,7 +2060,7 @@ sub showWho(server as object, status as string, asPush as boolean)
         return
     end if
     srv = Servers.find(Util.toText(server.id))
-    if srv = invalid then srv = server
+    if not serverVerified(srv) then srv = server
     w = createObject("roSGNode", "ProfileScreen")
     w.observeField("chosen", "onWhoChosen")
     w.server = srv
@@ -1960,12 +2090,7 @@ function avatarUrl(srv as object, userId as string, imageTag as string) as strin
     if imageTag = "" or userId = "" then return ""
     base = Util.toText(srv.url)
     q = "?maxWidth=220&quality=90&tag=" + imageTag
-    ' (Jellyfin 10.9 moved user pictures to /UserImage)
-    v = Util.toText(srv.version).split(".")
-    if Servers.isJellyfin(srv) and v.count() >= 2 and (v[0].toInt() > 10 or (v[0].toInt() = 10 and v[1].toInt() >= 9))
-        return base + "/UserImage" + q + "&userId=" + userId
-    end if
-    return base + "/Users/" + userId + "/Images/Primary" + q
+    return base + "/UserImage" + q + "&userId=" + userId
 end function
 
 sub onWhoChosen(ev as object)
@@ -2105,6 +2230,8 @@ sub switchProfile(srv as object, userId as string)
     end if
     s = Servers.useUser(Util.toText(srv.id), userId)
     if s = invalid then return
+    s.type = srv.type
+    s.version = srv.version
     Log.line("Cove: switching profile on " + Util.toText(s.name))
     m.toastOnHome = { text: "Switched to " + Util.toText(s.userName), owner: homeOwnerKey(s) }
     if Util.toText(s.token) <> ""
@@ -2140,7 +2267,9 @@ sub customSuspend(args as dynamic)
     m.suspendedAt = nowSecs()
     try
         stopNextAsk()
+        hadQuickConnect = m.qcTask <> invalid
         stopQuickConnect()
+        if hadQuickConnect then setStatus("signin", "Quick Connect stopped. Choose it again for a new code.")
         ' (the player is taken off the stack: when the app comes back the user is on the page it was started from)
         stopPlayers()
         for each s in m.stack
@@ -2181,9 +2310,6 @@ sub customResume(args as dynamic)
         else if topIs("connecting")
             ' (still checking the saved sign-in when the app was suspended: try again)
             validate(m.server)
-        else if topIs("signin") and Util.toText(top().code) <> ""
-            ' (C2-11: customSuspend stopped the Quick Connect polling, so the code on screen no longer works)
-            showSignInItems("The Quick Connect code was stopped. Choose Quick Connect again.")
         end if
         if Util.isAA(args) and Util.isAA(args.launchParams)
             lp = args.launchParams
@@ -2464,6 +2590,7 @@ sub liveInit()
     ' whether Home on top wants that push
     m.global.addFields({ liveOpen: false, liveHomeSessions: false })
     m.liveTask = invalid
+    m.liveAccountReq = 0
     m.liveKey = ""
     m.liveAuthKey = ""
     m.liveSuspended = false
@@ -2555,6 +2682,7 @@ sub liveStop()
     t.unobserveField("liveState")
     t.command = "close"
     m.liveTask = invalid
+    m.liveAccountReq = 0
     m.liveKey = ""
     m.global.liveOpen = false
     m.global.liveSessions = {}
@@ -2602,11 +2730,22 @@ end function
 
 ' A change pushed by the server, for the server and profile on Home only
 sub onLiveEvent(ev as object)
+    if m.liveTask = invalid or not m.liveTask.isSameNode(ev.getRoSGNode()) or m.liveSuspended then return
     d = ev.getData()
     srv = m.server
     if not Util.isAA(d) or srv = invalid then return
     if Util.toText(d.serverId) <> Util.toText(srv.id) or Util.toText(d.userId) <> Util.toText(srv.userId) then return
-    if d.kind = "userData"
+    if d.kind = "restarting"
+        m.top.toast = { text: "Jellyfin is restarting…", icon: "info" }
+    else if d.kind = "shuttingDown"
+        m.top.toast = { text: "Jellyfin is shutting down…", icon: "info" }
+    else if d.kind = "reconnected" or d.kind = "UserUpdated"
+        m.liveAccountReq = nextReqId()
+        request("GET", srv, "/Users/" + d.userId, true, "", { kind: "liveAccount", reqId: m.liveAccountReq, serverId: d.serverId, userId: d.userId, reconnected: d.kind = "reconnected" })
+    else if d.kind = "UserDeleted"
+        liveStop()
+        authConfirmed("live user deleted")
+    else if d.kind = "userData"
         ' (a few changes in a row - a whole season marked, progress reports - make one refresh, 3 s later)
         if m.liveIds.count() = 0 then m.liveFirstAt = nowSecs()
         for each id in d.ids
@@ -2630,6 +2769,32 @@ sub onLiveEvent(ev as object)
         noticesSoon("library", 30)
         m.liveLibTimer.control = "stop"
         m.liveLibTimer.control = "start"
+    end if
+end sub
+
+sub onLiveAccount(r as object)
+    srv = m.server
+    if srv = invalid or m.liveTask = invalid or m.liveSuspended then return
+    if r.tag.reqId <> m.liveAccountReq or r.tag.serverId <> srv.id or r.tag.userId <> srv.userId then return
+    m.liveAccountReq = 0
+    if r.code = 401 or r.code = 403
+        liveStop()
+        authConfirmed("live account refresh refused")
+        return
+    end if
+    updated = r.code = 200 and Live.currentUserEvent("UserUpdated", r.json, Util.toText(srv.userId))
+    if updated then Account.remember(srv, r.json)
+    if updated or Util.flag(r.tag, "reconnected") then refreshLiveAccountPages()
+end sub
+
+sub refreshLiveAccountPages()
+    markStale(invalid, false)
+    for each sc in m.stack
+        if sc.screenId = "settings" then sc.accountChanged = true
+    end for
+    if topIs("home")
+        m.homeStale = false
+        top().reload = true
     end if
 end sub
 

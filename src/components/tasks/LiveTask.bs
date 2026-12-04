@@ -54,7 +54,7 @@ sub socketLoop()
         m.devInfo.setMessagePort(m.port)
         m.devInfo.enableLinkStatusEvent(true)
     end if
-    url = Live.socketUrl(Util.toText(srv.url), Servers.isJellyfin(srv), Util.toText(srv.token), Util.deviceId())
+    url = Live.socketUrl(Util.toText(srv.url), Util.deviceId())
     if url = ""
         Log.line("Cove: live unsupported for this server address (polling as before)")
         ' (v1.7.1 LV-13: this server only; another server still gets a socket)
@@ -71,6 +71,8 @@ sub socketLoop()
     attempt = 0
     failures = 0
     m.authRefused = false
+    m.restartAt = invalid
+    m.restartRequested = false
     while true
         ' (v1.8.2 A-2) no new socket once the app asked to close
         if closeAsked()
@@ -88,12 +90,21 @@ sub socketLoop()
             m.top.liveState = "closed"
             return
         end if
-        nx = Live.afterClose(openMs, attempt, failures)
-        failures = nx.failures
-        attempt = nx.attempt
+        elapsed = -1
+        if m.restartAt <> invalid then elapsed = m.restartAt.totalMilliseconds()
+        restarting = elapsed >= 0 and elapsed < 120000
+        if restarting
+            failures = 0
+            attempt = 0
+        else
+            nx = Live.afterClose(openMs, attempt, failures)
+            failures = nx.failures
+            attempt = nx.attempt
+        end if
+        m.restartRequested = false
         ' (v1.8.2 A-12) the server refused the sign-in: no more retries; MainScene checks it and asks to sign in.
         ' After 3 attempts that never opened, one plain request tells a refused sign-in from an outage.
-        if not m.authRefused and Live.gaveUp(failures) and not Live.gaveUp(failures - 1) then m.authRefused = httpRefused()
+        if not restarting and not m.authRefused and Live.gaveUp(failures) and not Live.gaveUp(failures - 1) then m.authRefused = httpRefused()
         if m.authRefused
             Log.line("Cove: live sign-in refused: stopped (no more retries)")
             m.top.liveState = "auth"
@@ -103,8 +114,8 @@ sub socketLoop()
         if Live.gaveUp(failures) and not Live.gaveUp(failures - 1)
             Log.line("Cove: live offline after " + Util.toText(failures) + " failed attempts: polling as before, still retrying")
         end if
-        secs = Live.retrySecs(attempt)
-        attempt = attempt + 1
+        secs = Live.restartRetrySecs(attempt, elapsed)
+        if not restarting then attempt = attempt + 1
         Log.line("Cove: live reconnect in " + Util.toText(secs) + " s")
         m.top.liveState = "waiting"
         if not waitOrClose(secs * 1000)
@@ -205,12 +216,21 @@ function openAndRead(ws as object, url as string, attempt as integer) as integer
                     rxAt.mark()
                     Log.line("Cove: live open " + Util.toText(spent.totalMilliseconds()) + " ms")
                     m.top.liveState = "open"
+                    if m.restartAt <> invalid
+                        m.restartAt = invalid
+                        emitOwnerEvent("reconnected")
+                    end if
                     keepAt.mark()
                     applySessionsMode(ws)
                 else if et = 5
                     rxAt.mark()
                     info = msg.getInfo()
                     every = onText(ws, Util.field(info, "Text"))
+                    if m.restartRequested
+                        ws.close(1000, "")
+                        flushCounts()
+                        return openedMs(opened, openAt)
+                    end if
                     if every > 0
                         keepEvery = every
                         keepAt.mark()
@@ -299,7 +319,7 @@ function openedMs(opened as boolean, openAt as object) as integer
     return openAt.totalMilliseconds()
 end function
 
-' A WebSocket Ping next to the KeepAlive message: a Pong proves the connection is alive (also on Emby)
+' A WebSocket Ping next to the KeepAlive message: a Pong proves the connection is alive
 sub sendPing(ws as object)
     if m.noPing = true then return
     try
@@ -323,6 +343,14 @@ function onText(ws as object, text as dynamic) as integer
     else if t = "KeepAlive"
         ' (Jellyfin echoes Cove's KeepAlive: the connection answers)
         m.answers = true
+    else if t = "ServerRestarting" or t = "ServerShuttingDown"
+        m.restartAt = createObject("roTimespan")
+        m.restartRequested = true
+        kind = "restarting"
+        if t = "ServerShuttingDown" then kind = "shuttingDown"
+        emitOwnerEvent(kind)
+    else if t = "UserUpdated" or t = "UserDeleted"
+        if Live.currentUserEvent(t, f.data, Util.toText(srv.userId)) then emitOwnerEvent(t)
     else if t = "UserDataChanged"
         ' (v1.7.1 LV-8) only a change of watched / favourite / progress step goes to the pages, not every
         ' progress report of a video playing on another device with the same profile
@@ -356,6 +384,10 @@ function onText(ws as object, text as dynamic) as integer
     end if
     return 0
 end function
+
+sub emitOwnerEvent(kind as string)
+    m.top.event = { kind: kind, serverId: Util.toText(m.srv.id), userId: Util.toText(m.srv.userId) }
+end sub
 
 ' "Cove: live messages Sessions 12, UserDataChanged 1" (at most once a minute)
 sub flushCounts()

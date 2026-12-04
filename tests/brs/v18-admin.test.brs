@@ -80,10 +80,9 @@ sub test_adminAgo()
 end sub
 
 sub test_adminInfoLine()
-    t_eq(Admin_infoLine({ ServerName: "Home", Version: "4.8.10.0", OperatingSystemDisplayName: "Linux", ProductName: "Emby Server" }, false), "Emby 4.8.10.0  ·  Linux", "Emby")
-    t_eq(Admin_infoLine({ Version: "10.10.3", OperatingSystem: "Linux", ProductName: "Jellyfin Server" }, false), "Jellyfin 10.10.3  ·  Linux", "Jellyfin from ProductName")
+    t_eq(Admin_infoLine({ Version: "10.10.3", OperatingSystem: "Linux", ProductName: "Jellyfin Server" }, false), "Jellyfin 10.10.3  ·  Linux", "supported Jellyfin heading")
     t_eq(Admin_infoLine({ Version: "10.9.0" }, true), "Jellyfin 10.9.0", "no product name, no OS: the server kind")
-    t_eq(Admin_infoLine(invalid, false), "Emby", "no answer")
+    t_eq(Admin_infoLine(invalid, false), "Verification required", "no answer")
     t_eq(Admin_streamCount([{ NowPlayingItem: { Id: "1" } }, { UserName: "idle" }, { NowPlayingItem: { Id: "2" } }]), 2, "only playing sessions")
     t_eq(Admin_streamCount(invalid), -1, "no list")
     t_eq(Admin_streamsText(1), "1 active stream", "one")

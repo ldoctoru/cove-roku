@@ -5,51 +5,72 @@ sub init()
     m.top.functionName = "work"
 end sub
 
-' (an error, e.g. an answer of the wrong shape, must reach the screen instead of leaving "Getting a code...")
 sub work()
     try
-        poll()
+        for attempt = 0 to 1
+            if m.top.cancel then exit for
+            m.top.code = ""
+            if not pollCode() then exit for
+            if attempt = 1 and not m.top.cancel
+                m.top.error = "The Quick Connect code expired. Choose Quick Connect for a new one."
+            end if
+        end for
     catch e
-        Log.line("Cove: Quick Connect failed: " + Util.redact(Util.toText(e.message)))
-        m.top.error = "Quick Connect failed: the server's answer couldn't be read."
+        Log.line("Cove: Quick Connect could not read the server's response")
+        if not m.top.cancel then m.top.error = "Quick Connect failed: the server's answer couldn't be read."
     end try
-    ' (v1.7.1 NV6-2) the batched log lines left
     Log.flush()
 end sub
 
-sub poll()
+' Returns true only for expiry so work can replace the code once after the user's OK.
+function pollCode() as boolean
     srv = m.top.server
+    base = Util.toText(srv.url)
     h = Api.headers(srv, false)
-    ' Jellyfin 10.9+ uses POST; older versions GET
-    r = Api.execute({ method: "POST", url: srv.url + "/QuickConnect/Initiate", headers: h })
-    if r.code = 404 or r.code = 405 then r = Api.execute({ method: "GET", url: srv.url + "/QuickConnect/Initiate", headers: h })
+    r = Api.execute({ method: "POST", url: base + "/QuickConnect/Initiate", headers: h, timeout: 8000 })
+    if m.top.cancel then return false
     if r.code <> 200 or not Util.isAA(r.json)
-        m.top.error = "Quick Connect isn't available on this server. " + Api.describeFailure(r)
-        return
+        m.top.error = "Quick Connect couldn't get a code from the server."
+        return false
     end if
     secret = Util.toText(r.json.Secret)
-    m.top.code = Util.toText(r.json.Code)
-    ' Check every 3 s for 10 minutes, as long as a Jellyfin code lives (v1.8.7 JA-10; it stops earlier when the
-    ' server says the code is gone: 400 / 401 / 404 below)
-    for i = 1 to Api.quickConnectPolls(3)
-        for j = 1 to 6
-            if m.top.cancel then return
+    code = Util.toText(r.json.Code)
+    if secret = "" or code = secret or not Api.quickConnectCodeValid(code)
+        m.top.error = "Quick Connect didn't return a usable code."
+        return false
+    end if
+    m.top.code = code
+    age = CreateObject("roTimespan")
+    while age.totalMilliseconds() < 600000
+        Log.flush()
+        for i = 1 to 6
+            if m.top.cancel then return false
             sleep(500)
         end for
-        c = Api.execute({ method: "GET", url: srv.url + "/QuickConnect/Connect?Secret=" + secret, headers: h })
+        if m.top.cancel then return false
+        if age.totalMilliseconds() >= 600000 then return true
+        c = Api.execute({ method: "GET", url: base + "/QuickConnect/Connect?Secret=" + secret.encodeUriComponent(), headers: h, timeout: 8000 })
+        if m.top.cancel then return false
         if c.code = 200 and Util.flag(c.json, "Authenticated")
-            body = "{" + chr(34) + "Secret" + chr(34) + ":" + formatJson(secret) + "}"
-            a = Api.execute({ method: "POST", url: srv.url + "/Users/AuthenticateWithQuickConnect", headers: h, body: body })
-            if a.code = 200 and Util.isAA(a.json)
-                m.top.result = a.json
-            else
-                m.top.error = "Quick Connect was approved, but signing in failed. " + Api.describeFailure(a)
-            end if
-            return
-        else if c.code = 400 or c.code = 401 or c.code = 404
-            m.top.error = "The Quick Connect code expired. Choose Quick Connect again for a new one."
-            return
+            finishApproval(base, h, secret)
+            return false
         end if
-    end for
-    m.top.error = "The Quick Connect code expired. Choose Quick Connect again for a new one."
+        if c.code = 400 or c.code = 401 or c.code = 404 or c.code = 410 then return true
+        if c.code = 403
+            m.top.error = "Jellyfin refused Quick Connect."
+            return false
+        end if
+    end while
+    return true
+end function
+
+sub finishApproval(base as string, h as object, secret as string)
+    body = "{" + chr(34) + "Secret" + chr(34) + ":" + formatJson(secret) + "}"
+    r = Api.execute({ method: "POST", url: base + "/Users/AuthenticateWithQuickConnect", headers: h, body: body, timeout: 8000 })
+    if m.top.cancel then return
+    if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> "" and Util.toText(Util.field(r.json.User, "Id")) <> ""
+        m.top.result = r.json
+    else
+        m.top.error = "Quick Connect was approved, but signing in failed."
+    end if
 end sub

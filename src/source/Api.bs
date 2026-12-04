@@ -1,59 +1,25 @@
 import "pkg:/source/Util.bs"
-import "pkg:/source/Servers.bs"
 import "pkg:/source/Log.bs"
 
-' Talking to Emby / Jellyfin. headers() is used on the UI thread to build requests; execute() runs on a Task
+' Talking to Jellyfin. headers() is used on the UI thread to build requests; execute() runs on a Task
 ' thread (roUrlTransfer can't run on the render thread).
 namespace Api
 
-    ' The MediaBrowser authorization header. Jellyfin reads it from "Authorization". Emby reads
-    ' "X-Emby-Authorization" first, else "Authorization" (same MediaBrowser form).
-    ' (v1.6 CS-8) Once signed in, Emby gets the token only in "Authorization" too: roUrlTransfer follows
-    ' redirects and forwards custom headers (X-Emby-Token, X-Emby-Authorization) to another host, while it
-    ' drops "Authorization" when a redirect changes the host (an SSO proxy answering 302 to its login host).
-    ' A server that refused that form once and accepted the old one is remembered (Api.authShapeOf, "l"), and
-    ' keeps the old X-Emby-Authorization + X-Emby-Token. Without a token (sign-in), Emby keeps the old form:
-    ' there is no secret in it.
+    ' Jellyfin decodes the device name. Encoding also keeps quotes, commas and non-ASCII out of the header.
     function headers(server as object, withToken as boolean) as object
         q = chr(34)
-        value = "MediaBrowser Client=" + q + "Cove" + q + ", Device=" + q + headerName(Util.deviceName(), Servers.isJellyfin(server)) + q + ", DeviceId=" + q + Util.deviceId() + q + ", Version=" + q + Util.appVersion() + q
+        value = "MediaBrowser Client=" + q + "Cove" + q + ", Device=" + q + Util.deviceName().encodeUriComponent() + q + ", DeviceId=" + q + Util.deviceId() + q + ", Version=" + q + Util.appVersion() + q
         token = ""
         if withToken then token = Util.toText(server.token)
         if token <> "" then value = value + ", Token=" + q + token + q
-        h = { "Accept": "application/json" }
-        if Servers.isJellyfin(server)
-            h["Authorization"] = value
-        else if token <> "" and Api.authShapeOf(Util.originOf(Util.toText(server.url))) <> "l"
-            h["Authorization"] = value
-        else
-            h["X-Emby-Authorization"] = value
-            if token <> "" then h["X-Emby-Token"] = token
-        end if
-        return h
-    end function
-
-    ' The Roku's name as a header value: a quote or comma broke the header, and a non-ASCII name ("Sufragerie
-    ' Română") is not a valid header value. Jellyfin URL-decodes the value (its own apps encode it); for Emby
-    ' only plain ASCII is kept.
-    function headerName(name as string, jellyfin as boolean) as string
-        out = ""
-        for i = 0 to name.len() - 1
-            c = Asc(name.mid(i, 1))
-            if c >= 32 and c < 127 and c <> 34 and c <> 44 then out = out + Chr(c)
-        end for
-        ' (a plain name is sent as it is, as before)
-        if out = name then return name
-        if jellyfin then return name.encodeUriComponent()
-        out = out.trim()
-        if out = "" then out = "Roku"
-        return out
+        return { "Accept": "application/json", "Authorization": value }
     end function
 
     ' Runs one request: { method, url, headers, body (JSON text or ""), timeout (ms), tag }
     ' → { code (HTTP status, or < 0 for a network error), json (an object / list or invalid), value (a bare JSON
     ' value), error, tag }
     function execute(req as object) as object
-        res = Api.afterAuth(req, Api.legacyRetry(req, Api.executeOnce(req)))
+        res = Api.executeOnce(req)
         Api.signalRefused(req, res)
         return res
     end function
@@ -68,23 +34,23 @@ namespace Api
         if not Api.tokenInRequest(req) then return
         ' (the sign-in checks themselves, and logouts, are handled where they are sent)
         kind = Util.toText(Util.field(req.tag, "kind"))
-        if kind = "validate" or kind = "resumeCheck" or kind = "authExpired" or kind = "authCheck" or kind = "logout" or kind = "moveCheck" then return
+        if kind = "validate" or kind = "resumeCheck" or kind = "liveAccount" or kind = "authExpired" or kind = "authCheck" or kind = "logout" or kind = "moveCheck" then return
         if m.global = invalid or not m.global.hasField("authRefused") then return
         m.global.authRefused = { origin: Util.originOf(Util.toText(req.url)), code: code, n: Rnd(1000000) }
     end sub
 
-    ' The request carries a sign-in (token header, MediaBrowser Token=, or api_key in the URL)
+    ' The request carries a sign-in (MediaBrowser Token= or an API key in the URL)
     function tokenInRequest(req as object) as boolean
         if not Util.isAA(req) then return false
         h = req.headers
         if Util.isAA(h)
             for each k in h
                 lk = LCase(k)
-                if (lk = "x-emby-token" or lk = "x-mediabrowser-token") and Util.toText(h[k]) <> "" then return true
-                if (lk = "authorization" or lk = "x-emby-authorization") and Util.toText(h[k]).instr("Token=") >= 0 then return true
+                if lk = "authorization" and Util.toText(h[k]).instr("Token=") >= 0 then return true
             end for
         end if
-        return LCase(Util.toText(req.url)).instr("api_key=") >= 0
+        url = LCase(Util.toText(req.url))
+        return url.instr("?apikey=") >= 0 or url.instr("&apikey=") >= 0 or url.instr("?api_key=") >= 0 or url.instr("&api_key=") >= 0
     end function
 
     ' (v1.8.2 A-11) Whether a refused sign-in for this owner (server/user) gets its check now: one check at a time,
@@ -114,7 +80,7 @@ namespace Api
         xfer = createObject("roUrlTransfer")
         port = createObject("roMessagePort")
         xfer.setPort(port)
-        xfer.setUrl(Api.urlOfRequest(req))
+        xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
         ' Always, also for http: a server that redirects http to https needs it for the redirected request.
         ' (checks the server's certificate; no client certificate is needed, so no InitClientCertificates)
         xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
@@ -174,89 +140,9 @@ namespace Api
         return res
     end function
 
-    ' (v1.8.6) Jellyfin groups the films of a collection into the collection's card in EVERY /Items list when
-    ' its server setting "Group movies into collections" is on, even when the app doesn't ask (Emby groups only
-    ' when asked). Home rows, the banner, Shuffle, the notices, Recently Added and the library grid with Group
-    ' Into Collections Off then showed collections instead of films. So each Jellyfin /Items list says it:
-    ' CollapseBoxSetItems=false, unless the request already chose (the library grid's Group Into Collections).
+    ' Library and player callers can still construct older paths. Send the canonical route once.
     function sentUrl(url as string) as string
-        if not Api.isJellyfinUrl(url) then return url
-        if Api.newRoutesOn(url) then url = Api.jellyfinRoute(url)
-        return Api.groupingUrl(url, true)
-    end function
-
-    ' (v1.9.0 JA-7) The url a request is sent to: sentUrl, or the legacy route as written for a retry after the
-    ' newer route answered 404 (req.legacyRoute)
-    function urlOfRequest(req as object) as string
-        url = Util.toText(req.url)
-        if Util.flag(req, "legacyRoute") then return Api.groupingUrl(url, Api.isJellyfinUrl(url))
-        return Api.sentUrl(url)
-    end function
-
-    ' (v1.9.0 JA-7) A request whose legacy /Users/{id}/... route was sent as the newer Jellyfin route and got a
-    ' 404: ask the legacy route once; when that one answers, this server keeps the legacy routes for the session
-    function legacyRetry(req as object, res as object) as object
-        if Util.toNumber(res.code) <> 404 or Util.flag(req, "legacyRoute") then return res
-        url = Util.toText(req.url)
-        if not Api.isJellyfinUrl(url) or not Api.newRoutesOn(url) or Api.jellyfinRoute(url) = url then return res
-        again = {}
-        again.append(req)
-        again.legacyRoute = true
-        spent = CreateObject("roTimespan")
-        old = Api.executeOnce(again)
-        old.ms = spent.totalMilliseconds()
-        old.legacyRetried = true
-        if old.code >= 200 and old.code < 400
-            Api.rememberLegacyOrigin(Util.originOf(url))
-            Log.line("Cove: route fallback " + Api.pathOf(url) + " " + old.code.toStr() + " (newer route 404, legacy routes kept for this server)")
-        end if
-        return old
-    end function
-
-    ' (v1.9.0 JA-7) Whether Jellyfin's newer routes are used for this url's server: Jellyfin 10.9 or later (version
-    ' known), and the server didn't need the legacy routes earlier this session
-    function newRoutesOn(url as string) as boolean
-        origin = Util.originOf(url)
-        if type(m.apiJfVersions) <> "roAssociativeArray" or not m.apiJfVersions.doesExist(origin)
-            m.apiJfVersions = Api.originVersions(Servers.all())
-            if not m.apiJfVersions.doesExist(origin) then m.apiJfVersions[origin] = ""
-        end if
-        if not Api.routesNewFor(Util.toText(m.apiJfVersions[origin])) then return false
-        if m.global <> invalid and m.global.hasField("apiLegacyOrigins") and Util.isAA(m.global.apiLegacyOrigins)
-            if m.global.apiLegacyOrigins[origin] = true then return false
-        end if
-        return true
-    end function
-
-    sub rememberLegacyOrigin(origin as string)
-        if m.global = invalid then return
-        if not m.global.hasField("apiLegacyOrigins") then m.global.addFields({ apiLegacyOrigins: {} })
-        cache = m.global.apiLegacyOrigins
-        if not Util.isAA(cache) then cache = {}
-        cache[origin] = true
-        m.global.apiLegacyOrigins = cache
-    end sub
-
-    ' Pure: origin -> server version ("" when unknown) for the saved servers
-    function originVersions(list as object) as object
-        out = {}
-        for each s in list
-            if Util.isAA(s) and Util.hostOf(Util.toText(s.url)) <> ""
-                out[Util.originOf(Util.toText(s.url))] = Util.toText(s.version)
-            end if
-        end for
-        return out
-    end function
-
-    ' Pure: whether a Jellyfin version has the newer routes (10.9+); an unknown version keeps the legacy ones
-    function routesNewFor(version as string) as boolean
-        v = version.trim()
-        if v.left(1) = "v" or v.left(1) = "V" then v = v.mid(1)
-        parts = v.split(".")
-        if parts.count() < 2 or parts[0] = "" then return false
-        major = parts[0].toInt()
-        minor = parts[1].toInt()
-        return major > 10 or (major = 10 and minor >= 9)
+        return Api.groupingUrl(Api.jellyfinRoute(url))
     end function
 
     ' (v1.9.0 JA-7) Pure: a legacy Jellyfin /Users/{u}/... url as the newer route (the same url when there is
@@ -326,8 +212,7 @@ namespace Api
     ' Pure: the url with CollapseBoxSetItems=false for a Jellyfin list query (path ending in /Items, e.g.
     ' /Users/{id}/Items?... or /Items?...); /Items/Latest, /Items/{id}, other routes and a url that already
     ' carries the parameter are unchanged.
-    function groupingUrl(url as string, jellyfin as boolean) as string
-        if not jellyfin then return url
+    function groupingUrl(url as string) as string
         at = url.instr("?")
         path = url
         query = ""
@@ -340,29 +225,6 @@ namespace Api
         if at < 0 then return url + "?CollapseBoxSetItems=false"
         if query = "" then return url + "CollapseBoxSetItems=false"
         return url + "&CollapseBoxSetItems=false"
-    end function
-
-    ' Whether a url goes to a saved Jellyfin server (by origin). The saved list is read once per thread and
-    ' again when an unknown origin shows up (a server added since).
-    function isJellyfinUrl(url as string) as boolean
-        if Util.hostOf(url) = "" then return false
-        origin = Util.originOf(url)
-        if type(m.apiJfOrigins) <> "roAssociativeArray" or not m.apiJfOrigins.doesExist(origin)
-            m.apiJfOrigins = Api.jellyfinOrigins(Servers.all())
-            if not m.apiJfOrigins.doesExist(origin) then m.apiJfOrigins[origin] = false
-        end if
-        return m.apiJfOrigins[origin] = true
-    end function
-
-    ' Pure: origin -> true / false (Jellyfin or not) for the saved servers
-    function jellyfinOrigins(list as object) as object
-        out = {}
-        for each s in list
-            if Util.isAA(s) and Util.hostOf(Util.toText(s.url)) <> ""
-                out[Util.originOf(Util.toText(s.url))] = Servers.isJellyfin(s)
-            end if
-        end for
-        return out
     end function
 
     ' (v1.2) Several GETs at once on one port: the total time is about the slowest request instead of the sum
@@ -388,7 +250,7 @@ namespace Api
                 req = reqs[i]
                 xfer = createObject("roUrlTransfer")
                 xfer.setPort(port)
-                xfer.setUrl(Api.urlOfRequest(req))
+                xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
                 xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
                 xfer.enableEncodings(true)
                 xfer.retainBodyOnError(true)
@@ -451,18 +313,6 @@ namespace Api
                 results[job.i].error = "The server didn't answer in time."
             end for
         end while
-        ' (v1.9.0 JA-7) a newer Jellyfin route that answered 404: the old one once, alone
-        for i = 0 to reqs.count() - 1
-            if results[i].code = 404
-                ms = results[i].ms
-                results[i] = Api.legacyRetry(reqs[i], results[i])
-                if Util.flag(results[i], "legacyRetried") then results[i].ms = ms + Util.toNumber(results[i].ms)
-            end if
-        end for
-        ' (v1.6 CS-8) the sign-in form check, as in execute
-        for i = 0 to reqs.count() - 1
-            Api.afterAuth(reqs[i], results[i])
-        end for
         return results
     end function
 
@@ -485,31 +335,13 @@ namespace Api
         return p
     end function
 
-    ' (v1.1.1 SP-11) Which of two routes (the old /Users/{id}/... one or the newer Jellyfin one) answered on this
-    ' server: remembered for the session, so the 404 + retry happens once. kind names the route ("trailers",
-    ' "intros", or a routeKind path). Returns "old", "new" or "" (not known yet).
-    function knownRoute(server as dynamic, kind as string) as string
-        if m.global = invalid or not m.global.hasField("apiRoutes") then return ""
-        cache = m.global.apiRoutes
-        if not Util.isAA(cache) then return ""
-        return Util.toText(cache[routeKey(server, kind)])
+    ' Compatibility for the player, details and Missing Art until their route callers are updated.
+    function knownRoute(_server as dynamic, _kind as string) as string
+        return "new"
     end function
 
-    sub rememberRoute(server as dynamic, kind as string, isNew as boolean)
-        if m.global = invalid then return
-        v = "old"
-        if isNew then v = "new"
-        if knownRoute(server, kind) = v then return
-        if not m.global.hasField("apiRoutes") then m.global.addFields({ apiRoutes: {} })
-        cache = m.global.apiRoutes
-        if not Util.isAA(cache) or cache.count() > 60 then cache = {}
-        cache[routeKey(server, kind)] = v
-        m.global.apiRoutes = cache
+    sub rememberRoute(_server as dynamic, _kind as string, _isNew as boolean)
     end sub
-
-    function routeKey(server as dynamic, kind as string) as string
-        return Util.toText(Util.field(server, "id")).left(12) + ":" + kind
-    end function
 
     ' (v1.5.2 CS-4) Ask the silent requests of a round again (together) only when some others answered: when
     ' none did, the server is stuck and the screen shows its error now
@@ -517,50 +349,15 @@ namespace Api
         return silent > 0 and silent < total
     end function
 
-    ' (v1.5.2 ST-5) The newer Jellyfin route for a legacy /Users/{id}/... path ("" when there is none):
-    ' /Users/u/Views?x → /UserViews?userId=u&x, /Users/u/Items?x → /Items?userId=u&x,
-    ' /Users/u/Items/<id>?x → /Items/<id>?userId=u&x
     function newRoute(path as string, userId as string) as string
-        pre = "/Users/" + userId + "/"
-        if userId = "" or not path.startsWith(pre) then return ""
-        rest = path.mid(pre.len())
-        q = ""
-        at = rest.instr("?")
-        if at >= 0
-            q = rest.mid(at + 1)
-            rest = rest.left(at)
-        end if
-        if rest = "Views"
-            base = "/UserViews"
-        else if rest = "Items" or (rest.startsWith("Items/") and rest.mid(6).instr("/") < 0 and rest.len() > 6)
-            base = "/" + rest
-        else
-            return ""
-        end if
-        out = base + "?userId=" + userId
-        if q <> "" then out = out + "&" + q
-        return out
+        if userId = "" or not path.startsWith("/Users/" + userId + "/") then return ""
+        canonical = Api.jellyfinRoute(path)
+        if canonical = path then return ""
+        return canonical
     end function
 
-    ' (v1.5.2 ST-5, Tasks only) GET a legacy /Users/{id}/... path the way Home does: straight to the newer route
-    ' when this server only answered there before (Home's route memory, same kind), else the legacy one and the
-    ' newer one on a 404
     function getRouted(server as object, path as string, timeoutMs as integer) as object
-        alt = Api.newRoute(path, Util.toText(server.userId))
-        kind = "home:" + Api.routeKind(path)
-        first = path
-        if alt <> "" and Api.knownRoute(server, kind) = "new"
-            first = alt
-            alt = ""
-        end if
-        h = Api.headers(server, true)
-        base = Util.toText(server.url)
-        r = Api.execute({ method: "GET", url: base + first, headers: h, timeout: timeoutMs })
-        if r.code = 404 and alt <> ""
-            r = Api.execute({ method: "GET", url: base + alt, headers: h, timeout: timeoutMs })
-            if r.code = 200 then Api.rememberRoute(server, kind, true)
-        end if
-        return r
+        return Api.execute({ method: "GET", url: Util.toText(server.url) + path, headers: Api.headers(server, true), timeout: timeoutMs })
     end function
 
     ' A request path as a route name: no query, no user id ("/Users/abc/Items/Latest?x" → "Items/Latest")
@@ -588,94 +385,16 @@ namespace Api
         return 600 \ intervalSecs
     end function
 
+    function quickConnectCodeValid(code as string) as boolean
+        return code.len() = 6 and CreateObject("roRegex", "^[0-9]{6}$", "").isMatch(code)
+    end function
+
     ' A short, user-facing reason for a failed request
     function describeFailure(res as object) as string
         if res.code = 401 then return "The server refused the sign-in (401)."
         if res.code > 0 then return "The server answered with error " + Util.toText(res.code) + "."
         if res.error <> "" then return res.error
         return "No connection to the server."
-    end function
-
-    ' ---------------------------------------------------------------- v1.6 CORE
-
-    ' (v1.6 CS-8) After a request whose token rode in "Authorization" (the redirect-safe form): a 2xx marks the
-    ' server as accepting it ("m"); a 401 from a server not known yet is tried once with the old Emby headers,
-    ' and "l" is remembered when that answers. Changes res in place (the retry's answer) and returns it.
-    function afterAuth(req as object, res as object) as object
-        if not Util.isAA(req) or not Util.isAA(res) then return res
-        alt = Api.legacyEmbyHeaders(req.headers)
-        if alt = invalid then return res
-        code = Util.toNumber(res.code)
-        origin = Util.originOf(Util.toText(req.url))
-        shape = Api.authShapeOf(origin)
-        if code >= 200 and code < 300
-            if shape = "" then Api.rememberAuthShape(origin, "m")
-            return res
-        end if
-        if code <> 401 or shape <> "" then return res
-        again = {}
-        again.append(req)
-        again.headers = alt
-        again.delay = 0
-        r2 = Api.executeOnce(again)
-        c2 = Util.toNumber(r2.code)
-        Log.line("Cove: http sign-in header refused (401), old Emby headers answered " + Util.toText(c2))
-        if c2 >= 200 and c2 < 300 then Api.rememberAuthShape(origin, "l")
-        for each k in ["code", "json", "value", "error", "text"]
-            res[k] = r2[k]
-        end for
-        return res
-    end function
-
-    ' The old Emby headers for headers carrying the token in "Authorization: MediaBrowser ..., Token=..."
-    ' (X-Emby-Authorization with the same value + X-Emby-Token), or invalid when they don't
-    function legacyEmbyHeaders(h as dynamic) as dynamic
-        if not Util.isAA(h) then return invalid
-        if h.doesExist("X-Emby-Authorization") or not h.doesExist("Authorization") then return invalid
-        v = Util.toText(h["Authorization"])
-        if not v.startsWith("MediaBrowser ") then return invalid
-        q = chr(34)
-        found = CreateObject("roRegex", "Token=" + q + "([^" + q + "]+)" + q, "").match(v)
-        if found.count() < 2 then return invalid
-        out = {}
-        for each k in h
-            if LCase(k) <> "authorization" then out[k] = h[k]
-        end for
-        out["X-Emby-Authorization"] = v
-        out["X-Emby-Token"] = found[1]
-        return out
-    end function
-
-    ' The sign-in form a server accepted: "m" (token in Authorization), "l" (old Emby headers) or "" (not
-    ' known). One compact registry key "authShape": [{ o: origin, s }], most recent last, at most 8.
-    function authShapeOf(origin as string) as string
-        if origin = "" then return ""
-        list = Util.readJson("authShape")
-        if type(list) <> "roArray" then return ""
-        for each e in list
-            if Util.isAA(e) and Util.toText(e.o) = origin then return Util.toText(e.s)
-        end for
-        return ""
-    end function
-
-    sub rememberAuthShape(origin as string, shape as string)
-        if origin = "" then return
-        list = Util.readJson("authShape")
-        if type(list) <> "roArray" then list = []
-        Util.writeText("authShape", formatJson(Api.withAuthShape(list, origin, shape)))
-    end sub
-
-    ' The list with origin's entry set to shape (moved to the end; "" removes it), at most 8 entries
-    function withAuthShape(list as object, origin as string, shape as string) as object
-        kept = []
-        for each e in list
-            if Util.isAA(e) and Util.toText(e.o) <> origin and Util.toText(e.o) <> "" then kept.push({ o: Util.toText(e.o), s: Util.toText(e.s) })
-        end for
-        if shape <> "" then kept.push({ o: origin, s: shape })
-        while kept.count() > 8
-            kept.shift()
-        end while
-        return kept
     end function
 
 end namespace

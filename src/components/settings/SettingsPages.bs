@@ -226,7 +226,7 @@ sub homeRows(out as object)
     if srvOn
         out.push(rNote("Set by the server's Home layout (above). A library's row still follows its own switch."))
     else
-        out.push(rNote("Next Up: the next episode of each show you're watching. My Media: a tile for each library, as in Emby. Upcoming Episodes shows only when the server has episodes that haven't aired yet."))
+        out.push(rNote("Next Up: the next episode of each show you're watching. My Media: a tile for each library, as in Jellyfin's web app. Upcoming Episodes shows only when the server has episodes that haven't aired yet."))
     end if
     out.push(rLink("", "Library Rows", SetRows.countOn(libraryHomeEntries()), "homeLibRows"))
     out.push(rDim(rLink("", "Row Order", "", "homeOrder"), srvOn))
@@ -239,20 +239,13 @@ sub homeRows(out as object)
     hwRow.value = Account.rowNote(hw.from, srvTypeNow())
     out.push(hwRow)
     out.push(rNote("Leaves out what you've watched in Recently Added, Recently Released and each library's Latest row. Until you set it here, it follows your account's Hide played in latest on the server. Off: the server's own setting still applies to Recently Added."))
-    isJf = m.top.server <> invalid and Servers.isJellyfin(m.top.server)
-    out.push(rDim(rSwitch("nextUpRewatch", "Next Up: Include Rewatching", Prefs.nextUpRewatch() and isJf), not isJf))
+    out.push(rSwitch("nextUpRewatch", "Next Up: Include Rewatching", Prefs.nextUpRewatch()))
     days = []
     for each d in [["0", "Any Time"], ["30", "Last Month"], ["90", "Last 3 Months"], ["365", "Last Year"]]
         days.push({ id: d[0], label: d[1] })
     end for
-    cur = Prefs.nextUpDays().toStr()
-    if not isJf then cur = "0"
-    out.push(rDim(rChoice("nextUpDays", "Next Up: Shows Watched", days, cur), not isJf))
-    if isJf
-        out.push(rNote("Include Rewatching also offers the next episode of a series you finished and started again (Jellyfin 10.9 or later). Shows you haven't watched within the time chosen leave Next Up."))
-    else
-        out.push(rNote("Rewatching and the Next Up time limit need a Jellyfin server: Emby's Next Up has no such options."))
-    end if
+    out.push(rChoice("nextUpDays", "Next Up: Shows Watched", days, Prefs.nextUpDays().toStr()))
+    out.push(rNote("Include Rewatching also offers the next episode of a series you finished and started again. Shows you haven't watched within the time chosen leave Next Up."))
     ' --- v1.7 NAV ---
     out.push(rHead("Because You Watched"))
     out.push(rDim(rSwitch("home:because", "Because You Watched", HomeLayout.isOn(sid, "because")), srvOn))
@@ -480,7 +473,7 @@ end function
 
 ' ---------------------------------------------------------------- Subtitles
 
-' (v1.9.0 ACCOUNT) The current server's type ("jellyfin" / "emby"; "" without one), for the source notes
+' (v1.9.0 ACCOUNT) The current server's type ("jellyfin"; "" without one), for the source notes
 function srvTypeNow() as string
     if m.top.server = invalid then return ""
     return Util.toText(m.top.server.type)
@@ -607,11 +600,10 @@ sub serverRows(out as object)
     out.push(rButton("signout", "Sign Out"))
     out.push(rHead("Saved Servers"))
     for each s in Servers.all()
-        kind = "Emby"
-        if Servers.isJellyfin(s) then kind = "Jellyfin"
+        version = savedServerVersion(s)
         cur = srv <> invalid and Util.toText(s.id) = Util.toText(srv.id)
         ' (as the Mac's ConnectionBadge: plain http is flagged, more strongly when it leaves the home network)
-        srvSub = Util.toText(s.url) + "  ·  " + kind
+        srvSub = Util.toText(s.url) + "  ·  " + version
         if Util.toText(s.userName) <> "" then srvSub = Util.toText(s.userName) + "  ·  " + srvSub
         if Util.isPlainRemote(Util.toText(s.url))
             srvSub = srvSub + "  ·  Not encrypted (internet)"
@@ -669,6 +661,11 @@ sub profileListRows(out as object)
     if isRestricted() then out.push(rNote(restrictedNote()))
 end sub
 
+function savedServerVersion(server as object) as string
+    if not Servers.isJellyfin(server) then return "Verification required"
+    return ("Jellyfin " + Util.toText(server.version)).trim()
+end function
+
 ' A saved server's page: Connect, Rename, Remove (or Sign Out for the current one)
 sub savedServerRows(out as object, id as string)
     s = Servers.find(id)
@@ -677,9 +674,7 @@ sub savedServerRows(out as object, id as string)
         return
     end if
     cur = m.top.server <> invalid and Util.toText(m.top.server.id) = id
-    kind = "Emby"
-    if Servers.isJellyfin(s) then kind = "Jellyfin"
-    out.push(rInfo("Address", kind, Util.toText(s.url)))
+    out.push(rInfo("Address", savedServerVersion(s), Util.toText(s.url)))
     if Util.toText(s.userName) <> "" then out.push(rInfo("Signed In As", Util.toText(s.userName), ""))
     if not cur then out.push(rButton("srvConnect", "Connect"))
     out.push(rButton("srvRename", "Rename..."))
@@ -720,6 +715,24 @@ sub profileRows(out as object, userId as string)
     out.push(rt)
     if Util.toText(u.r) <> "" then out.push(rSwitch("profHideUnrated", "Hide Unrated Titles", Util.toText(u.h) = "1"))
     out.push(rNote("Changing these asks for a parent PIN (the PIN of a profile without a limit)."))
+    out.push(rHead("Jellyfin Parental Controls"))
+    policy = Account.forServer(Servers.asUser(srv, userId))
+    if Util.field(policy, "parentalRating") = invalid
+        out.push(rNote("Sign in as this profile to see its Jellyfin controls here."))
+    else
+        rating = Util.toText(policy.parentalRating)
+        if rating = ""
+            out.push(rInfo("Maximum Rating", "No server limit", ""))
+        else
+            out.push(rInfo("Maximum Rating", "Jellyfin rating score " + rating, ""))
+        end if
+        if type(policy.blockUnrated) = "roArray"
+            blocked = Util.join(policy.blockUnrated, ", ")
+            if blocked = "" then blocked = "None"
+            out.push(rInfo("Unrated Content Blocked", blocked, ""))
+        end if
+    end if
+    out.push(rNote("Manage these controls in Jellyfin. Both Jellyfin and Cove limits apply."))
     out.push(rButton("prof:signout", "Sign Out"))
     if isRestricted() then out.push(rNote(restrictedNote()))
 end sub
@@ -748,7 +761,7 @@ end sub
 
 sub aboutRows(out as object)
     out.push(rHead("Cove"))
-    out.push(rInfo("Version", "Cove for Roku " + m.version, ""))
+    out.push(rInfo("Version", "Cove for Jellyfin " + m.version, ""))
     ' (v1.6 Q-1, HOME) the panel shown once after an update, again
     out.push(rButton("whatsNew", "What's New"))
     out.push(rInfo("Source", "", "github.com/ldoctoru/cove-roku  ·  the TV companion to Cove for macOS (github.com/J0n4e/cove)"))

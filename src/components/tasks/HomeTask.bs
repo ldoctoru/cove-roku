@@ -63,28 +63,44 @@ sub load()
     f = Items.fields()
     root = createObject("roSGNode", "ContentNode")
     m.failures = 0
-    m.requests = 0
-    ' (v1.9.0 JA-8) Jellyfin: 2 lists at a time; the Home total is logged to compare
-    m.inFlight = HomeLive.homeInFlight(Servers.isJellyfin(srv))
+    m.inFlight = 4
     m.homeWatch = createObject("roTimespan")
     m.listsAsked = 0
+    m.slowestMs = 0
+    m.firstLogged = not m.top.timing
 
-    ' The libraries first (the rows depend on them); Jellyfin 10.9+ also has /UserItems, /UserViews, while the
-    ' /Users/{id}/... routes work on Emby and Jellyfin
-    ' (C2-12: Jellyfin answers 403 for a revoked token too: the libraries request then asks for the sign-in)
-    views = fetchList("/Users/" + uid + "/Views", "/UserViews?userId=" + uid, true)
+    sid = Util.toText(srv.id)
+    serverMode = HomeLayout.useServerLayout(sid)
+    unw = HomeLayout.unwatchedQuery(Prefs.hideWatchedLatest())
+    cutoff = ""
+    if Prefs.nextUpDays() > 0 then cutoff = Dates.isoDaysAgo(Prefs.nextUpDays())
+    nuq = HomeLayout.nextUpQuery(true, Prefs.nextUpRewatch(), cutoff, true)
+    m.nowIso = Dates.isoNow()
+    enabled = []
+    for each id in HomeLayout.orderedIds(sid, [])
+        if HomeLayout.isOn(sid, id) then enabled.push(id)
+    end for
+    viewsSpec = getList("/UserViews?userId=" + uid, true)
+    paths = [viewsSpec.path]
+    if serverMode then paths.push("/DisplayPreferences/usersettings?userId=" + uid + "&client=emby")
+    m.pendingRows = []
+    for each id in HomeLayout.startupRows(enabled, serverMode)
+        queueIndependent(id, uid, f, nuq, unw)
+        paths.push(m.pendingRows.peek().spec.path)
+    end for
+    initial = fetchBatch(paths)
+    views = readList(initial[0], viewsSpec)
     if m.top.authFailed then return
     ' Settings → Libraries: their order and names, which are in the sidebar / on Home, and what the row shows
     libs = []
     for each v in views
         libs.push({ id: Util.toText(v.Id), title: Util.toText(v.Name), itemType: Util.toText(v.Type), collectionType: LCase(Util.toText(v.CollectionType)), view: v })
     end for
-    sid = Util.toText(srv.id)
     libs = Prefs.orderLibraries(libs, sid)
     ' (v1.5) a library hidden from the sidebar had no Home row before: it keeps none (once per library)
     migrated = NavPrefs.migrateHome(libs)
     if migrated > 0 then Log.line("Cove: home migration: " + Util.toText(migrated.toStr()) + " libraries hidden from the sidebar keep no Home row")
-    ' (v1.5) My Media (Emby's row of library tiles): each library's own switch, not the menu's list any more
+    ' (v1.5) My Media (the row of library tiles): each library's own switch, not the menu's list any more
     shown = []
     byId = {}
     for each l in HomeLayout.myMediaLibs(libs)
@@ -101,21 +117,10 @@ sub load()
 
     ' Settings → Home → Rows: the order and switches, or the server's Home layout (its web app's Home sections)
     ids = HomeLayout.orderedIds(sid, libs)
-    serverMode = HomeLayout.useServerLayout(sid)
-    m.sections = invalid
-    m.spotlightId = ""
     if serverMode
+        prefsAnswer = initial[1]
         fromSrv = invalid
-        ' (v1.6 H-1) Emby 4.10+: the new Home sections (Spotlight, Dynamic media, custom names); a 404 or an
-        ' empty answer falls back to the legacy CustomPrefs below (Jellyfin keeps those)
-        if HomeLayout.hasHomeSections(Servers.isJellyfin(srv), Util.toText(srv.version))
-            m.sections = homeSections(uid, libs)
-            if m.sections <> invalid
-                fromSrv = m.sections.ids
-                m.spotlightId = m.sections.spotlight
-            end if
-        end if
-        if fromSrv = invalid then fromSrv = HomeLayout.fromServer(displayPrefs(uid), libs)
+        if prefsAnswer.code = 200 then fromSrv = HomeLayout.fromServer(prefsAnswer.json, libs)
         if fromSrv = invalid
             Log.line("Cove: home: the server's Home layout couldn't be read, using Cove's")
             serverMode = false
@@ -124,16 +129,12 @@ sub load()
         end if
     end if
     Log.line("Cove: home rows order " + Util.toText(Util.join(ids, ",").len()) + " chars, server layout " + Util.toText(serverMode))
-    ' (v1.1) Settings → Home → Row options
-    unw = HomeLayout.unwatchedQuery(Prefs.hideWatchedLatest())
-    cutoff = ""
-    if Prefs.nextUpDays() > 0 then cutoff = Dates.isoDaysAgo(Prefs.nextUpDays())
-    nuq = HomeLayout.nextUpQuery(Servers.isJellyfin(srv), Prefs.nextUpRewatch(), cutoff, true)
-    ' (v1.1.1 SP-4) the lists are fetched first and the rows built after, so a kids limit asks for the series
-    ' ratings of all rows in one request instead of one per row
+    early = {}
+    for i = 1 to paths.count() - 1
+        early[paths[i]] = initial[i]
+    end for
     m.pendingRows = []
-    m.firstLogged = not m.top.timing
-    ' (v1.9.0 JA-3) the rows queued, in order ({ id, title }): Home places a refetched row by them
+    ' Home places a refetched row by its position in this order.
     shownRows = []
     for each id in ids
         queuedBefore = m.pendingRows.count()
@@ -146,27 +147,7 @@ sub load()
             isShown = HomeLayout.isOn(sid, id)
         end if
         if isShown
-            if id = "resume" or id = "nextup" or id = "favorites"
-                queueLiveRow(id, uid, f, nuq)
-            else if id = "upcoming"
-                ' (v1.1) episodes not aired yet (both servers); no row when the server has none
-                ' (v1.8.7 JA-4) fetched after the others on Emby only; on Jellyfin with the first round
-                queueRow("Upcoming", getList("/Shows/Upcoming?UserId=" + uid + "&Limit=20&" + f, ""), true, true, HomeLayout.upcomingLate(Servers.isJellyfin(srv)))
-                m.pendingRows.peek().preset = { kind: "upcoming" }
-            else if id = "released"
-                rq = HomeLayout.releasedQuery(Dates.isoNow(), Prefs.hideWatchedLatest()) + "&" + f
-                queueRow("Recently Released", getList("/Users/" + uid + "/Items?" + rq, "/Items?userId=" + uid + "&" + rq), false)
-                m.pendingRows.peek().preset = { kind: "released" }
-            else if id = "recent"
-                queueRow("Recently Added", getList("/Users/" + uid + "/Items/Latest?Limit=20" + unw + "&" + f, "/Items/Latest?userId=" + uid + "&Limit=20" + unw + "&" + f), false)
-                m.pendingRows.peek().preset = { kind: "recent" }
-            else if m.sections <> invalid and m.sections.rows.doesExist(id)
-                ' (v1.6 H-1) an Emby 4.10 section of its own (Dynamic media, a collection, tag, genre ...)
-                sec = m.sections.rows[id]
-                queueRow(sec.title, getList("/Users/" + uid + "/Sections/" + sec.sectionId + "/Items?Limit=20&" + f, ""), sec.landscape)
-                m.pendingRows.peek().preset = { kind: "section", sectionId: sec.sectionId }
-                m.pendingRows.peek().sectionKind = sec.kind
-            else if id = "because"
+            if id = "because"
                 ' (v1.7 NAV M-6) fetched after the rows are delivered (loadBecause); placed after the rows
                 ' queued before it
                 before = {}
@@ -185,48 +166,17 @@ sub load()
                 queueRow(rowTitle(lp.style, l.title), libraryRow(uid, l, lp.style, f, unw), false)
                 m.pendingRows.peek().libRow = true
                 m.pendingRows.peek().preset = { kind: "library", libId: l.id, collectionType: l.collectionType, style: lp.style }
+            else
+                queueIndependent(id, uid, f, nuq, unw)
             end if
         end if
         if m.pendingRows.count() > queuedBefore then shownRows.push({ id: id, title: m.pendingRows.peek().title })
     end for
     m.top.shownRows = shownRows
-    ' (v1.2) every row's request at once, except Upcoming: on Emby it took 7 s (or never answered) while the
-    ' other lists ran, and ~0.1 s alone. Home shows the other rows first; Upcoming follows on its own.
-    ' (v1.8.7 JA-4) Emby only: on Jellyfin Upcoming is in this first round (HomeLayout.upcomingLate)
-    fetchQueued(false)
+    fetchQueued(early)
     if m.top.authFailed then return
     if m.top.timing then Clock.startupMark("home lists fetched")
-    hasLate = false
-    for each p in m.pendingRows
-        if p.spec <> invalid and not p.spec.done then hasLate = true
-    end for
-    if hasLate
-        first = createObject("roSGNode", "ContentNode")
-        buildRows(first, true)
-        shownFirst = first.getChildCount() > 0
-        if shownFirst
-            Log.line(Util.toText("Cove: home rows " + first.getChildCount().toStr() + " (library rows " + m.libRowsShown.toStr() + ", Upcoming still loading)"))
-            if m.top.timing then Log.line("Cove: home all rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch (without Upcoming)")
-            m.top.partial = true
-            m.top.content = first
-        end if
-        fetchQueued(true)
-        if m.top.authFailed then return
-        if m.top.timing then Clock.startupMark("home upcoming fetched")
-        ' (v1.2) the rows already on screen get the late row put in place, instead of all 7 rows being built
-        ' and drawn again (~0.45 s on the Streambar)
-        if shownFirst
-            insertLateRows(first)
-            Log.line(Util.toText("Cove: home rows " + first.getChildCount().toStr() + " (library rows " + m.libRowsShown.toStr() + ")"))
-            if m.top.timing then Log.line("Cove: home all rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch")
-            m.top.rowsAdded = m.top.rowsAdded + 1
-            m.pendingRows = []
-            m.delivered = true
-            Log.line(HomeLive.homeTotalLine(m.homeWatch.totalMilliseconds(), m.listsAsked, m.inFlight, "with Upcoming"))
-            return
-        end if
-    end if
-    buildRows(root, false)
+    buildRows(root)
     if m.top.timing then Clock.startupMark("home rows built")
 
     if root.getChildCount() = 0
@@ -239,10 +189,9 @@ sub load()
     end if
     Log.line(Util.toText("Cove: home rows " + root.getChildCount().toStr() + " (library rows " + m.libRowsShown.toStr() + ")"))
     if m.top.timing then Log.line("Cove: home all rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch")
-    m.top.partial = false
     m.top.content = root
     m.delivered = true
-    Log.line(HomeLive.homeTotalLine(m.homeWatch.totalMilliseconds(), m.listsAsked, m.inFlight, ""))
+    Log.line(HomeLive.homeTotalLine(m.homeWatch.totalMilliseconds(), m.listsAsked, 4, "slowest list " + m.slowestMs.toStr() + " ms"))
 end sub
 
 ' (v1.3.2) Settings → Home → Banner shows: Newest / Random Picks / Favorites from the libraries on Home, at
@@ -250,8 +199,6 @@ end sub
 ' nothing found or a failed request: heroItems stays empty and Home keeps the rows' titles.
 sub loadBanner(libs as dynamic)
     source = Util.toText(m.top.bannerSource)
-    ' (v1.6 H-1) From Home Rows with an Emby 4.10 Spotlight section: the banner shows the Spotlight's titles
-    if source = "rows" and Util.toText(m.spotlightId) <> "" and not m.top.bannerOnly then loadSpotlight()
     if source = "" or source = "rows" then return
     stopwatch = createObject("roTimespan")
     parents = []
@@ -334,10 +281,9 @@ function shuffled(list as object) as object
     return out
 end function
 
-' A row to load: "what" is a request from getList ({ path, fallback, ... }) or a list already known (Libraries)
-' (v1.8.7 JA-4) fetchLate: asked for in the second round, after the other rows are shown (Emby's Upcoming)
-sub queueRow(title as string, what as object, isLandscape as boolean, isUpcoming = false as boolean, fetchLate = false as boolean)
-    p = { title: title, list: [], landscape: isLandscape, upcoming: isUpcoming, fetchLate: fetchLate, spec: invalid, preset: invalid, sectionKind: "", ms: 0 }
+' A row to load: "what" is a request from getList ({ path, ... }) or a list already known (Libraries)
+sub queueRow(title as string, what as object, isLandscape as boolean, isUpcoming = false as boolean)
+    p = { title: title, list: [], landscape: isLandscape, upcoming: isUpcoming, spec: invalid, preset: invalid }
     if type(what) = "roArray"
         p.list = what
     else
@@ -346,73 +292,72 @@ sub queueRow(title as string, what as object, isLandscape as boolean, isUpcoming
     m.pendingRows.push(p)
 end sub
 
-' (v1.2) The queued rows' requests, all at once (Api.executeMany); a 404 tries the newer Jellyfin route in a
-' second round. Each answer is read as getList used to read it (route memory, 401, failures, objects only).
-sub fetchQueued(late as boolean)
-    rounds = 0
-    while rounds < 2
-        rounds = rounds + 1
-        reqs = []
-        which = []
-        for i = 0 to m.pendingRows.count() - 1
-            sp = m.pendingRows[i].spec
-            if sp <> invalid and not sp.done and (late or not m.pendingRows[i].fetchLate)
-                reqs.push({ url: Util.toText(m.srv.url) + sp.path, headers: m.h })
-                which.push(i)
-            end if
-        end for
-        if reqs.count() = 0 then exit while
-        m.listsAsked = m.listsAsked + reqs.count()
-        answers = Api.executeMany(reqs, 8000, m.inFlight)
-        ' (v1.5.2 CS-4) requests with no answer at all: asked again together (one Upcoming request never
-        ' answered while 7 others ran), not one after another; when none of them answered the server is stuck,
-        ' so Home shows its error panel now instead of after 8 s per row
-        silent = []
-        for k = 0 to answers.count() - 1
-            Log.line("Cove: " + Util.redact(Api.timingLine("GET", m.pendingRows[which[k]].spec.path, answers[k].code, answers[k].ms)))
-            if answers[k].timedOut = true then silent.push(k)
-        end for
-        if rounds = 1 and Api.retriesSilent(silent.count(), answers.count())
-            Log.line("Cove: home " + Util.toText(silent.count()) + " lists didn't answer, asking again together")
-            again = []
-            for each k in silent
-                again.push(reqs[k])
-            end for
-            retried = Api.executeMany(again, 8000, 2)
-            for j = 0 to silent.count() - 1
-                r = retried[j]
-                Log.line("Cove: " + Util.redact(Api.timingLine("GET", m.pendingRows[which[silent[j]]].spec.path, r.code, r.ms)))
-                r.timedOut = false
-                answers[silent[j]] = r
-            end for
-        else if silent.count() > 0
-            Log.line("Cove: home " + Util.toText(silent.count()) + " of " + Util.toText(answers.count()) + " lists didn't answer, not asking again")
-        end if
-        for k = 0 to answers.count() - 1
-            p = m.pendingRows[which[k]]
-            sp = p.spec
-            r = answers[k]
-            if r.code = 404 and sp.fallback <> "" and rounds = 1
-                ' (the newer route next round)
-                sp.path = sp.fallback
-                sp.fallback = ""
-                sp.usedNew = true
+sub fetchQueued(early = invalid as dynamic)
+    paths = []
+    pending = []
+    for each p in m.pendingRows
+        sp = p.spec
+        if sp <> invalid and not sp.done
+            if early <> invalid and early.doesExist(sp.path)
+                acceptRow(p, early[sp.path])
             else
-                sp.done = true
-                p.ms = r.ms
-                p.list = readList(r, sp)
-                if not m.firstLogged and p.list.count() > 0
-                    m.firstLogged = true
-                    Log.line("Cove: home first rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch")
-                end if
+                paths.push(sp.path)
+                pending.push(p)
             end if
-        end for
-    end while
+        end if
+    end for
+    if paths.count() = 0 or m.top.authFailed then return
+    answers = fetchBatch(paths)
+    for i = 0 to answers.count() - 1
+        acceptRow(pending[i], answers[i])
+    end for
 end sub
 
+sub acceptRow(p as object, answer as object)
+    p.spec.done = true
+    p.list = readList(answer, p.spec)
+    if not m.firstLogged and p.list.count() > 0
+        m.firstLogged = true
+        Log.line("Cove: home first rows " + Util.toText(Clock.msSinceLaunch()) + " ms after launch")
+    end if
+end sub
+
+function fetchBatch(paths as object) as object
+    reqs = []
+    base = Util.toText(m.srv.url)
+    for each path in paths
+        reqs.push({ url: base + path, headers: m.h })
+    end for
+    m.listsAsked = m.listsAsked + reqs.count()
+    answers = Api.executeMany(reqs, 8000, m.inFlight)
+    silent = []
+    for i = 0 to answers.count() - 1
+        r = answers[i]
+        if r.ms > m.slowestMs then m.slowestMs = r.ms
+        Log.line("Cove: " + Util.redact(Api.timingLine("GET", paths[i], r.code, r.ms)))
+        if r.timedOut then silent.push(i)
+    end for
+    if silent.count() > 0 then m.inFlight = 2
+    if Api.retriesSilent(silent.count(), answers.count())
+        Log.line("Cove: home " + Util.toText(silent.count()) + " lists timed out, retrying two at a time")
+        again = []
+        for each i in silent
+            again.push(reqs[i])
+        end for
+        retried = Api.executeMany(again, 8000, m.inFlight)
+        for j = 0 to silent.count() - 1
+            r = retried[j]
+            i = silent[j]
+            if r.ms > m.slowestMs then m.slowestMs = r.ms
+            Log.line("Cove: " + Util.redact(Api.timingLine("GET", paths[i], r.code, r.ms)))
+            answers[i] = r
+        end for
+    end if
+    return answers
+end function
+
 ' (SP-4) One series-ratings request for every row's unrated episodes, then the rows
-' (skipLate: leave out the rows whose request hasn't answered yet; the list stays for the full build)
-sub buildRows(root as object, skipLate = false as boolean)
+sub buildRows(root as object)
     if Ratings.limitOf(m.srv) > 0
         everything = []
         for each p in m.pendingRows
@@ -422,9 +367,7 @@ sub buildRows(root as object, skipLate = false as boolean)
     end if
     m.libRowsShown = 0
     for each p in m.pendingRows
-        if skipLate and p.spec <> invalid and not p.spec.done
-            ' (still loading)
-        else if p.upcoming
+        if p.upcoming
             addUpcomingRow(root, p.list, p.preset)
         else if Util.flag(p, "myMedia")
             addMyMediaRow(root, p.list)
@@ -432,10 +375,9 @@ sub buildRows(root as object, skipLate = false as boolean)
             before = root.getChildCount()
             addRow(root, p.title, p.list, p.landscape, p.preset)
             if Util.flag(p, "libRow") and root.getChildCount() > before then m.libRowsShown = m.libRowsShown + 1
-            if Util.toText(p.sectionKind) <> "" then Log.line("Cove: home section " + Util.toText(p.sectionKind) + " " + Util.toText(p.list.count()) + " titles " + Util.toText(Util.toNumber(p.ms)) + " ms")
         end if
     end for
-    if not skipLate then m.pendingRows = []
+    m.pendingRows = []
 end sub
 
 ' "New in Movies", "Top Rated in Movies", ...
@@ -446,64 +388,34 @@ function rowTitle(style as string, name as string) as string
     return "New in " + name
 end function
 
+function latestList(uid as string, libId as string, types as string, f as string, unw as string) as object
+    if Ratings.limitOf(m.srv) > 0
+        q = HomeLayout.restrictedLatestQuery(libId, types) + unw + "&" + f
+        return getList("/Items?userId=" + uid + "&" + q)
+    end if
+    q = "&Limit=20" + unw + "&" + f
+    if libId <> "" then q = q + "&ParentId=" + libId
+    return getList("/Items/Latest?userId=" + uid + q)
+end function
+
 ' A library's Home row: Latest (what the server added last), Top Rated, Random or A-Z
 function libraryRow(uid as string, l as object, style as string, f as string, unw as string) as object
     if style = "latest" and HomeLayout.usesLatestRoute(l.collectionType)
-        return getList("/Users/" + uid + "/Items/Latest?ParentId=" + l.id + "&Limit=20" + unw + "&" + f, "/Items/Latest?userId=" + uid + "&ParentId=" + l.id + "&Limit=20" + unw + "&" + f)
+        return latestList(uid, l.id, Items.homeTypesFor(l.collectionType), f, unw)
     end if
     ' (v1.5: music, books, box sets, unknown kinds too: their items newest first for Latest)
     q = HomeLayout.libraryItemsQuery(l.id, Items.homeTypesFor(l.collectionType), style) + "&" + f
     if style = "latest" then q = q + unw
-    return getList("/Users/" + uid + "/Items?" + q, "/Items?userId=" + uid + "&" + q)
+    return getList("/Items?userId=" + uid + "&" + q)
 end function
 
-' The web app's Home sections (GET /DisplayPreferences/usersettings?client=emby), or invalid
-function displayPrefs(uid as string) as dynamic
-    Log.line("Cove: GET /DisplayPreferences/usersettings")
-    r = Api.execute({ method: "GET", url: Util.toText(m.srv.url) + "/DisplayPreferences/usersettings?userId=" + uid + "&client=emby", headers: m.h, timeout: 15000 })
-    Log.line("Cove:   -> " + Util.toText(r.code))
-    if r.code <> 200 or not Util.isAA(r.json) then return invalid
-    return r.json
+' Prepare a list request with the profile limit and omit the unused total count.
+function getList(path as string, authOn403 = false as boolean) as object
+    path = Ratings.withLimit(m.srv, Items.withNoCount(path))
+    return { path: path, authOn403: authOn403, done: false }
 end function
 
-' One GET with its timing line ("Cove: http GET /Users/x/Items/Resume 200 143")
-function timedGet(path as string, timeoutMs = 20000 as integer) as object
-    stopwatch = createObject("roTimespan")
-    r = Api.execute({ method: "GET", url: Util.toText(m.srv.url) + path, headers: m.h, timeout: timeoutMs })
-    Log.line("Cove: " + Util.redact(Api.timingLine("GET", path, r.code, stopwatch.totalMilliseconds())))
-    return r
-end function
-
-' (v1.2) The request for a list (an array, or { Items: [...] }), sent later with the others (fetchQueued):
-' the profile's rating limit applied, and straight to the newer Jellyfin route where only that one answered
-function getList(rawPath as string, rawFallback as string, authOn403 = false as boolean) as object
-    ' (v1.8.7 JA-1) no Home list reads TotalRecordCount: Jellyfin skips its counting query
-    rawPath = Items.withNoCount(rawPath)
-    rawFallback = Items.withNoCount(rawFallback)
-    sp = { path: Ratings.withLimit(m.srv, rawPath), fallback: Ratings.withLimit(m.srv, rawFallback), rawFallback: rawFallback, kind: "home:" + Api.routeKind(rawPath), usedNew: false, authOn403: authOn403, done: false }
-    if sp.fallback <> "" and Api.knownRoute(m.srv, sp.kind) = "new"
-        sp.path = sp.fallback
-        sp.fallback = ""
-        sp.usedNew = true
-    end if
-    return sp
-end function
-
-' GET one list now (the libraries, which the rows depend on); on 404 try the newer Jellyfin route
-function fetchList(rawPath as string, rawFallback as string, authOn403 = false as boolean) as object
-    sp = getList(rawPath, rawFallback, authOn403)
-    r = timedGet(sp.path)
-    if r.code = 404 and sp.fallback <> ""
-        sp.path = sp.fallback
-        sp.usedNew = true
-        r = timedGet(sp.path)
-    end if
-    return readList(r, sp)
-end function
-
-' One answer read as a list of objects: route memory, 401 (403 too for the libraries) asks for the sign-in
 function readList(r as object, sp as object) as object
-    if r.code = 200 and sp.rawFallback <> "" then Api.rememberRoute(m.srv, sp.kind, sp.usedNew)
     if r.code = 401 or (r.code = 403 and sp.authOn403)
         m.top.authFailed = true
         sp.failed = true
@@ -545,7 +457,7 @@ sub addRow(root as object, title as string, list as object, isLandscape as boole
     addSeeAll(row, preset)
 end sub
 
-' (v1.5) My Media, as on Emby: one 16:9 tile per library (its own Primary picture, the name under it); the
+' (v1.5) My Media: one 16:9 tile per library (its own Primary picture, the name under it); the
 ' libraries carry no rating, so the profile's limit doesn't apply. No library switched on: no row.
 sub addMyMediaRow(root as object, views as object)
     if views.count() = 0 then return
@@ -594,48 +506,6 @@ sub addUpcomingRow(root as object, list as object, preset = invalid as dynamic)
     addSeeAll(row, preset)
 end sub
 
-' (v1.2) The rows that answered late (Upcoming), built and put at their place among the rows already shown
-' (the place: after the rows of the queue entries before it that made a row; rows are matched by title)
-sub insertLateRows(shown as object)
-    titles = {}
-    for i = 0 to shown.getChildCount() - 1
-        titles[shown.getChild(i).title] = true
-    end for
-    at = 0
-    firstAt = -1
-    added = 0
-    for each p in m.pendingRows
-        if p.spec <> invalid and p.spec.done and p.upcoming and not titles.doesExist(p.title)
-            one = createObject("roSGNode", "ContentNode")
-            addUpcomingRow(one, p.list, p.preset)
-            if one.getChildCount() > 0
-                ' (v1.7.1 NV6-1) a row queued after Because You Watched goes after the Because rows Home carried
-                ' over from the last load
-                if m.because <> invalid and not m.because.before.doesExist(p.title)
-                    while at < shown.getChildCount() and isBecauseRow(shown.getChild(at))
-                        at = at + 1
-                    end while
-                end if
-                row = one.getChild(0)
-                one.removeChild(row)
-                shown.insertChild(row, at)
-                if firstAt < 0 then firstAt = at
-                added = added + 1
-                at = at + 1
-            end if
-        else if titles.doesExist(p.title)
-            at = at + 1
-            ' (the carried-over Because rows right after it count too)
-            while at < shown.getChildCount() and isBecauseRow(shown.getChild(at)) and m.because <> invalid and m.because.before.doesExist(p.title)
-                at = at + 1
-            end while
-        end if
-    end for
-    ' (v1.7.1 NV6-1) Home keeps the focused row when Upcoming goes in above it
-    if firstAt < 0 then firstAt = 0
-    m.top.lateRows = { at: firstAt, n: added, removed: 0 }
-end sub
-
 sub dropBecauseRows()
     shown = m.top.content
     if shown = invalid then return
@@ -659,46 +529,6 @@ function isBecauseRow(row as dynamic) as boolean
 end function
 
 ' ---------------------------------------------------------------- v1.6 HOME
-
-' (v1.6 H-1) GET /Users/{id}/HomeSections (Emby 4.10+) mapped to Cove rows (HomeLayout.fromSections), or
-' invalid (404, an error, nothing usable): the caller falls back to the legacy CustomPrefs
-function homeSections(uid as string, libs as object) as dynamic
-    r = timedGet("/Users/" + uid + "/HomeSections", 10000)
-    if r.code <> 200
-        Log.line("Cove: home sections -> " + Util.toText(r.code) + ", using the legacy Home layout")
-        return invalid
-    end if
-    json = r.json
-    if json = invalid then json = r.value
-    out = HomeLayout.fromSections(json, libs)
-    if out = invalid
-        Log.line("Cove: home sections: none usable, using the legacy Home layout")
-        return invalid
-    end if
-    for each k in out.skipped
-        Log.line("Cove: home section " + Util.toText(k) + " skipped")
-    end for
-    Log.line("Cove: home sections " + Util.toText(out.ids.count()) + " rows, spotlight " + Util.toText(out.spotlight <> ""))
-    return out
-end function
-
-' (v1.6 H-1) The Spotlight section's titles as the banner (films and shows with a backdrop, at most 8); nothing
-' found or a failed request: heroItems stays empty and Home keeps the rows' titles
-sub loadSpotlight()
-    stopwatch = createObject("roTimespan")
-    path = "/Users/" + Util.toText(m.srv.userId) + "/Sections/" + m.spotlightId + "/Items?Limit=24&Fields=Overview,ProductionYear,PrimaryImageAspectRatio,OfficialRating,CommunityRating,Genres&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb,Logo&EnableUserData=true"
-    r = Api.execute({ method: "GET", url: Util.toText(m.srv.url) + Ratings.withLimit(m.srv, path), headers: m.h, timeout: 8000 })
-    Log.line("Cove: " + Util.redact(Api.timingLine("GET", path, r.code, stopwatch.totalMilliseconds())))
-    out = createObject("roSGNode", "ContentNode")
-    if r.code = 200
-        list = Ratings.keepChecked(m.srv, HomeLayout.sectionList(r.json))
-        for each it in HomeBanner.pickTitles(list)
-            out.appendChild(Items.node(m.srv, it, true))
-        end for
-    end if
-    Log.line("Cove: home banner spotlight " + Util.toText(out.getChildCount()) + " titles " + Util.toText(stopwatch.totalMilliseconds()) + " ms")
-    m.top.heroItems = out
-end sub
 
 ' (v1.6 M-2) The row's last card: "See All" in the row's card shape; OK opens the row's whole list (SeeAllScreen).
 ' It carries every field of Items.node, so code reading a focused card never meets a missing field.
@@ -734,8 +564,8 @@ sub loadBecause()
     ' as they are while they are fresh and the last title watched is the same
     age = m.top.becauseAge
     if age >= 0 and age < 600
-        queueRow("played", getList("/Users/" + uid + "/Items?" + pq, "/Items?userId=" + uid + "&" + pq), true)
-        fetchQueued(true)
+        queueRow("played", getList("/Items?userId=" + uid + "&" + pq), true)
+        fetchQueued()
         if m.top.authFailed then return
         played = m.pendingRows[0].list
         if HomeLayout.becauseStillFresh(age, firstIdOf(played), Util.toText(m.top.becausePlayedId))
@@ -744,14 +574,14 @@ sub loadBecause()
             return
         end if
         m.pendingRows = []
-        queueRow("rec", getList(HomeLayout.recommendationsPath(uid, f), ""), true)
-        fetchQueued(true)
+        queueRow("rec", getList(HomeLayout.recommendationsPath(uid, f)), true)
+        fetchQueued()
         if m.top.authFailed then return
         recList = m.pendingRows[0].list
     else
-        queueRow("rec", getList(HomeLayout.recommendationsPath(uid, f), ""), true)
-        queueRow("played", getList("/Users/" + uid + "/Items?" + pq, "/Items?userId=" + uid + "&" + pq), true)
-        fetchQueued(true)
+        queueRow("rec", getList(HomeLayout.recommendationsPath(uid, f)), true)
+        queueRow("played", getList("/Items?userId=" + uid + "&" + pq), true)
+        fetchQueued()
         if m.top.authFailed then return
         recList = m.pendingRows[0].list
         played = m.pendingRows[1].list
@@ -767,9 +597,9 @@ sub loadBecause()
         bases = HomeLayout.becauseBaselines(played, used, want - rows.count())
         m.pendingRows = []
         for each b in bases
-            queueRow(b.name, getList(HomeLayout.similarPath(b.id, uid, f), ""), true)
+            queueRow(b.name, getList(HomeLayout.similarPath(b.id, uid, f)), true)
         end for
-        if bases.count() > 0 then fetchQueued(true)
+        if bases.count() > 0 then fetchQueued()
         if m.top.authFailed then return
         for each p in m.pendingRows
             rows.push({ name: p.title, baseId: "", items: p.list })
@@ -873,17 +703,33 @@ end sub
 
 ' ---- v1.9.0 HOME (JA-3)
 
+sub queueIndependent(id as string, uid as string, f as string, nuq as string, unw as string)
+    if id = "resume" or id = "nextup" or id = "favorites"
+        queueLiveRow(id, uid, f, nuq)
+    else if id = "upcoming"
+        queueRow("Upcoming", getList("/Shows/Upcoming?UserId=" + uid + "&Limit=20&" + f), true, true)
+        m.pendingRows.peek().preset = { kind: "upcoming" }
+    else if id = "released"
+        rq = HomeLayout.releasedQuery(m.nowIso, unw <> "") + "&" + f
+        queueRow("Recently Released", getList("/Items?userId=" + uid + "&" + rq), false)
+        m.pendingRows.peek().preset = { kind: "released" }
+    else if id = "recent"
+        queueRow("Recently Added", latestList(uid, "", Items.homeTypesFor(""), f, unw), false)
+        m.pendingRows.peek().preset = { kind: "recent" }
+    end if
+end sub
+
 ' The rows a watched / favourite / progress change can add titles to or take them from: Continue Watching, Next Up,
 ' Favorites (the same queries as a full load)
 sub queueLiveRow(id as string, uid as string, f as string, nuq as string)
     if id = "resume"
-        queueRow("Continue Watching", getList("/Users/" + uid + "/Items/Resume?Limit=20&MediaTypes=Video&" + f, "/UserItems/Resume?userId=" + uid + "&Limit=20&MediaTypes=Video&" + f), true)
+        queueRow("Continue Watching", getList("/UserItems/Resume?userId=" + uid + "&Limit=20&MediaTypes=Video&" + f), true)
         m.pendingRows.peek().preset = { kind: "resume" }
     else if id = "nextup"
-        queueRow("Next Up", getList("/Shows/NextUp?UserId=" + uid + "&Limit=20" + nuq + "&" + f, ""), true)
+        queueRow("Next Up", getList("/Shows/NextUp?UserId=" + uid + "&Limit=20" + nuq + "&" + f), true)
         m.pendingRows.peek().preset = { kind: "nextup" }
     else if id = "favorites"
-        queueRow("Favorites", getList("/Users/" + uid + "/Items?Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video&SortBy=SortName&Limit=40&" + f, "/Items?userId=" + uid + "&Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video&SortBy=SortName&Limit=40&" + f), false)
+        queueRow("Favorites", getList("/Items?userId=" + uid + "&Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video&SortBy=SortName&Limit=40&" + f), false)
         m.pendingRows.peek().preset = { kind: "favorites" }
     end if
     if m.pendingRows.count() > 0 then m.pendingRows.peek().rowId = id
@@ -893,7 +739,7 @@ end sub
 ' load's libraries); false when the id is none of those
 function queueLatestRow(id as string, uid as string, f as string, unw as string, libs as dynamic) as boolean
     if id = "recent"
-        queueRow("Recently Added", getList("/Users/" + uid + "/Items/Latest?Limit=20" + unw + "&" + f, "/Items/Latest?userId=" + uid + "&Limit=20" + unw + "&" + f), false)
+        queueRow("Recently Added", latestList(uid, "", Items.homeTypesFor(""), f, unw), false)
         m.pendingRows.peek().preset = { kind: "recent" }
         m.pendingRows.peek().rowId = id
         return true
@@ -925,10 +771,10 @@ sub refetchRows(wanted as object)
     f = Items.fields()
     cutoff = ""
     if Prefs.nextUpDays() > 0 then cutoff = Dates.isoDaysAgo(Prefs.nextUpDays())
-    nuq = HomeLayout.nextUpQuery(Servers.isJellyfin(m.srv), Prefs.nextUpRewatch(), cutoff, true)
+    nuq = HomeLayout.nextUpQuery(true, Prefs.nextUpRewatch(), cutoff, true)
     m.failures = 0
-    m.requests = 0
-    m.inFlight = HomeLive.homeInFlight(Servers.isJellyfin(m.srv))
+    m.inFlight = 4
+    m.slowestMs = 0
     m.listsAsked = 0
     m.firstLogged = true
     m.pendingRows = []
@@ -941,7 +787,7 @@ sub refetchRows(wanted as object)
             queueLatestRow(rid, uid, f, unw, m.top.libraries)
         end if
     end for
-    fetchQueued(false)
+    fetchQueued()
     if m.top.authFailed then return
     if Ratings.limitOf(m.srv) > 0
         everything = []

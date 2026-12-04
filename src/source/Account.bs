@@ -1,7 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Log.bs"
 
-' (v1.9.0 ACCOUNT) The account settings of the signed-in user (Jellyfin and Emby UserConfiguration + Policy),
+' (v1.9.0 ACCOUNT) The account settings of the signed-in user (Jellyfin UserConfiguration + Policy),
 ' from the GET /Users/{id} JSON Cove already reads at sign-in, at the launch / profile switch / resume sign-in
 ' check, and (when still missing) on a details page or in the player. One entry per server + user:
 '   { lang, playDefault, originalLang, subLang, subMode, rememberAudio, rememberSubs, autoNext, hideLatest,
@@ -43,7 +43,22 @@ namespace Account
             end if
         end if
         pol = Util.field(json, "Policy")
-        if Util.isAA(pol) then e.admin = Account.triOf(pol, "IsAdministrator")
+        if Util.isAA(pol)
+            e.admin = Account.triOf(pol, "IsAdministrator")
+            maxRating = Util.field(pol, "MaxParentalRating")
+            e.parentalRating = ""
+            if maxRating <> invalid and GetInterface(maxRating, "ifInt") <> invalid
+                e.parentalRating = maxRating.toStr()
+            end if
+            blocked = Util.field(pol, "BlockUnratedItems")
+            if type(blocked) = "roArray"
+                e.blockUnrated = []
+                for each kind in blocked
+                    name = Util.toText(kind)
+                    if name <> "" and name.len() <= 32 and e.blockUnrated.count() < 24 then e.blockUnrated.push(name)
+                end for
+            end if
+        end if
         return e
     end function
 
@@ -263,12 +278,10 @@ namespace Account
         return UCase(n.left(1)) + n.mid(1)
     end function
 
-    ' "from your Jellyfin account" / "from your Emby account" / "from your account" (type unknown)
+    ' Subs and its callers still pass a server type until the player and libraries changes are integrated.
     function sourceNote(serverType as string) as string
-        t = LCase(serverType)
-        if t = "jellyfin" then return "from your Jellyfin account"
-        if t = "emby" then return "from your Emby account"
-        return "from your account"
+        if serverType = "" then return "from your account"
+        return "from your Jellyfin account"
     end function
 
 end namespace

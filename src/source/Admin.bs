@@ -4,9 +4,9 @@ import "pkg:/source/Dates.bs"
 ' (v1.8 ADMIN) Server administration for administrators (Cove for macOS Sources/Admin/ServerAdmin.swift and
 ' Sources/Shared/WatchActivity.swift): pure rules only, so they are tested without a server. The screens are
 ' components/admin/ServerAdminScreen (Settings → Connect → Manage Server) and WatchActivityScreen (a details
-' page's ⋯ More → Watch Activity); the per-user requests run in tasks/AdminTask. Same endpoints on Emby and
-' Jellyfin: /System/Info, /Sessions, /ScheduledTasks, /ScheduledTasks/Running/{id}, /Library/Refresh,
-' /System/Restart, /Users, /Users/{uid}/Items?Ids=.
+' page's ⋯ More → Watch Activity); the per-user requests run in tasks/AdminTask.
+' Jellyfin endpoints: /System/Info, /Sessions, /ScheduledTasks, /ScheduledTasks/Running/{id}, /Library/Refresh,
+' /System/Restart, /Users, /Items?userId={uid}&Ids=.
 namespace Admin
 
     ' ---------------------------------------------------------------- admin flag
@@ -64,7 +64,7 @@ namespace Admin
         return dateText(utcSecs, nowSecs, tzOffset)
     end function
 
-    ' Seconds since 1970 (UTC) of a server date, or invalid for none / Emby's "never" (year 0001)
+    ' Seconds since 1970 (UTC) of a server date, or invalid for none / the server's "never" (year 0001)
     function secsOf(iso as dynamic) as dynamic
         s = Util.toText(iso)
         if s = "" or s.left(4) = "0001" then return invalid
@@ -73,16 +73,10 @@ namespace Admin
 
     ' ---------------------------------------------------------------- Manage Server: header
 
-    ' "Emby 4.8.10.0  ·  Linux" from GET /System/Info (the product from ProductName, else the server kind)
-    function infoLine(info as dynamic, isJellyfin as boolean) as string
-        product = "Emby"
-        if isJellyfin then product = "Jellyfin"
-        pn = LCase(Util.toText(Util.field(info, "ProductName")))
-        if pn.instr("jellyfin") >= 0
-            product = "Jellyfin"
-        else if pn.instr("emby") >= 0
-            product = "Emby"
-        end if
+    ' The Manage Server heading from GET /System/Info.
+    function infoLine(info as dynamic, _isJellyfin as boolean) as string
+        if not Util.isAA(info) then return "Verification required"
+        product = "Jellyfin"
         v = Util.toText(Util.field(info, "Version")).trim()
         if v <> "" then product = product + " " + v
         os = Util.toText(Util.field(info, "OperatingSystemDisplayName")).trim()
@@ -250,7 +244,7 @@ namespace Admin
         return out
     end function
 
-    ' One user's /Users/{uid}/Items?Ids= answer → the user's entry, or invalid when the user can't see the item
+    ' One user's /Items?userId={uid}&Ids= answer → the user's entry, or invalid when the user can't see the item
     function entryOf(json as dynamic, user as object) as dynamic
         it = invalid
         if Util.isAA(json)

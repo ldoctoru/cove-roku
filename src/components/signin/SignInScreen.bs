@@ -1,0 +1,209 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Speak.bs"
+
+sub init()
+    m.theme = m.global.theme
+    m.top.findNode("background").color = m.theme.bg
+    m.body = m.top.findNode("content")
+    m.panel = m.top.findNode("quickPanel")
+    m.statusArea = m.top.findNode("statusArea")
+    m.choice = "manual"
+    m.avatarIndex = 0
+    m.moved = false
+    m.spokenKey = ""
+    Speak.mute([m.top, m.body, m.panel])
+end sub
+
+sub lineAt(parent as object, value as string, x as integer, y as integer, w as integer, size as integer, color as string, bold = false as boolean, centered = false as boolean)
+    lbl = parent.createChild("Label")
+    lbl.translation = [x, y]
+    lbl.width = w
+    lbl.height = size + 8
+    lbl.text = value
+    lbl.color = color
+    font = createObject("roSGNode", "Font")
+    font.uri = "font:MediumSystemFontFile"
+    if bold then font.uri = "font:BoldSystemFontFile"
+    font.size = size
+    lbl.font = font
+    if centered then lbl.horizAlign = "center"
+end sub
+
+sub surface(parent as object, x as integer, y as integer, w as integer, h as integer, color as string)
+    rect = parent.createChild("Rectangle")
+    rect.translation = [x, y]
+    rect.width = w
+    rect.height = h
+    rect.color = color
+end sub
+
+sub picture(parent as object, uri as string, x as integer, y as integer, size as integer, tint = "" as string)
+    img = parent.createChild("Poster")
+    img.translation = [x, y]
+    img.width = size
+    img.height = size
+    img.loadWidth = size
+    img.loadHeight = size
+    img.loadDisplayMode = "scaleToZoom"
+    if tint <> "" then img.blendColor = tint
+    img.uri = uri
+end sub
+
+function publicUsers() as object
+    users = Util.field(m.top.model, "users")
+    if type(users) = "roArray" then return users
+    return []
+end function
+
+function quickEnabled() as boolean
+    return Util.flag(m.top.model, "quick")
+end function
+
+sub paint()
+    m.body.removeChildrenIndex(m.body.getChildCount(), 0)
+    lineAt(m.body, m.top.heading, 96, 59, 1720, 56, m.theme.text, true)
+    lineAt(m.body, m.top.subtitle, 96, 137, 1720, 27, m.theme.text2)
+    users = publicUsers()
+    if not m.moved and quickEnabled() then m.choice = "quick"
+    if m.choice = "avatar" and users.count() = 0 then m.choice = "manual"
+    if m.choice = "quick" and not quickEnabled() then m.choice = "manual"
+    if users.count() > 0
+        if m.avatarIndex >= users.count() then m.avatarIndex = users.count() - 1
+        lineAt(m.body, "WHO'S SIGNING IN?", 96, 211, 1050, 24, m.theme.text2, true)
+        first = 0
+        if m.avatarIndex >= 7 then first = m.avatarIndex - 6
+        last = first + 6
+        if last >= users.count() then last = users.count() - 1
+        for i = first to last
+            addAvatar(users[i], i, 96 + (i - first) * 246)
+        end for
+    end if
+    y = optionsY()
+    lineAt(m.body, "OTHER WAYS", 96, y - 41, 1060, 24, m.theme.text2, true)
+    if quickEnabled()
+        addOption("quick", "Quick Connect", "Approve a code in the Jellyfin app on your phone or the web", y)
+        y = y + 112
+    end if
+    addOption("manual", "Username and Password…", "Type them with the remote", y)
+    y = 880
+    for each textLine in Util.wrapLines(m.top.disclaimer, 108, 3)
+        lineAt(m.body, textLine, 96, y, 1720, 24, m.theme.text2)
+        y = y + 31
+    end for
+    paintQuickPanel()
+end sub
+
+function optionsY() as integer
+    if publicUsers().count() > 0 then return 548
+    return 256
+end function
+
+sub addAvatar(user as object, index as integer, x as integer)
+    tile = m.body.createChild("Group")
+    tile.translation = [x, 255]
+    picture(tile, "pkg:/images/ui/white_circle_240.png", 9, 9, 172, m.theme.placeholder)
+    lineAt(tile, UCase(user.name.left(1)), 9, 53, 172, 82, m.theme.text, true, true)
+    if user.avatar <> ""
+        picture(tile, user.avatar, 9, 9, 172)
+        picture(tile, m.theme.maskCircle, 9, 9, 172)
+    end if
+    if m.choice = "avatar" and index = m.avatarIndex
+        picture(tile, "pkg:/images/ui/ring_circle_256.png", 0, 0, 190)
+    end if
+    lineAt(tile, user.name, 0, 198, 190, 28, m.theme.text, false, true)
+end sub
+
+sub addOption(id as string, title as string, hint as string, y as integer)
+    bg = m.theme.controlFill
+    fg = m.theme.text
+    secondary = m.theme.text2
+    if id = m.choice
+        bg = m.theme.focusFill
+        fg = m.theme.onFocus
+        secondary = fg
+    end if
+    surface(m.body, 96, y, 1040, 100, bg)
+    lineAt(m.body, title, 131, y + 13, 930, 33, fg, true)
+    lineAt(m.body, hint, 131, y + 56, 930, 25, secondary)
+    lineAt(m.body, "›", 1093, y + 24, 35, 40, fg)
+end sub
+
+sub onStatus()
+    m.statusArea.removeChildrenIndex(m.statusArea.getChildCount(), 0)
+    y = 788
+    for each textLine in Util.wrapLines(m.top.status, 100, 2)
+        lineAt(m.statusArea, textLine, 96, y, 1720, 27, m.theme.text)
+        y = y + 34
+    end for
+    if m.top.status <> "" then Speak.say(m.top.status)
+end sub
+
+sub onQuickState()
+    paintQuickPanel()
+    if m.top.quickActive and m.top.code <> "" and Speak.isOn()
+        guide = createObject("roAudioGuide")
+        if guide <> invalid then guide.say("Quick Connect code " + m.top.code, true, false)
+    end if
+end sub
+
+sub paintQuickPanel()
+    m.panel.removeChildrenIndex(m.panel.getChildCount(), 0)
+    if not m.top.quickActive then return
+    y = optionsY() - 20
+    surface(m.panel, 1222, y, 586, 328, m.theme.rowFill)
+    lineAt(m.panel, "QUICK CONNECT", 1258, y + 22, 511, 26, m.theme.text2, true)
+    if m.top.code = ""
+        lineAt(m.panel, "Getting a code…", 1258, y + 91, 511, 45, m.theme.text, true, true)
+    else
+        lineAt(m.panel, m.top.code.left(3) + " " + m.top.code.mid(3), 1258, y + 71, 511, 87, m.theme.text, true, true)
+    end if
+    lineAt(m.panel, "In Jellyfin, open your profile, choose", 1258, y + 180, 533, 25, m.theme.text2)
+    lineAt(m.panel, "Quick Connect, and enter this code.", 1258, y + 215, 533, 25, m.theme.text2)
+    lineAt(m.panel, "Press Back to cancel.", 1258, y + 262, 533, 25, m.theme.text2)
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if m.top.quickActive
+        if key = "back" then m.top.selected = { id: "cancelqc" }
+        return true
+    end if
+    if key = "back" then return false
+    if m.top.busy then return true
+    users = publicUsers()
+    if key = "up"
+        if m.choice = "manual" and quickEnabled()
+            m.choice = "quick"
+        else if users.count() > 0
+            m.choice = "avatar"
+        end if
+    else if key = "down"
+        if m.choice = "avatar" and quickEnabled()
+            m.choice = "quick"
+        else
+            m.choice = "manual"
+        end if
+    else if key = "left" or key = "right"
+        if m.choice = "avatar"
+            if key = "left" and m.avatarIndex > 0 then m.avatarIndex = m.avatarIndex - 1
+            if key = "right" and m.avatarIndex + 1 < users.count() then m.avatarIndex = m.avatarIndex + 1
+        end if
+    else if key = "OK" or key = "ok"
+        m.moved = true
+        id = m.choice
+        if m.choice = "avatar" and m.avatarIndex < users.count() then id = users[m.avatarIndex].id
+        m.top.selected = { id: id }
+        return true
+    else
+        return false
+    end if
+    m.moved = true
+    paint()
+    spoken = m.choice
+    if m.choice = "avatar" then spoken = users[m.avatarIndex].name
+    if spoken = "quick" then spoken = "Quick Connect"
+    if spoken = "manual" then spoken = "Username and Password"
+    if spoken <> m.spokenKey then Speak.say(spoken)
+    m.spokenKey = spoken
+    return true
+end function
