@@ -1,6 +1,14 @@
 ' The library grid's paging and page-key maths (v1.1.1 SP-6 / NV page keys), kept pure for the unit tests.
 namespace LibGrid
 
+    ' The sidebar uses the same grouped order as Home, with room for more titles.
+    function recentlyAddedPath(uid as string, hideWatched as boolean) as string
+        path = "/Items/Latest?userId=" + uid + "&Limit=100&GroupItems=true&IncludeItemTypes=Movie,Series,Episode"
+        if hideWatched then path = path + "&IsPlayed=false"
+        return path
+    end function
+
+
     ' Cards per screen: 7 columns x 2 rows (VD-1)
     function cols() as integer
         return 7
@@ -71,24 +79,10 @@ namespace LibGrid
         return false
     end function
 
-    ' (v1.8.4) The item types and extra parameters of a library page's query with Group Into Collections:
-    ' Emby groups with GroupItemsIntoCollections=true and needs BoxSet among the types (as Cove for Mac asks);
-    ' Jellyfin ignores that parameter and collapses with CollapseBoxSetItems=true, adding the box sets itself
-    ' (BoxSet in the types is not needed there). Off or not applicable: the types unchanged, no parameter;
-    ' (v1.8.6) except Off on Jellyfin, which says CollapseBoxSetItems=false, because a Jellyfin server with
-    ' "Group movies into collections" on groups the list even when not asked (Api.sentUrl adds the same to
-    ' every Jellyfin /Items list).
-    ' Returns { types, extra } (extra starts with "&" or is "").
-    function groupQuery(types as string, serverType as string, grouping as boolean) as object
-        if types = "" then return { types: types, extra: "" }
-        if not grouping
-            if LCase(serverType) = "jellyfin" then return { types: types, extra: "&CollapseBoxSetItems=false" }
-            return { types: types, extra: "" }
-        end if
-        if LCase(serverType) = "jellyfin" then return { types: types, extra: "&CollapseBoxSetItems=true" }
-        withBox = types
-        if Instr(1, "," + types + ",", ",BoxSet,") = 0 then withBox = types + ",BoxSet"
-        return { types: withBox, extra: "&GroupItemsIntoCollections=true" }
+    ' Keep Group off explicitly, even when the server groups movies by default.
+    function groupQuery(grouping as boolean) as string
+        if grouping then return "&CollapseBoxSetItems=true"
+        return "&CollapseBoxSetItems=false"
     end function
 
     ' (v1.8.4) The tab part of the session position key: a grouped grid has other cards at the same index
@@ -106,6 +100,21 @@ namespace LibGrid
         if sortId = "year" then return "Year"
         if sortId = "rating" then return "Rating"
         return "Name"
+    end function
+
+    ' (v2.0.0 JL-1) The SortBy/SortOrder part of a library page's query. On a TV library "Date Added" means the
+    ' newest episode (DateLastContentAdded, jellyfin-web's "Date Episode Added", as Home's Latest row and See All),
+    ' elsewhere the date the title was added (DateCreated).
+    function sortParam(sortId as string, descending as boolean, collectionType as string) as string
+        dir = "Ascending"
+        if descending then dir = "Descending"
+        if sortId = "added"
+            if LCase(collectionType) = "tvshows" then return "SortBy=DateLastContentAdded,SortName&SortOrder=" + dir
+            return "SortBy=DateCreated,SortName&SortOrder=" + dir
+        end if
+        if sortId = "year" then return "SortBy=ProductionYear,PremiereDate,SortName&SortOrder=" + dir
+        if sortId = "rating" then return "SortBy=CommunityRating,SortName&SortOrder=" + dir
+        return "SortBy=SortName&SortOrder=" + dir
     end function
 
     ' The direction in effect: the chosen one, else the sort's own (Name A to Z, the others newest / highest first)

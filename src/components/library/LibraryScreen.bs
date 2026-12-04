@@ -86,7 +86,7 @@ end sub
 sub onLibrary()
     m.top.findNode("title").text = Util.toText(m.top.library.title)
     layoutHeader()
-    ' Recently Added: newest first (as on the Mac); a library opens with its Settings → Libraries sort and filter
+    ' Recently Added keeps the server's Latest order; a library opens with its saved sort and filters.
     if feed() = "recent"
         m.sort = "added"
     else if Util.toText(m.top.library.id) <> ""
@@ -118,7 +118,7 @@ sub onLibrary()
     findPosition()
     reload(m.restoring)
     ' (a genre / studio page: no Genre pill of its own)
-    if feed() <> "tag" then loadGenres()
+    if feed() <> "tag" and feed() <> "recent" then loadGenres()
 end sub
 
 ' (VD-1) The info line right after the title, on the same line (the title is cut at 1000 px)
@@ -152,7 +152,7 @@ sub findPosition()
     k = positionKeyNow()
     if not Util.isAA(kept) or k = "" or not Util.isAA(kept[k]) then return
     i = Util.toNumber(kept[k].i)
-    if i <= 0 then return
+    if i < 0 or (i = 0 and feed() <> "recent") then return
     m.keepIndex = Int(i)
     m.restoreId = Util.toText(kept[k].id)
     m.restoring = true
@@ -220,7 +220,7 @@ sub reload(restore = false as boolean)
     firstLimit = LibGrid.firstPage()
     ' (v1.2 NV-14) back on a remembered card: one request that reaches it (36 + 96 ..., at most restoreCap);
     ' any other reload (a new sort or filter, Try Again) starts at the top
-    m.restoring = restore and m.keepIndex > 0
+    m.restoring = restore and m.keepIndex >= 0
     if m.restoring
         firstLimit = LibGrid.restoreLimit(m.keepIndex, LibGrid.restoreCap())
     else
@@ -247,19 +247,24 @@ sub onRefresh()
     if m.top.library = invalid or m.top.server = invalid then return
     m.gen = m.gen + 1
     m.keepIndex = m.grid.itemFocused
+    if feed() = "recent"
+        m.restoreId = ""
+        if m.grid.content <> invalid and m.keepIndex >= 0
+            card = m.grid.content.getChild(m.keepIndex)
+            if card <> invalid then m.restoreId = Util.toText(card.itemId)
+        end if
+    end if
     ' (enough items in one request to reach the focused card)
     limit = 60
     if m.keepIndex >= 40 then limit = (Int((m.keepIndex + 21) / 60) + 1) * 60
     loadPage(0, limit)
 end sub
 
+' (v2.0.0 JL-1) a TV library's Date Added follows the newest episode (LibGrid.sortParam)
 function sortQuery() as string
-    dir = "Ascending"
-    if sortDescending() then dir = "Descending"
-    if m.sort = "added" then return "SortBy=DateCreated,SortName&SortOrder=" + dir
-    if m.sort = "year" then return "SortBy=ProductionYear,PremiereDate,SortName&SortOrder=" + dir
-    if m.sort = "rating" then return "SortBy=CommunityRating,SortName&SortOrder=" + dir
-    return "SortBy=SortName&SortOrder=" + dir
+    ct = ""
+    if m.top.library <> invalid and m.tab <> "collections" then ct = Util.toText(m.top.library.collectionType)
+    return LibGrid.sortParam(m.sort, sortDescending(), ct)
 end function
 
 ' (v1.1 P-4, Mac "Order") The direction: the chosen one, else the sort's own (Name A to Z, the others descending)
@@ -328,8 +333,7 @@ function filterQuery() as string
     return q
 end function
 
-' (v1.1) A genre / studio page (from the pills on a details page): GenreIds / StudioIds on both Emby and
-' Jellyfin; without an id the name (Genres= / Studios=, "|" separates several names, so it is dropped)
+' Genre and studio pages filter by ID.
 function tagQuery(lib as object) as string
     id = Util.toText(lib.tagId)
     name = Util.toText(lib.tagName).replace("|", " ")
@@ -373,7 +377,6 @@ sub loadGenres()
     t = createObject("roSGNode", "ItemsTask")
     t.server = m.top.server
     t.path = "/Genres?" + q
-    t.fallback = ""
     t.kind = "names"
     t.observeField("result", "onGenres")
     m.genreTask = t
@@ -663,11 +666,13 @@ sub drawBar()
         texts.push("Shuffle")
     end if
     ' (v1.8.4) one Sort button: the sort's name and an arrow for the direction
-    ids.push("sort")
-    texts.push(sortLabel())
     nActive = activeFilters()
-    ids.push("filters")
-    texts.push(LibGrid.filtersLabel(nActive))
+    if feed() <> "recent"
+        ids.push("sort")
+        texts.push(sortLabel())
+        ids.push("filters")
+        texts.push(LibGrid.filtersLabel(nActive))
+    end if
     ' ••• : Refresh, and the admin tools for administrators
     ids.push("more")
     texts.push("")
@@ -1014,6 +1019,11 @@ end sub
 sub loadPage(startIndex as integer, limit as integer)
     lib = m.top.library
     uid = Util.toText(m.top.server.userId)
+    if feed() = "recent"
+        fields = Items.slimFields(false).replace("EnableImageTypes=Primary", "EnableImageTypes=Primary,Backdrop")
+        requestItems(LibGrid.recentlyAddedPath(uid, Prefs.hideWatchedLatest()) + "&" + fields, 0, "latest")
+        return
+    end if
     types = Items.typesFor(Util.toText(lib.collectionType))
     ' the Collections tab: the box sets with titles from this library (as the Mac asks for them)
     if m.tab = "collections" then types = "BoxSet"
@@ -1023,34 +1033,27 @@ sub loadPage(startIndex as integer, limit as integer)
     if startIndex > 0 then q = q + Items.noCount()
     if Util.toText(lib.id) <> "" then q = "ParentId=" + Util.toText(lib.id) + "&" + q
     ' A library: everything of its kind inside it; a folder / collection: just what it contains
-    ' (v1.8.4) Group Into Collections: Emby GroupItemsIntoCollections + BoxSet, Jellyfin CollapseBoxSetItems
-    ' (the server itself shows single films when a filter or sort turns grouping off)
-    grouped = { types: types, extra: "" }
-    if groupApplies()
-        grouped = LibGrid.groupQuery(types, Util.toText(m.top.server.type), m.group)
-        if startIndex = 0
-            kindName = "emby"
-            if LCase(Util.toText(m.top.server.type)) = "jellyfin" then kindName = "jellyfin"
-            Log.line("Cove: library group collections " + LCase(groupLabel()) + " " + kindName)
-        end if
-    end if
+    q = q + LibGrid.groupQuery(groupingOn())
+    if groupApplies() and startIndex = 0 then Log.line("Cove: library group collections " + LCase(groupLabel()))
     if feed() = "tag"
         q = q + "&Recursive=true&IncludeItemTypes=" + tagTypesOf(lib) + tagQuery(lib)
     else if feed() = "favorites"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series,Episode,Video,BoxSet"
-    else if feed() = "recent"
-        q = q + "&Recursive=true&IncludeItemTypes=Movie,Series"
     else if types <> ""
-        q = q + "&Recursive=true&IncludeItemTypes=" + grouped.types + grouped.extra
+        q = q + "&Recursive=true&IncludeItemTypes=" + types
     else if Util.toText(lib.itemType) = "CollectionFolder" or Util.toText(lib.itemType) = "UserView"
         q = q + "&Recursive=true&IncludeItemTypes=Movie,Series,Video"
     end if
     q = q + filterQuery()
+    requestItems("/Items?userId=" + uid + "&" + q, startIndex, "")
+end sub
+
+sub requestItems(path as string, startIndex as integer, kind as string)
     m.loading = true
     t = createObject("roSGNode", "ItemsTask")
     t.server = m.top.server
-    t.path = "/Users/" + uid + "/Items?" + q
-    t.fallback = "/Items?userId=" + uid + "&" + q
+    t.path = path
+    t.kind = kind
     t.startIndex = startIndex
     t.gen = m.gen
     t.observeField("result", "onPage")
@@ -1138,6 +1141,10 @@ sub onPage(ev as object)
             title = "No favorites yet"
             detail = "Add titles with the heart on their page, or with * on a card on Home."
         end if
+        if feed() = "recent"
+            title = "No recently added titles"
+            detail = "Recently added movies and shows will appear here when available."
+        end if
         if m.tab = "collections"
             title = "No collections in this library"
             detail = "Collections appear here once the server groups titles into them."
@@ -1159,10 +1166,10 @@ sub onPage(ev as object)
         hidePanel()
         if r.startIndex = 0 and m.top.isInFocusChain() and not m.inBar then m.grid.setFocus(true)
         if r.startIndex = 0 then m.lastFocus = 0
-        if r.startIndex = 0 and m.keepIndex > 0
+        if r.startIndex = 0 and m.keepIndex >= 0
             k = m.keepIndex
             if k > count - 1 then k = count - 1
-            if m.restoring then k = restoredIndex(count)
+            if m.restoring or feed() = "recent" then k = restoredIndex(count)
             ' (a refresh back to the same card is not a page jump: no letter)
             m.lastFocus = k
             m.grid.jumpToItem = k
@@ -1185,7 +1192,9 @@ sub onError(ev as object)
     removePlaceholders()
     ' (a refresh or the next page failed while titles are shown: keep them)
     if m.grid.content <> invalid and m.grid.content.getChildCount() > 0
-        if m.top.isInFocusChain() then Toasts.notify("Couldn't load more titles. " + Util.toText(ev.getData()), "info")
+        message = "Couldn't load more titles. "
+        if feed() = "recent" then message = "Couldn't refresh Recently Added. "
+        if m.top.isInFocusChain() then Toasts.notify(message + Util.toText(ev.getData()), "info")
         return
     end if
     showPanel(Util.toText(ev.getData()), "error", [{ id: "retry", label: "Try Again" }, { id: "switch", label: "Switch Server" }, { id: "settings", label: "Settings" }])
@@ -1309,6 +1318,7 @@ end function
 ' (SP-6) The next 96 from the server's offset (m.nextStart), not from the number of cards shown, once the
 ' focus is within 8 rows of the end (holding Down no longer runs into the end before the page is in)
 sub pageMore(count as integer)
+    if feed() = "recent" then return
     if not m.loading and m.nextStart < m.total and LibGrid.needsMore(m.grid.itemFocused, count, LibGrid.cols()) then loadPage(m.nextStart, LibGrid.nextPage())
 end sub
 

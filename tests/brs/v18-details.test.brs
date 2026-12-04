@@ -26,13 +26,11 @@ sub test_v18_resolution()
 end sub
 
 sub test_v18_rangeFact()
-    t_eq(MediaInfo_rangeFact({ VideoRangeType: "DOVI", VideoRange: "HDR" }), "Dolby Vision", "Jellyfin DOVI")
-    t_eq(MediaInfo_rangeFact({ VideoRange: "HDR", ExtendedVideoType: "DolbyVision" }), "Dolby Vision", "Emby Dolby Vision")
+    t_eq(MediaInfo_rangeFact({ VideoRangeType: "DOVI" }), "Dolby Vision", "Jellyfin DOVI")
     t_eq(MediaInfo_rangeFact({ VideoRangeType: "HDR10Plus" }), "HDR10+", "HDR10+")
-    t_eq(MediaInfo_rangeFact({ VideoRange: "HDR 10" }), "HDR10", "Emby HDR 10")
     t_eq(MediaInfo_rangeFact({ VideoRangeType: "HLG" }), "HLG", "HLG")
-    t_eq(MediaInfo_rangeFact({ VideoRange: "HDR" }), "HDR", "plain HDR")
-    t_eq(MediaInfo_rangeFact({ VideoRange: "SDR" }), "", "SDR: nothing")
+    t_eq(MediaInfo_rangeFact({ VideoRangeType: "HDR" }), "HDR", "plain HDR")
+    t_eq(MediaInfo_rangeFact({ VideoRangeType: "SDR" }), "", "SDR: nothing")
     t_eq(MediaInfo_rangeFact({}), "", "missing")
 end sub
 

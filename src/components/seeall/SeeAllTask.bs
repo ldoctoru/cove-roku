@@ -2,7 +2,6 @@ import "pkg:/source/Api.bs"
 import "pkg:/source/Items.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Ratings.bs"
-import "pkg:/source/Servers.bs"
 import "pkg:/source/Dates.bs"
 import "pkg:/source/QuickPlay.bs"
 import "pkg:/source/SeeAll.bs"
@@ -19,7 +18,7 @@ sub work()
         h = Api.headers(srv, true)
         cutoff = ""
         if Prefs.nextUpDays() > 0 then cutoff = Dates.isoDaysAgo(Prefs.nextUpDays())
-        o = { uid: Util.toText(srv.userId), isJellyfin: Servers.isJellyfin(srv), rewatch: Prefs.nextUpRewatch(), cutoff: cutoff, hideWatched: Prefs.hideWatchedLatest(), nowIso: Dates.isoNow(), fields: Items.fields() }
+        o = { uid: Util.toText(srv.userId), rewatch: Prefs.nextUpRewatch(), cutoff: cutoff, hideWatched: Prefs.hideWatchedLatest(), nowIso: Dates.isoNow(), fields: Items.fields() }
         rq = SeeAll.request(preset, o)
         if rq.path = ""
             m.top.error = "This row has no full list."
@@ -31,19 +30,21 @@ sub work()
             startAt = 0
             limit = SeeAll.maxUnpaged()
         end if
-        path = SeeAll.pagePath(rq.path, startAt, limit)
+        isLatest = Util.toText(preset.kind) = "recent"
+        path = rq.path
+        if not isLatest then path = SeeAll.pagePath(path, startAt, limit)
         spent = createObject("roTimespan")
         r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, path), headers: h, timeout: 20000 })
-        if r.code = 404 and rq.fallback <> ""
-            path = SeeAll.pagePath(rq.fallback, startAt, limit)
-            r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, path), headers: h, timeout: 20000 })
-        end if
         Log.line("Cove: see all " + Util.toText(preset.kind) + " " + Util.redact(Api.timingLine("GET", path, r.code, spent.TotalMilliseconds())))
         if r.code <> 200 or r.json = invalid
             m.top.error = "Couldn't load the list. " + Api.describeFailure(r)
             return
         end if
         list = r.json
+        if isLatest and type(list) <> "roArray"
+            m.top.error = "Couldn't load Recently Added. The server returned an unexpected response."
+            return
+        end if
         total = 0
         if Util.isAA(list)
             total = Int(Util.toNumber(list.TotalRecordCount))
@@ -58,6 +59,7 @@ sub work()
         kept = Ratings.keepChecked(srv, kept)
         ' (a route without a total, or an unpaged list: what came is all there is)
         if total = 0 or not rq.paged then total = startAt + served
+        if isLatest then total = kept.count()
         isWide = Util.flag(preset, "landscape")
         holder = createObject("roSGNode", "ContentNode")
         isUpcoming = Util.toText(preset.kind) = "upcoming"
