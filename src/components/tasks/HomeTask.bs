@@ -158,7 +158,7 @@ sub load()
                 queueRow("Recently Released", getList("/Users/" + uid + "/Items?" + rq, "/Items?userId=" + uid + "&" + rq), false)
                 m.pendingRows.peek().preset = { kind: "released" }
             else if id = "recent"
-                queueRow("Recently Added", getList("/Users/" + uid + "/Items/Latest?Limit=20" + unw + "&" + f, "/Items/Latest?userId=" + uid + "&Limit=20" + unw + "&" + f), false)
+                queueRow("Recently Added", latestList(uid, "", Items.homeTypesFor(""), f, unw), false)
                 m.pendingRows.peek().preset = { kind: "recent" }
             else if m.sections <> invalid and m.sections.rows.doesExist(id)
                 ' (v1.6 H-1) an Emby 4.10 section of its own (Dynamic media, a collection, tag, genre ...)
@@ -446,10 +446,20 @@ function rowTitle(style as string, name as string) as string
     return "New in " + name
 end function
 
+function latestList(uid as string, libId as string, types as string, f as string, unw as string) as object
+    if Ratings.limitOf(m.srv) > 0
+        q = HomeLayout.restrictedLatestQuery(libId, types) + unw + "&" + f
+        return getList("/Items?userId=" + uid + "&" + q, "")
+    end if
+    q = "&Limit=20" + unw + "&" + f
+    if libId <> "" then q = q + "&ParentId=" + libId
+    return getList("/Users/" + uid + "/Items/Latest?" + q.mid(1), "/Items/Latest?userId=" + uid + q)
+end function
+
 ' A library's Home row: Latest (what the server added last), Top Rated, Random or A-Z
 function libraryRow(uid as string, l as object, style as string, f as string, unw as string) as object
     if style = "latest" and HomeLayout.usesLatestRoute(l.collectionType)
-        return getList("/Users/" + uid + "/Items/Latest?ParentId=" + l.id + "&Limit=20" + unw + "&" + f, "/Items/Latest?userId=" + uid + "&ParentId=" + l.id + "&Limit=20" + unw + "&" + f)
+        return latestList(uid, l.id, Items.homeTypesFor(l.collectionType), f, unw)
     end if
     ' (v1.5: music, books, box sets, unknown kinds too: their items newest first for Latest)
     q = HomeLayout.libraryItemsQuery(l.id, Items.homeTypesFor(l.collectionType), style) + "&" + f
@@ -893,7 +903,7 @@ end sub
 ' load's libraries); false when the id is none of those
 function queueLatestRow(id as string, uid as string, f as string, unw as string, libs as dynamic) as boolean
     if id = "recent"
-        queueRow("Recently Added", getList("/Users/" + uid + "/Items/Latest?Limit=20" + unw + "&" + f, "/Items/Latest?userId=" + uid + "&Limit=20" + unw + "&" + f), false)
+        queueRow("Recently Added", latestList(uid, "", Items.homeTypesFor(""), f, unw), false)
         m.pendingRows.peek().preset = { kind: "recent" }
         m.pendingRows.peek().rowId = id
         return true

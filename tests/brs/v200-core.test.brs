@@ -60,3 +60,15 @@ sub test_Emby_migration_preserves_Jellyfin()
     t_ok(Servers_migrateEmby(), "migration is repeatable")
     t_ok(not sec.exists("jfRemovedNotice"), "notice does not repeat")
 end sub
+
+sub test_restricted_latest_query()
+    movieQuery = HomeLayout_restrictedLatestQuery("films", "Movie")
+    t_ok(movieQuery.instr("ParentId=films&Recursive=true") = 0, "library latest searches the entire library")
+    t_ok(movieQuery.instr("IncludeItemTypes=Movie") >= 0, "movie library uses movie titles")
+    tvQuery = HomeLayout_restrictedLatestQuery("shows", "Series")
+    t_ok(tvQuery.instr("SortBy=DateLastContentAdded,SortName") >= 0, "TV latest sorts by the newest episode")
+    t_ok(tvQuery.instr("IncludeItemTypes=Series") >= 0, "TV latest keeps one card per series")
+    recentQuery = HomeLayout_restrictedLatestQuery("", "Movie,Series")
+    t_ok(recentQuery.instr("ParentId") = -1, "server-wide row omits parent")
+    t_ok(recentQuery.instr("CollapseBoxSetItems=false") >= 0, "no collection grouping on recently added titles")
+end sub
