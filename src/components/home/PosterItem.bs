@@ -1,4 +1,5 @@
 import "pkg:/source/Util.bs"
+import "pkg:/source/PicMem.bs"
 
 sub init()
     t = m.global.theme
@@ -210,6 +211,9 @@ sub onContent()
     if drawSeeAll(c) then return
     m.initials.text = UCase(Left(c.title, 1))
     m.initials.visible = true
+    ' (v1.9.2) the same picture again after a failed load (a reload of the page): the Poster ignores an unchanged
+    ' uri, so it is cleared first and the picture is really requested again
+    if PicMem.needsRetry(m.image.uri, Util.toText(c.hdPosterUrl), m.image.loadStatus) then m.image.uri = ""
     m.image.uri = c.hdPosterUrl
     played = c.hasField("played") and c.played
     m.image.opacity = 1.0
@@ -517,6 +521,8 @@ end sub
 
 sub onLoad()
     m.initials.visible = m.image.loadStatus <> "ready" and m.initials.text <> ""
+    ' (v1.9.2) "Cove: image failed ... card" (MainScene logs it, throttled)
+    if m.image.loadStatus = "failed" then PicMem.reportFail(m.image, "card")
 end sub
 
 ' Poster title and year under the card (v1.5 flat: no zoom, so they stay put; the ring ends 8 px under the

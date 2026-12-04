@@ -3379,6 +3379,8 @@ sub showPreview(atSec as float, x as integer)
     pv = m.top.findNode("preview")
     th = m.thumbs
     if m.seekTarget < 0 or th = invalid or th.kind = "none"
+        ' (v1.9.2 leak) the hidden preview lets go of its picture (a Jellyfin tile image is up to 3200 x 1800)
+        if pv.visible then releasePreview()
         pv.visible = false
         return
     end if
@@ -4906,3 +4908,10 @@ end sub
 function videoErrorText() as string
     return "code " + Util.toText(m.video.errorCode) + " msg " + Util.redact(Util.toText(m.video.errorMsg)) + " | " + Util.redact(Util.toText(m.video.errorStr)) + " | " + Util.redact(formatJson(m.video.errorInfo))
 end function
+
+' (v1.9.2 leak) The seek preview's picture off: the next seek loads its frame again
+sub releasePreview()
+    img = m.top.findNode("previewImg")
+    if img <> invalid and img.uri <> "" then img.uri = ""
+    m.thumbShown = -1
+end sub
