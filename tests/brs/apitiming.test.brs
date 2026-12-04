@@ -18,8 +18,3 @@ sub test_routeKind()
     t_eq(Api_routeKind("/Shows/NextUp?UserId=x"), "Shows/NextUp", "other route")
     t_eq(Api_routeKind("/Users/abc"), "Users", "the user itself")
 end sub
-
-sub test_routeKey()
-    t_eq(Api_routeKey({ id: "0123456789abcdef" }, "trailers"), "0123456789ab:trailers", "server id cut to 12")
-    t_eq(Api_routeKey(invalid, "intros"), ":intros", "no server")
-end sub

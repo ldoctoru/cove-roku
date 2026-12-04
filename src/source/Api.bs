@@ -1,5 +1,4 @@
 import "pkg:/source/Util.bs"
-import "pkg:/source/Servers.bs"
 import "pkg:/source/Log.bs"
 
 ' Talking to Jellyfin. headers() is used on the UI thread to build requests; execute() runs on a Task
@@ -20,7 +19,7 @@ namespace Api
     ' → { code (HTTP status, or < 0 for a network error), json (an object / list or invalid), value (a bare JSON
     ' value), error, tag }
     function execute(req as object) as object
-        res = Api.legacyRetry(req, Api.executeOnce(req))
+        res = Api.executeOnce(req)
         Api.signalRefused(req, res)
         return res
     end function
@@ -81,7 +80,7 @@ namespace Api
         xfer = createObject("roUrlTransfer")
         port = createObject("roMessagePort")
         xfer.setPort(port)
-        xfer.setUrl(Api.urlOfRequest(req))
+        xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
         ' Always, also for http: a server that redirects http to https needs it for the redirected request.
         ' (checks the server's certificate; no client certificate is needed, so no InitClientCertificates)
         xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
@@ -141,89 +140,9 @@ namespace Api
         return res
     end function
 
-    ' (v1.8.6) Jellyfin groups the films of a collection into the collection's card in EVERY /Items list when
-    ' its server setting "Group movies into collections" is on, even when the app doesn't ask (Emby groups only
-    ' when asked). Home rows, the banner, Shuffle, the notices, Recently Added and the library grid with Group
-    ' Into Collections Off then showed collections instead of films. So each Jellyfin /Items list says it:
-    ' CollapseBoxSetItems=false, unless the request already chose (the library grid's Group Into Collections).
+    ' Library and player callers can still construct older paths. Send the canonical route once.
     function sentUrl(url as string) as string
-        if not Api.isJellyfinUrl(url) then return url
-        if Api.newRoutesOn(url) then url = Api.jellyfinRoute(url)
-        return Api.groupingUrl(url, true)
-    end function
-
-    ' (v1.9.0 JA-7) The url a request is sent to: sentUrl, or the legacy route as written for a retry after the
-    ' newer route answered 404 (req.legacyRoute)
-    function urlOfRequest(req as object) as string
-        url = Util.toText(req.url)
-        if Util.flag(req, "legacyRoute") then return Api.groupingUrl(url, Api.isJellyfinUrl(url))
-        return Api.sentUrl(url)
-    end function
-
-    ' (v1.9.0 JA-7) A request whose legacy /Users/{id}/... route was sent as the newer Jellyfin route and got a
-    ' 404: ask the legacy route once; when that one answers, this server keeps the legacy routes for the session
-    function legacyRetry(req as object, res as object) as object
-        if Util.toNumber(res.code) <> 404 or Util.flag(req, "legacyRoute") then return res
-        url = Util.toText(req.url)
-        if not Api.isJellyfinUrl(url) or not Api.newRoutesOn(url) or Api.jellyfinRoute(url) = url then return res
-        again = {}
-        again.append(req)
-        again.legacyRoute = true
-        spent = CreateObject("roTimespan")
-        old = Api.executeOnce(again)
-        old.ms = spent.totalMilliseconds()
-        old.legacyRetried = true
-        if old.code >= 200 and old.code < 400
-            Api.rememberLegacyOrigin(Util.originOf(url))
-            Log.line("Cove: route fallback " + Api.pathOf(url) + " " + old.code.toStr() + " (newer route 404, legacy routes kept for this server)")
-        end if
-        return old
-    end function
-
-    ' (v1.9.0 JA-7) Whether Jellyfin's newer routes are used for this url's server: Jellyfin 10.9 or later (version
-    ' known), and the server didn't need the legacy routes earlier this session
-    function newRoutesOn(url as string) as boolean
-        origin = Util.originOf(url)
-        if type(m.apiJfVersions) <> "roAssociativeArray" or not m.apiJfVersions.doesExist(origin)
-            m.apiJfVersions = Api.originVersions(Servers.all())
-            if not m.apiJfVersions.doesExist(origin) then m.apiJfVersions[origin] = ""
-        end if
-        if not Api.routesNewFor(Util.toText(m.apiJfVersions[origin])) then return false
-        if m.global <> invalid and m.global.hasField("apiLegacyOrigins") and Util.isAA(m.global.apiLegacyOrigins)
-            if m.global.apiLegacyOrigins[origin] = true then return false
-        end if
-        return true
-    end function
-
-    sub rememberLegacyOrigin(origin as string)
-        if m.global = invalid then return
-        if not m.global.hasField("apiLegacyOrigins") then m.global.addFields({ apiLegacyOrigins: {} })
-        cache = m.global.apiLegacyOrigins
-        if not Util.isAA(cache) then cache = {}
-        cache[origin] = true
-        m.global.apiLegacyOrigins = cache
-    end sub
-
-    ' Pure: origin -> server version ("" when unknown) for the saved servers
-    function originVersions(list as object) as object
-        out = {}
-        for each s in list
-            if Util.isAA(s) and Util.hostOf(Util.toText(s.url)) <> ""
-                out[Util.originOf(Util.toText(s.url))] = Util.toText(s.version)
-            end if
-        end for
-        return out
-    end function
-
-    ' Pure: whether a Jellyfin version has the newer routes (10.9+); an unknown version keeps the legacy ones
-    function routesNewFor(version as string) as boolean
-        v = version.trim()
-        if v.left(1) = "v" or v.left(1) = "V" then v = v.mid(1)
-        parts = v.split(".")
-        if parts.count() < 2 or parts[0] = "" then return false
-        major = parts[0].toInt()
-        minor = parts[1].toInt()
-        return major > 10 or (major = 10 and minor >= 9)
+        return Api.groupingUrl(Api.jellyfinRoute(url))
     end function
 
     ' (v1.9.0 JA-7) Pure: a legacy Jellyfin /Users/{u}/... url as the newer route (the same url when there is
@@ -293,8 +212,7 @@ namespace Api
     ' Pure: the url with CollapseBoxSetItems=false for a Jellyfin list query (path ending in /Items, e.g.
     ' /Users/{id}/Items?... or /Items?...); /Items/Latest, /Items/{id}, other routes and a url that already
     ' carries the parameter are unchanged.
-    function groupingUrl(url as string, jellyfin as boolean) as string
-        if not jellyfin then return url
+    function groupingUrl(url as string) as string
         at = url.instr("?")
         path = url
         query = ""
@@ -307,29 +225,6 @@ namespace Api
         if at < 0 then return url + "?CollapseBoxSetItems=false"
         if query = "" then return url + "CollapseBoxSetItems=false"
         return url + "&CollapseBoxSetItems=false"
-    end function
-
-    ' Whether a url goes to a saved Jellyfin server (by origin). The saved list is read once per thread and
-    ' again when an unknown origin shows up (a server added since).
-    function isJellyfinUrl(url as string) as boolean
-        if Util.hostOf(url) = "" then return false
-        origin = Util.originOf(url)
-        if type(m.apiJfOrigins) <> "roAssociativeArray" or not m.apiJfOrigins.doesExist(origin)
-            m.apiJfOrigins = Api.jellyfinOrigins(Servers.all())
-            if not m.apiJfOrigins.doesExist(origin) then m.apiJfOrigins[origin] = false
-        end if
-        return m.apiJfOrigins[origin] = true
-    end function
-
-    ' Pure: origin -> true / false (Jellyfin or not) for the saved servers
-    function jellyfinOrigins(list as object) as object
-        out = {}
-        for each s in list
-            if Util.isAA(s) and Util.hostOf(Util.toText(s.url)) <> ""
-                out[Util.originOf(Util.toText(s.url))] = Servers.isJellyfin(s)
-            end if
-        end for
-        return out
     end function
 
     ' (v1.2) Several GETs at once on one port: the total time is about the slowest request instead of the sum
@@ -355,7 +250,7 @@ namespace Api
                 req = reqs[i]
                 xfer = createObject("roUrlTransfer")
                 xfer.setPort(port)
-                xfer.setUrl(Api.urlOfRequest(req))
+                xfer.setUrl(Api.sentUrl(Util.toText(req.url)))
                 xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
                 xfer.enableEncodings(true)
                 xfer.retainBodyOnError(true)
@@ -418,14 +313,6 @@ namespace Api
                 results[job.i].error = "The server didn't answer in time."
             end for
         end while
-        ' (v1.9.0 JA-7) a newer Jellyfin route that answered 404: the old one once, alone
-        for i = 0 to reqs.count() - 1
-            if results[i].code = 404
-                ms = results[i].ms
-                results[i] = Api.legacyRetry(reqs[i], results[i])
-                if Util.flag(results[i], "legacyRetried") then results[i].ms = ms + Util.toNumber(results[i].ms)
-            end if
-        end for
         return results
     end function
 
@@ -448,31 +335,13 @@ namespace Api
         return p
     end function
 
-    ' (v1.1.1 SP-11) Which of two routes (the old /Users/{id}/... one or the newer Jellyfin one) answered on this
-    ' server: remembered for the session, so the 404 + retry happens once. kind names the route ("trailers",
-    ' "intros", or a routeKind path). Returns "old", "new" or "" (not known yet).
-    function knownRoute(server as dynamic, kind as string) as string
-        if m.global = invalid or not m.global.hasField("apiRoutes") then return ""
-        cache = m.global.apiRoutes
-        if not Util.isAA(cache) then return ""
-        return Util.toText(cache[routeKey(server, kind)])
+    ' Compatibility for the player, details and Missing Art until their route callers are updated.
+    function knownRoute(_server as dynamic, _kind as string) as string
+        return "new"
     end function
 
-    sub rememberRoute(server as dynamic, kind as string, isNew as boolean)
-        if m.global = invalid then return
-        v = "old"
-        if isNew then v = "new"
-        if knownRoute(server, kind) = v then return
-        if not m.global.hasField("apiRoutes") then m.global.addFields({ apiRoutes: {} })
-        cache = m.global.apiRoutes
-        if not Util.isAA(cache) or cache.count() > 60 then cache = {}
-        cache[routeKey(server, kind)] = v
-        m.global.apiRoutes = cache
+    sub rememberRoute(_server as dynamic, _kind as string, _isNew as boolean)
     end sub
-
-    function routeKey(server as dynamic, kind as string) as string
-        return Util.toText(Util.field(server, "id")).left(12) + ":" + kind
-    end function
 
     ' (v1.5.2 CS-4) Ask the silent requests of a round again (together) only when some others answered: when
     ' none did, the server is stuck and the screen shows its error now
@@ -480,50 +349,15 @@ namespace Api
         return silent > 0 and silent < total
     end function
 
-    ' (v1.5.2 ST-5) The newer Jellyfin route for a legacy /Users/{id}/... path ("" when there is none):
-    ' /Users/u/Views?x → /UserViews?userId=u&x, /Users/u/Items?x → /Items?userId=u&x,
-    ' /Users/u/Items/<id>?x → /Items/<id>?userId=u&x
     function newRoute(path as string, userId as string) as string
-        pre = "/Users/" + userId + "/"
-        if userId = "" or not path.startsWith(pre) then return ""
-        rest = path.mid(pre.len())
-        q = ""
-        at = rest.instr("?")
-        if at >= 0
-            q = rest.mid(at + 1)
-            rest = rest.left(at)
-        end if
-        if rest = "Views"
-            base = "/UserViews"
-        else if rest = "Items" or (rest.startsWith("Items/") and rest.mid(6).instr("/") < 0 and rest.len() > 6)
-            base = "/" + rest
-        else
-            return ""
-        end if
-        out = base + "?userId=" + userId
-        if q <> "" then out = out + "&" + q
-        return out
+        if userId = "" or not path.startsWith("/Users/" + userId + "/") then return ""
+        canonical = Api.jellyfinRoute(path)
+        if canonical = path then return ""
+        return canonical
     end function
 
-    ' (v1.5.2 ST-5, Tasks only) GET a legacy /Users/{id}/... path the way Home does: straight to the newer route
-    ' when this server only answered there before (Home's route memory, same kind), else the legacy one and the
-    ' newer one on a 404
     function getRouted(server as object, path as string, timeoutMs as integer) as object
-        alt = Api.newRoute(path, Util.toText(server.userId))
-        kind = "home:" + Api.routeKind(path)
-        first = path
-        if alt <> "" and Api.knownRoute(server, kind) = "new"
-            first = alt
-            alt = ""
-        end if
-        h = Api.headers(server, true)
-        base = Util.toText(server.url)
-        r = Api.execute({ method: "GET", url: base + first, headers: h, timeout: timeoutMs })
-        if r.code = 404 and alt <> ""
-            r = Api.execute({ method: "GET", url: base + alt, headers: h, timeout: timeoutMs })
-            if r.code = 200 then Api.rememberRoute(server, kind, true)
-        end if
-        return r
+        return Api.execute({ method: "GET", url: Util.toText(server.url) + path, headers: Api.headers(server, true), timeout: timeoutMs })
     end function
 
     ' A request path as a route name: no query, no user id ("/Users/abc/Items/Latest?x" → "Items/Latest")

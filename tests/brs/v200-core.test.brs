@@ -94,3 +94,11 @@ sub test_jc14_canonical_authorization()
     t_ok(not Api_tokenInRequest({ headers: h }), "anonymous request omits the saved token")
     t_ok(not Api_tokenInRequest({ headers: { "X-Emby-Token": "retired" } }), "retired token header is ignored")
 end sub
+
+sub test_jc10_canonical_routes_without_version_cache()
+    base = "https://fresh.example/jellyfin"
+    t_eq(Api_sentUrl(base + "/Users/u/Items?Limit=1"), base + "/Items?userId=u&Limit=1&CollapseBoxSetItems=false", "collection uses canonical route and grouping")
+    t_eq(Api_sentUrl(base + "/Users/u/Items/Latest"), base + "/Items/Latest?userId=u", "Latest keeps its distinct route")
+    t_eq(Api_sentUrl(base + "/Users/u/Items/id"), base + "/Items/id?userId=u", "item detail keeps its distinct route")
+    t_eq(Api_sentUrl(base + "/Users/u"), base + "/Users/u", "user detail remains a user route")
+end sub

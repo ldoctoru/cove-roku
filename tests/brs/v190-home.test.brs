@@ -1,26 +1,6 @@
 ' v1.9.0 HOME (review 11): lighter Home on Jellyfin — pure helpers
 
-sub v190h_clearRegistry()
-    sec = CreateObject("roRegistrySection", "Cove")
-    for each k in sec.getKeyList()
-        sec.delete(k)
-    end for
-end sub
-
 ' ---------------------------------------------------------------- JA-7 newer Jellyfin routes
-sub test_ja7_routesNewFor()
-    t_ok(Api_routesNewFor("10.9.0"), "10.9.0")
-    t_ok(Api_routesNewFor("10.10.7"), "10.10.7")
-    t_ok(Api_routesNewFor("10.11.2"), "10.11.2")
-    t_ok(Api_routesNewFor("12.4.0"), "12.4.0")
-    t_ok(Api_routesNewFor("v10.9.1"), "v-prefixed")
-    t_ok(not Api_routesNewFor("10.8.13"), "10.8.13 keeps the legacy routes")
-    t_ok(not Api_routesNewFor("10.7"), "10.7")
-    t_ok(not Api_routesNewFor(""), "unknown version")
-    t_ok(not Api_routesNewFor("10"), "no minor")
-    t_ok(not Api_routesNewFor("abc"), "garbage")
-end sub
-
 sub test_ja7_itemsList()
     b = "https://jf.example.com"
     t_eq(Api_jellyfinRoute(b + "/Users/u1/Items?ParentId=p&Limit=20"), b + "/Items?userId=u1&ParentId=p&Limit=20", "list with query")
@@ -78,34 +58,6 @@ sub test_ja7_untouched()
     t_eq(Api_jellyfinRoute(b + "/Shows/NextUp?UserId=u1"), b + "/Shows/NextUp?UserId=u1", "next up")
     t_eq(Api_jellyfinRoute(b + "/Sessions?ActiveWithinSeconds=960"), b + "/Sessions?ActiveWithinSeconds=960", "sessions")
     t_eq(Api_jellyfinRoute(""), "", "empty")
-end sub
-
-sub test_ja7_sentUrlBySavedServer()
-    v190h_clearRegistry()
-    Servers_saveAll([
-        { id: "j1", name: "JF new", url: "https://jfnew.example.com", type: "jellyfin", version: "10.10.7", users: [] },
-        { id: "j2", name: "JF old", url: "https://jfold.example.com", type: "jellyfin", version: "10.8.13", users: [] },
-        { id: "j3", name: "JF ?", url: "https://jfnov.example.com", type: "jellyfin", version: "", users: [] },
-        { id: "e1", name: "Emby", url: "https://emby.example.com", type: "emby", version: "4.9.1", users: [] }
-    ])
-    m.apiJfOrigins = invalid
-    m.apiJfVersions = invalid
-    t_eq(Api_sentUrl("https://jfnew.example.com/Users/a/Items?Limit=1"), "https://jfnew.example.com/Items?userId=a&Limit=1&CollapseBoxSetItems=false", "Jellyfin 10.10: new route + grouping")
-    t_eq(Api_sentUrl("https://jfnew.example.com/Users/a/Items/Resume?Limit=1"), "https://jfnew.example.com/UserItems/Resume?userId=a&Limit=1", "resume")
-    t_eq(Api_sentUrl("https://jfold.example.com/Users/a/Items?Limit=1"), "https://jfold.example.com/Users/a/Items?Limit=1&CollapseBoxSetItems=false", "Jellyfin 10.8: legacy route")
-    t_eq(Api_sentUrl("https://jfnov.example.com/Users/a/Items/x"), "https://jfnov.example.com/Users/a/Items/x", "unknown version: legacy route")
-    t_eq(Api_sentUrl("https://emby.example.com/Users/a/Items/Latest"), "https://emby.example.com/Users/a/Items/Latest", "Emby unchanged")
-    t_eq(Api_urlOfRequest({ url: "https://jfnew.example.com/Users/a/Items?Limit=1", legacyRoute: true }), "https://jfnew.example.com/Users/a/Items?Limit=1&CollapseBoxSetItems=false", "the 404 retry keeps the legacy route")
-    t_eq(Api_urlOfRequest({ url: "https://jfnew.example.com/Users/a/Views" }), "https://jfnew.example.com/UserViews?userId=a", "a request: the new route")
-    v190h_clearRegistry()
-    m.apiJfOrigins = invalid
-    m.apiJfVersions = invalid
-end sub
-
-sub test_ja7_originVersions()
-    vs = Api_originVersions([{ url: "https://a.example.com:8920/jf", version: "10.9.0" }, { url: "", version: "1" }, "x"])
-    t_eq(vs["https://a.example.com:8920"], "10.9.0", "by origin")
-    t_eq(vs.count(), 1, "only servers with an address")
 end sub
 
 ' ---------------------------------------------------------------- JA-5 Home's Now Playing count from the socket

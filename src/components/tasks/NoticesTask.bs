@@ -67,8 +67,7 @@ sub checkNew(srv as object, out as object)
     spent = createObject("roTimespan")
     uid = Util.toText(srv.userId)
     q = "IncludeItemTypes=Episode,Movie&Recursive=true&IsMissing=false&SortBy=DateCreated&SortOrder=Descending&Limit=40&Fields=DateCreated,SeriesId,ProductionYear,OfficialRating&EnableImages=false&EnableUserData=true" + Items.noCount()
-    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Users/" + uid + "/Items?" + q, headers: Api.headers(srv, true), timeout: 20000 })
-    if r.code = 404 then r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Items?userId=" + uid + "&" + q, headers: Api.headers(srv, true), timeout: 20000 })
+    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Items?userId=" + uid + "&" + q, headers: Api.headers(srv, true), timeout: 20000 })
     list = Util.field(r.json, "Items")
     if type(list) <> "roArray"
         Log.line("Cove: notices check " + Util.toText(out.reason) + " -> " + Util.toText(r.code) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
@@ -114,8 +113,8 @@ function followedSeries(srv as object, ids as object) as object
     if ids.count() = 0 then return out
     uid = Util.toText(srv.userId)
     h = Api.headers(srv, true)
-    base = Util.toText(srv.url) + "/Users/" + uid + "/Items"
-    r = Api.execute({ method: "GET", url: base + "?Ids=" + Util.join(ids, ",") + "&Fields=UserData&EnableImages=false&EnableUserData=true", headers: h, timeout: 15000 })
+    base = Util.toText(srv.url) + "/Items?userId=" + uid
+    r = Api.execute({ method: "GET", url: base + "&Ids=" + Util.join(ids, ",") + "&Fields=UserData&EnableImages=false&EnableUserData=true", headers: h, timeout: 15000 })
     unsure = []
     found = Util.field(r.json, "Items")
     if type(found) = "roArray"
@@ -137,7 +136,7 @@ function followedSeries(srv as object, ids as object) as object
         asked = asked + 1
         for each filt in ["IsPlayed", "IsResumable"]
             if not out.doesExist(sid)
-                c = Api.execute({ method: "GET", url: base + "?ParentId=" + sid + "&IncludeItemTypes=Episode&Recursive=true&Filters=" + filt + "&Limit=1&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true", headers: h, timeout: 15000 })
+                c = Api.execute({ method: "GET", url: base + "&ParentId=" + sid + "&IncludeItemTypes=Episode&Recursive=true&Filters=" + filt + "&Limit=1&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true", headers: h, timeout: 15000 })
                 if Util.toNumber(Util.field(c.json, "TotalRecordCount")) > 0 then out[sid] = true
             end if
         end for
@@ -162,7 +161,7 @@ sub unreadRows(srv as object, out as object)
     end if
     uid = Util.toText(srv.userId)
     q = "Ids=" + Util.join(ids, ",") + "&Fields=DateCreated,SeriesId,Overview,ProductionYear,PrimaryImageAspectRatio,OfficialRating&ImageTypeLimit=1&EnableImageTypes=Primary,Thumb,Backdrop&EnableUserData=true"
-    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, "/Users/" + uid + "/Items?" + q), headers: Api.headers(srv, true), timeout: 20000 })
+    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, "/Items?userId=" + uid + "&" + q), headers: Api.headers(srv, true), timeout: 20000 })
     list = Util.field(r.json, "Items")
     Log.line("Cove: notices list " + Util.toText(r.code) + " " + Util.toText(ids.count()) + " unread (" + Util.toText(spent.totalMilliseconds()) + " ms)")
     if type(list) <> "roArray"

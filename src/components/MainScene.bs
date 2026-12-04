@@ -605,7 +605,7 @@ sub openDeepLink(link as object)
         closeDialog()
     end if
     stopPlayers()
-    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
+    request("GET", m.server, "/Items/" + Util.toText(link.contentId) + "?userId=" + Util.toText(m.server.userId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
 end sub
 
 ' A link while a video plays: end that player properly (video, stop report, timers) before the new title,
@@ -808,7 +808,7 @@ sub openItem(a as object)
             ' (lists don't carry the series: ask the server, then come back here)
             rid = nextReqId()
             m.seasonPending = { id: rid, screen: top() }
-            request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(a.itemId), true, "", { kind: "seasonOpen", reqId: rid })
+            request("GET", m.server, "/Items/" + Util.toText(a.itemId) + "?userId=" + Util.toText(m.server.userId), true, "", { kind: "seasonOpen", reqId: rid })
             return
         end if
         a = { itemId: a.seriesId, itemType: "Series", title: Util.toText(a.seriesName), seasonId: a.itemId }
@@ -977,7 +977,7 @@ sub playFromCard(a as object)
     rid = nextReqId()
     m.quickPending = { id: rid, screen: top(), at: nowSecs(), title: Util.toText(a.title), card: { itemId: id, itemType: Util.toText(a.itemType) } }
     Log.line("Cove: play key on " + Util.toText(a.itemType) + " " + Util.toText(id))
-    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + id, true, "", { kind: "qpItem", reqId: rid })
+    request("GET", m.server, "/Items/" + id + "?userId=" + Util.toText(m.server.userId), true, "", { kind: "qpItem", reqId: rid })
 end sub
 
 ' The answer still belongs to the last Play press, from the page on top (else it is dropped)
@@ -1053,7 +1053,7 @@ sub quickRated(it as object)
     else if k = "box"
         ' (v1.7, Liviu) the Play key on a collection plays the whole collection, as its page's Play Collection:
         ' the collection's order, from its first unwatched film, watched ones after it play too
-        request("GET", m.server, Ratings.withLimit(m.server, "/Users/" + uid + "/Items?ParentId=" + id + "&SortBy=" + QuickPlay.collectionSortBy(it.DisplayOrder) + "&SortOrder=Ascending&Fields=OfficialRating,ProductionYear,PremiereDate,RunTimeTicks,SeriesName,SeriesId&EnableUserData=true"), true, "", { kind: "qpList", phase: "box", reqId: rid, boxId: id, boxName: Util.toText(it.Name) })
+        request("GET", m.server, Ratings.withLimit(m.server, "/Items?userId=" + uid + "&ParentId=" + id + "&SortBy=" + QuickPlay.collectionSortBy(it.DisplayOrder) + "&SortOrder=Ascending&Fields=OfficialRating,ProductionYear,PremiereDate,RunTimeTicks,SeriesName,SeriesId&EnableUserData=true"), true, "", { kind: "qpList", phase: "box", reqId: rid, boxId: id, boxName: Util.toText(it.Name) })
     else
         quickFailed("Nothing to play here")
     end if
@@ -2053,12 +2053,7 @@ function avatarUrl(srv as object, userId as string, imageTag as string) as strin
     if imageTag = "" or userId = "" then return ""
     base = Util.toText(srv.url)
     q = "?maxWidth=220&quality=90&tag=" + imageTag
-    ' (Jellyfin 10.9 moved user pictures to /UserImage)
-    v = Util.toText(srv.version).split(".")
-    if Servers.isJellyfin(srv) and v.count() >= 2 and (v[0].toInt() > 10 or (v[0].toInt() = 10 and v[1].toInt() >= 9))
-        return base + "/UserImage" + q + "&userId=" + userId
-    end if
-    return base + "/Users/" + userId + "/Images/Primary" + q
+    return base + "/UserImage" + q + "&userId=" + userId
 end function
 
 sub onWhoChosen(ev as object)
