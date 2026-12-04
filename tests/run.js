@@ -47,7 +47,10 @@ async function runFile(file) {
     const out = capture(), err = capture();
     let crash = "";
     try {
-        await brs.execute([...sources, path.join(TESTS, "assert.brs"), path.join(TESTS, file), mainFile],
+        const components = file === "subtitle-task.test.brs"
+            ? [path.join(STAGING, "components", "tasks", "SubtitleTask.brs")]
+            : [];
+        await brs.execute([...sources, ...components, path.join(TESTS, "assert.brs"), path.join(TESTS, file), mainFile],
             { root: tmp, stdout: out.stream, stderr: err.stream, noColor: true });
     } catch (e) {
         crash = e && e.message ? e.message : String(e);

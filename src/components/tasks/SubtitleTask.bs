@@ -7,39 +7,77 @@ sub init()
 end sub
 
 sub work()
-    req = m.top.request
+    loadSubtitle(m.top)
+    Log.flush()
+end sub
+
+sub loadSubtitle(task as object, executeRequest = invalid as dynamic)
+    req = task.request
     cachePath = Util.toText(req.readFrom)
     temporaryPath = ""
+    fetchedAsText = false
     result = { code: 200, tag: req.tag }
     try
         if cachePath = ""
             temporaryPath = Util.toText(req.cacheTo) + "-" + Rnd(2147483647).toStr() + ".download"
             req.saveTo = temporaryPath
-            result = Api.execute(req)
+            result = fetchSubtitle(req, executeRequest)
             cachePath = temporaryPath
         end if
         if result.code = 200
             bytes = createObject("roByteArray")
-            if bytes.readFile(cachePath)
+            text = ""
+            if bytes.readFile(cachePath) and bytes.count() > 0
                 if Subs.isUtf8(bytes)
                     text = bytes.toAsciiString()
                 else
                     text = Subs.decode1250(bytes)
                     Log.line("Cove: subtitle text cp1250 " + bytes.count().toStr() + " bytes")
                 end if
+            else if temporaryPath <> ""
+                ' A successful transfer can still leave no readable file. Use the text transport in that case.
+                Log.line("Cove: subtitle download file unavailable, retrying as text")
+                req.delete("saveTo")
+                req.delay = 0
+                req.keepText = true
+                fetchedAsText = true
+                result = fetchSubtitle(req, executeRequest)
+                if result.code = 200 then text = Util.toText(result.text)
+                result.delete("text")
+            end if
+            if result.code = 200
                 cues = Subs.parseSrt(text)
                 result.cueCount = cues.count()
+                Log.line("Cove: subtitle parsed " + result.cueCount.toStr() + " cues")
                 if result.cueCount > 0
-                    if temporaryPath <> "" and bytes.writeFile(req.cacheTo) then result.savedTo = req.cacheTo
-                    m.top.cues = cues
+                    if temporaryPath <> ""
+                        if fetchedAsText
+                            saved = WriteAsciiFile(req.cacheTo, text)
+                        else
+                            saved = bytes.writeFile(req.cacheTo)
+                        end if
+                        if saved then result.savedTo = req.cacheTo
+                    end if
+                    task.cues = cues
                 end if
             end if
         end if
     catch e
-        Log.line("Cove: subtitle task failed")
+        Log.line("Cove: subtitle task failed: " + Util.toText(e.message))
         result = { code: -1, tag: req.tag }
     end try
     if temporaryPath <> "" then DeleteFile(temporaryPath)
-    m.top.response = result
-    Log.flush()
+    task.response = result
 end sub
+
+function fetchSubtitle(req as object, executeRequest as dynamic) as object
+    clock = createObject("roTimespan")
+    if executeRequest = invalid
+        result = Api.execute(req)
+    else
+        result = executeRequest(req)
+    end if
+    ms = clock.totalMilliseconds() - Int(Util.toNumber(req.delay))
+    Log.line("Cove: " + Api.timingLine(req.method, req.url, result.code, ms))
+    return result
+end function
