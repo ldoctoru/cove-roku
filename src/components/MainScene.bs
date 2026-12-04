@@ -14,6 +14,7 @@ import "pkg:/source/Clock.bs"
 import "pkg:/source/WhatsNew.bs"
 import "pkg:/source/Live.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/PicMem.bs"
 
 sub init()
     Clock.startupMark("MainScene init")
@@ -94,6 +95,7 @@ sub init()
     ' (v1.7 LIVE) the live connection and the new-episode notices
     liveInit()
     authInit()
+    picMemInit()
     Clock.startupMark("MainScene init done")
     start()
 end sub
@@ -144,6 +146,8 @@ sub push(s as object)
     m.stack.push(s)
     ' (v1.8.6 R-2) covered pages let go of their backdrops (see onScreenVisible)
     s.observeField("visible", "onScreenVisible")
+    ' (v1.9.2 leak) only the pages near the top keep their card pictures
+    holdDeepCards()
     s.setFocus(true)
     ' the server list / sign-in shown before Home is a dialog for Roku's launch timing
     sid = Util.toText(s.screenId)
@@ -266,6 +270,9 @@ end function
 sub detachScreen(s as dynamic)
     if s = invalid then return
     s.unobserveField("visible")
+    ' (v1.9.2) the card pictures it gave up under memory pressure: nothing to give back (and the list mustn't
+    ' keep the removed page alive)
+    forgetHeldCards(s)
     ' (v1.5.1) the missing-art scan / refresh stops with its page
     if s.screenId = "missingArt" then s.closed = true
     ' (v1.7.1 CR-1 / NV6-3) a page that observes m.global (Home's New count) lets go of it, so it can be freed
@@ -597,6 +604,8 @@ sub stopPlayers()
     while topIs("player")
         p = m.stack.pop()
         p.unobserveField("done")
+        ' (v1.9.2 leak) the R-2 "visible" observer too, as detachScreen does for every other way off the stack
+        p.unobserveField("visible")
         p.stopNow = true
         m.screens.removeChild(p)
         stopped = true
@@ -2154,6 +2163,9 @@ sub customResume(args as dynamic)
     if Util.isAA(args) then reason = Util.toText(args.lastSuspendOrResumeReason)
     Log.line("Cove: resumed (" + Util.toText(reason) + ") after " + Util.toText(away) + " s")
     try
+        ' (v1.9.2) a long time in the background: Home loads its pictures again once (a texture that failed
+        ' meanwhile would otherwise stay blank until a restart)
+        if PicMem.reloadOnResume(away) and m.homeReady then reloadHomePictures("resumed after " + Util.toText(Int(away / 60)) + " min")
         for each s in m.stack
             if s.hasField("suspended") then s.suspended = false
         end for
@@ -2987,6 +2999,11 @@ sub onScreenVisible(ev as object)
     if s = invalid then return
     if ev.getData() = true
         restoreBackdrops(s)
+        restoreHeldCards(s)
+        if Util.toText(s.screenId) = "home" and m.homePicsWanted = true
+            m.homePicsWanted = false
+            if s.hasField("reloadPictures") then s.reloadPictures = true
+        end if
     else
         releaseBackdrops(s)
     end if
@@ -3071,4 +3088,194 @@ sub onLiveLibraryTimer()
     t = top()
     if t = invalid or m.liveSuspended or Util.toText(t.screenId) <> "home" or not t.hasField("liveLibrary") then return
     t.liveLibrary = true
+end sub
+
+' ---------------------------------------------------------------- v1.9.2 picture memory
+
+sub picMemInit()
+    m.imgGate = {}              ' "image failed" throttle window (PicMem.failGate)
+    m.memWarnAt = 0             ' the last low / critical memory event (s)
+    m.failsSinceWarn = 0        ' card pictures that failed since then
+    m.memReleasedAt = 0         ' the last release of hidden pictures (s)
+    m.picReloadAt = 0           ' the last picture reload of Home (s)
+    m.homePicsWanted = false    ' a picture reload waiting for Home to show again
+    m.heldCards = []            ' { screen, items: [{ node, url }] } per hidden page that gave its cards up
+    if m.global.hasField("imageFailed") then m.global.observeField("imageFailed", "onImageFailed")
+end sub
+
+' main.bs: every 5 minutes, on a memory warning and on the device's low-memory level
+sub onMemEvent()
+    d = m.top.memEvent
+    if not Util.isAA(d) then return
+    lvl = Util.toText(d.level)
+    Log.line(PicMem.memLine(d.avail, lvl, invalid, m.stack.count(), d.pct, Util.toText(d.why)))
+    if not PicMem.isLow(lvl) then return
+    now = nowSecs()
+    m.memWarnAt = now
+    m.failsSinceWarn = 0
+    if not PicMem.isDue(m.memReleasedAt, now, PicMem.releaseGapSecs()) then return
+    m.memReleasedAt = now
+    releasePictures(lvl)
+end sub
+
+' Low / critical memory: every hidden page gives up its pictures (backdrops, logos and its cards' pictures,
+' back when it shows again), and the page on top lets go of the cross-fade poster that isn't on screen
+sub releasePictures(lvl as string)
+    pages = 0
+    cards = 0
+    t = top()
+    for each s in m.stack
+        if t = invalid or not s.isSameNode(t)
+            releaseBackdrops(s)
+            n = holdCards(s)
+            cards = cards + n
+            pages = pages + 1
+        end if
+    end for
+    off = 0
+    if t <> invalid then off = clearHiddenBackdrops(t)
+    Log.line("Cove: memory " + lvl + ": released the pictures of " + Util.toText(pages) + " hidden pages (" + Util.toText(cards) + " cards), " + Util.toText(off) + " backdrops off screen")
+end sub
+
+' The back poster of a cross-fade (opacity 0, not shown) on the page on top
+function clearHiddenBackdrops(s as object) as integer
+    n = 0
+    for each id in ["bdA", "bdB"]
+        p = s.findNode(id)
+        if p <> invalid and p.subtype() = "Poster" and p.uri <> "" and p.opacity <= 0
+            p.uri = ""
+            n = n + 1
+        end if
+    end for
+    return n
+end function
+
+' The card nodes of every list on a hidden page (RowList rows of cards, grids of cards): each card's picture
+' url is kept and cleared, and its liveRev bumped so the card on screen (PosterItem) draws without it
+function holdCards(s as object) as integer
+    for each e in m.heldCards
+        if e.screen.isSameNode(s) then return 0
+    end for
+    lists = []
+    collectLists(s, lists, 0)
+    kept = []
+    for each lst in lists
+        c = lst.content
+        if c <> invalid then collectCards(c, kept, 0)
+    end for
+    if kept.count() = 0 then return 0
+    m.heldCards.push({ screen: s, items: kept })
+    return kept.count()
+end function
+
+sub collectLists(n as object, out as object, depth as integer)
+    if n = invalid or depth > 12 then return
+    if PicMem.isListType(n.subtype())
+        out.push(n)
+        return
+    end if
+    for i = 0 to n.getChildCount() - 1
+        collectLists(n.getChild(i), out, depth + 1)
+    end for
+end sub
+
+sub collectCards(n as object, out as object, depth as integer)
+    if depth > 3 then return
+    for i = 0 to n.getChildCount() - 1
+        c = n.getChild(i)
+        if c <> invalid
+            if c.getChildCount() > 0
+                collectCards(c, out, depth + 1)
+            else if PicMem.isRemote(Util.toText(c.hdPosterUrl))
+                out.push({ node: c, url: c.hdPosterUrl })
+                c.hdPosterUrl = ""
+                bumpLiveRev(c)
+            end if
+        end if
+    end for
+end sub
+
+sub bumpLiveRev(c as object)
+    if not c.hasField("liveRev") then c.addFields({ liveRev: 0 })
+    c.liveRev = c.liveRev + 1
+end sub
+
+' The page shows again: its cards get their pictures back (a card the page changed meanwhile keeps its own)
+sub restoreHeldCards(s as object)
+    rest = []
+    back = 0
+    for each e in m.heldCards
+        if e.screen.isSameNode(s)
+            for each it in e.items
+                if Util.toText(it.node.hdPosterUrl) = ""
+                    it.node.hdPosterUrl = it.url
+                    bumpLiveRev(it.node)
+                    back = back + 1
+                end if
+            end for
+        else
+            rest.push(e)
+        end if
+    end for
+    if rest.count() = m.heldCards.count() then return
+    m.heldCards = rest
+    Log.line("Cove: page " + Util.toText(s.screenId) + " shown, " + Util.toText(back) + " card pictures back")
+end sub
+
+sub forgetHeldCards(s as object)
+    if m.heldCards = invalid or m.heldCards.count() = 0 then return
+    rest = []
+    for each e in m.heldCards
+        if not e.screen.isSameNode(s) then rest.push(e)
+    end for
+    m.heldCards = rest
+end sub
+
+' A Poster ended in "failed" (PicMem.reportFail): the first 5 a minute are logged, then a count; card failures
+' after a memory warning reload Home's pictures once
+sub onImageFailed()
+    d = m.global.imageFailed
+    if not Util.isAA(d) then return
+    now = nowSecs()
+    gate = PicMem.failGate(m.imgGate, now)
+    if gate.flushed > 0 then Log.line("Cove: image failed x" + Util.toText(gate.flushed) + " more in the last minute")
+    where = ""
+    t = top()
+    if t <> invalid then where = Util.toText(t.screenId)
+    if gate.log then Log.line(PicMem.failLine(where, Util.toText(d.kind), d.w, d.h, Util.toText(d.status)))
+    if m.memWarnAt > 0 then m.failsSinceWarn = m.failsSinceWarn + 1
+    if PicMem.reloadOnFailures(m.memWarnAt, m.failsSinceWarn, m.picReloadAt, now) then reloadHomePictures("pictures failed after a memory warning")
+end sub
+
+' Home loads its rows and banner pictures again, once (throttled): now if it is on top, else when it shows
+sub reloadHomePictures(why as string)
+    now = nowSecs()
+    if not PicMem.isDue(m.picReloadAt, now, PicMem.reloadGapSecs()) then return
+    h = invalid
+    for each s in m.stack
+        if Util.toText(s.screenId) = "home" then h = s
+    end for
+    if h = invalid or not h.hasField("reloadPictures") then return
+    m.picReloadAt = now
+    ' (the rows are fresh now: the resume's own 5-minute reload doesn't run a second time)
+    m.homeLoadedAt = now
+    if topIs("home")
+        Log.line("Cove: home pictures reload (" + why + ")")
+        h.reloadPictures = true
+    else
+        Log.line("Cove: home pictures reload when Home shows again (" + why + ")")
+        m.homePicsWanted = true
+    end if
+end sub
+
+' (v1.9.2 leak) The stack holds up to 12 pages and each kept a screenful of card pictures while covered: pages
+' deeper than PicMem.keptPages() under the top give them up (back when they show again)
+sub holdDeepCards()
+    n = m.stack.count()
+    for i = 0 to n - 1
+        if not PicMem.keepsPictures(i, n)
+            k = holdCards(m.stack[i])
+            if k > 0 then Log.line("Cove: page " + Util.toText(m.stack[i].screenId) + " deep in the stack, " + Util.toText(k) + " card pictures released")
+        end if
+    end for
 end sub

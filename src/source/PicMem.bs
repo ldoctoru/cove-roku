@@ -1,0 +1,142 @@
+import "pkg:/source/Util.bs"
+' (v1.9.2) Picture (texture) memory: the diagnostic lines and the decisions behind the recovery.
+' Symptom it answers: after a long Instant Resume session Home showed no pictures at all (text fine), and a
+' Roku restart fixed it: the texture memory was exhausted. Pure helpers here are unit-tested
+' (tests/brs/v192.test.brs); reportFail is the only one that touches m.global.
+namespace PicMem
+
+    ' Seconds between two "Cove: memory" lines while the app runs
+    function tickSecs() as integer
+        return 300
+    end function
+
+    ' Away longer than this (s) in the background: Home's pictures are loaded again once on resume
+    function resumeReloadSecs() as integer
+        return 1800
+    end function
+
+    ' At most one picture reload (Home) per this many seconds, so it can't loop
+    function reloadGapSecs() as integer
+        return 600
+    end function
+
+    ' At most one hidden-screen release per this many seconds (warnings come at 80 / 85 / 90 / 95 %)
+    function releaseGapSecs() as integer
+        return 60
+    end function
+
+    ' "normal" | "low" | "critical": the device's general level when it sent one, else from the share of the
+    ' app's limit in use (roAppMemoryMonitor warns from 80 %)
+    function levelOf(pct as dynamic, general as string) as string
+        g = LCase(general)
+        if g = "normal" or g = "low" or g = "critical" then return g
+        p = Util.toNumber(pct)
+        if p >= 90 then return "critical"
+        if p >= 80 then return "low"
+        return "normal"
+    end function
+
+    function isLow(level as string) as boolean
+        return level = "low" or level = "critical"
+    end function
+
+    ' The picture kind for a Poster id (never the url: it may hold a token)
+    function kindOfId(nodeId as string) as string
+        k = LCase(nodeId)
+        if k = "bda" or k = "bdb" or k = "backdrop" then return "backdrop"
+        if k = "herologo" or k = "logo" then return "logo"
+        if k = "artimg" or k = "artlow" then return "art"
+        if k = "image" then return "card"
+        if k = "upnextstill" then return "upnext"
+        if k = "previewimg" then return "trickplay"
+        if k = "photo" then return "person"
+        if k = "poster" then return "session"
+        if k = "" then return "picture"
+        return k
+    end function
+
+    ' Throttle for "image failed": the first 5 in each minute are logged, the rest counted. st holds the window
+    ' ({ win, n, more }, changed in place). Returns { log, flushed }: flushed = the count held back in the window
+    ' that just ended (0 = none), to print once as a summary.
+    function failGate(st as object, atSecs as integer) as object
+        flushed = 0
+        if st.win = invalid or atSecs - Util.toNumber(st.win) >= 60
+            flushed = Util.toNumber(st.more)
+            st.win = atSecs
+            st.n = 0
+            st.more = 0
+        end if
+        st.n = Util.toNumber(st.n) + 1
+        if st.n <= 5 then return { log: true, flushed: flushed }
+        st.more = Util.toNumber(st.more) + 1
+        return { log: false, flushed: flushed }
+    end function
+
+    function failLine(screenName as string, kind as string, w as dynamic, h as dynamic, status as string) as string
+        return "Cove: image failed " + screenName + " " + kind + " " + Util.toText(Int(Util.toNumber(w))) + "x" + Util.toText(Int(Util.toNumber(h))) + " status " + status
+    end function
+
+    ' textures: Roku gives apps no texture count (telnet 8080 r2d2_bitmaps shows it), so "?" unless known
+    function memLine(availKb as dynamic, level as string, textures as dynamic, screens as integer, pct as dynamic, why as string) as string
+        tx = "?"
+        if textures <> invalid and Util.toNumber(textures) >= 0 and Util.toText(textures) <> "" then tx = Util.toText(Int(Util.toNumber(textures)))
+        av = "?"
+        if availKb <> invalid and Util.toText(availKb) <> "" then av = Util.toText(availKb)
+        line = "Cove: memory channel avail " + av + " level " + level + " textures " + tx + " screens " + Util.toText(screens)
+        if pct <> invalid and Util.toText(pct) <> "" then line = line + " used " + Util.toText(pct) + "%"
+        if why <> "" then line = line + " (" + why + ")"
+        return line
+    end function
+
+    ' Throttle shared by every recovery step: due when never done (lastAt <= 0) or gap seconds have passed
+    function isDue(lastAt as integer, atSecs as integer, gap as integer) as boolean
+        if lastAt <= 0 then return true
+        return atSecs - lastAt >= gap
+    end function
+
+    ' Resume after a long time in the background: Home's pictures once more
+    function reloadOnResume(awaySecs as integer) as boolean
+        return awaySecs > resumeReloadSecs()
+    end function
+
+    ' Failed card pictures after a memory warning: Home's pictures once more (once per warning, throttled)
+    function reloadOnFailures(warnedAt as integer, failsSinceWarning as integer, lastReloadAt as integer, atSecs as integer) as boolean
+        if warnedAt <= 0 or failsSinceWarning <= 0 then return false
+        if lastReloadAt >= warnedAt then return false
+        return isDue(lastReloadAt, atSecs, reloadGapSecs())
+    end function
+
+    ' A Poster that must show the same url again: true when it holds that url but its last load failed (setting
+    ' the same uri again is ignored by the Poster, so it must be cleared first to retry)
+    function needsRetry(currentUri as string, wantUri as string, status as string) as boolean
+        return wantUri <> "" and currentUri = wantUri and status = "failed"
+    end function
+
+    ' Pages that keep their card pictures while covered: the top one and the 3 under it
+    function keptPages() as integer
+        return 4
+    end function
+
+    ' Does the page at index (0 = bottom) of a stack of n keep its card pictures?
+    function keepsPictures(index as integer, n as integer) as boolean
+        return index >= n - keptPages()
+    end function
+
+    ' A server picture (the ones worth releasing); pkg: icons stay
+    function isRemote(url as string) as boolean
+        u = LCase(url)
+        return u.left(7) = "http://" or u.left(8) = "https://"
+    end function
+
+    ' The list nodes whose content (cards) a hidden screen gives up under memory pressure
+    function isListType(subtype as string) as boolean
+        return subtype = "RowList" or subtype = "MarkupGrid" or subtype = "PosterGrid" or subtype = "ZoomRowList" or subtype = "MarkupList"
+    end function
+
+    ' A Poster ended in "failed": tells MainScene (which logs it, throttled, with the page on top)
+    sub reportFail(p as object, kind as string)
+        if p = invalid or p.loadStatus <> "failed" then return
+        if not m.global.hasField("imageFailed") then return
+        m.global.imageFailed = { kind: kind, w: p.width, h: p.height, status: "failed" }
+    end sub
+end namespace

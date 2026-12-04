@@ -16,6 +16,7 @@ import "pkg:/source/Servers.bs"
 import "pkg:/source/DetailsHead.bs"
 import "pkg:/source/ThemeMusic.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/PicMem.bs"
 
 sub init()
     ' (v1.2) "Cove: details <ms> header / item answered / rows ready": from the screen's creation (MainScene
@@ -49,6 +50,8 @@ sub init()
     m.top.findNode("rowsFade").uri = t.fade
     m.top.findNode("rowsSolid").color = t.bg
     m.logo.observeField("loadStatus", "onLogoLoaded")
+    ' (v1.9.2) "Cove: image failed details backdrop ..."
+    m.top.findNode("backdrop").observeField("loadStatus", "onDetailsPicStatus")
     m.rows.observeField("rowItemSelected", "onRowSelected")
     m.top.observeField("focusedChild", "onFocusChanged")
     m.item = invalid
@@ -967,6 +970,7 @@ sub onTextClosed()
 end sub
 
 sub onLogoLoaded()
+    if m.logo.loadStatus = "failed" then PicMem.reportFail(m.logo, "logo")
     if m.logo.loadStatus <> "ready" then return
     bw = m.logo.bitmapWidth
     bh = m.logo.bitmapHeight
@@ -3775,4 +3779,9 @@ sub onThemeSuspended()
     else if m.top.isInFocusChain()
         queueThemeSong()
     end if
+end sub
+
+' (v1.9.2) The full-screen backdrop ended in "failed": MainScene logs it (throttled)
+sub onDetailsPicStatus(ev as object)
+    if ev.getData() = "failed" then PicMem.reportFail(ev.getRoSGNode(), "backdrop")
 end sub

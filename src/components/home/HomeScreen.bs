@@ -12,6 +12,7 @@ import "pkg:/source/NavUtil.bs"
 import "pkg:/source/Clock.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/HomeLive.bs"
+import "pkg:/source/PicMem.bs"
 
 sub init()
     Clock.startupMark("HomeScreen init")
@@ -731,6 +732,7 @@ end sub
 
 ' Fit the logo into 630 x 135, keeping its proportions, aligned bottom-left
 sub onLogoLoaded()
+    if m.heroLogo.loadStatus = "failed" then PicMem.reportFail(m.heroLogo, "logo")
     if m.heroLogo.loadStatus <> "ready" then return
     bw = m.heroLogo.bitmapWidth
     bh = m.heroLogo.bitmapHeight
@@ -806,12 +808,15 @@ sub showBackdrop(uri as string)
     if back.uri = uri and back.loadStatus = "ready"
         crossfadeTo(back)
     else
+        ' (v1.9.2) the same backdrop again after a failed load: cleared first, or the Poster ignores it
+        if PicMem.needsRetry(back.uri, uri, back.loadStatus) then back.uri = ""
         back.uri = uri
     end if
 end sub
 
 sub onBackdropLoaded(ev as object)
     p = ev.getRoSGNode()
+    if ev.getData() = "failed" then PicMem.reportFail(p, "backdrop")
     if ev.getData() = "ready"
         Clock.startupMark("first backdrop loaded")
         m.global.startupDone = true
@@ -1783,6 +1788,22 @@ sub onReleased()
     end for
     m.pending = []
     Log.line("Cove: home released")
+end sub
+
+' (v1.9.2) MainScene: the rows and the banner once more (a long resume, or failed pictures after a memory
+' warning). The banner's backdrop and logo that failed are requested again; the cards retry theirs as the
+' reloaded rows arrive (PosterItem)
+sub onReloadPictures()
+    if m.top.released = true then return
+    m.wantBackdrop = ""
+    for each p in [m.bdA, m.bdB, m.heroLogo]
+        if p.loadStatus = "failed" and p.uri <> ""
+            u = p.uri
+            p.uri = ""
+            p.uri = u
+        end if
+    end for
+    onReload()
 end sub
 
 ' ---- v1.9.0 HOME (JA-3)
