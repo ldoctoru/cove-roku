@@ -88,6 +88,20 @@ namespace Live
         return 300
     end function
 
+    function restartRetrySecs(attempt as integer, elapsedMs as integer) as integer
+        if elapsedMs >= 0 and elapsedMs < 120000 then return 5
+        return Live.retrySecs(attempt)
+    end function
+
+    ' UserUpdated sends a UserDto. UserDeleted sends only the user's UUID.
+    function currentUserEvent(kind as string, data as dynamic, userId as string) as boolean
+        id = ""
+        if kind = "UserUpdated" then id = Util.toText(Util.field(data, "Id"))
+        if kind = "UserDeleted" and GetInterface(data, "ifString") <> invalid then id = Util.toText(data)
+        want = LCase(userId).replace("-", "")
+        return want <> "" and LCase(id).replace("-", "") = want
+    end function
+
     ' --- v1.7.1 LIVE (LV-9): a connection that opens and drops at once is a failure ---
     ' After a connection ends: { attempt, failures } for the next round. openMs = how long it stayed open (-1 =
     ' never opened). Open 30 s or more: a fresh start; under 10 s (or never): one more failure; in between: as is.

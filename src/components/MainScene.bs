@@ -1455,6 +1455,8 @@ sub dispatchResponse(r as object)
         end if
     else if kind = "resumeCheck"
         onResumeCheck(r)
+    else if kind = "liveAccount"
+        onLiveAccount(r)
     else if kind = "authExpired"
         onAuthExpiredCheck(r)
     else if kind = "moveCheck"
@@ -2554,6 +2556,7 @@ sub liveInit()
     ' whether Home on top wants that push
     m.global.addFields({ liveOpen: false, liveHomeSessions: false })
     m.liveTask = invalid
+    m.liveAccountReq = 0
     m.liveKey = ""
     m.liveAuthKey = ""
     m.liveSuspended = false
@@ -2645,6 +2648,7 @@ sub liveStop()
     t.unobserveField("liveState")
     t.command = "close"
     m.liveTask = invalid
+    m.liveAccountReq = 0
     m.liveKey = ""
     m.global.liveOpen = false
     m.global.liveSessions = {}
@@ -2692,11 +2696,22 @@ end function
 
 ' A change pushed by the server, for the server and profile on Home only
 sub onLiveEvent(ev as object)
+    if m.liveTask = invalid or not m.liveTask.isSameNode(ev.getRoSGNode()) or m.liveSuspended then return
     d = ev.getData()
     srv = m.server
     if not Util.isAA(d) or srv = invalid then return
     if Util.toText(d.serverId) <> Util.toText(srv.id) or Util.toText(d.userId) <> Util.toText(srv.userId) then return
-    if d.kind = "userData"
+    if d.kind = "restarting"
+        m.top.toast = { text: "Jellyfin is restarting…", icon: "info" }
+    else if d.kind = "shuttingDown"
+        m.top.toast = { text: "Jellyfin is shutting down…", icon: "info" }
+    else if d.kind = "reconnected" or d.kind = "UserUpdated"
+        m.liveAccountReq = nextReqId()
+        request("GET", srv, "/Users/" + d.userId, true, "", { kind: "liveAccount", reqId: m.liveAccountReq, serverId: d.serverId, userId: d.userId, reconnected: d.kind = "reconnected" })
+    else if d.kind = "UserDeleted"
+        liveStop()
+        authConfirmed("live user deleted")
+    else if d.kind = "userData"
         ' (a few changes in a row - a whole season marked, progress reports - make one refresh, 3 s later)
         if m.liveIds.count() = 0 then m.liveFirstAt = nowSecs()
         for each id in d.ids
@@ -2720,6 +2735,32 @@ sub onLiveEvent(ev as object)
         noticesSoon("library", 30)
         m.liveLibTimer.control = "stop"
         m.liveLibTimer.control = "start"
+    end if
+end sub
+
+sub onLiveAccount(r as object)
+    srv = m.server
+    if srv = invalid or m.liveTask = invalid or m.liveSuspended then return
+    if r.tag.reqId <> m.liveAccountReq or r.tag.serverId <> srv.id or r.tag.userId <> srv.userId then return
+    m.liveAccountReq = 0
+    if r.code = 401 or r.code = 403
+        liveStop()
+        authConfirmed("live account refresh refused")
+        return
+    end if
+    updated = r.code = 200 and Live.currentUserEvent("UserUpdated", r.json, Util.toText(srv.userId))
+    if updated then Account.remember(srv, r.json)
+    if updated or Util.flag(r.tag, "reconnected") then refreshLiveAccountPages()
+end sub
+
+sub refreshLiveAccountPages()
+    markStale(invalid, false)
+    for each sc in m.stack
+        if sc.screenId = "settings" then sc.accountChanged = true
+    end for
+    if topIs("home")
+        m.homeStale = false
+        top().reload = true
     end if
 end sub
 

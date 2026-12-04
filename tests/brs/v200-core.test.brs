@@ -121,3 +121,18 @@ sub test_jc2_startup_rows()
     t_eq(HomeLayout_startupRows([], false), [], "Cove rows disabled")
     t_eq(HomeLayout_startupRows(enabled, true), ["resume", "nextup"], "server mode preloads only candidates from Jellyfin's layout")
 end sub
+
+sub test_jc9_live_account_event_scope()
+    t_ok(Live_currentUserEvent("UserUpdated", { Id: "AB-CD" }, "abcd"), "matching update")
+    t_ok(Live_currentUserEvent("UserDeleted", "AB-CD", "abcd"), "matching deletion")
+    t_ok(not Live_currentUserEvent("UserUpdated", { Id: "different" }, "abcd"), "different account")
+    t_ok(not Live_currentUserEvent("UserDeleted", invalid, "abcd"), "missing target")
+    t_ok(not Live_currentUserEvent("UserDeleted", "", ""), "empty account")
+end sub
+
+sub test_jc9_restart_retry_window()
+    t_eq(Live_restartRetrySecs(10, 0), 5, "restart starts at five seconds")
+    t_eq(Live_restartRetrySecs(10, 119999), 5, "fast within two minutes")
+    t_eq(Live_restartRetrySecs(10, 120000), Live_retrySecs(10), "ordinary backoff after window")
+    t_eq(Live_restartRetrySecs(0, -1), Live_retrySecs(0), "ordinary close")
+end sub
