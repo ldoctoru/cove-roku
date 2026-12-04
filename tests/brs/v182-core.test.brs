@@ -33,9 +33,8 @@ end sub
 ' ---- A-11: a refused sign-in on any screen leads to one check
 sub test_v182_tokenInRequest()
     t_ok(Api_tokenInRequest({ url: "http://s/Items", headers: { "Authorization": "MediaBrowser Client=""Cove"", Token=""abc""" } }), "MediaBrowser Token=")
-    t_ok(Api_tokenInRequest({ url: "http://s/Items", headers: { "X-Emby-Token": "abc" } }), "X-Emby-Token")
     t_ok(Api_tokenInRequest({ url: "http://s/Videos/1/stream?api_key=abc", headers: {} }), "api_key in the URL")
-    t_ok(not Api_tokenInRequest({ url: "http://s/Users/AuthenticateByName", headers: { "X-Emby-Authorization": "MediaBrowser Client=""Cove""" } }), "sign-in request: no token")
+    t_ok(not Api_tokenInRequest({ url: "http://s/Users/AuthenticateByName", headers: { "Authorization": "MediaBrowser Client=""Cove""" } }), "sign-in request: no token")
     t_ok(not Api_tokenInRequest({ url: "http://s/System/Info/Public" }), "no headers")
     t_ok(not Api_tokenInRequest(invalid), "no request")
 end sub

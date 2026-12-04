@@ -83,3 +83,14 @@ sub test_jellyfin_parental_policy()
     account = Account_fromUser({ Configuration: {} })
     t_eq(account.parentalRating, invalid, "missing policy has unknown limits")
 end sub
+
+sub test_jc14_canonical_authorization()
+    srv = { url: "https://jf.example", type: "jellyfin", token: "test-token" }
+    h = Api_headers(srv, true)
+    t_ok(h["Authorization"].startsWith("MediaBrowser "), "canonical scheme")
+    t_ok(Api_tokenInRequest({ headers: h }), "signed-in request")
+    h = Api_headers(srv, false)
+    t_ok(h["Authorization"].startsWith("MediaBrowser "), "anonymous sign-in still identifies the client")
+    t_ok(not Api_tokenInRequest({ headers: h }), "anonymous request omits the saved token")
+    t_ok(not Api_tokenInRequest({ headers: { "X-Emby-Token": "retired" } }), "retired token header is ignored")
+end sub
