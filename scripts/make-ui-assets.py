@@ -641,16 +641,80 @@ def pinned_pillow():
     return None
 
 
+def draw_channel(images):
+    """(v2.0 JD-1/JD-2) "Cove for Jellyfin": the channel tiles (FHD 540x405, HD 290x218) and the splash screens
+    (1920x1080, 1280x720), drawn from the Cove mark in logo.png. Neutral: the mark, a white "Cove" and a grey
+    "for Jellyfin" (no Jellyfin logo, no purple). Every text is measured and shrunk until it fits with >= 6 %
+    margin on the right, so the wordmark is never cut off at the tile's edge."""
+    src = Image.open(os.path.join(images, "logo.png")).convert("RGB")
+    tile_box = (25, 25, 232, 232)  # the rounded tile inside logo.png (its corners are the icon background)
+    tw = tile_box[2] - tile_box[0]
+    mask4 = Image.new("L", (tw * S, tw * S), 0)
+    ImageDraw.Draw(mask4).rounded_rectangle([0, 0, tw * S - 1, tw * S - 1], 48 * S, fill=255)
+    tile = src.crop(tile_box).convert("RGBA")
+    tile.putalpha(mask4.resize((tw, tw), Image.LANCZOS))
+    icon_bg = (11, 13, 20)
+    grey = (170, 170, 176)
+
+    def fitted(text, size, max_w):
+        while size > 8 and font(size).getlength(text) > max_w:
+            size -= 1
+        return font(size)
+
+    def channel_icon(w, h, name):
+        img = Image.new("RGB", (w, h), icon_bg)
+        side = round(h * 0.48)
+        x0 = round(w * 0.09)
+        img.paste(tile.resize((side, side), Image.LANCZOS), (x0, (h - side) // 2), tile.resize((side, side), Image.LANCZOS))
+        tx = x0 + side + round(w * 0.055)
+        max_w = w - round(w * 0.07) - tx
+        big = fitted("Cove", round(h * 0.17), max_w)
+        small = fitted("for Jellyfin", round(h * 0.075), max_w)
+        d = ImageDraw.Draw(img)
+        bb = d.textbbox((0, 0), "Cove", font=big)
+        sb = d.textbbox((0, 0), "for Jellyfin", font=small)
+        gap = round(h * 0.035)
+        block = (bb[3] - bb[1]) + gap + (sb[3] - sb[1])
+        y = (h - block) // 2
+        d.text((tx - bb[0], y - bb[1]), "Cove", font=big, fill=(245, 245, 245))
+        d.text((tx - sb[0], y + (bb[3] - bb[1]) + gap - sb[1]), "for Jellyfin", font=small, fill=grey)
+        assert tx + max(bb[2], sb[2]) <= w * 0.94, name
+        img.save(os.path.join(images, name), optimize=True)
+
+    def splash(w, h, name):
+        img = Image.new("RGB", (w, h), (0, 0, 0))
+        side = round(h * 0.2)
+        t = tile.resize((side, side), Image.LANCZOS)
+        y0 = (h - side) // 2 - round(h * 0.02)
+        img.paste(t, ((w - side) // 2, y0), t)
+        d = ImageDraw.Draw(img)
+        f = font(round(h * 0.028))
+        sb = d.textbbox((0, 0), "for Jellyfin", font=f)
+        d.text(((w - (sb[2] - sb[0])) // 2 - sb[0], y0 + side + round(h * 0.03) - sb[1]), "for Jellyfin", font=f, fill=grey)
+        img.save(os.path.join(images, name), optimize=True)
+
+    channel_icon(540, 405, "icon_focus_fhd.png")
+    channel_icon(290, 218, "icon_focus_hd.png")
+    splash(1920, 1080, "splash_fhd.png")
+    splash(1280, 720, "splash_hd.png")
+    print("make-ui-assets --channel: icon_focus_fhd/hd and splash_fhd/hd written to %s" % images)
+    return 0
+
+
 def main(argv=None):
     global OUT, FONT
     ap = argparse.ArgumentParser(description="Generate the Glass theme UI images (src/images/ui).")
     ap.add_argument("--font", default=DEFAULT_FONT, help="bold TrueType font for the CC / HD / 10-60 labels (default: %(default)s)")
     ap.add_argument("--out", default=DEFAULT_OUT, help="output folder (default: %(default)s)")
     ap.add_argument("--check", action="store_true", help="don't write: exit 1 if the output folder differs from what the script makes")
+    ap.add_argument("--channel", action="store_true",
+                    help="(v2.0) only redraw the channel icons and splash screens in src/images from src/images/logo.png")
     args = ap.parse_args(argv)
     if not os.path.isfile(args.font):
         sys.exit("make-ui-assets: font not found: %s (pass --font /path/to/DejaVuSans-Bold.ttf)" % args.font)
     FONT = args.font
+    if args.channel:
+        return draw_channel(os.path.normpath(os.path.join(HERE, "..", "src", "images")))
     pin = pinned_pillow()
     if pin and PIL.__version__ != pin:
         print("make-ui-assets: warning: Pillow %s, scripts/requirements.txt pins %s; the PNG bytes may differ"
