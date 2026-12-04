@@ -5,6 +5,7 @@ import "pkg:/source/Items.bs"
 import "pkg:/source/Playback.bs"
 import "pkg:/source/Tracks.bs"
 import "pkg:/source/Subs.bs"
+import "pkg:/source/SubtitleCache.bs"
 import "pkg:/source/MediaInfo.bs"
 import "pkg:/source/Ratings.bs"
 import "pkg:/source/Speak.bs"
@@ -1650,14 +1651,14 @@ end sub
 
 ' (v1.9.0 JF-3) The subtitle the server remembered for this title (Jellyfin only; -1 = none)
 function serverSubHere() as integer
-    return Tracks.serverSubOf(m.tracks, Servers.isJellyfin(m.top.server))
+    return Tracks.serverSubOf(m.tracks)
 end function
 
 ' (v1.1) What the player picks when no audio is chosen here (PlayerScreen chooseStartAudio)
 ' (v1.9.0 JF-3) on Jellyfin the server's own choice comes after the series memory (Tracks.startAudioPick)
 function startAudioHere() as integer
     seriesLang = Prefs.seriesAudioLang(Util.toText(m.item.SeriesId))
-    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server), Servers.isJellyfin(m.top.server))
+    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server))
     Log.line(Tracks.audioStartLine(pick) + " (details pill)")
     return pick.index
 end function
@@ -1691,6 +1692,7 @@ sub buildMediaRow()
     g.removeChildrenIndex(g.getChildCount(), 0)
     m.mediaPills = []
     if not m.hasMedia or m.item = invalid or m.tracks = invalid then return
+    if not m.opts.burn then SubtitleCache.warmSubtitle(m.top, m.global, m.top.server, Util.toText(m.item.Id), m.tracks, m.opts.sub)
     for each maxChars in [32, 24, 16]
         g.removeChildrenIndex(g.getChildCount(), 0)
         m.mediaPills = []

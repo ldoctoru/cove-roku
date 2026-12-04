@@ -4,6 +4,7 @@ import "pkg:/source/Api.bs"
 import "pkg:/source/Playback.bs"
 import "pkg:/source/Tracks.bs"
 import "pkg:/source/Subs.bs"
+import "pkg:/source/SubtitleCache.bs"
 import "pkg:/source/Items.bs"
 import "pkg:/source/MediaInfo.bs"
 import "pkg:/source/Speak.bs"
@@ -33,12 +34,14 @@ sub init()
     m.subLayer = m.top.findNode("subLayer")
     m.subTimer = m.top.findNode("subTimer")
     m.subTimer.observeField("fire", "onSubTick")
+    m.subNoteTimer = m.top.findNode("subNoteTimer")
+    m.subNoteTimer.observeField("fire", "updateSubNote")
     m.subGen = 0            ' (v1.3.1 E-3) the subtitle load answers belong to (clearSubs / startSubLoad)
     m.subFetching = false
-    m.subUpTo = -1.0
     m.subsOn = false        ' cues loaded (the subtitle timer runs only while they are and the video plays)
     m.subCacheKey = ""      ' the cache key of the subtitle load in use (startSubLoad)
     m.subLoadReplay = false ' (that load is the hidden instant-replay subtitle)
+    m.subJoins = {}
     m.subWhole = {}         ' (v1.8.1 L-3) whole-track downloads on their way, by cache key
     m.subFailed = false
     m.subAutoRetried = false ' (v1.8.1 L-2) the whole track was tried a second time after a network failure
@@ -65,8 +68,6 @@ sub init()
     m.countdown.observeField("fire", "onCountdown")
     m.watchdog = m.top.findNode("watchdog")
     m.watchdog.observeField("fire", "onWatchdog")
-    m.thumbTimer = m.top.findNode("thumbTimer")
-    m.thumbTimer.observeField("fire", "startDeferredThumbs")
     ' (v1.1) "Intro skipped · Watch Intro" shows for 5 s after an automatic skip
     m.noticeTimer = m.top.findNode("noticeTimer")
     m.noticeTimer.observeField("fire", "onNoticeTimer")
@@ -140,8 +141,8 @@ sub init()
     tasksHolder()
     m.picker = invalid
     m.pausedByPicker = false  ' the picker paused the video (closing it resumes only then)
-    m.bifTask = invalid
-    m.bifPath = ""
+    m.subDelaySeries = ""
+    m.sessionSubDelayMs = 0
     m.subLang = ""          ' subtitle language chosen in this session, kept for the next episode
     m.pbInfo = invalid      ' Playback info overlay (* menu), m.pbTimer refreshes it
     m.pbTimer = invalid
@@ -196,7 +197,7 @@ sub resetState()
     ' (v1.7.3 S-1) no Mark left over from the previous title
     m.subClock = invalid
     resetSubSync()
-    ' Subtitle delay (Subtitles menu), for this title only: a new title starts at 0
+    ' Start at zero until the incoming item's series is known.
     m.subDelayMs = 0
     m.subLayer.delay = 0.0
     ' Roku captions set to "Instant replay": a text subtitle loaded hidden, shown for a while after a replay
@@ -241,7 +242,7 @@ sub resetState()
     m.info = invalid
     m.tracks = { sourceId: "", audio: [], subs: [] }
     m.versions = []
-    m.marks = Tracks.markers({})
+    m.marks = Tracks.markers()
     m.segsDone = {}         ' segments skipped or dismissed (by key), so their button doesn't come back
     m.actionSeg = invalid
     m.next = invalid
@@ -276,11 +277,7 @@ sub resetState()
     m.cardBtn = 0
     m.cardClock = invalid
     m.watchdog.control = "stop"
-    m.thumbs = invalid       ' { kind: "bif", ... } or { kind: "tiles", ... } for seek thumbnails
-    m.thumbShown = -1
-    ' (v1.1.1 SP-15) Emby's BIF waits for the video: the stream it belongs to, until playback has started
-    m.thumbStream = invalid
-    m.thumbTimer.control = "stop"
+    m.thumbs = invalid       ' { kind: "tiles", ... } (Jellyfin trickplay) or { kind: "none" } for seek thumbnails
     m.top.findNode("preview").visible = false
     clearThumbFiles()
 end sub
@@ -332,7 +329,7 @@ sub begin()
     if m.waitUser then get("/Users/" + Util.toText(m.top.server.userId), { kind: "user", itemId: it.id })
     ' (v1.2 SP-13c) Cinema Mode (MainScene.startPlayer): the intros, in parallel with the title's details
     m.waitIntros = Util.flag(it, "cinema")
-    if m.waitIntros then askIntros(Api.knownRoute(m.top.server, "intros") = "new")
+    if m.waitIntros then askIntros()
     pre = takePreInfo(Util.toText(it.id))
     if pre <> invalid
         Log.line("Cove: player item info from the details page")
@@ -359,22 +356,16 @@ function takePreInfo(id as string) as dynamic
     return invalid
 end function
 
-' (v1.2 SP-13c) Cinema Mode: GET the title's intros (SP-11: straight to the route that answered before here)
-sub askIntros(newRoute as boolean)
+' (v1.2 SP-13c) Cinema Mode: GET the title's intros
+sub askIntros()
     uid = Util.toText(m.top.server.userId)
-    get(Playback.introsPath(uid, Util.toText(m.top.item.id), newRoute), { kind: "intros", itemId: m.top.item.id, newRoute: newRoute })
+    get(Playback.introsPath(uid, Util.toText(m.top.item.id)), { kind: "intros", itemId: m.top.item.id })
 end sub
 
 ' The intros answer: none, the title starts as soon as its details are in; else the first intro plays now with
 ' the rest and the title behind it (playAfterIntro), and the title's details are kept for its start
 sub onIntrosAnswer(r as object)
-    if (r.code = 404 or r.code = 405) and not Util.flag(r.tag, "newRoute")
-        ' (Jellyfin 10.9+ route)
-        askIntros(true)
-        return
-    end if
     m.waitIntros = false
-    if r.code = 200 then Api.rememberRoute(m.top.server, "intros", Util.flag(r.tag, "newRoute"))
     list = []
     if r.code = 200
         src = r.json
@@ -469,8 +460,8 @@ sub firstFrameLine()
     m.ffClock = invalid
     s = m.session
     mode = Playback.startModeOf(Util.toText(s.method), m.mkvByPref = true and not Playback.burnsSub(m.opts))
-    ' (v1.9.1 SS-8) plus the playlist kind and the server
-    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms) + " playlist " + SubSync.playlistKind(Util.toText(s.method), Util.toText(s.streamFormat)) + " server " + Util.toText(m.top.server.type))
+    ' (v1.9.1 SS-8) plus the playlist kind
+    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms) + " playlist " + SubSync.playlistKind(Util.toText(s.method), Util.toText(s.streamFormat)))
 end sub
 
 ' The first frame: Roku's own start breakdown and the stream it measured
@@ -537,8 +528,8 @@ sub chooseStartAudio()
     end if
     seriesLang = ""
     if langKey() <> "" then seriesLang = Prefs.seriesAudioLang(langKey())
-    ' (v1.9.0 JF-3) on Jellyfin the server's own choice (remembered track, Original Language) after the series'
-    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server), Util.toText(m.top.server.type) = "jellyfin")
+    ' (v1.9.0 JF-3) the server's own choice (Original Language, Remember audio selections) after the series'
+    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server))
     a = pick.index
     Log.line(Tracks.audioStartLine(pick) + " (file default " + Util.toText(m.opts.defaultAudio) + ")")
     if a >= 0 and a <> m.opts.defaultAudio
@@ -557,11 +548,6 @@ function chosenAudioLang() as string
     return Tracks.audioLangOf(m.tracks, a)
 end function
 
-' (v1.9.0 JF-3) The subtitle the server remembered for this title (Jellyfin only; -1 = none)
-function serverSubNow() as integer
-    return Tracks.serverSubOf(m.tracks, Util.toText(m.top.server.type) = "jellyfin")
-end function
-
 ' The audio language chosen by hand, kept for the series (Prefs.seriesLangs)
 sub rememberAudio(index as integer)
     a = Tracks.findAudio(m.tracks, index)
@@ -569,6 +555,12 @@ sub rememberAudio(index as integer)
 end sub
 
 sub onInfo(r as object)
+    delaySeries = ""
+    if r.code = 200 then delaySeries = Subs.delaySeries(r.json)
+    m.subDelayMs = Subs.seriesDelay(m.subDelaySeries, delaySeries, m.sessionSubDelayMs)
+    m.subDelaySeries = delaySeries
+    m.sessionSubDelayMs = m.subDelayMs
+    m.subLayer.delay = m.subDelayMs / 1000.0
     if r.code = 200 and r.json <> invalid
         m.info = r.json
         ' (v1.3.1) the first title (not an intro): the scene opens its page after Home playback
@@ -586,11 +578,10 @@ sub onInfo(r as object)
             m.opts.sourceId = Playback.requestSourceId("", r.json)
             if m.versions.count() > 1 and m.opts.sourceId <> "" then Log.line("Cove: player version (first of " + Util.toText(m.versions.count()) + ") fixed for the stream request")
         end if
-        m.marks = Tracks.markers(r.json)
-        ' (v1.6 Q-2) no server markers: chapters named Intro / Credits / Recap / Preview stand in for them
-        if m.marks.introStart < 0 and m.marks.credits <= 0
-            m.marks = Tracks.fromChapterNames(r.json.Chapters, Playback.seconds(r.json.RunTimeTicks), m.marks)
-            if Util.flag(m.marks, "chapterMarks") then Log.line("Cove: player segments from chapter names intro " + Util.toText(Int(m.marks.introStart)) + "-" + Util.toText(Int(m.marks.introEnd)) + " credits " + Util.toText(Int(m.marks.credits)) + " other " + Util.toText(m.marks.segs.count()))
+        ' (v1.6 Q-2) until the media segments answer: chapters named Intro / Credits / Recap / Preview
+        m.marks = Tracks.fromChapterNames(r.json.Chapters, Playback.seconds(r.json.RunTimeTicks), Tracks.markers())
+        if Util.flag(m.marks, "chapterMarks")
+            Log.line("Cove: player segments from chapter names intro " + Util.toText(Int(m.marks.introStart)) + "-" + Util.toText(Int(m.marks.introEnd)) + " credits " + Util.toText(Int(m.marks.credits)) + " other " + Util.toText(m.marks.segs.count()))
         end if
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         chooseStartAudio()
@@ -615,7 +606,7 @@ sub onInfo(r as object)
             ' (v1.9.0 JF-2) Settings → Subtitles, else the account's subtitle language and mode (Prefs.subPlan)
             audioLang = chosenAudioLang()
             plan = Prefs.subPlan()
-            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none", serverSubNow())
+            st = Tracks.startSub(m.tracks, Util.toText(m.subLang), seriesPref, Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none")
             m.opts.sub = st.index
             m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
             Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
@@ -627,7 +618,7 @@ sub onInfo(r as object)
         end if
         if m.opts.sub >= 0 then Log.line("Cove: player subtitle chosen track " + Util.toText(m.opts.sub) + " (" + Util.toText(Tracks.subKindOf(m.tracks, m.opts.sub)) + ")")
         ' Jellyfin keeps intro / credits (and recaps, previews, commercials) as media segments
-        if Util.toText(m.top.server.type) = "jellyfin" then get("/MediaSegments/" + m.top.item.id + "?includeSegmentTypes=Intro&includeSegmentTypes=Outro&includeSegmentTypes=Recap&includeSegmentTypes=Preview&includeSegmentTypes=Commercial", { kind: "segments", itemId: m.top.item.id })
+        get("/MediaSegments/" + m.top.item.id + "?includeSegmentTypes=Intro&includeSegmentTypes=Outro&includeSegmentTypes=Recap&includeSegmentTypes=Preview&includeSegmentTypes=Commercial", { kind: "segments", itemId: m.top.item.id })
         if Util.toText(r.json.Type) = "Episode" and Util.toText(r.json.SeriesId) <> ""
             ' (v1.2 SP-14) previous / next: only the neighbours (AdjacentTo); a rating limit keeps the whole list,
             ' so a hidden neighbour is skipped to the next allowed one as before
@@ -856,14 +847,8 @@ sub onStream(ev as object)
     Log.line("Cove: play " + Util.toText(s.method) + " (" + Util.toText(s.streamFormat) + ")")
     m.watchdog.control = "stop"
     m.watchdog.control = "start"
-    if m.thumbs = invalid
-        ' (SP-15) Jellyfin's tiles load one by one while seeking; Emby's BIF (a few MB) starts after the video
-        if Util.toText(m.top.server.type) = "jellyfin"
-            loadThumbs(s)
-        else
-            m.thumbStream = s
-        end if
-    end if
+    ' (SP-15) the trickplay tiles load one by one while seeking
+    if m.thumbs = invalid then loadThumbs(s)
     c = createObject("roSGNode", "ContentNode")
     c.url = s.url
     ' (Jellyfin: the sign-in travels as a header, not in the URL; Playback.videoHeaders)
@@ -940,7 +925,6 @@ function reuseSubLoad() as boolean
     if how = "in flight" and not m.subFetching and not forReplay
         ' (turned off and on again while the whole track was coming: wait for it)
         m.subFailed = false
-        m.subUpTo = 0.0
         m.subFetching = true
     end if
     updateSubNote()
@@ -949,19 +933,19 @@ end function
 
 ' The session cache key of one subtitle track of the stream playing
 function subKeyFor(index as integer) as string
-    return Playback.subCacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), index, Tracks.trackSig(Tracks.findSub(m.tracks, index)))
+    return SubtitleCache.cacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), m.tracks, index)
 end function
 
 sub clearSubs()
     if m.subLayer = invalid then return
     m.subTimer.control = "stop"
+    m.subNoteTimer.control = "stop"
     m.subsOn = false
     m.subLayer.cues = []
     ' (v1.3.1 E-3) answers for the subtitle loaded before are dropped (subGen)
     m.subGen = m.subGen + 1
     m.subFetching = false
     m.subFailed = false
-    m.subUpTo = -1.0
     updateSubNote()
 end sub
 
@@ -1129,98 +1113,83 @@ sub liftSubs(controlsShown as boolean)
     updateSubNote()
 end sub
 
-' (v1.3.1 E-3) Subtitles in two parts, as Cove for macOS loadCues: the next 5 minutes from the playback
-' position first (the server reads an embedded track from the start of the file up to there, so they come
-' quickly), then the whole track (a large MKV can take minutes the first time). Playback never waits for
-' them. (E-10) A whole track downloaded before in this session comes from tmp:/ at once (a restart for
-' another audio track, quality or version doesn't download it again).
+' Load a whole track from the session cache or Jellyfin while playback continues.
 sub startSubLoad(index as integer, forReplay as boolean)
     m.subGen = m.subGen + 1
     m.subIndex = index
     m.subFailed = false
-    m.subLoadClock = createObject("roTimespan")
     m.subAutoRetried = false
     m.subCacheKey = subKeyFor(index)
     m.subLoadReplay = forReplay
-    Log.line("Cove: subtitle cache key " + m.subCacheKey)
-    cached = subCachePath(m.subCacheKey)
-    if cached <> ""
-        m.subUpTo = 0.0
-        m.subFetching = not forReplay
-        requestSubPart("cache", index, forReplay, -1.0, cached)
-        return
-    end if
-    startSubDownload(index, forReplay)
-end sub
-
-sub startSubDownload(index as integer, forReplay as boolean)
-    if forReplay
-        ' (the hidden instant-replay subtitle: the whole track, nothing on screen waits for it)
-        m.subFetching = false
-        requestSubPart("whole", index, true, -1.0, "")
-        return
-    end if
-    m.subUpTo = 0.0
-    m.subFetching = true
-    at = m.video.position
-    if not m.started or at < 1 then at = m.startAt
-    requestSubPart("piece", index, false, at + 300, "")
+    m.subLoadClock = createObject("roTimespan")
+    m.subFetching = not forReplay
+    m.subNoteTimer.control = "stop"
+    if m.subFetching then m.subNoteTimer.control = "start"
+    requestSubTrack(index, SubtitleCache.cachePath(m.global, m.subCacheKey))
     updateSubNote()
 end sub
 
-' One subtitle download: part "piece" (up to endSec), "whole" or "cache" (readFrom: the tmp:/ file)
-sub requestSubPart(part as string, index as integer, forReplay as boolean, endSec as float, readFrom as string, delayMs = 0 as integer)
-    ' (v1.8.1 L-3) one whole download per track: the one on its way answers this load too (subAnswerWanted)
-    if part = "whole" and readFrom = ""
-        if m.subWhole.doesExist(m.subCacheKey)
-            Log.line("Cove: subtitle reuse " + m.subCacheKey + " (in flight)")
-            return
-        end if
-        m.subWhole[m.subCacheKey] = true
+sub requestSubTrack(index as integer, readFrom as string, delayMs = 0 as integer)
+    part = "cache"
+    downloadKey = ""
+    if readFrom = ""
+        part = "whole"
+        if m.subWhole.doesExist(m.subCacheKey) then return
+        downloadKey = SubtitleCache.downloadKey(m.top.server, m.subCacheKey)
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
-    t = createObject("roSGNode", "ApiTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", cuesApart: true, tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
-    if part = "piece" then req.timeout = 120000
-    if delayMs > 0 then req.delay = delayMs
-    if readFrom <> ""
-        req.readFrom = readFrom
-    else
-        ' (the whole track is kept for the session: a piece only when the server sent it all anyway)
-        req.cacheTo = Playback.subCacheFile(m.subCacheKey)
-        req.cacheIfPast = -1.0
-        if part = "piece" then req.cacheIfPast = endSec + 120
+    tag = { kind: "subProbe", itemId: m.top.item.id, index: index, gen: m.subGen, part: part, cacheKey: m.subCacheKey, downloadKey: downloadKey }
+    downloads = SubtitleCache.downloads(m.top)
+    if part = "whole"
+        m.subWhole[m.subCacheKey] = true
+        pending = downloads.callFunc("inFlight", downloadKey)
+        if pending <> invalid
+            m.subJoins[downloadKey] = tag
+            pending.observeFieldScoped("response", "onSharedSubtitle")
+            if Util.isAA(pending.response) then finishSharedSubtitle(pending.response)
+            return
+        end if
     end if
-    Log.line("Cove: player subtitle " + Util.toText(part) + " asked (track " + Util.toText(index) + ")")
-    t.request = req
+    req = SubtitleCache.downloadRequest(m.top.server, sourceId, tag)
+    if delayMs > 0 then req.delay = delayMs
+    if readFrom <> "" then req.readFrom = readFrom
+    t = downloads.callFunc("start", req)
     t.observeField("response", "onResponse")
     m.pending.push(t)
     t.control = "RUN"
 end sub
 
-' (v1.9.1 SC-1) src: the ApiTask, whose cues field holds the cues (handed to the layer once, never copied here)
+sub onSharedSubtitle(ev as object)
+    ev.getRoSGNode().unobserveFieldScoped("response")
+    finishSharedSubtitle(ev.getData())
+end sub
+
+sub finishSharedSubtitle(result as object)
+    downloadKey = result.tag.downloadKey
+    tag = m.subJoins[downloadKey]
+    if tag = invalid then return
+    m.subJoins.delete(downloadKey)
+    m.subWhole.delete(tag.cacheKey)
+    if m.closing or tag.itemId <> m.top.item.id then return
+    if not Playback.subAnswerWanted(tag.gen, m.subGen, tag.part, tag.cacheKey, m.subCacheKey) then return
+    if not m.subLoadReplay and (m.opts.sub <> tag.index or m.opts.burn) then return
+    if m.subLoadReplay and m.opts.sub >= 0 then return
+    requestSubTrack(tag.index, Util.toText(result.savedTo))
+end sub
+
 sub onSubProbe(r as object, src as object)
     tg = r.tag
-    ' (a whole track saved in tmp:/ is kept for the session, also when its answer is no longer wanted)
-    if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
     part = Util.toText(tg.part)
     if part = "whole" then m.subWhole.delete(Util.toText(tg.cacheKey))
-    ' (v1.8.1 L-3) a whole track asked before a restart that kept the same track still counts
     if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return
-    isReplay = tg.replay = true
-    if Util.toNumber(tg.gen) <> m.subGen then isReplay = m.subLoadReplay
+    isReplay = m.subLoadReplay
     n = Int(Util.toNumber(r.cueCount))
-    ms = 0
-    if m.subLoadClock <> invalid then ms = m.subLoadClock.TotalMilliseconds()
-    Log.line("Cove: subtitle " + Util.toText(part) + " -> " + Util.toText(r.code) + ", " + Util.toText(n) + " cues, " + Util.toText(ms) + " ms")
-    ' (the tmp:/ copy is gone: download it again)
     if part = "cache" and n = 0
         forgetSubCache(Util.toText(tg.cacheKey))
-        startSubDownload(tg.index, isReplay)
+        requestSubTrack(tg.index, "")
         return
     end if
     if isReplay
-        ' (the instant-replay subtitle: kept hidden; nothing to fall back to if it fails)
         if m.opts.sub >= 0 or n = 0 then return
         m.subLayer.visible = false
         showCues(src)
@@ -1228,65 +1197,32 @@ sub onSubProbe(r as object, src as object)
         return
     end if
     if m.opts.sub <> tg.index or m.opts.burn then return
-    st = Playback.cueStep(r.code, n, part = "piece", m.subsOn)
-    if st = "use"
+    if Playback.subRetryWhole(r.code, Util.flag(r, "timedOut"), m.subAutoRetried)
+        m.subAutoRetried = true
+        requestSubTrack(tg.index, "", 5000)
+        return
+    end if
+    m.subFetching = false
+    m.subNoteTimer.control = "stop"
+    if n > 0
         showCues(src)
-        m.subUpTo = -1.0
-        if part = "piece" and Util.toNumber(r.cueLastEnd) <= tg.endSec + 120 then m.subUpTo = tg.endSec
-        m.subFetching = m.subUpTo >= 0
-        if part = "piece"
-            Log.line("Cove: player subtitle piece loaded " + Util.toText(ms) + " ms (" + Util.toText(n) + " cues, up to " + Util.toText(Int(tg.endSec)) + " s)")
-        else
-            Log.line("Cove: player subtitle whole track loaded " + Util.toText(ms) + " ms (" + Util.toText(n) + " cues, " + Util.toText(part) + ")")
-        end if
-        if m.subFetching then requestSubPart("whole", tg.index, false, -1.0, "")
-    else if st = "askAll"
-        ' (no cues in these minutes yet, or the route is missing on an older server: the whole track)
-        requestSubPart("whole", tg.index, false, -1.0, "")
-    else if st = "keep"
-        ' (v1.8.1 L-2) a network failure: once more after 5 s, before the toast
-        if part = "whole" and Playback.subRetryWhole(r.code, Util.flag(r, "timedOut"), m.subAutoRetried)
-            m.subAutoRetried = true
-            Log.line("Cove: player subtitle whole track failed (" + Util.toText(r.code) + "), trying again in 5 s")
-            requestSubPart("whole", tg.index, false, -1.0, "", 5000)
-            updateSubNote()
-            return
-        end if
-        ' (the rest failed: the first minutes stay)
-        m.subFetching = false
-        ' (v1.8.1 L-2) the same track in the Subtitles menu tries the rest again
-        m.subFailed = true
-        Log.line("Cove: player subtitle whole track failed (" + Util.toText(r.code) + "), keeping the first part")
-        Toasts.notify("The rest of the subtitles couldn't be loaded", "info")
-    else if st = "burnIn"
-        m.subFetching = false
-        Log.line("Cove: text subtitle failed, burning it in")
+    else if r.code >= 400
         m.opts.burn = true
-        ' (the line stays under the loading ring)
         m.loadNote = "The subtitles couldn't load as text. Adding them to the picture..."
         restartAt(m.video.position)
         return
     else
-        ' (no answer in time: playback goes on without them; burning in would need the same extraction)
-        m.subFetching = false
         m.subFailed = true
-        Log.line("Cove: player subtitle timed out (" + Util.toText(r.code) + ") after " + Util.toText(ms) + " ms")
         Toasts.notify("Subtitles couldn't be loaded. Try again from the Subtitles menu.", "info")
     end if
     updateSubNote()
 end sub
 
-' (v1.8.1 L-2) After "The rest of the subtitles couldn't be loaded": the whole track again, the first part stays
 sub retryWholeSub()
-    m.subFailed = false
-    m.subAutoRetried = false
-    m.subFetching = true
-    m.subLoadClock = createObject("roTimespan")
-    requestSubPart("whole", m.subIndex, false, -1.0, "")
-    updateSubNote()
+    startSubLoad(m.subIndex, false)
 end sub
 
-' (v1.9.1 SC-1) src: the ApiTask holding the cues; the layer reads them once and empties the task's field
+' (v1.9.1 SC-1) src: the SubtitleTask holding the cues; the layer reads them once and empties the task's field
 sub showCues(src as object)
     m.subLayer.restyle = true
     liftSubs(m.osdShown)
@@ -1296,41 +1232,14 @@ sub showCues(src as object)
     if m.video.state = "playing" then m.subTimer.control = "start"
 end sub
 
-' "Loading subtitles..." while the position is past the part downloaded so far and the rest is coming
+' Show the loading notice only for a foreground track that is taking a while.
 sub updateSubNote()
     note = m.top.findNode("subNote")
     if note = invalid then return
-    show = m.subFetching = true and m.subUpTo <> invalid and m.subUpTo >= 0 and m.started and m.subLayer.visible
-    if show then show = m.video.position - m.subLayer.delay >= m.subUpTo
+    show = m.subFetching = true and m.started and m.subLayer.visible
+    if show then show = m.subLoadClock.TotalMilliseconds() >= 3000
     if show then note.translation = [790, 1080 - m.subLayer.lift - 52]
     note.visible = show
-end sub
-
-' (E-10) the session's subtitle files in tmp:/ (m.global, so a new player finds them): at most 8
-function subCachePath(key as string) as string
-    if key = "" or m.global = invalid or not m.global.hasField("subCache") then return ""
-    c = m.global.subCache
-    if not Util.isAA(c) then return ""
-    return Util.toText(c[key])
-end function
-
-sub rememberSubCache(key as string, path as string)
-    if key = "" or m.global = invalid then return
-    if not m.global.hasField("subCache") then m.global.addFields({ subCache: {}, subCacheOrder: [] })
-    c = m.global.subCache
-    order = m.global.subCacheOrder
-    if not Util.isAA(c) then c = {}
-    if type(order) <> "roArray" then order = []
-    if c.doesExist(key) then return
-    c[key] = path
-    order.push(key)
-    while order.count() > 8
-        old = order.shift()
-        DeleteFile(Util.toText(c[old]))
-        c.delete(old)
-    end while
-    m.global.subCache = c
-    m.global.subCacheOrder = order
 end sub
 
 ' (v1.9.1 SL-3) Every session copy of one title's subtitles (keys start with "<itemId>_"), files included
@@ -1386,16 +1295,9 @@ end sub
 sub startTitle(atSec as float)
     mode = Playback.rememberedMode(m.convertMemo, titleKey())
     if mode <> "direct" then Log.line("Cove: play " + mode + " again (this title needed it earlier in this session)")
-    ' (v1.8.3 R-2) Emby: HDR / Dolby Vision this Roku + TV can't show is converted (tone-mapped) by the server
-    ' from the start; Jellyfin decides the same through its device profile (DeviceCaps.badRangeTypes)
-    if mode <> "convert" and Util.toText(m.top.server.type) <> "jellyfin"
-        why = DeviceCaps.convertReason(playerCaps(), Playback.sourceOf(m.info, Util.toText(m.opts.sourceId)))
-        if why <> ""
-            Log.line("Cove: play convert (video " + why + " not shown by this Roku / TV: the server converts it)")
-            rememberMode("convert")
-            mode = "convert"
-        end if
-    end if
+    ' (v1.8.3 R-2) HDR / Dolby Vision this Roku + TV can't show: the server decides through the device profile
+    ' (DeviceCaps.goodRangeTypes); the caps line is logged once per player
+    playerCaps()
     startInMode(atSec, mode)
 end sub
 
@@ -1491,8 +1393,6 @@ sub onState()
             firstFrameLine()
             ' (v1.7.1 SP6-1) the clock runs on for 5 s (onStartDiagTick clears it)
             startFirstFrameMarks()
-            ' (SP-15) the thumbnails 8 s into playback, or at the first seek if that comes sooner
-            if m.thumbStream <> invalid then m.thumbTimer.control = "start"
             report("/Sessions/Playing", false)
             m.progressTimer.control = "start"
             ' (v1.3.1 E-5) the server's own view of the play method
@@ -2012,6 +1912,7 @@ sub onFinished()
         m.osd.opacity = 0
         liftSubs(false)
         m.upNext.visible = true
+        queueNextSubtitleWarmup()
         m.upNext.setFocus(true)
         m.countdown.control = "start"
         Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". Play Now, button, plays in " + secs.toStr() + " seconds")
@@ -2069,6 +1970,7 @@ sub showCreditsCard(p as float)
     m.top.findNode("upNextStill").uri = Items.landscape(m.top.server, n, 240)
     drawUpNextCard()
     m.upNext.visible = true
+    queueNextSubtitleWarmup()
     m.upNext.setFocus(true)
     m.countdown.control = "stop"
     m.countdown.control = "start"
@@ -2077,6 +1979,36 @@ sub showCreditsCard(p as float)
     if m.marks.credits > 0 then src = "credits marker"
     Log.line("Cove: player up next shown at " + Util.toText(Int(p)) + " s (" + Util.toText(src) + ", " + Util.toText(m.count) + " s left" + ")")
     Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". " + Speak.button("Play Now") + Speak.position(0, 2) + ", plays in " + m.count.toStr() + " seconds")
+end sub
+
+sub queueNextSubtitleWarmup()
+    if not nextIsEpisodeItem() or Util.toText(m.subLang) = "off" then return
+    id = Util.toText(m.next.Id)
+    currentId = Util.toText(m.top.item.id)
+    if id = "" or (m.warmNextId = id and m.warmFromId = currentId) then return
+    m.warmNextId = id
+    m.warmFromId = currentId
+    get("/Items/" + id + "?UserId=" + Util.toText(m.top.server.userId) + "&Fields=MediaSources,MediaStreams", { kind: "subWarmInfo", itemId: currentId, nextId: id })
+end sub
+
+sub onNextSubtitleInfo(result as object)
+    if result.tag.itemId <> m.top.item.id or not m.upNext.visible or m.next = invalid then return
+    id = Util.toText(m.next.Id)
+    if result.tag.nextId <> id or result.code <> 200 or not Util.isAA(result.json) then return
+    if Util.toText(result.json.Id) <> id or Util.toText(result.json.Type) <> "Episode" then return
+    t = Tracks.fromItem(result.json)
+    series = Util.toText(result.json.SeriesId)
+    sessionLang = Util.toText(m.subLang)
+    current = Tracks.findSub(m.tracks, m.opts.sub)
+    if current <> invalid then sessionLang = current.language
+    if current = invalid and sessionLang <> "off" then sessionLang = ""
+    audio = Tracks.startAudioPick(t, Prefs.seriesAudioLang(series), Tracks.serverAudioPref(m.top.server))
+    audioLang = Tracks.audioLangOf(t, audio.index)
+    plan = Prefs.subPlan()
+    rokuLang = ""
+    if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+    pick = Tracks.startSub(t, sessionLang, Prefs.seriesSubLang(series), Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none")
+    SubtitleCache.warmSubtitle(m.top, m.global, m.top.server, id, t, pick.index)
 end sub
 
 ' The card's buttons and countdown bar: credits mode Play Now + Back to Credits (the focused one white),
@@ -2360,6 +2292,7 @@ sub onPicked(ev as object)
         if c.key = "delay"
             ' (at once: the layer shows the cue for position - delay)
             m.subDelayMs = c.id.toInt()
+            m.sessionSubDelayMs = m.subDelayMs
             m.subLayer.delay = m.subDelayMs / 1000.0
             Log.line("Cove: subtitle delay " + Util.toText(delayLabel(m.subDelayMs)))
         else
@@ -3121,9 +3054,6 @@ end function
 ' Presses add up: the bar shows where playback will continue, the jump happens 0.8 s after the last press
 sub seekBy(delta as integer)
     if m.session = invalid then return
-    ' (v1.2 SP-15) Emby's BIF: the first scrub starts it if the 8 s after "playing" haven't passed yet (only a
-    ' real seek: showing the controls or moving between buttons doesn't)
-    if m.thumbs = invalid and m.thumbStream <> invalid then startDeferredThumbs()
     target = currentPos() + delta
     d = m.video.duration
     if target < 0 then target = 0
@@ -3315,65 +3245,17 @@ end sub
 ' Report the stop (the server saves the position / marks it watched), end the server's conversion, then leave
 ' ---------------------------------------------------------------- seek thumbnails
 
-' (SP-15) The deferred BIF download (the timer, or the first seek)
-sub startDeferredThumbs()
-    s = m.thumbStream
-    ' (v1.8.2 P-3) not after Back
-    if s = invalid or m.thumbs <> invalid or m.closing then return
-    m.thumbStream = invalid
-    m.thumbTimer.control = "stop"
-    Log.line("Cove: player seek thumbnails (BIF) download starts")
-    loadThumbs(s)
-end sub
-
 sub loadThumbs(s as object)
     m.thumbs = { kind: "none" }
     srv = m.top.server
-    if Util.toText(srv.type) = "jellyfin"
-        if m.info <> invalid
-            tp = Playback.trickplayInfo(srv, m.info, Util.toText(s.mediaSourceId))
-            if tp <> invalid
-                tp.kind = "tiles"
-                m.thumbs = tp
-                Log.line("Cove: trickplay " + Util.toText(tp.width) + "x" + Util.toText(tp.height) + " every " + Util.toText(tp.interval) + " ms")
-            end if
-        end if
-        return
+    if m.info = invalid then return
+    tp = Playback.trickplayInfo(srv, m.info, Util.toText(s.mediaSourceId))
+    if tp <> invalid
+        tp.kind = "tiles"
+        m.thumbs = tp
+        Log.line("Cove: trickplay " + Util.toText(tp.width) + "x" + Util.toText(tp.height) + " every " + Util.toText(tp.interval) + " ms")
     end if
-    ' Emby: download the BIF file once (a few MB at 320 px)
-    ' (a file per title: after an episode switch the old download can still be writing its own)
-    path = "tmp:/cove-" + m.top.item.id + ".bif"
-    DeleteFile(path)
-    url = "/Videos/" + m.top.item.id + "/index.bif?Width=320&MediaSourceId=" + Util.toText(s.mediaSourceId)
-    Log.line("Cove: GET " + Util.toText(url))
-    t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(srv.url) + url, headers: Api.headers(srv, true), saveTo: path, timeout: 60000, tag: { kind: "bif", itemId: m.top.item.id, path: path } }
-    t.observeField("response", "onResponse")
-    m.bifTask = t
-    m.bifPath = path
-    m.pending.push(t)
-    t.control = "RUN"
 end sub
-
-sub onBif(r as object)
-    Log.line("Cove:   -> " + Util.toText(r.code) + " (thumbnails)")
-    if r.tag.itemId <> m.top.item.id or r.code <> 200
-        DeleteFile(Util.toText(r.tag.path))
-        return
-    end if
-    b = Playback.readBif(r.tag.path)
-    if b = invalid
-        Log.line("Cove: no usable BIF")
-        return
-    end if
-    b.kind = "bif"
-    m.thumbs = b
-    n = b.offsets.count() - 1
-    gapMs = 0
-    if n > 1 then gapMs = b.times[1] - b.times[0]
-    Log.line("Cove: BIF " + Util.toText(n) + " frames, every " + Util.toText(gapMs) + " ms")
-end sub
-
 ' The frame for atSec above the scrubber at x (only while seeking)
 sub showPreview(atSec as float, x as integer)
     pv = m.top.findNode("preview")
@@ -3391,52 +3273,18 @@ sub showPreview(atSec as float, x as integer)
     pv.translation = [px, 595]
     m.top.findNode("previewTime").text = Playback.clock(atSec)
     img = m.top.findNode("previewImg")
-    if th.kind = "bif"
-        ' the last frame at or before atSec (binary search over the frame times)
-        ms = atSec * 1000
-        lo = 0
-        hi = th.offsets.count() - 2
-        i = 0
-        while lo <= hi
-            mid = (lo + hi) \ 2
-            if th.times[mid] >= 0 and th.times[mid] <= ms
-                i = mid
-                lo = mid + 1
-            else
-                hi = mid - 1
-            end if
-        end while
-        if i <> m.thumbShown
-            ' (v1.5.2 P5-5: named per title, so the texture cache never shows the previous title's frame)
-            f = "tmp:/cove_th" + m.thumbGen.toStr() + "_" + i.toStr() + ".jpg"
-            if not m.thumbFiles.doesExist(f)
-                ba = createObject("roByteArray")
-                start_ = th.offsets[i]
-                size = th.offsets[i + 1] - start_
-                if size <= 0 or not ba.readFile(th.path, start_, size) then return
-                ba.writeFile(f)
-                m.thumbFiles[f] = true
-            end if
-            img.width = 320
-            img.height = 180
-            img.translation = [0, 0]
-            img.uri = f
-            m.thumbShown = i
-        end if
-    else
-        i = Int(atSec * 1000 / th.interval)
-        if th.count <> invalid and i >= th.count then i = th.count - 1
-        per = th.cols * th.rows
-        tile = i \ per
-        within = i mod per
-        col = within mod th.cols
-        row = within \ th.cols
-        ' one tile image holds cols x rows thumbnails: scale it so one is 320 x 180 and shift it under the clip
-        img.width = 320 * th.cols
-        img.height = 180 * th.rows
-        img.translation = [-col * 320, -row * 180]
-        img.uri = th.url + tile.toStr() + th.query
-    end if
+    i = Int(atSec * 1000 / th.interval)
+    if th.count <> invalid and i >= th.count then i = th.count - 1
+    per = th.cols * th.rows
+    tile = i \ per
+    within = i mod per
+    col = within mod th.cols
+    row = within \ th.cols
+    ' one tile image holds cols x rows thumbnails: scale it so one is 320 x 180 and shift it under the clip
+    img.width = 320 * th.cols
+    img.height = 180 * th.rows
+    img.translation = [-col * 320, -row * 180]
+    img.uri = th.url + tile.toStr() + th.query
     pv.visible = true
 end sub
 
@@ -3452,11 +3300,6 @@ sub clearThumbFiles()
         DeleteFile(f)
     end for
     m.thumbFiles = {}
-    if m.bifPath <> "" then DeleteFile(m.bifPath)
-    ' a download still running deletes its file when it ends (the player is gone or on another title)
-    if m.bifTask <> invalid then m.bifTask.discard = true
-    m.bifTask = invalid
-    m.bifPath = ""
 end sub
 
 ' atSec: where the title was left (PL-10: given at the end, when the Video node may already read 0)
@@ -3470,10 +3313,7 @@ sub close(atSec = -1.0 as float)
     m.watchdog.control = "stop"
     m.hideTimer.control = "stop"
     m.seekTimer.control = "stop"
-    ' (v1.8.2 P-3) every other timer too: no BIF download, audio-switch restart, method check or notice
-    ' after Back (a deferred BIF started now would leave a multi-MB file in tmp:)
-    m.thumbTimer.control = "stop"
-    m.thumbStream = invalid
+    ' (v1.8.2 P-3) every other timer too: no audio-switch restart, method check or notice after Back
     m.noticeTimer.control = "stop"
     m.holdTimer.control = "stop"
     if m.methodTimer <> invalid then m.methodTimer.control = "stop"
@@ -3519,10 +3359,10 @@ end function
 
 sub stopEncodingFor(s as dynamic)
     if s = invalid or s.method = "DirectPlay" then return
-    ' (v1.8.7 JP-8) Jellyfin: this session's Stopped went out (it ends the conversion; its own DELETE follows only
+    ' (v1.8.7 JP-8) this session's Stopped went out (it ends the conversion; its own DELETE follows only
     ' if it fails). Sessions without a Stopped (an intro, a superseded stream) still get the DELETEs below.
     stopped = Util.toText(s.playSessionId) <> "" and Util.toText(s.playSessionId) = Util.toText(m.stoppedSession)
-    if Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), stopped) = "onStopFail"
+    if Playback.encodingDeletes(Util.toText(s.method), stopped) = "onStopFail"
         Log.line("Cove: player conversion ended by the Stopped report (no DELETEs)")
         return
     end if
@@ -3548,11 +3388,8 @@ sub markIfWatched(atSec as float)
     end if
     Log.line("Cove: player watched mark kept (in the credits at " + Util.toText(Int(atSec)) + " of " + Util.toText(Int(d)) + " s, under 90 %)")
     uid = Util.toText(m.top.server.userId)
-    ' Emby and Jellyfin up to 10.8 know only /Users/{id}/PlayedItems; Jellyfin 10.9+ also /UserPlayedItems, used
-    ' if the first answers 404 (as on Home)
-    fallback = ""
-    if Util.toText(m.top.server.type) = "jellyfin" then fallback = "/UserPlayedItems/" + m.top.item.id + "?userId=" + uid
-    fire("POST", "/Users/" + uid + "/PlayedItems/" + m.top.item.id, "", 0, fallback)
+    ' (Jellyfin 10.9+ route; v2.0.0 needs 10.10)
+    fire("POST", "/UserPlayedItems/" + m.top.item.id + "?userId=" + uid, "")
     if Util.isAA(m.info.UserData) then m.info.UserData.Played = true
 end sub
 
@@ -3575,9 +3412,9 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
     ' (v1.8.1 T-4) with the audio and subtitle tracks playing (-1: subtitles off), for the server's Now Playing
     subIndex = -1
     if m.opts <> invalid then subIndex = m.opts.sub
-    ' (v1.8.7 JP-8) Jellyfin ends this session's conversion itself on Stopped: one DELETE only if Stopped fails
+    ' (v1.8.7 JP-8) the server ends this session's conversion itself on Stopped: one DELETE only if Stopped fails
     onFail = ""
-    if path = "/Sessions/Playing/Stopped" and Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), true) = "onStopFail"
+    if path = "/Sessions/Playing/Stopped" and Playback.encodingDeletes(Util.toText(s.method), true) = "onStopFail"
         m.stoppedSession = Util.toText(s.playSessionId)
         onFail = encodingsPath(s)
     end if
@@ -3605,11 +3442,7 @@ sub onResponse(ev as object)
     r = ev.getData()
     k = r.tag.kind
     ' (left, or removed for a deep link: late answers would start a new stream)
-    ' (v1.8.2 P-3) a thumbnail file that arrives after Back is deleted, not kept in tmp:
-    if m.closing
-        if k = "bif" then DeleteFile(Util.toText(r.tag.path))
-        return
-    end if
+    if m.closing then return
     if k = "user"
         ' (v1.1) the account's audio preference (kept for the session), then the item
         if r.tag.itemId <> m.top.item.id then return
@@ -3631,8 +3464,8 @@ sub onResponse(ev as object)
     else if k = "intros"
         if r.tag.itemId <> m.top.item.id or not m.waitIntros then return
         onIntrosAnswer(r)
-    else if k = "bif"
-        onBif(r)
+    else if k = "subWarmInfo"
+        onNextSubtitleInfo(r)
     else if k = "subProbe"
         onSubProbe(r, ev.getRoSGNode())
     else if (k = "segments" or k = "episodes" or k = "epSeries") and r.tag.itemId <> m.top.item.id
@@ -4094,7 +3927,7 @@ function playbackInfoLines() as object
     ti = invalid
     if m.pbServer <> invalid and m.pbServer.itemId = m.top.item.id and s.method <> "DirectPlay" then ti = m.pbServer.info
     why = ""
-    ' (v1.8 fix 3c) Cove's own MKV remux and its converted retry named as such (Emby calls both DirectPlayError)
+    ' (v1.8 fix 3c) Cove's own MKV remux and its converted retry named as such (the server calls both DirectPlayError)
     remux = Util.flag(s, "remux")
     retry = Util.flag(s, "retry")
     if ti <> invalid then why = MediaInfo.whyConverting(ti.TranscodeReasons, remux, retry)
@@ -4664,7 +4497,7 @@ end sub
 
 ' ---------------------------------------------------------------- search for subtitles (v1.0 F-13)
 
-' GET /Items/{id}/RemoteSearch/Subtitles/{lang} (Emby and Jellyfin; the user needs the server's subtitle
+' GET /Items/{id}/RemoteSearch/Subtitles/{lang} (the user needs the server's subtitle
 ' download permission), POST /Items/{id}/RemoteSearch/Subtitles/{subtitleId} to download one, then the
 ' item's streams again until the new subtitle is there; it is then chosen.
 sub openSubSearchLangs()
@@ -4702,12 +4535,20 @@ sub downloadSubtitle(id as string)
     subSearchRequest("POST", "/Items/" + m.top.item.id + "/RemoteSearch/Subtitles/" + subId.encodeUriComponent(), { kind: "subGet", itemId: m.top.item.id }, 0)
 end sub
 
-sub subSearchRequest(method as string, path as string, tag as object, delay as integer)
+sub subSearchRequest(method as string, path as string, tag as object, delay as integer, timeout = 60000 as integer)
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: 60000, delay: delay }
+    t.request = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: timeout, delay: delay }
     t.observeField("response", "onSubSearch")
     m.subSearchTask = t
     t.control = "RUN"
+end sub
+
+sub showEmptySubSearch(provider as string)
+    if provider = "no"
+        subSearchNote("No subtitle downloader is installed on the server")
+    else
+        subSearchNote("No subtitles found.")
+    end if
 end sub
 
 ' (answers for another title, after the player closed, or with the menu gone are dropped)
@@ -4721,20 +4562,37 @@ sub onSubSearch(ev as object)
         onStreamsCheck(r)
         return
     end if
-    if k = "subSearch"
+    if m.subSearchTask = invalid or not m.subSearchTask.isSameNode(ev.getRoSGNode()) then return
+    if k = "subProviders"
+        if not waiting then return
+        provider = ""
+        if r.code = 200 then provider = Subs.downloaderStatus(r.json)
+        if provider <> "" then m.subProviderStatus = { key: Account.adminKeyOf(m.top.server), value: provider }
+        showEmptySubSearch(provider)
+    else if k = "subSearch"
         if not waiting then return
         if r.code = 401 or r.code = 403
             subSearchNote("Your user on the server isn't allowed to download subtitles.")
             return
         end if
-        o = []
-        if r.code = 200 and type(r.json) = "roArray"
-            for each x in r.json
-                if Util.isAA(x) and Util.toText(x.Id) <> "" and o.count() < 25 then o.push({ id: "r:" + Util.toText(x.Id), label: subResultLabel(x) })
-            end for
+        if r.code <> 200 or type(r.json) <> "roArray"
+            subSearchNote("The server couldn't search for subtitles. Try again.")
+            return
         end if
+        o = []
+        for each x in r.json
+            if Util.isAA(x) and Util.toText(x.Id) <> "" and o.count() < 25 then o.push({ id: "r:" + Util.toText(x.Id), label: subResultLabel(x) })
+        end for
         if o.count() = 0
-            subSearchNote("No subtitles found. Check that the server has a subtitle provider (e.g. OpenSubtitles).")
+            admin = Account.adminOf(m.top.server)
+            cached = m.subProviderStatus
+            if Util.isAA(cached) and cached.key = Account.adminKeyOf(m.top.server)
+                showEmptySubSearch(cached.value)
+            else if admin = true
+                subSearchRequest("GET", "/Libraries/AvailableOptions?LibraryContentType=movies", { kind: "subProviders", itemId: m.top.item.id }, 0, 8000)
+            else
+                showEmptySubSearch("")
+            end if
             return
         end if
         openPicker("subresults", "Subtitles found", o, "")
@@ -4814,7 +4672,7 @@ sub subSearchNote(text as string)
 end sub
 
 ' (v1.3) GET the item's streams again (at most every 5 s): subtitles the server added since this title's info
-' was read (an episode had none, one was added in Emby / Bazarr / Cove's own search) join the Subtitles list
+' was read (an episode had none, one was added on the server / Bazarr / Cove's own search) join the Subtitles list
 ' without closing and reopening the episode
 sub checkStreams(why as string)
     if m.top.item = invalid or Util.toText(m.top.item.id) = "" then return

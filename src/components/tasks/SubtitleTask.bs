@@ -1,0 +1,45 @@
+import "pkg:/source/Api.bs"
+import "pkg:/source/Subs.bs"
+import "pkg:/source/Log.bs"
+
+sub init()
+    m.top.functionName = "work"
+end sub
+
+sub work()
+    req = m.top.request
+    cachePath = Util.toText(req.readFrom)
+    temporaryPath = ""
+    result = { code: 200, tag: req.tag }
+    try
+        if cachePath = ""
+            temporaryPath = Util.toText(req.cacheTo) + "-" + Rnd(2147483647).toStr() + ".download"
+            req.saveTo = temporaryPath
+            result = Api.execute(req)
+            cachePath = temporaryPath
+        end if
+        if result.code = 200
+            bytes = createObject("roByteArray")
+            if bytes.readFile(cachePath)
+                if Subs.isUtf8(bytes)
+                    text = bytes.toAsciiString()
+                else
+                    text = Subs.decode1250(bytes)
+                    Log.line("Cove: subtitle text cp1250 " + bytes.count().toStr() + " bytes")
+                end if
+                cues = Subs.parseSrt(text)
+                result.cueCount = cues.count()
+                if result.cueCount > 0
+                    if temporaryPath <> "" and bytes.writeFile(req.cacheTo) then result.savedTo = req.cacheTo
+                    m.top.cues = cues
+                end if
+            end if
+        end if
+    catch e
+        Log.line("Cove: subtitle task failed")
+        result = { code: -1, tag: req.tag }
+    end try
+    if temporaryPath <> "" then DeleteFile(temporaryPath)
+    m.top.response = result
+    Log.flush()
+end sub

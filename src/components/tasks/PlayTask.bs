@@ -13,14 +13,11 @@ sub work()
         caps = DeviceCaps.get()
         opts = m.top.options
         if opts = invalid or opts.audio = invalid then opts = Playback.options(srv)
-        if Playback.burnsSub(opts)
-            how = "Emby: Encode-only subtitle profile, no video copy"
-            if Servers.isJellyfin(srv) then how = "Jellyfin: SubtitleMethod=Encode"
-            Log.line("Cove: subtitle burn-in requested for track " + Util.toText(opts.sub) + " (" + how + ", forced " + Util.toText(m.top.forceTranscode) + ")")
-        end if
+        if Playback.burnsSub(opts) then Log.line("Cove: subtitle burn-in requested for track " + Util.toText(opts.sub) + " (SubtitleMethod=Encode, forced " + Util.toText(m.top.forceTranscode) + ")")
         Log.line(Playback.playbackInfoLine(opts))
-        url = Util.toText(srv.url) + "/Items/" + m.top.itemId + "/PlaybackInfo?" + Playback.infoQuery(srv, m.top.forceTranscode, opts)
-        r = Api.execute({ method: "POST", url: url, headers: Api.headers(srv, true), body: Playback.infoBody(caps, opts, Servers.isJellyfin(srv)), timeout: 30000 })
+        ' Keep the playback intent in the query for Jellyfin versions whose DTO does not carry it.
+        url = Util.toText(srv.url) + "/Items/" + m.top.itemId + "/PlaybackInfo?IsPlayback=true"
+        r = Api.execute({ method: "POST", url: url, headers: Api.headers(srv, true), body: Playback.infoBody(srv, caps, m.top.forceTranscode, opts), timeout: 30000 })
         Log.line("Cove: PlaybackInfo -> " + Util.toText(r.code))
         if r.code <> 200
             m.top.errorKind = "http"
@@ -33,9 +30,9 @@ sub work()
             Log.line("Cove: quality cap below the file's bitrate, converting")
             force = true
         end if
-        ' (v1.7.1) the widest video this Roku decodes, for a copied HEVC stream's MaxWidth
+        ' (v1.7.1) the widest HEVC stream this Roku can play on the connected display
         opts.devMaxW = 1920
-        if Util.flag(caps, "fourK") then opts.devMaxW = 3840
+        if Util.flag(caps, "fourK") and Util.flag(caps, "hevc4k") then opts.devMaxW = 3840
         s = Playback.streamFrom(srv, m.top.itemId, r.json, force, opts)
         if s = invalid
             ' (v1.8.2 P-1) its own kind: the player asks again in another way instead of repeating this request

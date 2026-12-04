@@ -16,11 +16,8 @@ namespace Tracks
     ' { sourceId, audio: [{ index, label, language, isDefault }], subs: [{ index, label, language, isText, forced, isDefault }] }
     ' The tracks of one version (sourceId; "" = the first)
     function fromItem(it as object, sourceId = "" as string) as object
-        ' (v1.9.0 JF-3) serverAudio: the file's DefaultAudioStreamIndex as the server works it out for this user
-        ' (Jellyfin applies OriginalLanguage, Remember audio selections, the language and Play default to it);
-        ' userAudio / userSub: UserData.AudioStreamIndex / SubtitleStreamIndex when the server sends them (-1 =
-        ' not set)
-        t = { sourceId: "", audio: [], subs: [], serverAudio: -1, userAudio: -1, userSub: -1 }
+        ' Jellyfin resolves the account's default audio within each media source.
+        t = { sourceId: "", audio: [], subs: [], serverAudio: -1 }
         sources = it.MediaSources
         streams = invalid
         if type(sources) = "roArray" and sources.count() > 0
@@ -32,9 +29,6 @@ namespace Tracks
             streams = src.MediaStreams
             if Util.field(src, "DefaultAudioStreamIndex") <> invalid then t.serverAudio = Util.toNumber(src.DefaultAudioStreamIndex)
         end if
-        ud = Util.field(it, "UserData")
-        if Util.field(ud, "AudioStreamIndex") <> invalid then t.userAudio = Util.toNumber(ud.AudioStreamIndex)
-        if Util.field(ud, "SubtitleStreamIndex") <> invalid then t.userSub = Util.toNumber(ud.SubtitleStreamIndex)
         if type(streams) <> "roArray" then streams = it.MediaStreams
         if type(streams) <> "roArray" then return t
         for each s in streams
@@ -136,23 +130,19 @@ namespace Tracks
     end function
 
     ' (v1.9.0 JF-3) The audio track a title starts with and why: { index, from: "series" | "server default" |
-    ' "account" | "file" }. Order: Cove's series memory (seriesLang), then on Jellyfin (useServer) the server's
-    ' own choice (UserData.AudioStreamIndex when it sends one, then the file's DefaultAudioStreamIndex when the
-    ' account's audio preference is OriginalLanguage or Remember audio selections is on), then the account's
-    ' audio language (wantedAudio: not when Play default audio track keeps a flagged one), then the file's
-    ' default (Tracks.startAudio: never a commentary). Emby keeps the v1.1 path (useServer false).
-    function startAudioPick(t as object, seriesLang as string, pref as dynamic, useServer as boolean) as object
+    ' "account" | "file" }. Order: Cove's series memory (seriesLang), then the server's own choice
+    ' (the file's DefaultAudioStreamIndex when the account's
+    ' audio preference is OriginalLanguage or Remember audio selections is on), then the account's audio
+    ' language (wantedAudio: not when Play default audio track keeps a flagged one), then the file's default
+    ' (Tracks.startAudio: never a commentary).
+    function startAudioPick(t as object, seriesLang as string, pref as dynamic) as object
         if t.audio.count() = 0 then return { index: -1, from: "file" }
         if seriesLang <> ""
             hit = Tracks.audioInLanguage(t, seriesLang)
             if hit >= 0 then return { index: hit, from: "series" }
         end if
-        if useServer
-            ua = Util.toNumber(t.userAudio)
-            if ua >= 0 and findAudio(t, ua) <> invalid then return { index: ua, from: "server default" }
-            sa = Util.toNumber(t.serverAudio)
-            if (Util.flag(pref, "originalLang") or Util.flag(pref, "rememberAudio")) and sa >= 0 and findAudio(t, sa) <> invalid then return { index: sa, from: "server default" }
-        end if
+        sa = Util.toNumber(t.serverAudio)
+        if (Util.flag(pref, "originalLang") or Util.flag(pref, "rememberAudio")) and sa >= 0 and findAudio(t, sa) <> invalid then return { index: sa, from: "server default" }
         for each w in Tracks.wantedAudio(t, "", pref)
             hit = Tracks.audioInLanguage(t, Util.toText(w))
             if hit >= 0 then return { index: hit, from: "account" }
@@ -165,15 +155,12 @@ namespace Tracks
         return "Cove: audio start " + Util.toText(pick.index) + " from " + Util.toText(pick.from)
     end function
 
-    ' (v1.9.0 JF-3) The subtitle the server remembered for this title on Jellyfin (-1 = none / Emby)
-    function serverSubOf(t as dynamic, useServer as boolean) as integer
-        if not useServer or not Util.isAA(t) then return -1
-        us = Util.toNumber(t.userSub)
-        if us >= 0 and findSub(t, us) <> invalid then return us
+    ' Compatibility for the details screen until its obsolete call is removed.
+    function serverSubOf(_tracks as dynamic) as integer
         return -1
     end function
 
-    ' (v1.1) The server account's audio preference (Jellyfin and Emby UserConfiguration:
+    ' (v1.1) The server account's audio preference (Jellyfin UserConfiguration:
     ' AudioLanguagePreference, PlayDefaultAudioTrack). (v1.9.0) Kept by Account (m.global.account, from the
     ' GET /Users/{id} JSON read at sign-in / the sign-in check): { lang, playDefault, ... }, or invalid when it
     ' wasn't read yet
@@ -325,9 +312,8 @@ namespace Tracks
     ' (v1.8.7 JF-1) audioLang: the language of the audio track the title starts with (forced subtitles follow it)
     ' (v1.9.0 JF-2) noForced: the account's subtitle mode None (no forced subtitles either). alwaysLang comes
     ' from Tracks.planSubLang (Always Load / the account's Always or Smart).
-    ' (v1.9.0 JF-3) serverSub: the subtitle the server remembered for this title (Jellyfin UserData
-    ' SubtitleStreamIndex; -1 = none), used after the session / series choice
-    function startSub(t as object, sessionLang as string, seriesPref as string, alwaysLang as string, rokuLang as string, audioLang = "" as string, noForced = false as boolean, serverSub = -1 as integer) as object
+    ' The final optional argument is retained for existing callers.
+    function startSub(t as object, sessionLang as string, seriesPref as string, alwaysLang as string, rokuLang as string, audioLang = "" as string, noForced = false as boolean, _serverSub = -1 as integer) as object
         pref = sessionLang
         from = "session"
         if pref = ""
@@ -339,7 +325,6 @@ namespace Tracks
             hit = subByCode(t, pref)
             if hit >= 0 then return { index: hit, from: from }
         else
-            if serverSub >= 0 and findSub(t, serverSub) <> invalid then return { index: serverSub, from: "server" }
             if alwaysLang <> ""
                 hit = subForLanguage(t, alwaysLang)
                 if hit >= 0 then return { index: hit, from: "pref" }
@@ -439,25 +424,11 @@ namespace Tracks
         return "Automatic"
     end function
 
-    ' Intro and credits from Emby chapter markers (MarkerType IntroStart / IntroEnd / CreditsStart)
-    ' → { introStart, introEnd, credits, creditsEnd, segs } in seconds (-1 when unknown); segs: the other
-    ' skippable parts (Jellyfin recap / preview / commercial segments) as [{ key, kind, s, e }]
-    function markers(it as object) as object
-        r = { introStart: -1.0, introEnd: -1.0, credits: -1.0, creditsEnd: -1.0, segs: [] }
-        ch = it.Chapters
-        if type(ch) <> "roArray" then return r
-        for each c in ch
-            mt = Util.toText(c.MarkerType)
-            at = Playback.seconds(c.StartPositionTicks)
-            if mt = "IntroStart"
-                r.introStart = at
-            else if mt = "IntroEnd"
-                r.introEnd = at
-            else if mt = "CreditsStart"
-                r.credits = at
-            end if
-        end for
-        return r
+    ' No markers yet: { introStart, introEnd, credits, creditsEnd, segs } in seconds (-1 when unknown); segs: the
+    ' other skippable parts (recap / preview / commercial segments) as [{ key, kind, s, e }]. Filled by
+    ' fromSegments (Jellyfin media segments) or fromChapterNames.
+    function markers() as object
+        return { introStart: -1.0, introEnd: -1.0, credits: -1.0, creditsEnd: -1.0, segs: [] }
     end function
 
     ' Jellyfin media segments (/MediaSegments/{id}) → same shape as markers()
@@ -642,7 +613,7 @@ namespace Tracks
         return ""
     end function
 
-    ' (v1.6 Q-2) When the server gave no intro / credits (no Emby markers, no Jellyfin segments): chapters named
+    ' (v1.6 Q-2) When the server gave no intro / credits (no media segments): chapters named
     ' like one become segments of that kind, from the chapter's start to the next chapter's start (the last
     ' one to the end). Position gates against false matches: an intro or a recap starts in the first 25 % of
     ' the runtime, credits and previews in the last 30 %. Adjacent chapters of one kind join. r.chapterMarks

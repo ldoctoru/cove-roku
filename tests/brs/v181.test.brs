@@ -63,12 +63,6 @@ sub test_v181_subRetryWhole()
     t_ok(not Playback_subRetryWhole(200, false, false), "an answer without cues: no automatic retry")
 end sub
 
-sub test_v181_keep_allows_menu_retry()
-    ' the keep step (the first part stays) is the one the Subtitles menu retries from
-    t_eq(Playback_cueStep(-1, 0, false, true), "keep", "whole failed with cues shown: keep")
-    t_eq(Playback_cueStep(-1, 0, false, false), "failed", "nothing shown: failed")
-end sub
-
 ' ---- L-5: the SRT / WebVTT parser
 function t_v181_text(lines as object) as string
     return lines.join(chr(10))

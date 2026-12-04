@@ -71,7 +71,6 @@ sub test_r7_requestMode_withoutTrack()
     t_eq(Playback_requestMode(false, probe), "direct", "MP4, no other track: direct")
     withTrack = { audio: 2, sub: -1, burn: false, defaultAudio: 1, remux: false }
     t_eq(Playback_requestMode(false, withTrack), "remux", "MP4 with the other track asked: remux (R-1 path)")
-    t_eq(Playback_infoQuery({ userId: "u" }, false, withTrack).instr("EnableDirectStream=false&AllowVideoStreamCopy=true") >= 0, true, "R-1 flags still sent for a stream with the track")
     burnProbe = { audio: -1, sub: 3, burn: true, defaultAudio: 1, remux: false }
     t_eq(Playback_requestMode(false, burnProbe), "remux", "burned-in subtitle: not direct")
 end sub

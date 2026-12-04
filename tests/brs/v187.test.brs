@@ -9,19 +9,6 @@ sub test_jp1_requestSourceId()
     t_eq(Playback_requestSourceId("", invalid), "", "no item JSON: none")
 end sub
 
-sub test_jp1_infoQuerySendsSource()
-    srv = { url: "http://x", userId: "u1", type: "jellyfin" }
-    opts = Playback_options(srv)
-    opts.sourceId = Playback_requestSourceId("", { MediaSources: [{ Id: "src1" }] })
-    opts.audio = 4
-    opts.defaultAudio = 3
-    q = Playback_infoQuery(srv, false, opts)
-    t_ok(q.instr("&MediaSourceId=src1") >= 0, "MediaSourceId sent for a single-version title")
-    t_ok(q.instr("&AudioStreamIndex=4") >= 0, "the chosen audio track")
-    emby = { url: "http://x", userId: "u1", type: "emby" }
-    t_ok(Playback_infoQuery(emby, false, opts).instr("&MediaSourceId=src1") >= 0, "Emby: the same parameter")
-end sub
-
 sub test_jp1_playbackInfoLine()
     t_eq(Playback_playbackInfoLine({ sourceId: "0123456789abcdef", audio: 4, sub: 9 }), "Cove: playbackinfo source 01234567 audio 4 sub 9", "line with id8")
     t_eq(Playback_playbackInfoLine({ sourceId: "", audio: -1, sub: -1 }), "Cove: playbackinfo source none audio -1 sub -1", "no source")
@@ -82,35 +69,21 @@ end sub
 
 ' ---------------------------------------------------------------- JP-4 7.1 audio copied in Jellyfin streams
 sub test_jp4_transcodeChannels()
-    t_eq(Playback_transcodeChannels(0, "eac3", true), "8", "Auto, Jellyfin, E-AC3 first: 8")
-    t_eq(Playback_transcodeChannels(0, "aac", true), "6", "Auto, AAC first: 6")
-    t_eq(Playback_transcodeChannels(0, "ac3", true), "6", "Auto, AC3 first: 6")
-    t_eq(Playback_transcodeChannels(0, "eac3", false), "6", "Emby: 6 as before")
-    t_eq(Playback_transcodeChannels(2, "aac", true), "2", "Maximum channels 2 wins")
-    t_eq(Playback_transcodeChannels(6, "eac3", true), "6", "Maximum channels 6 wins")
+    t_eq(Playback_transcodeChannels(0, "eac3"), "8", "Auto, E-AC3 first: 8")
+    t_eq(Playback_transcodeChannels(0, "aac"), "6", "Auto, AAC first: 6")
+    t_eq(Playback_transcodeChannels(0, "ac3"), "6", "Auto, AC3 first: 6")
+    t_eq(Playback_transcodeChannels(2, "aac"), "2", "Maximum channels 2 wins")
+    t_eq(Playback_transcodeChannels(6, "eac3"), "6", "Maximum channels 6 wins")
 end sub
 
 sub test_jp4_profile()
     caps = { hevc: true, hevc4k: true, hevc10: true, hdr10: true, hlg: true, dolbyVision: false, eac3: true, ac3: true, fourK: true }
-    p = Playback_profile(caps, 120000000, true)
-    t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "8", "Jellyfin profile on Auto with E-AC3")
+    p = Playback_profile(caps, 120000000)
+    t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "8", "profile on Auto with E-AC3")
     t_eq(p["TranscodingProfiles"][0]["AudioCodec"], "eac3,ac3,aac", "E-AC3 first")
-    p = Playback_profile(caps, 120000000, false)
-    t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "6", "Emby profile unchanged")
     caps.eac3 = false
-    p = Playback_profile(caps, 120000000, true)
+    p = Playback_profile(caps, 120000000)
     t_eq(p["TranscodingProfiles"][0]["MaxAudioChannels"], "6", "no E-AC3 on this Roku: 6")
-end sub
-
-' ---------------------------------------------------------------- JP-2 Jellyfin main playlist for a copied HEVC
-sub test_jp2_mainPlaylistUrl()
-    u = "http://x/videos/abc/master.m3u8?DeviceId=d&VideoCodec=hevc,h264&MaxWidth=3840&ApiKey=k"
-    t_eq(Playback_mainPlaylistUrl(u, "hevc"), "http://x/videos/abc/main.m3u8?DeviceId=d&VideoCodec=hevc,h264&MaxWidth=3840&ApiKey=k", "copied HEVC: main.m3u8, query kept")
-    t_eq(Playback_mainPlaylistUrl(u, "h264"), u, "H.264 source: unchanged")
-    enc = "http://x/videos/abc/master.m3u8?VideoCodec=hevc&allowVideoStreamCopy=false"
-    t_eq(Playback_mainPlaylistUrl(enc, "hevc"), enc, "an encode: unchanged")
-    t_eq(Playback_mainPlaylistUrl("http://x/Videos/abc/stream?static=true", "hevc"), "http://x/Videos/abc/stream?static=true", "no master playlist: unchanged")
-    t_eq(Playback_mainPlaylistUrl("http://x/Videos/abc/Master.m3u8?a=/master.m3u8", "HEVC"), "http://x/Videos/abc/main.m3u8?a=/master.m3u8", "case-insensitive, path only")
 end sub
 
 sub test_jp2_streamFromJellyfin()
@@ -118,25 +91,21 @@ sub test_jp2_streamFromJellyfin()
     opts = { audio: -1, sub: -1, burn: false, maxBitrate: 0, defaultAudio: 1, sourceId: "s1", remux: true, devMaxW: 3840 }
     s = Playback_streamFrom({ url: "http://x", token: "k", type: "jellyfin", userId: "u" }, "abc", info, false, opts)
     t_ok(s.url.instr("/videos/abc/main.m3u8?") >= 0, "Jellyfin copy: main playlist")
-    s = Playback_streamFrom({ url: "http://x", token: "k", type: "emby", userId: "u" }, "abc", info, false, opts)
-    t_ok(s.url.instr("/master.m3u8?") >= 0, "Emby: master playlist as before")
     s = Playback_streamFrom({ url: "http://x", token: "k", type: "jellyfin", userId: "u" }, "abc", info, true, opts)
-    t_ok(s.url.instr("/master.m3u8?") >= 0, "forced conversion: master playlist")
+    t_ok(s.url.instr("/main.m3u8?") >= 0, "forced conversion: main playlist")
 end sub
 
 ' ---------------------------------------------------------------- JP-5 VideoRangeType allow-list (Jellyfin)
 sub test_jp5_rangeAllowList()
     caps = { hevc: true, hevc4k: true, hevc10: true, hdr10: true, hlg: false, dolbyVision: false }
-    conds = DeviceCaps_hevcConditions(caps, true)
+    conds = DeviceCaps_hevcConditions(caps)
     t_eq(conds.count(), 1, "one condition")
     t_eq(conds[0].Condition, "EqualsAny", "EqualsAny")
     t_eq(conds[0].Property, "VideoRangeType", "on VideoRangeType")
     t_eq(conds[0].Value, "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus", "HDR10 TV: the HDR10 family, no HLG / DOVI / DOVIInvalid")
     caps.hdr10 = false
     caps.hlg = true
-    t_eq(DeviceCaps_hevcConditions(caps, true)[0].Value, "SDR|DOVIWithSDR|HLG|DOVIWithHLG", "HLG only")
-    t_eq(DeviceCaps_hevcConditions(caps, false).count(), 0, "Emby: no range condition")
-    t_eq(DeviceCaps_badRangeTypes({ hdr10: false, hlg: false, dolbyVision: false }).count(), 7, "Emby keeps badRangeTypes")
+    t_eq(DeviceCaps_hevcConditions(caps)[0].Value, "SDR|DOVIWithSDR|HLG|DOVIWithHLG", "HLG only")
 end sub
 
 ' ---------------------------------------------------------------- JA-1 no TotalRecordCount on lists that never read it
@@ -155,10 +124,9 @@ end sub
 
 ' ---------------------------------------------------------------- JP-8 no redundant DELETEs after a Jellyfin Stopped
 sub test_jp8_encodingDeletes()
-    t_eq(Playback_encodingDeletes(true, "DirectPlay", true), "none", "Direct Play: nothing to end")
-    t_eq(Playback_encodingDeletes(true, "Transcode", true), "onStopFail", "Jellyfin after Stopped: one DELETE only if Stopped fails")
-    t_eq(Playback_encodingDeletes(true, "DirectStream", false), "deletes", "Jellyfin without a Stopped (intro, superseded): DELETEs")
-    t_eq(Playback_encodingDeletes(false, "Transcode", true), "deletes", "Emby: DELETEs as before")
+    t_eq(Playback_encodingDeletes("DirectPlay", true), "none", "Direct Play: nothing to end")
+    t_eq(Playback_encodingDeletes("Transcode", true), "onStopFail", "after Stopped: one DELETE only if Stopped fails")
+    t_eq(Playback_encodingDeletes("DirectStream", false), "deletes", "without a Stopped (intro, superseded): DELETEs")
 end sub
 
 ' ---------------------------------------------------------------- decision 1a: one first-frame line per start

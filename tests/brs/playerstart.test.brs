@@ -25,6 +25,5 @@ sub test_adjacentEpisodesPath()
 end sub
 
 sub test_introsPath()
-    t_eq(Playback_introsPath("u1", "m1", false), "/Users/u1/Items/m1/Intros", "old route")
-    t_eq(Playback_introsPath("u1", "m1", true), "/Items/m1/Intros?userId=u1", "Jellyfin 10.9+ route")
+    t_eq(Playback_introsPath("u1", "m1"), "/Items/m1/Intros?userId=u1", "Jellyfin 10.9+ route only (v2.0.0)")
 end sub

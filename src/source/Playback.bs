@@ -11,7 +11,7 @@ import "pkg:/source/Log.bs"
 namespace Playback
 
     ' Quoted keys keep their case in the JSON sent to the server (unquoted AA keys are lower-cased)
-    function profile(caps as object, maxBitrate as integer, jellyfin = false as boolean) as object
+    function profile(caps as object, maxBitrate as integer) as object
         video = ["h264"]
         if caps.hevc then video.push("hevc")
         audio = ["aac", "mp3", "flac"]
@@ -42,10 +42,10 @@ namespace Playback
             end for
             tAudio = ordered
         end if
-        tCh = transcodeChannels(maxCh, tAudio[0], jellyfin)
-        ' Copy HEVC into the HLS stream when possible; when the server must encode it uses the first: H.264
+        tCh = transcodeChannels(maxCh, tAudio[0])
+        ' Prefer HEVC for HLS conversions on capable devices, with H.264 as the server fallback.
         tVideo = "h264"
-        if caps.hevc then tVideo = "h264,hevc"
+        if caps.hevc then tVideo = "hevc,h264"
 
         codecProfiles = [
             {
@@ -57,12 +57,10 @@ namespace Playback
             }
         ]
         ' (bit depth, a 1080p-only decoder, HDR / Dolby Vision the display lacks: DeviceCaps, PL-12)
-        hevcConds = DeviceCaps.hevcConditions(caps, jellyfin)
+        hevcConds = DeviceCaps.hevcConditions(caps)
         if hevcConds.count() > 0 then codecProfiles.push({ "Type": "Video", "Codec": "hevc", "Conditions": hevcConds })
         ' Settings → Playback → Audio → Maximum channels: a track with more is converted (downmixed) by the server
         if maxCh > 0 then codecProfiles.push({ "Type": "VideoAudio", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": maxCh.toStr(), "IsRequired": false }] })
-        maxW = "1920"
-        if caps.fourK then maxW = "3840"
 
         return {
             "Name": "Cove Roku",
@@ -76,25 +74,22 @@ namespace Playback
                 {
                     "Container": "ts", "Type": "Video", "Protocol": "hls", "Context": "Streaming",
                     "VideoCodec": tVideo, "AudioCodec": Util.join(tAudio, ","), "MaxAudioChannels": tCh,
-                    "MinSegments": "1", "BreakOnNonKeyFrames": true
+                    "MinSegments": "1"
                 }
             ],
             "ContainerProfiles": [],
             "CodecProfiles": codecProfiles,
-            "ResponseProfiles": [],
-            "SubtitleProfiles": subtitleProfiles(),
-            "MaxWidth": maxW
+            "SubtitleProfiles": subtitleProfiles()
         }
     end function
 
-    ' (v1.8.7 JP-4) The stream profile's MaxAudioChannels. Settings → Maximum channels wins; on Auto "6", except on
-    ' Jellyfin with E-AC3 as the first conversion codec: "8", so a 7.1 track in a server stream (Start MKV Files
-    ' as a Stream, another audio track) is copied instead of re-encoded to 5.1 (measured on Jellyfin 12.4; the
-    ' server itself keeps an E-AC3 / AC3 encode at 5.1). AAC or AC3 first: "6". Emby stays at "6": not measured
-    ' there, and ffmpeg's E-AC3 encoder stops at 5.1.
-    function transcodeChannels(maxCh as integer, firstCodec as dynamic, jellyfin as boolean) as string
+    ' (v1.8.7 JP-4) The stream profile's MaxAudioChannels. Settings → Maximum channels wins; on Auto "6", except
+    ' with E-AC3 as the first conversion codec: "8", so a 7.1 track in a server stream (Start MKV Files as a
+    ' Stream, another audio track) is copied instead of re-encoded to 5.1 (measured on Jellyfin 12.4; the server
+    ' itself keeps an E-AC3 / AC3 encode at 5.1). AAC or AC3 first: "6".
+    function transcodeChannels(maxCh as integer, firstCodec as dynamic) as string
         if maxCh > 0 then return maxCh.toStr()
-        if jellyfin and Util.toText(firstCodec) = "eac3" then return "8"
+        if Util.toText(firstCodec) = "eac3" then return "8"
         return "6"
     end function
 
@@ -127,55 +122,35 @@ namespace Playback
         return 120000000
     end function
 
-    ' JSON for POST /Items/{id}/PlaybackInfo
-    function infoBody(caps as object, opts as object, jellyfin = false as boolean) as string
-        dp = profile(caps, bitrateOf(opts), jellyfin)
-        ' (v1.7.2 F-4) Emby burns a subtitle in only when the device profile leaves Encode as the only way: the
-        ' SubtitleMethod=Encode URL parameter alone is ignored (it copied the video, no subtitle). Jellyfin: as before.
-        if not jellyfin and burnsSub(opts) then dp["SubtitleProfiles"] = burnInProfiles()
-        return formatJson({ "DeviceProfile": dp })
+    ' PlaybackInfoDto. Leave optional choices absent when Jellyfin should use its defaults.
+    function infoBody(server as object, caps as object, forceTranscode as boolean, opts as object) as string
+        dto = {
+            "UserId": Util.toText(server.userId),
+            "AutoOpenLiveStream": true,
+            "MaxStreamingBitrate": bitrateOf(opts),
+            "DeviceProfile": profile(caps, bitrateOf(opts)),
+            "SubtitleStreamIndex": -1
+        }
+        if opts.audio >= 0 then dto["AudioStreamIndex"] = opts.audio
+        if Util.toText(opts.sourceId) <> "" then dto["MediaSourceId"] = Util.toText(opts.sourceId)
+        if burnsSub(opts) then dto["SubtitleStreamIndex"] = opts.sub
+        noDirect = noDirectOf(forceTranscode, opts)
+        if noDirect then dto["EnableDirectPlay"] = false
+        if forceTranscode
+            dto["EnableDirectStream"] = false
+            dto["AllowVideoStreamCopy"] = false
+        else if noDirect and not burnsSub(opts)
+            ' Request HLS while permitting copies of compatible audio and video.
+            dto["EnableDirectStream"] = false
+            dto["AllowVideoStreamCopy"] = true
+            dto["AllowAudioStreamCopy"] = true
+        end if
+        return formatJson(dto)
     end function
 
     ' A subtitle is to be burned into the picture (an image one, or a text one the Roku couldn't load)
     function burnsSub(opts as object) as boolean
         return Util.flag(opts, "burn") and Util.toNumber(opts.sub) >= 0
-    end function
-
-    ' (v1.7.2 F-4) Every subtitle format offered as Encode only (burned in), for an Emby burn-in request
-    function burnInProfiles() as object
-        out = []
-        for each f in ["srt", "subrip", "ass", "ssa", "vtt", "webvtt", "mov_text", "pgs", "pgssub", "dvdsub", "dvbsub", "vobsub"]
-            out.push({ "Format": f, "Method": "Encode" })
-        end for
-        return out
-    end function
-
-    ' Query for PlaybackInfo. forceTranscode: after a playback error, the server converts the video.
-    ' Another audio track than the file's default, or burned-in subtitles, need the server too (remux / convert).
-    function infoQuery(server as object, forceTranscode as boolean, opts as object) as string
-        q = "UserId=" + Util.toText(server.userId) + "&IsPlayback=true&AutoOpenLiveStream=true&MaxStreamingBitrate=" + bitrateOf(opts).toStr()
-        if opts.audio >= 0 then q = q + "&AudioStreamIndex=" + opts.audio.toStr()
-        ' the version the tracks belong to (v1.8.7 JP-1: always set by the player, Playback.requestSourceId)
-        if Util.toText(opts.sourceId) <> "" then q = q + "&MediaSourceId=" + Util.toText(opts.sourceId)
-        if opts.burn and opts.sub >= 0
-            q = q + "&SubtitleStreamIndex=" + opts.sub.toStr()
-        else
-            q = q + "&SubtitleStreamIndex=-1"
-        end if
-        noDirect = noDirectOf(forceTranscode, opts)
-        if noDirect then q = q + "&EnableDirectPlay=false"
-        if forceTranscode then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=false"
-        ' (v1.7.2 F-4) Emby burn-in: the video must really be encoded (a copied video can't carry the subtitle)
-        if not forceTranscode and burnsSub(opts) and not Servers.isJellyfin(server) then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=false"
-        ' (v1.7.1, Liviu's device log) Start MKV Files as a Stream: EnableDirectPlay=false alone made Emby answer
-        ' with a direct stream of the same MKV and no TranscodingUrl (error panel); without direct stream it
-        ' gives its HLS stream, the video and audio still copied (stream copy stays allowed)
-        ' (v1.8 fix 3c) not with a burned-in subtitle: that already asked for an encoded video, and a second
-        ' AllowVideoStreamCopy / EnableDirectStream reaches the server as "false,true"
-        ' (v1.8.2 R-1) the same for every other request that can't use the file itself (another audio track
-        ' than the file's default on an MP4, a "remux" retry): EnableDirectPlay=false alone gave no conversion URL
-        if not forceTranscode and not burnsSub(opts) and noDirect then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
-        return q
     end function
 
     ' (v1.8.2 P-1) How a stream request asks the server: "convert" (forced conversion), "remux" (no direct
@@ -243,12 +218,12 @@ namespace Playback
     end function
 
     ' (v1.8.7 JP-8) How a server conversion is ended when a session stops: "none" (Direct Play: nothing to end),
-    ' "onStopFail" (Jellyfin after its Stopped report: the server kills the session's jobs itself, so one DELETE
-    ' /Videos/ActiveEncodings only when that report fails) or "deletes" (Emby, or no Stopped went out for the
-    ' session: a Cinema Mode intro, a superseded stream; the DELETE at once, after 2 s and after 6 s)
-    function encodingDeletes(isJellyfin as boolean, method as string, stoppedSent as boolean) as string
+    ' "onStopFail" (after its Stopped report: the server kills the session's jobs itself, so one DELETE
+    ' /Videos/ActiveEncodings only when that report fails) or "deletes" (no Stopped went out for the session: a
+    ' Cinema Mode intro, a superseded stream; the DELETE at once, after 2 s and after 6 s)
+    function encodingDeletes(method as string, stoppedSent as boolean) as string
         if method = "DirectPlay" then return "none"
-        if isJellyfin and stoppedSent then return "onStopFail"
+        if stoppedSent then return "onStopFail"
         return "deletes"
     end function
 
@@ -309,7 +284,6 @@ namespace Playback
             sourceVideoCodec: videoCodec(src)
         }
         base = Util.toText(server.url)
-        key = tokenParam(server)
         container = LCase(Util.toText(src.Container))
         noDirect = noDirectOf(forceTranscode, opts)
         if not noDirect and Util.flag(src, "SupportsDirectPlay") and container <> ""
@@ -317,10 +291,8 @@ namespace Playback
             if container.instr("mkv") >= 0 or container.instr("matroska") >= 0 then fmt = "mkv"
             if container = "ts" or container = "mpegts" then fmt = "ts"
             r.url = base + "/Videos/" + itemId + "/stream?static=true&MediaSourceId=" + r.mediaSourceId + "&PlaySessionId=" + r.playSessionId + "&DeviceId=" + Util.deviceId()
-            ' Jellyfin: the token goes in the Video node's HttpHeaders, not in the URL (server / proxy logs).
-            ' Emby: api_key in the URL, as before.
+            ' the token goes in the Video node's HttpHeaders, never in the URL (server / proxy logs)
             r.headers = videoHeaders(server, r.url)
-            if r.headers.count() = 0 then r.url = r.url + "&" + key
             r.streamFormat = fmt
             r.method = "DirectPlay"
             return r
@@ -334,26 +306,18 @@ namespace Playback
         ' own host and not from https down to http; any other host named here gets no token)
         safe = Util.tokenSafeTarget(base, t)
         if not LCase(t).startsWith("http") then t = base + t
-        if not safe
-            Log.line("Cove: the conversion is on another host: no sign-in sent there")
-        else if LCase(t).instr("api_key=") < 0 and LCase(t).instr("apikey=") < 0
-            t = t + "&" + key
+        if not safe then Log.line("Cove: the conversion is on another host: no sign-in sent there")
+        fragment = ""
+        fragmentAt = t.instr("#")
+        if fragmentAt >= 0
+            fragment = t.mid(fragmentAt)
+            t = t.left(fragmentAt)
         end if
-        ' An H.264 conversion must stay within 1080p (the Roku's H.264 limit); a copied HEVC video is left alone
-        ' (replaced, not appended: a repeated parameter reaches the server as "3840,1920" and it answers 500)
-        if r.sourceVideoCodec <> "hevc" or forceTranscode or (opts.burn and opts.sub >= 0)
-            t = Util.setQuery(t, "MaxWidth", "1920")
-        else
-            ' (v1.7.1, Liviu's 4K test) a copied HEVC stream: Emby writes the H.264 profile's MaxWidth=1920 into the
-            ' URL, so a 4K HEVC was converted (shrunk, re-encoded) instead of copied; the Roku's own limit instead
-            t = Util.setQuery(t, "MaxWidth", copyMaxWidth(opts))
-        end if
+        t = Util.setQuery(t, "MaxWidth", plannedVideoWidth(t, r.sourceVideoCodec, forceTranscode, opts))
         ' The chosen subtitle: burned in when it's an image, otherwise none in the video (the Roku shows text ones).
         ' (Set explicitly: some servers otherwise burn in the user's default subtitle.)
         if opts.burn and opts.sub >= 0
             t = Util.setQuery(Util.setQuery(t, "SubtitleStreamIndex", opts.sub.toStr()), "SubtitleMethod", "Encode")
-            ' (v1.7.2 F-4) Emby: no video copy in the stream URL either (as Cove for Mac)
-            if not Servers.isJellyfin(server) then t = Util.setQuery(Util.setQuery(t, "AllowVideoStreamCopy", "false"), "EnableAutoStreamCopy", "false")
         else
             t = Util.removeQuery(Util.removeQuery(t, "SubtitleStreamIndex"), "SubtitleMethod")
         end if
@@ -365,19 +329,9 @@ namespace Playback
             t = Util.setQuery(t, "VideoBitrate", capped.toStr())
             Log.line("Cove: stream: forced conversion, video at most " + Util.toText(capped \ 1000000) + " Mbit/s")
         end if
-        ' (v1.8.7 JP-2) Jellyfin: a copied HEVC video (HDR) gets a master playlist that also offers SDR HEVC and
-        ' 4K H.264 re-encodes at the same bandwidth; the variant playlist itself has only the copy
-        if Servers.isJellyfin(server) and not forceTranscode and not (opts.burn and opts.sub >= 0)
-            mainUrl = mainPlaylistUrl(t, r.sourceVideoCodec)
-            if mainUrl <> t
-                t = mainUrl
-                Log.line("Cove: hls main playlist (copy)")
-            end if
-        end if
-        ' (v1.7.1) the URL as sent, after Cove's own changes (MaxWidth, subtitle, audio, bitrate)
-        Log.line("Cove: stream " + Util.redact(t.mid(base.len())))
-        r.url = t
-        ' (Jellyfin also gets the sign-in header, for a playlist whose own URL has no key; nothing for another host)
+        t = mainPlaylistUrl(t)
+        r.url = t + fragment
+        ' (the sign-in header, for a playlist whose own URL has no key; nothing for another host)
         r.headers = []
         if safe then r.headers = videoHeaders(server, t)
         r.streamFormat = "hls"
@@ -390,18 +344,16 @@ namespace Playback
         return r
     end function
 
-    ' (v1.8.7 JP-2) A Jellyfin HLS URL that copies an HEVC video (no allowVideoStreamCopy=false): the same URL
-    ' with /master.m3u8 replaced by /main.m3u8 (query kept). Anything else comes back unchanged.
-    function mainPlaylistUrl(url as string, sourceCodec as string) as string
-        if LCase(sourceCodec) <> "hevc" then return url
-        low = LCase(url)
-        if low.instr("allowvideostreamcopy=false") >= 0 then return url
-        q = low.instr("?")
-        path = low
-        if q >= 0 then path = low.left(q)
-        at = path.instr("/master.m3u8")
-        if at < 0 then return url
-        return url.left(at) + "/main.m3u8" + url.mid(at + "/master.m3u8".len())
+    ' Select Jellyfin's primary HLS variant, preserving the original query and fragment.
+    function mainPlaylistUrl(url as string) as string
+        path = url
+        q = path.instr("?")
+        if q >= 0 then path = path.left(q)
+        fragment = path.instr("#")
+        if fragment >= 0 then path = path.left(fragment)
+        suffix = "/master.m3u8"
+        if not LCase(path).endsWith(suffix) then return url
+        return path.left(path.len() - suffix.len()) + "/main.m3u8" + url.mid(path.len())
     end function
 
     ' (v1.3.1 E-6) The video bitrate for a forced conversion: the URL's own when lower, else 20 Mbit/s or the
@@ -685,20 +637,17 @@ namespace Playback
         return first
     end function
 
-    ' The access token as a query parameter, for a URL handed to a node that can't send headers (Poster) or to
-    ' Emby. Jellyfin 10.8 and later read "ApiKey"; Jellyfin 12 turns legacy authorization off, so "api_key"
-    ' (like the X-Emby-Token / X-Emby-Authorization headers) answers 401 there. Emby only knows "api_key".
+    ' The access token as a query parameter, only for a URL handed to a node that can't send headers (Poster):
+    ' "ApiKey" (Jellyfin 12 turns legacy authorization off, so "api_key" answers 401 there)
     function tokenParam(server as object) as string
-        name = "api_key"
-        if Servers.isJellyfin(server) then name = "ApiKey"
-        return name + "=" + Util.toText(server.token)
+        return "ApiKey=" + Util.toText(server.token)
     end function
 
-    ' HttpHeaders for a Video ContentNode ("Name:value" strings): Jellyfin's sign-in header
-    ' (Authorization: MediaBrowser ..., Token="..."), the form every Jellyfin from 10.8 to 12 accepts. Empty for
-    ' Emby (it keeps api_key in the URL), without a token, or for a URL on another host than the server's.
+    ' HttpHeaders for a Video ContentNode ("Name:value" strings): the sign-in header
+    ' (Authorization: MediaBrowser ..., Token="..."). Empty without a
+    ' token, or for a URL on another host than the server's.
     function videoHeaders(server as object, url as string) as object
-        if not Servers.isJellyfin(server) or Util.toText(server.token) = "" then return []
+        if Util.toText(server.token) = "" then return []
         if not Util.tokenSafeTarget(Util.toText(server.url), url) then return []
         h = Api.headers(server, true)
         return ["Authorization:" + Util.toText(h["Authorization"])]
@@ -728,7 +677,7 @@ namespace Playback
 
     ' JSON for /Sessions/Playing, /Playing/Progress and /Playing/Stopped
     ' (v1.8.1 T-4) with the server's stream Index of the audio track (left out when unknown, < 0) and of the
-    ' subtitle (-1 when off; also a burned-in one), as Emby and Jellyfin read them for Now Playing
+    ' subtitle (-1 when off; also a burned-in one), as the server reads them for Now Playing
     function reportBody(s as object, positionSeconds as float, paused as boolean, audioIndex = -1 as integer, subIndex = -1 as integer) as string
         body = {
             "ItemId": s.itemId,
@@ -747,30 +696,13 @@ namespace Playback
 
     ' The server's SRT version of a text subtitle (Cove draws it over the video). No token in the URL (it would
     ' end up in server and proxy access logs): the download sends it as a header, subtitleHeaders().
-    ' (v1.3.1 E-3) endSec > 0: only the cues up to there (the route with a start position of 0 and
-    ' EndPositionTicks, the same on Emby and Jellyfin 10.9+; as Cove for macOS subtitleCues(upTo:))
-    function subtitleUrl(server as object, itemId as string, sourceId as string, index as integer, endSec = -1.0 as float) as string
-        base = Util.toText(server.url) + "/Videos/" + itemId + "/" + sourceId + "/Subtitles/" + index.toStr()
-        if endSec > 0 then return base + "/0/Stream.srt?EndPositionTicks=" + ticks(endSec).toStr()
-        return base + "/Stream.srt"
+    function subtitleUrl(server as object, itemId as string, sourceId as string, index as integer) as string
+        return Util.toText(server.url) + "/Videos/" + itemId + "/" + sourceId + "/Subtitles/" + index.toStr() + "/Stream.srt"
     end function
 
-    ' (v1.3.1 E-3) What to do with one subtitle download: "use" (cues came), "askAll" (the first part failed
-    ' or was empty: ask for the whole track), "keep" (the whole track failed after the first part: keep it),
-    ' "burnIn" (the server can't send it as text: HTTP error), "failed" (no answer in time or empty: playback
-    ' goes on without; burning in would need the same slow extraction). As Cove for macOS cueStep.
-    function cueStep(code as integer, cueCount as integer, piece as boolean, haveCues as boolean) as string
-        if code >= 200 and code < 400 and cueCount > 0 then return "use"
-        if piece then return "askAll"
-        if haveCues then return "keep"
-        if code >= 400 then return "burnIn"
-        return "failed"
-    end function
-
-    ' (v1.8.1 L-2) The whole track failed after its first part: one more try 5 s later for a network failure
-    ' (code < 0 that wasn't the long wait running out), before "couldn't be loaded"
+    ' Retry a network failure once before showing the subtitle failure notice.
     function subRetryWhole(code as integer, timedOut as boolean, tried as boolean) as boolean
-        return code < 0 and not timedOut and not tried
+        return code = -1 and not timedOut and not tried
     end function
 
     ' (v1.3.1 E-10) The session's copy of a whole subtitle track: a key of letters, digits, _ and - only
@@ -857,49 +789,6 @@ namespace Playback
 
     ' ---------------------------------------------------------------- seek thumbnails
 
-    ' Emby's BIF thumbnails (Roku's own format, parsed like Cove for macOS PlayerModel.parseBIF): magic
-    ' 89 42 49 46, frame count at 12, time unit (ms) at 16, then from 64 an index of (timestamp, offset)
-    ' pairs, 4-byte little-endian each, then the JPEGs. Returns { path, times (ms), offsets } or invalid.
-    function readBif(path as string) as dynamic
-        ' (no roFileSystem here: it can't be created on the render thread, where this runs)
-        head = createObject("roByteArray")
-        ok = head.readFile(path, 0, 64)
-        if not ok or head.count() < 64
-            ' (some firmware refuses a partial read: read it all, it's a few MB at most)
-            head = createObject("roByteArray")
-            head.readFile(path)
-        end if
-        Log.line("Cove: BIF read " + Util.toText(head.count()) + " bytes, starts " + Util.toText(head.toHexString().left(32)))
-        if head.count() < 72 then return invalid
-        if head[0] <> &h89 or head[1] <> &h42 or head[2] <> &h49 or head[3] <> &h46 then return invalid
-        count = le32(head, 12)
-        unit = le32(head, 16)
-        if unit <= 0 then unit = 1000
-        if count <= 0 or count > 50000 then return invalid
-        idx = head
-        if head.count() < 64 + (count + 1) * 8
-            idx = createObject("roByteArray")
-            if not idx.readFile(path, 64, (count + 1) * 8) then return invalid
-            base = 0
-        else
-            base = 64
-        end if
-        times = []
-        offsets = []
-        for i = 0 to count
-            ts = le32(idx, base + i * 8)
-            if ts = &hFFFFFFFF or ts = -1 then ts = -1
-            times.push(ts * unit)
-            offsets.push(le32(idx, base + i * 8 + 4))
-        end for
-        return { path: path, times: times, offsets: offsets }
-    end function
-
-    function le32(b as object, at as integer) as integer
-        if at + 3 >= b.count() then return 0
-        return b[at] + b[at + 1] * 256 + b[at + 2] * 65536 + b[at + 3] * 16777216
-    end function
-
     ' Jellyfin trickplay: tiles of TileWidth x TileHeight thumbnails, from the item's "Trickplay" field.
     ' Returns { width, height, cols, rows, count, interval, url, query } or invalid.
     function trickplayInfo(server as object, item as object, sourceId as string) as dynamic
@@ -957,7 +846,7 @@ namespace Playback
     end function
 
     ' (v1.2 SP-14) Only the episodes beside epId in its series' list (the one before, itself and the one after):
-    ' AdjacentTo on /Shows/{id}/Episodes (Emby and Jellyfin)
+    ' AdjacentTo on /Shows/{id}/Episodes
     function adjacentEpisodesPath(userKey as string, showId as string, epId as string) as string
         return "/Shows/" + showId + "/Episodes?UserId=" + userKey + "&AdjacentTo=" + epId + "&IsMissing=false&" + episodeListFields()
     end function
@@ -967,10 +856,9 @@ namespace Playback
         return "/Shows/" + showId + "/Episodes?UserId=" + userKey + "&IsMissing=false&" + episodeListFields()
     end function
 
-    ' (v1.2 SP-13c) Cinema Mode intros: the old route (Emby, Jellyfin up to 10.8) or the new one (Jellyfin 10.9+)
-    function introsPath(userKey as string, titleId as string, newRoute as boolean) as string
-        if newRoute then return "/Items/" + titleId + "/Intros?userId=" + userKey
-        return "/Users/" + userKey + "/Items/" + titleId + "/Intros"
+    ' (v1.2 SP-13c) Cinema Mode intros (Jellyfin 10.9+ route; v2.0.0 needs 10.10)
+    function introsPath(userKey as string, titleId as string) as string
+        return "/Items/" + titleId + "/Intros?userId=" + userKey
     end function
 
     ' (v1.3 U-4) Left / Right held on the progress bar: the step for one key repeat after heldMs of holding.
@@ -1011,8 +899,8 @@ namespace Playback
         return creditsAt > 0 and atSec >= creditsAt
     end function
 
-    ' (v1.3) Where the Up Next card shows in an episode: at the server's credits (Emby CreditsStart chapter,
-    ' Jellyfin Outro segment), else 30 s before the end (episodes longer than 2 minutes); -1 = never
+    ' (v1.3) Where the Up Next card shows in an episode: at the server's credits (Outro segment, or a credits
+    ' chapter name), else 30 s before the end (episodes longer than 2 minutes); -1 = never
     function upNextStart(creditsAt as float, duration as float) as float
         if creditsAt > 0 and (duration <= 0 or creditsAt < duration - 1) then return creditsAt
         if duration > 120 then return duration - 30
@@ -1084,6 +972,16 @@ namespace Playback
         y = Util.toNumber(Util.field(entry, "ProductionYear"))
         if y <> invalid and y > 0 then n = n + " (" + Int(y).toStr() + ")"
         return n
+    end function
+
+    ' Jellyfin orders the available output codecs by preference. A legacy URL without a
+    ' codec may still copy HEVC, provided conversion has not been requested.
+    function plannedVideoWidth(url as string, sourceCodec as string, forceTranscode as boolean, opts as object) as string
+        codec = LCase(urlParam(url, "VideoCodec")).split(",")[0].trim()
+        if codec = "hevc" then return copyMaxWidth(opts)
+        canCopy = not forceTranscode and not burnsSub(opts) and LCase(urlParam(url, "AllowVideoStreamCopy")) <> "false"
+        if (codec = "" or codec = "copy") and sourceCodec = "hevc" and canCopy then return copyMaxWidth(opts)
+        return "1920"
     end function
 
     ' (v1.7.1) MaxWidth for a copied HEVC stream: the Roku's decoder limit (PlayTask's devMaxW), 1920 when unknown

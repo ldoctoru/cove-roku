@@ -22,27 +22,26 @@ function t_props(conds as object) as string
 end function
 
 sub test_hevcConditions_full()
-    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({}), true)), "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|HLG|DOVIWithHLG|DOVI", "4K Main 10 with every HDR: one allow-list with every range (v1.8.7 JP-5)")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({}))), "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|HLG|DOVIWithHLG|DOVI", "4K Main 10 with every HDR: one allow-list with every range (v1.8.7 JP-5)")
 end sub
 
 sub test_hevcConditions_noHevc()
-    t_eq(DeviceCaps_hevcConditions(t_caps({ hevc: false }), true).count(), 0, "no HEVC: no HEVC profile")
+    t_eq(DeviceCaps_hevcConditions(t_caps({ hevc: false })).count(), 0, "no HEVC: no HEVC profile")
 end sub
 
 sub test_hevcConditions_hd()
-    t_eq(t_props(DeviceCaps_hevcConditions(t_caps({ hevc4k: false, hevc10: false }), false)), "VideoBitDepth LessThanEqual 8|Width LessThanEqual 1920", "1080p-only 8-bit decoder")
+    t_eq(t_props(DeviceCaps_hevcConditions(t_caps({ hevc4k: false, hevc10: false }))), "VideoBitDepth LessThanEqual 8|Width LessThanEqual 1920|VideoRangeType EqualsAny SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|HLG|DOVIWithHLG|DOVI", "1080p-only 8-bit decoder (plus the range allow-list)")
 end sub
 
 sub test_hevcConditions_sdrTv()
     c = t_caps({ hdr10: false, hlg: false, dolbyVision: false })
-    t_eq(t_ranges(DeviceCaps_hevcConditions(c, true)), "SDR|DOVIWithSDR", "SDR TV on Jellyfin: SDR only (v1.8.7 JP-5 allow-list)")
-    t_eq(DeviceCaps_hevcConditions(c, false).count(), 0, "Emby: no range types sent")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(c)), "SDR|DOVIWithSDR", "SDR TV on Jellyfin: SDR only (v1.8.7 JP-5 allow-list)")
 end sub
 
 sub test_hevcConditions_hdr10NoDv()
-    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ dolbyVision: false }), true)), "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|HLG|DOVIWithHLG", "HDR10 + HLG TV without DV: DV-only files converted (v1.8.7 JP-5)")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ dolbyVision: false }))), "SDR|DOVIWithSDR|HDR10|HDR10Plus|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|HLG|DOVIWithHLG", "HDR10 + HLG TV without DV: DV-only files converted (v1.8.7 JP-5)")
 end sub
 
 sub test_hevcConditions_dvNoHdr10()
-    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ hdr10: false, hlg: false }), true)), "SDR|DOVIWithSDR|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|DOVIWithHLG|DOVI", "DV TV: DV files with a base layer still play (v1.8.7 JP-5)")
+    t_eq(t_ranges(DeviceCaps_hevcConditions(t_caps({ hdr10: false, hlg: false }))), "SDR|DOVIWithSDR|DOVIWithHDR10|DOVIWithHDR10Plus|DOVIWithEL|DOVIWithELHDR10Plus|DOVIWithHLG|DOVI", "DV TV: DV files with a base layer still play (v1.8.7 JP-5)")
 end sub

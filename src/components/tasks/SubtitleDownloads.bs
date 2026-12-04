@@ -1,0 +1,35 @@
+import "pkg:/source/SubtitleCache.bs"
+import "pkg:/source/Util.bs"
+
+sub init()
+    m.active = {}
+end sub
+
+function inFlight(key as string) as dynamic
+    task = m.active[key]
+    if task = invalid or Util.isAA(task.response) then return invalid
+    return task
+end function
+
+function start(req as object) as dynamic
+    key = req.tag.downloadKey
+    if req.tag.kind = "subWarm" and m.active.count() >= 2 then return invalid
+    task = createObject("roSGNode", "SubtitleTask")
+    task.request = req
+    if key <> ""
+        m.active[key] = task
+        task.observeFieldScoped("response", "onDownload")
+    end if
+    return task
+end function
+
+sub onDownload(ev as object)
+    result = ev.getData()
+    key = result.tag.downloadKey
+    task = m.active[key]
+    if task = invalid or not task.isSameNode(ev.getRoSGNode()) then return
+    task.unobserveFieldScoped("response")
+    m.active.delete(key)
+    path = Util.toText(result.savedTo)
+    if path <> "" then SubtitleCache.rememberCache(m.global, result.tag.cacheKey, path)
+end sub

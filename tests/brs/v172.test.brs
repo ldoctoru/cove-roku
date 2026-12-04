@@ -98,37 +98,21 @@ function v172_subMethod(body as string, fmt as string) as string
     return ""
 end function
 
-sub test_embyBurnIn()
-    emby = { id: "e1", type: "emby", url: "http://emby.lan:8096", token: "TOKE", userId: "u2" }
+sub test_burnIn()
     jelly = { id: "j1", type: "jellyfin", url: "http://jf.lan:8096", token: "TOKJ", userId: "u1" }
     burn = { audio: -1, sub: 3, burn: true, maxBitrate: 0, defaultAudio: -1, sourceId: "" }
     plain = { audio: -1, sub: 3, burn: false, maxBitrate: 0, defaultAudio: -1, sourceId: "" }
     t_eq(Playback_burnsSub(burn), true, "burn + a track: burn-in")
     t_eq(Playback_burnsSub(plain), false, "text shown by the Roku: no burn-in")
     t_eq(Playback_burnsSub({ burn: true, sub: -1 }), false, "no track: no burn-in")
-    ' PlaybackInfo body: Emby gets an Encode-only subtitle profile, Jellyfin and normal starts keep External text
-    t_eq(v172_subMethod(Playback_infoBody(v172_caps(), burn, false), "srt"), "Encode", "Emby burn: srt Encode only")
-    t_eq(v172_subMethod(Playback_infoBody(v172_caps(), burn, false), "ass"), "Encode", "Emby burn: ass Encode only")
-    t_eq(v172_subMethod(Playback_infoBody(v172_caps(), burn, true), "srt"), "External", "Jellyfin burn: unchanged")
-    t_eq(v172_subMethod(Playback_infoBody(v172_caps(), plain, false), "srt"), "External", "no burn: unchanged")
-    t_eq(v172_subMethod(Playback_infoBody(v172_caps(), plain, false), "pgs"), "Encode", "image subs stay Encode")
-    ' PlaybackInfo query: no video copy for an Emby burn-in
-    q = Playback_infoQuery(emby, false, burn)
-    t_ok(q.instr("AllowVideoStreamCopy=false") > 0, "Emby burn: AllowVideoStreamCopy=false")
-    t_ok(q.instr("EnableDirectStream=false") > 0, "Emby burn: no direct stream")
-    t_ok(q.instr("SubtitleStreamIndex=3") > 0, "Emby burn: the track")
-    t_ok(Playback_infoQuery(jelly, false, burn).instr("AllowVideoStreamCopy") < 0, "Jellyfin burn: query unchanged")
-    t_ok(Playback_infoQuery(emby, false, plain).instr("AllowVideoStreamCopy") < 0, "no burn: query unchanged")
-    t_eq(Playback_infoQuery(emby, true, burn).split("AllowVideoStreamCopy").count(), 2, "forced + burn: the parameter once")
-    ' the stream URL
+    ' (v2.0.0) one burn-in path: text stays External in the profile, images Encode, the stream URL asks Encode
+    t_eq(v172_subMethod(Playback_infoBody({ userId: "u" }, v172_caps(), false, burn), "srt"), "External", "burn: srt profile unchanged")
+    t_eq(v172_subMethod(Playback_infoBody({ userId: "u" }, v172_caps(), false, plain), "pgs"), "Encode", "image subs stay Encode")
     info = { PlaySessionId: "ps1", MediaSources: [{ Id: "src1", Container: "mkv", SupportsDirectPlay: false, TranscodingUrl: "/videos/it1/master.m3u8?MediaSourceId=src1&AllowVideoStreamCopy=true", MediaStreams: [{ Type: "Video", Codec: "h264" }] }] }
-    s = Playback_streamFrom(emby, "it1", info, false, burn)
-    t_ok(s.url.instr("AllowVideoStreamCopy=false") > 0, "Emby burn URL: video copy off")
-    t_ok(s.url.instr("AllowVideoStreamCopy=true") < 0, "Emby burn URL: the server's copy=true replaced")
-    t_ok(s.url.instr("SubtitleMethod=Encode") > 0, "Emby burn URL: SubtitleMethod=Encode kept")
     s = Playback_streamFrom(jelly, "it1", info, false, burn)
-    t_ok(s.url.instr("AllowVideoStreamCopy=false") < 0, "Jellyfin burn URL: unchanged")
-    t_ok(s.url.instr("SubtitleMethod=Encode") > 0, "Jellyfin burn URL: SubtitleMethod=Encode")
+    t_ok(s.url.instr("SubtitleMethod=Encode") > 0, "burn URL: SubtitleMethod=Encode")
+    t_ok(s.url.instr("SubtitleStreamIndex=3") > 0, "burn URL: the track")
+    t_eq(s.method, "Transcode", "burn-in is a transcode")
 end sub
 
 function v172_newEp(id as string, series as string, sNum as integer, eNum as integer) as object
