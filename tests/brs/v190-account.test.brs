@@ -251,14 +251,6 @@ end function
 sub test_jf3_fromItemServerFields()
     tr = Tracks_fromItem(v190_iceAge())
     t_eq(tr.serverAudio, 10, "DefaultAudioStreamIndex")
-    t_eq(tr.userAudio, -1, "no UserData.AudioStreamIndex")
-    t_eq(tr.userSub, -1, "no UserData.SubtitleStreamIndex")
-    it = v190_iceAge()
-    it.UserData.AudioStreamIndex = 11
-    it.UserData.SubtitleStreamIndex = 0
-    tr = Tracks_fromItem(it)
-    t_eq(tr.userAudio, 11, "remembered audio")
-    t_eq(tr.userSub, 0, "remembered subtitle")
     t_eq(Tracks_fromItem({ MediaStreams: [] }).serverAudio, -1, "no MediaSources")
 end sub
 
@@ -282,26 +274,10 @@ sub test_jf3_startAudioPick()
     t_eq(p.index, 11, "account language")
     t_eq(p.from, "account", "from account")
     t_eq(Tracks_startAudioPick(tr, "", invalid).index, 4, "nothing known: file default")
-    ' a remembered track (UserData) beats the server default
-    it = v190_iceAge()
-    it.UserData.AudioStreamIndex = 11
-    t_eq(Tracks_startAudioPick(Tracks_fromItem(it), "", remember).index, 11, "UserData.AudioStreamIndex")
     ' a server index that isn't an audio track is ignored
     bad = v190_iceAge()
     bad.MediaSources[0].DefaultAudioStreamIndex = 99
     t_eq(Tracks_startAudioPick(Tracks_fromItem(bad), "", remember).index, 4, "unknown index: file default")
-end sub
-
-sub test_jf3_serverSub()
-    it = v190_iceAge()
-    it.UserData.SubtitleStreamIndex = 0
-    tr = Tracks_fromItem(it)
-    t_eq(Tracks_serverSubOf(tr), 0, "remembered subtitle")
-    st = Tracks_startSub(tr, "", "", "", "", "cat", false, Tracks_serverSubOf(tr))
-    t_eq(st.index, 0, "starts with it")
-    t_eq(st.from, "server", "from server")
-    st = Tracks_startSub(tr, "", "off", "", "", "cat", false, 0)
-    t_eq(st.index, -1, "the series' Off still wins")
 end sub
 
 ' ---------------------------------------------------------------- 5. JF-7 / JA-9 Hide played in latest

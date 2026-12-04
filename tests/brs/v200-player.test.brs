@@ -78,3 +78,14 @@ sub test_v200_subtitleEncoding()
         t_ok(not Subs_isUtf8(bytes), "reject malformed UTF-8: " + hex)
     end for
 end sub
+
+sub test_v200_forcedOnlyDefault()
+    item = { UserData: { SubtitleStreamIndex: 4 }, MediaSources: [{ DefaultSubtitleStreamIndex: 4, MediaStreams: [
+        { Type: "Subtitle", Codec: "srt", Index: 4, IsExternal: true, Language: "eng" },
+        { Type: "Subtitle", Codec: "srt", Index: 5, IsForced: true, Language: "eng" }
+    ] }] }
+    tracks = Tracks_fromItem(item)
+    t_eq(Tracks_serverSubOf(tracks), -1, "compatibility helper no longer reads remembered indexes")
+    t_eq(Tracks_startSub(tracks, "", "", "", "", "eng", false, 4).index, 5, "Default mode selects matching forced subtitle")
+    t_eq(Tracks_startSub(tracks, "", "", "", "", "spa").index, -1, "Default mode ignores external and mismatched forced tracks")
+end sub
