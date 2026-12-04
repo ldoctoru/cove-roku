@@ -1,12 +1,8 @@
 ' Playback (source/Playback.bs): how the access token goes with stream and trickplay URLs.
-' Jellyfin 12 accepts only the Authorization header and ?ApiKey=; Emby keeps ?api_key=.
+' Jellyfin 12 accepts only the Authorization header and ?ApiKey= (v2.0.0: Jellyfin only).
 
 function pb_jelly() as object
     return { id: "j1", type: "jellyfin", url: "http://jf.lan:8096", token: "TOKJ", userId: "u1" }
-end function
-
-function pb_emby() as object
-    return { id: "e1", type: "emby", url: "http://emby.lan:8096", token: "TOKE", userId: "u2" }
 end function
 
 function pb_opts() as object
@@ -22,7 +18,6 @@ end function
 
 sub test_tokenParam()
     t_eq(Playback_tokenParam(pb_jelly()), "ApiKey=TOKJ", "Jellyfin: ApiKey")
-    t_eq(Playback_tokenParam(pb_emby()), "api_key=TOKE", "Emby: api_key")
 end sub
 
 sub test_videoHeaders()
@@ -31,7 +26,6 @@ sub test_videoHeaders()
     t_ok(h[0].startsWith("Authorization:MediaBrowser "), "Jellyfin: Authorization MediaBrowser scheme")
     t_ok(h[0].instr("Token=" + chr(34) + "TOKJ" + chr(34)) > 0, "Jellyfin: token in the header")
     t_ok(h[0].instr("X-Emby") < 0, "no legacy header")
-    t_eq(Playback_videoHeaders(pb_emby(), "http://emby.lan:8096/Videos/1/stream").count(), 0, "Emby: none")
     t_eq(Playback_videoHeaders(pb_jelly(), "http://other.host/x.m3u8").count(), 0, "another host: none")
     srv = pb_jelly()
     srv.token = ""
@@ -47,33 +41,20 @@ sub test_directPlayJellyfin()
     t_ok(s.headers[0].instr("TOKJ") > 0, "header carries the token")
 end sub
 
-sub test_directPlayEmby()
-    s = Playback_streamFrom(pb_emby(), "it1", pb_info("", true), false, pb_opts())
-    t_eq(s.method, "DirectPlay", "direct play")
-    t_ok(s.url.instr("&api_key=TOKE") > 0, "Emby keeps api_key")
-    t_eq(s.headers.count(), 0, "no headers for Emby")
-end sub
-
 sub test_transcodeJellyfin()
     ' the server's own URL already has ApiKey: nothing is added
     s = Playback_streamFrom(pb_jelly(), "it1", pb_info("/videos/it1/master.m3u8?MediaSourceId=src1&ApiKey=TOKJ", false), false, pb_opts())
     t_eq(s.streamFormat, "hls", "hls")
     t_eq(s.url.split("TOKJ").count(), 2, "token once")
     t_eq(s.headers.count(), 1, "header too")
-    ' an old server without a key in it: ApiKey is added, not api_key
+    ' (v2.0.0) a URL without a key gets none added: the sign-in rides in the header only
     s = Playback_streamFrom(pb_jelly(), "it1", pb_info("/videos/it1/master.m3u8?MediaSourceId=src1", false), false, pb_opts())
-    t_ok(s.url.instr("&ApiKey=TOKJ") > 0, "ApiKey added")
-    t_ok(s.url.instr("api_key") < 0, "no api_key")
+    t_ok(s.url.instr("TOKJ") < 0, "no token added to the URL")
+    t_eq(s.headers.count(), 1, "the header carries it")
     ' another host gets nothing
     s = Playback_streamFrom(pb_jelly(), "it1", pb_info("http://cdn.example/videos/it1/master.m3u8?a=1", false), false, pb_opts())
     t_ok(s.url.instr("TOKJ") < 0, "no token to another host")
     t_eq(s.headers.count(), 0, "no header to another host")
-end sub
-
-sub test_transcodeEmby()
-    s = Playback_streamFrom(pb_emby(), "it1", pb_info("/videos/it1/master.m3u8?MediaSourceId=src1", false), false, pb_opts())
-    t_ok(s.url.instr("&api_key=TOKE") > 0, "api_key added")
-    t_eq(s.headers.count(), 0, "no headers")
 end sub
 
 sub test_trickplayJellyfin()

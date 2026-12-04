@@ -65,8 +65,6 @@ sub init()
     m.countdown.observeField("fire", "onCountdown")
     m.watchdog = m.top.findNode("watchdog")
     m.watchdog.observeField("fire", "onWatchdog")
-    m.thumbTimer = m.top.findNode("thumbTimer")
-    m.thumbTimer.observeField("fire", "startDeferredThumbs")
     ' (v1.1) "Intro skipped · Watch Intro" shows for 5 s after an automatic skip
     m.noticeTimer = m.top.findNode("noticeTimer")
     m.noticeTimer.observeField("fire", "onNoticeTimer")
@@ -140,8 +138,6 @@ sub init()
     tasksHolder()
     m.picker = invalid
     m.pausedByPicker = false  ' the picker paused the video (closing it resumes only then)
-    m.bifTask = invalid
-    m.bifPath = ""
     m.subLang = ""          ' subtitle language chosen in this session, kept for the next episode
     m.pbInfo = invalid      ' Playback info overlay (* menu), m.pbTimer refreshes it
     m.pbTimer = invalid
@@ -241,7 +237,7 @@ sub resetState()
     m.info = invalid
     m.tracks = { sourceId: "", audio: [], subs: [] }
     m.versions = []
-    m.marks = Tracks.markers({})
+    m.marks = Tracks.markers()
     m.segsDone = {}         ' segments skipped or dismissed (by key), so their button doesn't come back
     m.actionSeg = invalid
     m.next = invalid
@@ -276,11 +272,7 @@ sub resetState()
     m.cardBtn = 0
     m.cardClock = invalid
     m.watchdog.control = "stop"
-    m.thumbs = invalid       ' { kind: "bif", ... } or { kind: "tiles", ... } for seek thumbnails
-    m.thumbShown = -1
-    ' (v1.1.1 SP-15) Emby's BIF waits for the video: the stream it belongs to, until playback has started
-    m.thumbStream = invalid
-    m.thumbTimer.control = "stop"
+    m.thumbs = invalid       ' { kind: "tiles", ... } (Jellyfin trickplay) or { kind: "none" } for seek thumbnails
     m.top.findNode("preview").visible = false
     clearThumbFiles()
 end sub
@@ -332,7 +324,7 @@ sub begin()
     if m.waitUser then get("/Users/" + Util.toText(m.top.server.userId), { kind: "user", itemId: it.id })
     ' (v1.2 SP-13c) Cinema Mode (MainScene.startPlayer): the intros, in parallel with the title's details
     m.waitIntros = Util.flag(it, "cinema")
-    if m.waitIntros then askIntros(Api.knownRoute(m.top.server, "intros") = "new")
+    if m.waitIntros then askIntros()
     pre = takePreInfo(Util.toText(it.id))
     if pre <> invalid
         Log.line("Cove: player item info from the details page")
@@ -359,22 +351,16 @@ function takePreInfo(id as string) as dynamic
     return invalid
 end function
 
-' (v1.2 SP-13c) Cinema Mode: GET the title's intros (SP-11: straight to the route that answered before here)
-sub askIntros(newRoute as boolean)
+' (v1.2 SP-13c) Cinema Mode: GET the title's intros
+sub askIntros()
     uid = Util.toText(m.top.server.userId)
-    get(Playback.introsPath(uid, Util.toText(m.top.item.id), newRoute), { kind: "intros", itemId: m.top.item.id, newRoute: newRoute })
+    get(Playback.introsPath(uid, Util.toText(m.top.item.id)), { kind: "intros", itemId: m.top.item.id })
 end sub
 
 ' The intros answer: none, the title starts as soon as its details are in; else the first intro plays now with
 ' the rest and the title behind it (playAfterIntro), and the title's details are kept for its start
 sub onIntrosAnswer(r as object)
-    if (r.code = 404 or r.code = 405) and not Util.flag(r.tag, "newRoute")
-        ' (Jellyfin 10.9+ route)
-        askIntros(true)
-        return
-    end if
     m.waitIntros = false
-    if r.code = 200 then Api.rememberRoute(m.top.server, "intros", Util.flag(r.tag, "newRoute"))
     list = []
     if r.code = 200
         src = r.json
@@ -469,8 +455,8 @@ sub firstFrameLine()
     m.ffClock = invalid
     s = m.session
     mode = Playback.startModeOf(Util.toText(s.method), m.mkvByPref = true and not Playback.burnsSub(m.opts))
-    ' (v1.9.1 SS-8) plus the playlist kind and the server
-    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms) + " playlist " + SubSync.playlistKind(Util.toText(s.method), Util.toText(s.streamFormat)) + " server " + Util.toText(m.top.server.type))
+    ' (v1.9.1 SS-8) plus the playlist kind
+    Log.line(Playback.firstFrameLine(mode, Util.toText(s.method), Util.toText(s.streamFormat), Playback.mkvStreamOn(), ms) + " playlist " + SubSync.playlistKind(Util.toText(s.method), Util.toText(s.streamFormat)))
 end sub
 
 ' The first frame: Roku's own start breakdown and the stream it measured
@@ -537,8 +523,8 @@ sub chooseStartAudio()
     end if
     seriesLang = ""
     if langKey() <> "" then seriesLang = Prefs.seriesAudioLang(langKey())
-    ' (v1.9.0 JF-3) on Jellyfin the server's own choice (remembered track, Original Language) after the series'
-    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server), Util.toText(m.top.server.type) = "jellyfin")
+    ' (v1.9.0 JF-3) the server's own choice (Original Language, Remember audio selections) after the series'
+    pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server))
     a = pick.index
     Log.line(Tracks.audioStartLine(pick) + " (file default " + Util.toText(m.opts.defaultAudio) + ")")
     if a >= 0 and a <> m.opts.defaultAudio
@@ -557,9 +543,9 @@ function chosenAudioLang() as string
     return Tracks.audioLangOf(m.tracks, a)
 end function
 
-' (v1.9.0 JF-3) The subtitle the server remembered for this title (Jellyfin only; -1 = none)
+' (v1.9.0 JF-3) The subtitle the server remembered for this title (-1 = none)
 function serverSubNow() as integer
-    return Tracks.serverSubOf(m.tracks, Util.toText(m.top.server.type) = "jellyfin")
+    return Tracks.serverSubOf(m.tracks)
 end function
 
 ' The audio language chosen by hand, kept for the series (Prefs.seriesLangs)
@@ -586,11 +572,10 @@ sub onInfo(r as object)
             m.opts.sourceId = Playback.requestSourceId("", r.json)
             if m.versions.count() > 1 and m.opts.sourceId <> "" then Log.line("Cove: player version (first of " + Util.toText(m.versions.count()) + ") fixed for the stream request")
         end if
-        m.marks = Tracks.markers(r.json)
-        ' (v1.6 Q-2) no server markers: chapters named Intro / Credits / Recap / Preview stand in for them
-        if m.marks.introStart < 0 and m.marks.credits <= 0
-            m.marks = Tracks.fromChapterNames(r.json.Chapters, Playback.seconds(r.json.RunTimeTicks), m.marks)
-            if Util.flag(m.marks, "chapterMarks") then Log.line("Cove: player segments from chapter names intro " + Util.toText(Int(m.marks.introStart)) + "-" + Util.toText(Int(m.marks.introEnd)) + " credits " + Util.toText(Int(m.marks.credits)) + " other " + Util.toText(m.marks.segs.count()))
+        ' (v1.6 Q-2) until the media segments answer: chapters named Intro / Credits / Recap / Preview
+        m.marks = Tracks.fromChapterNames(r.json.Chapters, Playback.seconds(r.json.RunTimeTicks), Tracks.markers())
+        if Util.flag(m.marks, "chapterMarks")
+            Log.line("Cove: player segments from chapter names intro " + Util.toText(Int(m.marks.introStart)) + "-" + Util.toText(Int(m.marks.introEnd)) + " credits " + Util.toText(Int(m.marks.credits)) + " other " + Util.toText(m.marks.segs.count()))
         end if
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         chooseStartAudio()
@@ -627,7 +612,7 @@ sub onInfo(r as object)
         end if
         if m.opts.sub >= 0 then Log.line("Cove: player subtitle chosen track " + Util.toText(m.opts.sub) + " (" + Util.toText(Tracks.subKindOf(m.tracks, m.opts.sub)) + ")")
         ' Jellyfin keeps intro / credits (and recaps, previews, commercials) as media segments
-        if Util.toText(m.top.server.type) = "jellyfin" then get("/MediaSegments/" + m.top.item.id + "?includeSegmentTypes=Intro&includeSegmentTypes=Outro&includeSegmentTypes=Recap&includeSegmentTypes=Preview&includeSegmentTypes=Commercial", { kind: "segments", itemId: m.top.item.id })
+        get("/MediaSegments/" + m.top.item.id + "?includeSegmentTypes=Intro&includeSegmentTypes=Outro&includeSegmentTypes=Recap&includeSegmentTypes=Preview&includeSegmentTypes=Commercial", { kind: "segments", itemId: m.top.item.id })
         if Util.toText(r.json.Type) = "Episode" and Util.toText(r.json.SeriesId) <> ""
             ' (v1.2 SP-14) previous / next: only the neighbours (AdjacentTo); a rating limit keeps the whole list,
             ' so a hidden neighbour is skipped to the next allowed one as before
@@ -856,14 +841,8 @@ sub onStream(ev as object)
     Log.line("Cove: play " + Util.toText(s.method) + " (" + Util.toText(s.streamFormat) + ")")
     m.watchdog.control = "stop"
     m.watchdog.control = "start"
-    if m.thumbs = invalid
-        ' (SP-15) Jellyfin's tiles load one by one while seeking; Emby's BIF (a few MB) starts after the video
-        if Util.toText(m.top.server.type) = "jellyfin"
-            loadThumbs(s)
-        else
-            m.thumbStream = s
-        end if
-    end if
+    ' (SP-15) the trickplay tiles load one by one while seeking
+    if m.thumbs = invalid then loadThumbs(s)
     c = createObject("roSGNode", "ContentNode")
     c.url = s.url
     ' (Jellyfin: the sign-in travels as a header, not in the URL; Playback.videoHeaders)
@@ -1386,16 +1365,9 @@ end sub
 sub startTitle(atSec as float)
     mode = Playback.rememberedMode(m.convertMemo, titleKey())
     if mode <> "direct" then Log.line("Cove: play " + mode + " again (this title needed it earlier in this session)")
-    ' (v1.8.3 R-2) Emby: HDR / Dolby Vision this Roku + TV can't show is converted (tone-mapped) by the server
-    ' from the start; Jellyfin decides the same through its device profile (DeviceCaps.badRangeTypes)
-    if mode <> "convert" and Util.toText(m.top.server.type) <> "jellyfin"
-        why = DeviceCaps.convertReason(playerCaps(), Playback.sourceOf(m.info, Util.toText(m.opts.sourceId)))
-        if why <> ""
-            Log.line("Cove: play convert (video " + why + " not shown by this Roku / TV: the server converts it)")
-            rememberMode("convert")
-            mode = "convert"
-        end if
-    end if
+    ' (v1.8.3 R-2) HDR / Dolby Vision this Roku + TV can't show: the server decides through the device profile
+    ' (DeviceCaps.goodRangeTypes); the caps line is logged once per player
+    playerCaps()
     startInMode(atSec, mode)
 end sub
 
@@ -1491,8 +1463,6 @@ sub onState()
             firstFrameLine()
             ' (v1.7.1 SP6-1) the clock runs on for 5 s (onStartDiagTick clears it)
             startFirstFrameMarks()
-            ' (SP-15) the thumbnails 8 s into playback, or at the first seek if that comes sooner
-            if m.thumbStream <> invalid then m.thumbTimer.control = "start"
             report("/Sessions/Playing", false)
             m.progressTimer.control = "start"
             ' (v1.3.1 E-5) the server's own view of the play method
@@ -3121,9 +3091,6 @@ end function
 ' Presses add up: the bar shows where playback will continue, the jump happens 0.8 s after the last press
 sub seekBy(delta as integer)
     if m.session = invalid then return
-    ' (v1.2 SP-15) Emby's BIF: the first scrub starts it if the 8 s after "playing" haven't passed yet (only a
-    ' real seek: showing the controls or moving between buttons doesn't)
-    if m.thumbs = invalid and m.thumbStream <> invalid then startDeferredThumbs()
     target = currentPos() + delta
     d = m.video.duration
     if target < 0 then target = 0
@@ -3315,65 +3282,17 @@ end sub
 ' Report the stop (the server saves the position / marks it watched), end the server's conversion, then leave
 ' ---------------------------------------------------------------- seek thumbnails
 
-' (SP-15) The deferred BIF download (the timer, or the first seek)
-sub startDeferredThumbs()
-    s = m.thumbStream
-    ' (v1.8.2 P-3) not after Back
-    if s = invalid or m.thumbs <> invalid or m.closing then return
-    m.thumbStream = invalid
-    m.thumbTimer.control = "stop"
-    Log.line("Cove: player seek thumbnails (BIF) download starts")
-    loadThumbs(s)
-end sub
-
 sub loadThumbs(s as object)
     m.thumbs = { kind: "none" }
     srv = m.top.server
-    if Util.toText(srv.type) = "jellyfin"
-        if m.info <> invalid
-            tp = Playback.trickplayInfo(srv, m.info, Util.toText(s.mediaSourceId))
-            if tp <> invalid
-                tp.kind = "tiles"
-                m.thumbs = tp
-                Log.line("Cove: trickplay " + Util.toText(tp.width) + "x" + Util.toText(tp.height) + " every " + Util.toText(tp.interval) + " ms")
-            end if
-        end if
-        return
+    if m.info = invalid then return
+    tp = Playback.trickplayInfo(srv, m.info, Util.toText(s.mediaSourceId))
+    if tp <> invalid
+        tp.kind = "tiles"
+        m.thumbs = tp
+        Log.line("Cove: trickplay " + Util.toText(tp.width) + "x" + Util.toText(tp.height) + " every " + Util.toText(tp.interval) + " ms")
     end if
-    ' Emby: download the BIF file once (a few MB at 320 px)
-    ' (a file per title: after an episode switch the old download can still be writing its own)
-    path = "tmp:/cove-" + m.top.item.id + ".bif"
-    DeleteFile(path)
-    url = "/Videos/" + m.top.item.id + "/index.bif?Width=320&MediaSourceId=" + Util.toText(s.mediaSourceId)
-    Log.line("Cove: GET " + Util.toText(url))
-    t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(srv.url) + url, headers: Api.headers(srv, true), saveTo: path, timeout: 60000, tag: { kind: "bif", itemId: m.top.item.id, path: path } }
-    t.observeField("response", "onResponse")
-    m.bifTask = t
-    m.bifPath = path
-    m.pending.push(t)
-    t.control = "RUN"
 end sub
-
-sub onBif(r as object)
-    Log.line("Cove:   -> " + Util.toText(r.code) + " (thumbnails)")
-    if r.tag.itemId <> m.top.item.id or r.code <> 200
-        DeleteFile(Util.toText(r.tag.path))
-        return
-    end if
-    b = Playback.readBif(r.tag.path)
-    if b = invalid
-        Log.line("Cove: no usable BIF")
-        return
-    end if
-    b.kind = "bif"
-    m.thumbs = b
-    n = b.offsets.count() - 1
-    gapMs = 0
-    if n > 1 then gapMs = b.times[1] - b.times[0]
-    Log.line("Cove: BIF " + Util.toText(n) + " frames, every " + Util.toText(gapMs) + " ms")
-end sub
-
 ' The frame for atSec above the scrubber at x (only while seeking)
 sub showPreview(atSec as float, x as integer)
     pv = m.top.findNode("preview")
@@ -3391,52 +3310,18 @@ sub showPreview(atSec as float, x as integer)
     pv.translation = [px, 595]
     m.top.findNode("previewTime").text = Playback.clock(atSec)
     img = m.top.findNode("previewImg")
-    if th.kind = "bif"
-        ' the last frame at or before atSec (binary search over the frame times)
-        ms = atSec * 1000
-        lo = 0
-        hi = th.offsets.count() - 2
-        i = 0
-        while lo <= hi
-            mid = (lo + hi) \ 2
-            if th.times[mid] >= 0 and th.times[mid] <= ms
-                i = mid
-                lo = mid + 1
-            else
-                hi = mid - 1
-            end if
-        end while
-        if i <> m.thumbShown
-            ' (v1.5.2 P5-5: named per title, so the texture cache never shows the previous title's frame)
-            f = "tmp:/cove_th" + m.thumbGen.toStr() + "_" + i.toStr() + ".jpg"
-            if not m.thumbFiles.doesExist(f)
-                ba = createObject("roByteArray")
-                start_ = th.offsets[i]
-                size = th.offsets[i + 1] - start_
-                if size <= 0 or not ba.readFile(th.path, start_, size) then return
-                ba.writeFile(f)
-                m.thumbFiles[f] = true
-            end if
-            img.width = 320
-            img.height = 180
-            img.translation = [0, 0]
-            img.uri = f
-            m.thumbShown = i
-        end if
-    else
-        i = Int(atSec * 1000 / th.interval)
-        if th.count <> invalid and i >= th.count then i = th.count - 1
-        per = th.cols * th.rows
-        tile = i \ per
-        within = i mod per
-        col = within mod th.cols
-        row = within \ th.cols
-        ' one tile image holds cols x rows thumbnails: scale it so one is 320 x 180 and shift it under the clip
-        img.width = 320 * th.cols
-        img.height = 180 * th.rows
-        img.translation = [-col * 320, -row * 180]
-        img.uri = th.url + tile.toStr() + th.query
-    end if
+    i = Int(atSec * 1000 / th.interval)
+    if th.count <> invalid and i >= th.count then i = th.count - 1
+    per = th.cols * th.rows
+    tile = i \ per
+    within = i mod per
+    col = within mod th.cols
+    row = within \ th.cols
+    ' one tile image holds cols x rows thumbnails: scale it so one is 320 x 180 and shift it under the clip
+    img.width = 320 * th.cols
+    img.height = 180 * th.rows
+    img.translation = [-col * 320, -row * 180]
+    img.uri = th.url + tile.toStr() + th.query
     pv.visible = true
 end sub
 
@@ -3452,11 +3337,6 @@ sub clearThumbFiles()
         DeleteFile(f)
     end for
     m.thumbFiles = {}
-    if m.bifPath <> "" then DeleteFile(m.bifPath)
-    ' a download still running deletes its file when it ends (the player is gone or on another title)
-    if m.bifTask <> invalid then m.bifTask.discard = true
-    m.bifTask = invalid
-    m.bifPath = ""
 end sub
 
 ' atSec: where the title was left (PL-10: given at the end, when the Video node may already read 0)
@@ -3470,10 +3350,7 @@ sub close(atSec = -1.0 as float)
     m.watchdog.control = "stop"
     m.hideTimer.control = "stop"
     m.seekTimer.control = "stop"
-    ' (v1.8.2 P-3) every other timer too: no BIF download, audio-switch restart, method check or notice
-    ' after Back (a deferred BIF started now would leave a multi-MB file in tmp:)
-    m.thumbTimer.control = "stop"
-    m.thumbStream = invalid
+    ' (v1.8.2 P-3) every other timer too: no audio-switch restart, method check or notice after Back
     m.noticeTimer.control = "stop"
     m.holdTimer.control = "stop"
     if m.methodTimer <> invalid then m.methodTimer.control = "stop"
@@ -3519,10 +3396,10 @@ end function
 
 sub stopEncodingFor(s as dynamic)
     if s = invalid or s.method = "DirectPlay" then return
-    ' (v1.8.7 JP-8) Jellyfin: this session's Stopped went out (it ends the conversion; its own DELETE follows only
+    ' (v1.8.7 JP-8) this session's Stopped went out (it ends the conversion; its own DELETE follows only
     ' if it fails). Sessions without a Stopped (an intro, a superseded stream) still get the DELETEs below.
     stopped = Util.toText(s.playSessionId) <> "" and Util.toText(s.playSessionId) = Util.toText(m.stoppedSession)
-    if Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), stopped) = "onStopFail"
+    if Playback.encodingDeletes(Util.toText(s.method), stopped) = "onStopFail"
         Log.line("Cove: player conversion ended by the Stopped report (no DELETEs)")
         return
     end if
@@ -3548,11 +3425,8 @@ sub markIfWatched(atSec as float)
     end if
     Log.line("Cove: player watched mark kept (in the credits at " + Util.toText(Int(atSec)) + " of " + Util.toText(Int(d)) + " s, under 90 %)")
     uid = Util.toText(m.top.server.userId)
-    ' Emby and Jellyfin up to 10.8 know only /Users/{id}/PlayedItems; Jellyfin 10.9+ also /UserPlayedItems, used
-    ' if the first answers 404 (as on Home)
-    fallback = ""
-    if Util.toText(m.top.server.type) = "jellyfin" then fallback = "/UserPlayedItems/" + m.top.item.id + "?userId=" + uid
-    fire("POST", "/Users/" + uid + "/PlayedItems/" + m.top.item.id, "", 0, fallback)
+    ' (Jellyfin 10.9+ route; v2.0.0 needs 10.10)
+    fire("POST", "/UserPlayedItems/" + m.top.item.id + "?userId=" + uid, "")
     if Util.isAA(m.info.UserData) then m.info.UserData.Played = true
 end sub
 
@@ -3575,9 +3449,9 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
     ' (v1.8.1 T-4) with the audio and subtitle tracks playing (-1: subtitles off), for the server's Now Playing
     subIndex = -1
     if m.opts <> invalid then subIndex = m.opts.sub
-    ' (v1.8.7 JP-8) Jellyfin ends this session's conversion itself on Stopped: one DELETE only if Stopped fails
+    ' (v1.8.7 JP-8) the server ends this session's conversion itself on Stopped: one DELETE only if Stopped fails
     onFail = ""
-    if path = "/Sessions/Playing/Stopped" and Playback.encodingDeletes(Servers.isJellyfin(m.top.server), Util.toText(s.method), true) = "onStopFail"
+    if path = "/Sessions/Playing/Stopped" and Playback.encodingDeletes(Util.toText(s.method), true) = "onStopFail"
         m.stoppedSession = Util.toText(s.playSessionId)
         onFail = encodingsPath(s)
     end if
@@ -3605,11 +3479,7 @@ sub onResponse(ev as object)
     r = ev.getData()
     k = r.tag.kind
     ' (left, or removed for a deep link: late answers would start a new stream)
-    ' (v1.8.2 P-3) a thumbnail file that arrives after Back is deleted, not kept in tmp:
-    if m.closing
-        if k = "bif" then DeleteFile(Util.toText(r.tag.path))
-        return
-    end if
+    if m.closing then return
     if k = "user"
         ' (v1.1) the account's audio preference (kept for the session), then the item
         if r.tag.itemId <> m.top.item.id then return
@@ -3631,8 +3501,6 @@ sub onResponse(ev as object)
     else if k = "intros"
         if r.tag.itemId <> m.top.item.id or not m.waitIntros then return
         onIntrosAnswer(r)
-    else if k = "bif"
-        onBif(r)
     else if k = "subProbe"
         onSubProbe(r, ev.getRoSGNode())
     else if (k = "segments" or k = "episodes" or k = "epSeries") and r.tag.itemId <> m.top.item.id
@@ -4094,7 +3962,7 @@ function playbackInfoLines() as object
     ti = invalid
     if m.pbServer <> invalid and m.pbServer.itemId = m.top.item.id and s.method <> "DirectPlay" then ti = m.pbServer.info
     why = ""
-    ' (v1.8 fix 3c) Cove's own MKV remux and its converted retry named as such (Emby calls both DirectPlayError)
+    ' (v1.8 fix 3c) Cove's own MKV remux and its converted retry named as such (the server calls both DirectPlayError)
     remux = Util.flag(s, "remux")
     retry = Util.flag(s, "retry")
     if ti <> invalid then why = MediaInfo.whyConverting(ti.TranscodeReasons, remux, retry)
@@ -4664,7 +4532,7 @@ end sub
 
 ' ---------------------------------------------------------------- search for subtitles (v1.0 F-13)
 
-' GET /Items/{id}/RemoteSearch/Subtitles/{lang} (Emby and Jellyfin; the user needs the server's subtitle
+' GET /Items/{id}/RemoteSearch/Subtitles/{lang} (the user needs the server's subtitle
 ' download permission), POST /Items/{id}/RemoteSearch/Subtitles/{subtitleId} to download one, then the
 ' item's streams again until the new subtitle is there; it is then chosen.
 sub openSubSearchLangs()
@@ -4814,7 +4682,7 @@ sub subSearchNote(text as string)
 end sub
 
 ' (v1.3) GET the item's streams again (at most every 5 s): subtitles the server added since this title's info
-' was read (an episode had none, one was added in Emby / Bazarr / Cove's own search) join the Subtitles list
+' was read (an episode had none, one was added on the server / Bazarr / Cove's own search) join the Subtitles list
 ' without closing and reopening the episode
 sub checkStreams(why as string)
     if m.top.item = invalid or Util.toText(m.top.item.id) = "" then return

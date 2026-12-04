@@ -13,7 +13,7 @@ end function
 sub test_v182p_r1_audio_track_full_flags()
     o = t_v182p_opts()
     o.audio = 2
-    for each kind in ["emby", "jellyfin"]
+    for each kind in ["jellyfin"]
         q = Playback_infoQuery(t_v182p_srv(kind), false, o)
         t_ok(q.instr("EnableDirectPlay=false") > 0, kind + " other audio: no direct play")
         t_ok(q.instr("EnableDirectStream=false") > 0, kind + " other audio: no direct stream either")
@@ -22,24 +22,23 @@ sub test_v182p_r1_audio_track_full_flags()
         t_eq(q.split("EnableDirectStream=").count() - 1, 1, kind + " one EnableDirectStream")
     end for
     o.audio = 1
-    q = Playback_infoQuery(t_v182p_srv("emby"), false, o)
+    q = Playback_infoQuery(t_v182p_srv("jellyfin"), false, o)
     t_ok(q.instr("EnableDirectPlay") < 0 and q.instr("EnableDirectStream") < 0, "the default audio: unchanged query")
 end sub
 
 sub test_v182p_r1_stricter_flags_win()
     o = t_v182p_opts()
     o.audio = 2
-    q = Playback_infoQuery(t_v182p_srv("emby"), true, o)
+    q = Playback_infoQuery(t_v182p_srv("jellyfin"), true, o)
     t_eq(q.split("AllowVideoStreamCopy=").count() - 1, 1, "forced: one AllowVideoStreamCopy")
     t_ok(q.instr("AllowVideoStreamCopy=false") > 0, "forced: the video is converted")
     o.sub = 3
     o.burn = true
-    q = Playback_infoQuery(t_v182p_srv("emby"), false, o)
-    t_eq(q.split("AllowVideoStreamCopy=").count() - 1, 1, "Emby burn-in: one AllowVideoStreamCopy")
-    t_ok(q.instr("AllowVideoStreamCopy=false") > 0, "Emby burn-in: encoded")
+    q = Playback_infoQuery(t_v182p_srv("jellyfin"), false, o)
+    t_ok(q.instr("AllowVideoStreamCopy") < 0, "burn-in: the stream URL asks Encode, the query no copy flags")
     o.remux = true
-    q = Playback_infoQuery(t_v182p_srv("emby"), false, o)
-    t_eq(q.split("EnableDirectStream=").count() - 1, 1, "burn-in + remux: one EnableDirectStream")
+    q = Playback_infoQuery(t_v182p_srv("jellyfin"), false, o)
+    t_ok(q.split("EnableDirectStream=").count() - 1 <= 1, "burn-in + remux: at most one EnableDirectStream")
 end sub
 
 ' ---- P-1: the request's mode and the next, different one

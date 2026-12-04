@@ -265,44 +265,39 @@ end sub
 sub test_jf3_startAudioPick()
     tr = Tracks_fromItem(v190_iceAge())
     orig = Account_fromUser({ Configuration: { AudioLanguagePreference: "OriginalLanguage", PlayDefaultAudioTrack: true } })
-    p = Tracks_startAudioPick(tr, "", orig, true)
+    p = Tracks_startAudioPick(tr, "", orig)
     t_eq(p.index, 10, "Original Language: the server's English pick")
     t_eq(p.from, "server default", "from the server")
     t_eq(Tracks_audioStartLine(p), "Cove: audio start 10 from server default", "log line")
-    ' Emby keeps today's path: the file default (Catalan)
-    p = Tracks_startAudioPick(tr, "", orig, false)
-    t_eq(p.index, 4, "Emby: file default")
-    t_eq(p.from, "file", "from the file")
     ' the series memory wins over the server
-    p = Tracks_startAudioPick(tr, "spa", orig, true)
+    p = Tracks_startAudioPick(tr, "spa", orig)
     t_eq(p.index, 11, "series memory first")
     t_eq(p.from, "series", "from series")
     ' Remember audio selections on: the server default too
     remember = Account_fromUser({ Configuration: { RememberAudioSelections: true } })
-    t_eq(Tracks_startAudioPick(tr, "", remember, true).index, 10, "Remember on: server default")
+    t_eq(Tracks_startAudioPick(tr, "", remember).index, 10, "Remember on: server default")
     ' neither: the account language (PlayDefault off) then the file
     plain = Account_fromUser({ Configuration: { AudioLanguagePreference: "spa", PlayDefaultAudioTrack: false } })
-    p = Tracks_startAudioPick(tr, "", plain, true)
+    p = Tracks_startAudioPick(tr, "", plain)
     t_eq(p.index, 11, "account language")
     t_eq(p.from, "account", "from account")
-    t_eq(Tracks_startAudioPick(tr, "", invalid, true).index, 4, "nothing known: file default")
+    t_eq(Tracks_startAudioPick(tr, "", invalid).index, 4, "nothing known: file default")
     ' a remembered track (UserData) beats the server default
     it = v190_iceAge()
     it.UserData.AudioStreamIndex = 11
-    t_eq(Tracks_startAudioPick(Tracks_fromItem(it), "", remember, true).index, 11, "UserData.AudioStreamIndex")
+    t_eq(Tracks_startAudioPick(Tracks_fromItem(it), "", remember).index, 11, "UserData.AudioStreamIndex")
     ' a server index that isn't an audio track is ignored
     bad = v190_iceAge()
     bad.MediaSources[0].DefaultAudioStreamIndex = 99
-    t_eq(Tracks_startAudioPick(Tracks_fromItem(bad), "", remember, true).index, 4, "unknown index: file default")
+    t_eq(Tracks_startAudioPick(Tracks_fromItem(bad), "", remember).index, 4, "unknown index: file default")
 end sub
 
 sub test_jf3_serverSub()
     it = v190_iceAge()
     it.UserData.SubtitleStreamIndex = 0
     tr = Tracks_fromItem(it)
-    t_eq(Tracks_serverSubOf(tr, true), 0, "remembered subtitle on Jellyfin")
-    t_eq(Tracks_serverSubOf(tr, false), -1, "Emby: not used")
-    st = Tracks_startSub(tr, "", "", "", "", "cat", false, Tracks_serverSubOf(tr, true))
+    t_eq(Tracks_serverSubOf(tr), 0, "remembered subtitle")
+    st = Tracks_startSub(tr, "", "", "", "", "cat", false, Tracks_serverSubOf(tr))
     t_eq(st.index, 0, "starts with it")
     t_eq(st.from, "server", "from server")
     st = Tracks_startSub(tr, "", "off", "", "", "cat", false, 0)
