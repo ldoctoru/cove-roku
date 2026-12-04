@@ -95,3 +95,11 @@ sub test_v200_downloaderStatus()
     t_eq(Subs_downloaderStatus({ SubtitleFetchers: [{ Name: "Example" }] }), "yes", "provider exists even when search is empty")
     t_eq(Subs_downloaderStatus({}), "", "missing options leave provider status unknown")
 end sub
+
+sub test_v200_seriesDelay()
+    previous = Subs_delaySeries({ Type: "Episode", SeriesId: "a" })
+    t_eq(Subs_seriesDelay(previous, Subs_delaySeries({ Type: "Episode", SeriesId: "a" }), -750), -750, "same series keeps signed delay")
+    t_eq(Subs_seriesDelay(previous, Subs_delaySeries({ Type: "Episode", SeriesId: "b" }), 750), 0, "another series resets delay")
+    t_eq(Subs_seriesDelay(previous, Subs_delaySeries({ Type: "Movie", SeriesId: "a" }), 750), 0, "movie resets delay")
+    t_eq(Subs_seriesDelay("", Subs_delaySeries(invalid), 750), 0, "unknown titles do not share delay")
+end sub

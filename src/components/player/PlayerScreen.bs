@@ -139,6 +139,8 @@ sub init()
     tasksHolder()
     m.picker = invalid
     m.pausedByPicker = false  ' the picker paused the video (closing it resumes only then)
+    m.subDelaySeries = ""
+    m.sessionSubDelayMs = 0
     m.subLang = ""          ' subtitle language chosen in this session, kept for the next episode
     m.pbInfo = invalid      ' Playback info overlay (* menu), m.pbTimer refreshes it
     m.pbTimer = invalid
@@ -193,7 +195,7 @@ sub resetState()
     ' (v1.7.3 S-1) no Mark left over from the previous title
     m.subClock = invalid
     resetSubSync()
-    ' Subtitle delay (Subtitles menu), for this title only: a new title starts at 0
+    ' Start at zero until the incoming item's series is known.
     m.subDelayMs = 0
     m.subLayer.delay = 0.0
     ' Roku captions set to "Instant replay": a text subtitle loaded hidden, shown for a while after a replay
@@ -551,6 +553,12 @@ sub rememberAudio(index as integer)
 end sub
 
 sub onInfo(r as object)
+    delaySeries = ""
+    if r.code = 200 then delaySeries = Subs.delaySeries(r.json)
+    m.subDelayMs = Subs.seriesDelay(m.subDelaySeries, delaySeries, m.sessionSubDelayMs)
+    m.subDelaySeries = delaySeries
+    m.sessionSubDelayMs = m.subDelayMs
+    m.subLayer.delay = m.subDelayMs / 1000.0
     if r.code = 200 and r.json <> invalid
         m.info = r.json
         ' (v1.3.1) the first title (not an intro): the scene opens its page after Home playback
@@ -2252,6 +2260,7 @@ sub onPicked(ev as object)
         if c.key = "delay"
             ' (at once: the layer shows the cue for position - delay)
             m.subDelayMs = c.id.toInt()
+            m.sessionSubDelayMs = m.subDelayMs
             m.subLayer.delay = m.subDelayMs / 1000.0
             Log.line("Cove: subtitle delay " + Util.toText(delayLabel(m.subDelayMs)))
         else
