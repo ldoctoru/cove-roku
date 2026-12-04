@@ -49,3 +49,18 @@ sub test_v200_mainPlaylistUrl()
     t_eq(Playback_mainPlaylistUrl("/videos/id/master.m3u8/other"), "/videos/id/master.m3u8/other", "playlist name must end the path")
     t_eq(Playback_mainPlaylistUrl("/Videos/id/stream?static=true&x=/master.m3u8"), "/Videos/id/stream?static=true&x=/master.m3u8", "direct stream unchanged")
 end sub
+
+sub test_v200_plannedVideoWidth()
+    opts = { devMaxW: 3840, burn: false, sub: -1 }
+    caps = { hevc: true, hevc4k: true }
+    profile = Playback_profile(caps, 8000000)
+    t_eq(profile.TranscodingProfiles[0].VideoCodec, "hevc,h264", "HEVC preferred with fallback")
+    caps.hevc = false
+    profile = Playback_profile(caps, 8000000)
+    t_eq(profile.TranscodingProfiles[0].VideoCodec, "h264", "AVC only without HEVC decoding")
+    t_eq(Playback_plannedVideoWidth("/x?VideoCodec=hevc%2Ch264", "vp9", true, opts), "3840", "HEVC conversion can use device width")
+    t_eq(Playback_plannedVideoWidth("/x?VideoCodec=h264", "hevc", true, opts), "1920", "server AVC fallback capped")
+    t_eq(Playback_plannedVideoWidth("/x?VideoCodec=hevc&MaxWidth=1920", "hevc", false, opts), "3840", "4K HEVC copy stays 4K")
+    opts.devMaxW = 1920
+    t_eq(Playback_plannedVideoWidth("/x?VideoCodec=hevc", "h264", true, opts), "1920", "1080p Roku caps HEVC too")
+end sub

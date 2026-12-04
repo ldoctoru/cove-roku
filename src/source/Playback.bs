@@ -43,9 +43,9 @@ namespace Playback
             tAudio = ordered
         end if
         tCh = transcodeChannels(maxCh, tAudio[0])
-        ' Copy HEVC into the HLS stream when possible; when the server must encode it uses the first: H.264
+        ' Prefer HEVC for HLS conversions on capable devices, with H.264 as the server fallback.
         tVideo = "h264"
-        if caps.hevc then tVideo = "h264,hevc"
+        if caps.hevc then tVideo = "hevc,h264"
 
         codecProfiles = [
             {
@@ -313,16 +313,7 @@ namespace Playback
             fragment = t.mid(fragmentAt)
             t = t.left(fragmentAt)
         end if
-        ' An H.264 conversion must stay within 1080p (the Roku's H.264 limit); a copied HEVC video is left alone
-        ' (replaced, not appended: a repeated parameter reaches the server as "3840,1920" and it answers 500)
-        if r.sourceVideoCodec <> "hevc" or forceTranscode or (opts.burn and opts.sub >= 0)
-            t = Util.setQuery(t, "MaxWidth", "1920")
-        else
-            ' (v1.7.1, Liviu's 4K test) a copied HEVC stream: the server writes the H.264 profile's MaxWidth=1920
-            ' into the URL (Jellyfin 12.4 too, measured on Avatar 4K), so a 4K HEVC would be shrunk and re-encoded
-            ' instead of copied; the Roku's own limit instead
-            t = Util.setQuery(t, "MaxWidth", copyMaxWidth(opts))
-        end if
+        t = Util.setQuery(t, "MaxWidth", plannedVideoWidth(t, r.sourceVideoCodec, forceTranscode, opts))
         ' The chosen subtitle: burned in when it's an image, otherwise none in the video (the Roku shows text ones).
         ' (Set explicitly: some servers otherwise burn in the user's default subtitle.)
         if opts.burn and opts.sub >= 0
@@ -998,6 +989,16 @@ namespace Playback
         y = Util.toNumber(Util.field(entry, "ProductionYear"))
         if y <> invalid and y > 0 then n = n + " (" + Int(y).toStr() + ")"
         return n
+    end function
+
+    ' Jellyfin orders the available output codecs by preference. A legacy URL without a
+    ' codec may still copy HEVC, provided conversion has not been requested.
+    function plannedVideoWidth(url as string, sourceCodec as string, forceTranscode as boolean, opts as object) as string
+        codec = LCase(urlParam(url, "VideoCodec")).split(",")[0].trim()
+        if codec = "hevc" then return copyMaxWidth(opts)
+        canCopy = not forceTranscode and not burnsSub(opts) and LCase(urlParam(url, "AllowVideoStreamCopy")) <> "false"
+        if (codec = "" or codec = "copy") and sourceCodec = "hevc" and canCopy then return copyMaxWidth(opts)
+        return "1920"
     end function
 
     ' (v1.7.1) MaxWidth for a copied HEVC stream: the Roku's decoder limit (PlayTask's devMaxW), 1920 when unknown
