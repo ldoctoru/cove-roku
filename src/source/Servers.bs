@@ -331,6 +331,43 @@ namespace Servers
         PrefScope.sync()
     end sub
 
+    ' Public server info must identify a supported Jellyfin installation before sign-in or playback.
+    function supportError(info as dynamic) as string
+        if not Util.isAA(info) or not Util.isSafeId(Util.toText(info.Id), false)
+            return "Couldn't verify the Jellyfin server."
+        end if
+        product = LCase(Util.toText(info.ProductName).trim())
+        if product.instr("emby") >= 0 then return "This is an Emby server. Cove requires Jellyfin 10.10 or later."
+        if product <> "jellyfin server" then return "Cove requires a Jellyfin server."
+        if info.StartupWizardCompleted <> invalid and not Util.flag(info, "StartupWizardCompleted")
+            return "Finish setting up Jellyfin in a browser first."
+        end if
+        version = Util.toText(info.Version).trim()
+        rx = CreateObject("roRegex", "^[0-9]{1,6}\.[0-9]{1,6}(\.[0-9]{1,6}){0,2}([-+][A-Za-z0-9.+-]+)?$", "")
+        if rx.isMatch(version)
+            parts = version.split(".")
+            major = parts[0].toInt()
+            minor = parts[1].toInt()
+            if major > 10 or (major = 10 and minor >= 10) then return ""
+        end if
+        return "Cove requires Jellyfin 10.10 or later."
+    end function
+
+    ' Save only refreshed public info. Keep the saved address, users and active profile.
+    sub refreshInfo(server as object)
+        list = all()
+        for each s in list
+            if s.id = server.id and s.url = server.url
+                if s.type <> server.type or s.version <> server.version
+                    s.type = server.type
+                    s.version = server.version
+                    saveAll(list)
+                end if
+                return
+            end if
+        end for
+    end sub
+
     function isJellyfin(server as object) as boolean
         return Util.toText(server.type) = "jellyfin"
     end function

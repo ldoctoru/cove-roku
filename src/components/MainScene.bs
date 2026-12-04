@@ -80,6 +80,8 @@ sub init()
     m.lock = invalid
     m.heldAuth = invalid
     noteLock(Servers.active())
+    m.verifiedServers = {}
+    m.serverCheck = invalid
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
     m.homeLoadedAt = 0          ' when Home last loaded its rows
@@ -103,16 +105,8 @@ end sub
 ' Signed in before: check the saved sign-in still works, otherwise show the server list
 sub start()
     s = Servers.active()
-    if s <> invalid and wantsWho(s)
-        ' Who's watching? (2 or more profiles on the server, Settings → Profiles)
-        showWho(s, "", false)
-    else if s <> invalid and Util.toText(s.token) <> ""
-        ' (v1.2) Home at once (its cached rows) while the saved sign-in is checked; a refused sign-in still
-        ' leads to the sign-in page (onValidate), anything else shows on Home's own error panel
-        validate(s, true)
-    else
-        showServers("")
-    end if
+    showServers("")
+    if s <> invalid then checkSavedServer(s, true)
 end sub
 
 ' ---------------------------------------------------------------- toasts
@@ -472,7 +466,7 @@ sub pickFound(index as integer)
 end sub
 
 sub askAddress()
-    askText("address", "Add Server", "The server's address, e.g. 192.168.1.20:8096 or https://emby.example.com", "", false)
+    askText("address", "Add Server", "The server's address, e.g. 192.168.1.20:8096 or https://jellyfin.example.com", "", false)
 end sub
 
 ' "Liviu", "Liviu, Ana", "3 profiles" or "not signed in" for the server list
@@ -487,6 +481,7 @@ function profileNames(s as object) as string
 end function
 
 sub showHome(server as object)
+    if not serverVerified(server) then return
     ' (v1.7.1 NV6-11) another profile or server: Diagnostics doesn't show the previous one's last title
     if m.global.hasField("lastPlay") and homeOwnerKey(m.server) <> homeOwnerKey(server) then m.global.lastPlay = {}
     Servers.setActive(Util.toText(server.id))
@@ -1100,6 +1095,7 @@ sub quickStart(it as object, extra = invalid as dynamic)
 end sub
 
 sub openPlayer(item as object)
+    if not serverVerified(m.server) then return
     p = createObject("roSGNode", "PlayerScreen")
     p.server = m.server
     p.observeField("done", "onPlayerDone")
@@ -1390,6 +1386,8 @@ sub dispatchResponse(r as object)
     kind = Util.toText(Util.field(r.tag, "kind"))
     if kind = "probe"
         onProbe(r)
+    else if kind = "savedServer"
+        onSavedServer(r)
     else if (kind = "users" or kind = "qcEnabled") and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id))
         Log.line("Cove: ignored a sign-in answer from another server")
     else if kind = "users"
@@ -1460,14 +1458,14 @@ sub startProbe(candidates as object, typed as string)
     probe(candidates, 0, typed)
 end sub
 
-' Tries the typed address as https / http / :8096 until one answers like an Emby or Jellyfin server
+' Tries the typed address as https / http / :8096 until one answers like a Jellyfin server
 sub probe(candidates as object, index as integer, typed as string)
     if index >= candidates.count()
-        probeStatus("Couldn't find an Emby or Jellyfin server at " + typed + ". Check the address and that the server is running.")
+        probeStatus("Couldn't find a Jellyfin server at " + typed + ". Check the address and that the server is running.")
         return
     end if
     probeStatus("Looking for the server at " + candidates[index] + "...")
-    request("GET", { url: candidates[index], type: "emby" }, "/System/Info/Public", false, "", { kind: "probe", candidates: candidates, index: index, typed: typed, gen: m.probeGen })
+    request("GET", { url: candidates[index], type: "jellyfin" }, "/System/Info/Public", false, "", { kind: "probe", candidates: candidates, index: index, typed: typed, gen: m.probeGen })
 end sub
 
 ' (the server list, or Add a server when the address was typed or picked there)
@@ -1485,14 +1483,17 @@ sub onProbe(r as object)
     j = r.json
     if r.code = 200 and j <> invalid and GetInterface(j, "ifAssociativeArray") <> invalid and Util.toText(j.Id) <> ""
         url = r.tag.candidates[r.tag.index]
-        kind = "emby"
-        if LCase(Util.toText(j.ProductName)).instr("jellyfin") >= 0 then kind = "jellyfin"
+        problem = Servers.supportError(j)
+        if problem <> ""
+            probeStatus(problem)
+            return
+        end if
         srv = Servers.find(Util.toText(j.Id))
         if srv = invalid then srv = { id: Util.toText(j.Id), userId: "", userName: "", token: "" }
         ' (v1.8.3 A-8) a server already saved keeps its name (the user's own, from Settings → Rename)
         srv.name = Servers.keptName(Util.toText(srv.name), Util.toText(j.ServerName))
         srv.url = url
-        srv.type = kind
+        srv.type = "jellyfin"
         srv.version = Util.toText(j.Version)
         ' plain http outside the home network: say so before anything (the password) is sent
         if Util.isPlainRemote(url)
@@ -1532,6 +1533,7 @@ end sub
 ' checked there (the same server Id and the token accepted): everyone stays signed in when it is the same
 ' server; only a refused token or another server's Id signs the profiles out.
 sub addProbed(srv as object)
+    rememberVerifiedServer(srv)
     prev = Servers.find(Util.toText(srv.id))
     if prev <> invalid
         plan = Servers.addressMovePlan(Util.toText(prev.url), Util.toText(srv.url), Servers.sessions(prev).count() > 0)
@@ -1634,8 +1636,63 @@ end sub
 
 ' ---------------------------------------------------------------- sign in
 
+function serverVerified(server as dynamic) as boolean
+    if not Util.isAA(server) or not Servers.isJellyfin(server) then return false
+    return m.verifiedServers.doesExist(serverCheckKey(server))
+end function
+
+function serverCheckKey(server as object) as string
+    return Util.toText(server.id) + "|" + Util.toText(server.url)
+end function
+
+sub rememberVerifiedServer(server as object)
+    m.verifiedServers[serverCheckKey(server)] = true
+end sub
+
+sub checkSavedServer(server as object, atLaunch as boolean)
+    seq = nextReqId()
+    m.serverCheck = { seq: seq, screen: top(), server: server, atLaunch: atLaunch, probeGen: m.probeGen }
+    top().status = "Checking Jellyfin server…"
+    request("GET", { url: server.url, type: "jellyfin" }, "/System/Info/Public", false, "", { kind: "savedServer", seq: seq })
+end sub
+
+sub onSavedServer(r as object)
+    check = m.serverCheck
+    if check = invalid or check.seq <> r.tag.seq then return
+    m.serverCheck = invalid
+    if not isTopScreen(check.screen) or check.probeGen <> m.probeGen then return
+    server = check.server
+    problem = "Couldn't verify the Jellyfin server. " + Api.describeFailure(r)
+    if r.code = 200
+        problem = Servers.supportError(r.json)
+        if problem = "" and Util.toText(r.json.Id) <> Util.toText(server.id)
+            problem = "A different server answered at this address. Add it as a new server to continue."
+        end if
+    end if
+    if problem <> ""
+        top().status = problem
+        dialogStarted()
+        return
+    end if
+    server.type = "jellyfin"
+    server.version = Util.toText(r.json.Version)
+    rememberVerifiedServer(server)
+    Servers.refreshInfo(server)
+    if check.atLaunch and wantsWho(server)
+        showWho(server, "", false)
+    else if check.atLaunch and Util.toText(server.token) <> ""
+        validate(server, true)
+    else
+        openServer(server)
+    end if
+end sub
+
 sub openServer(server as dynamic)
     if server = invalid then return
+    if not serverVerified(server)
+        checkSavedServer(server, false)
+        return
+    end if
     ' (several profiles, or the last one used has a PIN: Who's watching? asks for it)
     if Servers.profiles(server).count() >= 2 or Servers.pinOf(server, Util.toText(server.userId)) <> ""
         showWho(server, "", topIs("servers"))
@@ -1662,6 +1719,7 @@ sub backToHome()
 end sub
 
 sub openSignIn(server as object, status as string)
+    if not serverVerified(server) then return
     m.server = server
     m.users = []
     m.quickConnect = false
@@ -1806,6 +1864,7 @@ end sub
 ' ---------------------------------------------------------------- saved sign-in
 
 sub validate(server as object, homeFirst = false as boolean)
+    if not serverVerified(server) then return
     m.server = server
     if homeFirst
         m.validating = { serverId: Util.toText(server.id), userId: Util.toText(server.userId) }
@@ -1930,7 +1989,7 @@ sub showWho(server as object, status as string, asPush as boolean)
         return
     end if
     srv = Servers.find(Util.toText(server.id))
-    if srv = invalid then srv = server
+    if not serverVerified(srv) then srv = server
     w = createObject("roSGNode", "ProfileScreen")
     w.observeField("chosen", "onWhoChosen")
     w.server = srv
@@ -2105,6 +2164,8 @@ sub switchProfile(srv as object, userId as string)
     end if
     s = Servers.useUser(Util.toText(srv.id), userId)
     if s = invalid then return
+    s.type = srv.type
+    s.version = srv.version
     Log.line("Cove: switching profile on " + Util.toText(s.name))
     m.toastOnHome = { text: "Switched to " + Util.toText(s.userName), owner: homeOwnerKey(s) }
     if Util.toText(s.token) <> ""
