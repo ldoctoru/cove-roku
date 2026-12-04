@@ -1,4 +1,5 @@
 import "pkg:/source/Subs.bs"
+import "pkg:/source/Log.bs"
 
 sub init()
     m.cueList = []
@@ -54,7 +55,7 @@ end sub
 
 sub onRestyle()
     applyStyle()
-    caseText()
+    caseText(m.shown)
     draw()
 end sub
 
@@ -120,32 +121,35 @@ sub onPosition()
             lo = c.e
         end if
     end for
+    changed = txt <> m.shown
+    setText(txt)
     m.top.window = [lo + d, hi + d]
-    ' (v1.9.1 diagnostics) a new cue on screen: its index and start for the player's "cue shown" line
-    if txt <> m.shown and last >= 0
+    ' Publish the cue only after drawing its labels.
+    if changed and last >= 0 and m.top.visible
         m.top.shownStart = cues[last].s
         m.top.shownCue = last
+        preview = Left(txt, 20).replace(chr(10), " ")
+        Log.line("Cove: cue " + last.toStr() + " text len " + Len(txt).toStr() + " '" + preview + "'")
     end if
-    setText(txt)
 end sub
 
 sub setText(t as string)
     if t = m.shown then return
-    m.shown = t
-    caseText()
+    caseText(t)
     draw()
+    m.shown = t
 end sub
 
 ' (the Roku's caption font set to Small Caps: drawn as capitals)
-sub caseText()
-    m.text = m.shown
+sub caseText(t as string)
+    m.text = t
     ' (the Subtitles menu's preview while no cue is on screen)
     if m.text = "" then m.text = m.top.sample
     if m.style.upper then m.text = UCase(m.text)
 end sub
 
 sub onSample()
-    caseText()
+    caseText(m.shown)
     draw()
 end sub
 
@@ -201,7 +205,7 @@ sub draw()
 end sub
 
 sub addLine(text as string, font as object, color as string, dx as integer, y as integer, h as integer)
-    l = m.top.createChild("Label")
+    l = createObject("roSGNode", "Label")
     l.font = font
     l.color = color
     l.text = text
@@ -210,6 +214,7 @@ sub addLine(text as string, font as object, color as string, dx as integer, y as
     l.horizAlign = "center"
     l.vertAlign = "center"
     l.translation = [dx, y]
+    m.top.appendChild(l)
 end sub
 
 function textWidth(t as string) as integer

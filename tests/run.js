@@ -29,6 +29,18 @@ const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cove-tests-"));
 // (the interpreter's root holds only the manifest, so it doesn't scan the SceneGraph components)
 fs.copyFileSync(path.join(STAGING, "manifest"), path.join(tmp, "manifest"));
 
+// Load the staged SceneGraph component for the subtitle render test.
+const renderRoot = path.join(tmp, "subtitle-render");
+const player = path.join("components", "player");
+fs.mkdirSync(path.join(renderRoot, player), { recursive: true });
+for (const name of ["SubtitleLayer.xml", "SubtitleLayer.brs"]) {
+    fs.copyFileSync(path.join(STAGING, player, name), path.join(renderRoot, player, name));
+}
+
+fs.copyFileSync(path.join(STAGING, "manifest"), path.join(renderRoot, "manifest"));
+fs.symlinkSync(SOURCE, path.join(renderRoot, "source"), "junction");
+fs.copyFileSync(path.join(TESTS, "subtitle-render-observer.xml"), path.join(renderRoot, player, "SubtitleRenderObserver.xml"));
+
 function capture() {
     let text = "";
     const stream = new Writable({ write(chunk, _enc, done) { text += chunk.toString(); done(); } });
@@ -51,7 +63,7 @@ async function runFile(file) {
             ? [path.join(STAGING, "components", "tasks", "SubtitleTask.brs")]
             : [];
         await brs.execute([...sources, ...components, path.join(TESTS, "assert.brs"), path.join(TESTS, file), mainFile],
-            { root: tmp, stdout: out.stream, stderr: err.stream, noColor: true });
+            { root: file === "subtitle-render.test.brs" ? renderRoot : tmp, stdout: out.stream, stderr: err.stream, noColor: true });
     } catch (e) {
         crash = e && e.message ? e.message : String(e);
     }

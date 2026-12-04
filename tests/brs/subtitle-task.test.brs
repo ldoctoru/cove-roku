@@ -25,3 +25,22 @@ function t_missingSubtitleDownload(req as object) as object
     srt = ["1", "00:00:01,000 --> 00:00:02,000", "Hello", "", "2", "00:00:03,000 --> 00:00:04,000", "Bună seara"].join(nl)
     return { code: 200, tag: req.tag, text: srt }
 end function
+
+sub test_subtitleTaskParsesUtf8AndWindows1250Files()
+    for each sample in [
+        { encoding: "UTF-8", hex: "42756EC48320C89969", expected: "Bună și" }
+        { encoding: "Windows-1250", hex: "42756EE320BA69", expected: "Bună și" }
+    ]
+        path = "tmp:/subtitle-encoding-test.srt"
+        bytes = CreateObject("roByteArray")
+        bytes.fromHexString("310A30303A30303A30312C303030202D2D3E2030303A30303A30322C3030300A" + sample.hex + "0A")
+        t_ok(bytes.writeFile(path), sample.encoding + " fixture written")
+        task = { request: { readFrom: path, tag: { kind: "subProbe" } } }
+        loadSubtitle(task)
+        DeleteFile(path)
+        t_eq(task.response.cueCount, 1, sample.encoding + " cue parsed")
+        if task.response.cueCount = 1
+            t_eq(task.cues[0].t, sample.expected, sample.encoding + " cue has the expected non-empty text")
+        end if
+    end for
+end sub
