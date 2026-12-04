@@ -72,3 +72,14 @@ sub test_restricted_latest_query()
     t_ok(recentQuery.instr("ParentId") = -1, "server-wide row omits parent")
     t_ok(recentQuery.instr("CollapseBoxSetItems=false") >= 0, "no collection grouping on recently added titles")
 end sub
+
+sub test_jellyfin_parental_policy()
+    policy = Account_fromUser({ Policy: { MaxParentalRating: 0, BlockUnratedItems: ["Movie", "Series"] } })
+    t_eq(policy.parentalRating, "0", "score zero is a configured restriction")
+    t_eq(policy.blockUnrated, ["Movie", "Series"], "retain the server's blocked unrated categories")
+    policy = Account_fromUser({ Policy: { BlockUnratedItems: [] } })
+    t_eq(policy.parentalRating, "", "a policy can have no maximum rating")
+    t_eq(policy.blockUnrated, [], "known empty unrated categories")
+    account = Account_fromUser({ Configuration: {} })
+    t_eq(account.parentalRating, invalid, "missing policy has unknown limits")
+end sub
