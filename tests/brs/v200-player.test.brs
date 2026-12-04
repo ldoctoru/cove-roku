@@ -103,3 +103,16 @@ sub test_v200_seriesDelay()
     t_eq(Subs_seriesDelay(previous, Subs_delaySeries({ Type: "Movie", SeriesId: "a" }), 750), 0, "movie resets delay")
     t_eq(Subs_seriesDelay("", Subs_delaySeries(invalid), 750), 0, "unknown titles do not share delay")
 end sub
+
+sub test_v200_warmSubtitleKey()
+    tracks = { sourceId: "ver", subs: [
+        { index: 1, isText: true, external: false, language: "eng", label: "English" },
+        { index: 2, isText: true, external: true },
+        { index: 3, isText: false, external: false }
+    ] }
+    t_eq(SubtitleCache_warmKey("item", tracks, 1), SubtitleCache_cacheKey("item", "ver", tracks, 1), "warm-up and playback use the same cache key")
+    t_ok(SubtitleCache_warmKey("item", tracks, 1) <> "", "embedded text track warms")
+    t_eq(SubtitleCache_warmKey("item", tracks, 2), "", "skip external")
+    t_eq(SubtitleCache_warmKey("item", tracks, 3), "", "skip image tracks")
+    t_eq(SubtitleCache_warmKey("item", tracks, -1), "", "skip off")
+end sub

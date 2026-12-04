@@ -1,0 +1,75 @@
+import "pkg:/source/Account.bs"
+import "pkg:/source/Playback.bs"
+import "pkg:/source/Tracks.bs"
+import "pkg:/source/Util.bs"
+
+namespace SubtitleCache
+    function cacheKey(itemId as string, sourceId as string, trackList as object, index as integer) as string
+        return Playback.subCacheKey(itemId, sourceId, index, Tracks.trackSig(Tracks.findSub(trackList, index)))
+    end function
+
+    function warmKey(itemId as string, trackList as object, index as integer) as string
+        if index < 0 or itemId = "" or Util.toText(trackList.sourceId) = "" then return ""
+        track = Tracks.findSub(trackList, index)
+        if not Util.flag(track, "isText") or Util.flag(track, "external") then return ""
+        return cacheKey(itemId, trackList.sourceId, trackList, index)
+    end function
+
+    function downloadKey(server as object, key as string) as string
+        return Account.adminKeyOf(server) + "|" + key
+    end function
+
+    function downloadRequest(server as object, sourceId as string, tag as object) as object
+        return { method: "GET", url: Playback.subtitleUrl(server, tag.itemId, sourceId, tag.index), headers: Playback.subtitleHeaders(server), tag: tag, cacheTo: Playback.subCacheFile(tag.cacheKey), timeout: 600000 }
+    end function
+
+    function downloads(owner as object) as object
+        scene = owner.getScene()
+        if scene = invalid then scene = owner
+        node = scene.findNode("subtitleDownloads")
+        if node = invalid
+            node = scene.createChild("SubtitleDownloads")
+            node.id = "subtitleDownloads"
+        end if
+        return node
+    end function
+
+    sub warmSubtitle(owner as object, globalNode as dynamic, server as object, itemId as string, trackList as object, index as integer)
+        key = warmKey(itemId, trackList, index)
+        if key = "" or cachePath(globalNode, key) <> "" then return
+        downloadId = downloadKey(server, key)
+        node = downloads(owner)
+        if node.callFunc("inFlight", downloadId) <> invalid then return
+        tag = { kind: "subWarm", itemId: itemId, index: index, cacheKey: key, downloadKey: downloadId }
+        task = node.callFunc("start", downloadRequest(server, trackList.sourceId, tag))
+        if task <> invalid then task.control = "RUN"
+    end sub
+
+    ' (E-10) the session's subtitle files in tmp:/ (globalNode, so a new player finds them): at most 8
+    function cachePath(globalNode as dynamic, key as string) as string
+        if key = "" or globalNode = invalid or not globalNode.hasField("subCache") then return ""
+        c = globalNode.subCache
+        if not Util.isAA(c) then return ""
+        return Util.toText(c[key])
+    end function
+
+    sub rememberCache(globalNode as dynamic, key as string, path as string)
+        if key = "" or globalNode = invalid then return
+        if not globalNode.hasField("subCache") then globalNode.addFields({ subCache: {}, subCacheOrder: [] })
+        c = globalNode.subCache
+        order = globalNode.subCacheOrder
+        if not Util.isAA(c) then c = {}
+        if type(order) <> "roArray" then order = []
+        if c.doesExist(key) then return
+        c[key] = path
+        order.push(key)
+        while order.count() > 8
+            old = order.shift()
+            DeleteFile(Util.toText(c[old]))
+            c.delete(old)
+        end while
+        globalNode.subCache = c
+        globalNode.subCacheOrder = order
+    end sub
+
+end namespace

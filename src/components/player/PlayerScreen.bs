@@ -4,6 +4,7 @@ import "pkg:/source/Api.bs"
 import "pkg:/source/Playback.bs"
 import "pkg:/source/Tracks.bs"
 import "pkg:/source/Subs.bs"
+import "pkg:/source/SubtitleCache.bs"
 import "pkg:/source/Items.bs"
 import "pkg:/source/MediaInfo.bs"
 import "pkg:/source/Speak.bs"
@@ -40,6 +41,7 @@ sub init()
     m.subsOn = false        ' cues loaded (the subtitle timer runs only while they are and the video plays)
     m.subCacheKey = ""      ' the cache key of the subtitle load in use (startSubLoad)
     m.subLoadReplay = false ' (that load is the hidden instant-replay subtitle)
+    m.subJoins = {}
     m.subWhole = {}         ' (v1.8.1 L-3) whole-track downloads on their way, by cache key
     m.subFailed = false
     m.subAutoRetried = false ' (v1.8.1 L-2) the whole track was tried a second time after a network failure
@@ -931,7 +933,7 @@ end function
 
 ' The session cache key of one subtitle track of the stream playing
 function subKeyFor(index as integer) as string
-    return Playback.subCacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), index, Tracks.trackSig(Tracks.findSub(m.tracks, index)))
+    return SubtitleCache.cacheKey(Util.toText(m.top.item.id), Util.toText(m.session.mediaSourceId), m.tracks, index)
 end function
 
 sub clearSubs()
@@ -1123,35 +1125,60 @@ sub startSubLoad(index as integer, forReplay as boolean)
     m.subFetching = not forReplay
     m.subNoteTimer.control = "stop"
     if m.subFetching then m.subNoteTimer.control = "start"
-    requestSubTrack(index, subCachePath(m.subCacheKey))
+    requestSubTrack(index, SubtitleCache.cachePath(m.global, m.subCacheKey))
     updateSubNote()
 end sub
 
 sub requestSubTrack(index as integer, readFrom as string, delayMs = 0 as integer)
     part = "cache"
+    downloadKey = ""
     if readFrom = ""
         part = "whole"
         if m.subWhole.doesExist(m.subCacheKey) then return
-        m.subWhole[m.subCacheKey] = true
+        downloadKey = SubtitleCache.downloadKey(m.top.server, m.subCacheKey)
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
-    t = createObject("roSGNode", "SubtitleTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index), headers: Playback.subtitleHeaders(m.top.server), tag: { kind: "subProbe", itemId: m.top.item.id, index: index, gen: m.subGen, part: part, cacheKey: m.subCacheKey }, timeout: 600000 }
-    if delayMs > 0 then req.delay = delayMs
-    if readFrom <> ""
-        req.readFrom = readFrom
-    else
-        req.cacheTo = Playback.subCacheFile(m.subCacheKey)
+    tag = { kind: "subProbe", itemId: m.top.item.id, index: index, gen: m.subGen, part: part, cacheKey: m.subCacheKey, downloadKey: downloadKey }
+    downloads = SubtitleCache.downloads(m.top)
+    if part = "whole"
+        m.subWhole[m.subCacheKey] = true
+        pending = downloads.callFunc("inFlight", downloadKey)
+        if pending <> invalid
+            m.subJoins[downloadKey] = tag
+            pending.observeFieldScoped("response", "onSharedSubtitle")
+            if Util.isAA(pending.response) then finishSharedSubtitle(pending.response)
+            return
+        end if
     end if
-    t.request = req
+    req = SubtitleCache.downloadRequest(m.top.server, sourceId, tag)
+    if delayMs > 0 then req.delay = delayMs
+    if readFrom <> "" then req.readFrom = readFrom
+    t = downloads.callFunc("start", req)
     t.observeField("response", "onResponse")
     m.pending.push(t)
     t.control = "RUN"
 end sub
 
+sub onSharedSubtitle(ev as object)
+    ev.getRoSGNode().unobserveFieldScoped("response")
+    finishSharedSubtitle(ev.getData())
+end sub
+
+sub finishSharedSubtitle(result as object)
+    downloadKey = result.tag.downloadKey
+    tag = m.subJoins[downloadKey]
+    if tag = invalid then return
+    m.subJoins.delete(downloadKey)
+    m.subWhole.delete(tag.cacheKey)
+    if m.closing or tag.itemId <> m.top.item.id then return
+    if not Playback.subAnswerWanted(tag.gen, m.subGen, tag.part, tag.cacheKey, m.subCacheKey) then return
+    if not m.subLoadReplay and (m.opts.sub <> tag.index or m.opts.burn) then return
+    if m.subLoadReplay and m.opts.sub >= 0 then return
+    requestSubTrack(tag.index, Util.toText(result.savedTo))
+end sub
+
 sub onSubProbe(r as object, src as object)
     tg = r.tag
-    if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
     part = Util.toText(tg.part)
     if part = "whole" then m.subWhole.delete(Util.toText(tg.cacheKey))
     if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return
@@ -1213,33 +1240,6 @@ sub updateSubNote()
     if show then show = m.subLoadClock.TotalMilliseconds() >= 3000
     if show then note.translation = [790, 1080 - m.subLayer.lift - 52]
     note.visible = show
-end sub
-
-' (E-10) the session's subtitle files in tmp:/ (m.global, so a new player finds them): at most 8
-function subCachePath(key as string) as string
-    if key = "" or m.global = invalid or not m.global.hasField("subCache") then return ""
-    c = m.global.subCache
-    if not Util.isAA(c) then return ""
-    return Util.toText(c[key])
-end function
-
-sub rememberSubCache(key as string, path as string)
-    if key = "" or m.global = invalid then return
-    if not m.global.hasField("subCache") then m.global.addFields({ subCache: {}, subCacheOrder: [] })
-    c = m.global.subCache
-    order = m.global.subCacheOrder
-    if not Util.isAA(c) then c = {}
-    if type(order) <> "roArray" then order = []
-    if c.doesExist(key) then return
-    c[key] = path
-    order.push(key)
-    while order.count() > 8
-        old = order.shift()
-        DeleteFile(Util.toText(c[old]))
-        c.delete(old)
-    end while
-    m.global.subCache = c
-    m.global.subCacheOrder = order
 end sub
 
 ' (v1.9.1 SL-3) Every session copy of one title's subtitles (keys start with "<itemId>_"), files included
@@ -1912,6 +1912,7 @@ sub onFinished()
         m.osd.opacity = 0
         liftSubs(false)
         m.upNext.visible = true
+        queueNextSubtitleWarmup()
         m.upNext.setFocus(true)
         m.countdown.control = "start"
         Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". Play Now, button, plays in " + secs.toStr() + " seconds")
@@ -1969,6 +1970,7 @@ sub showCreditsCard(p as float)
     m.top.findNode("upNextStill").uri = Items.landscape(m.top.server, n, 240)
     drawUpNextCard()
     m.upNext.visible = true
+    queueNextSubtitleWarmup()
     m.upNext.setFocus(true)
     m.countdown.control = "stop"
     m.countdown.control = "start"
@@ -1977,6 +1979,36 @@ sub showCreditsCard(p as float)
     if m.marks.credits > 0 then src = "credits marker"
     Log.line("Cove: player up next shown at " + Util.toText(Int(p)) + " s (" + Util.toText(src) + ", " + Util.toText(m.count) + " s left" + ")")
     Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". " + Speak.button("Play Now") + Speak.position(0, 2) + ", plays in " + m.count.toStr() + " seconds")
+end sub
+
+sub queueNextSubtitleWarmup()
+    if not nextIsEpisodeItem() or Util.toText(m.subLang) = "off" then return
+    id = Util.toText(m.next.Id)
+    currentId = Util.toText(m.top.item.id)
+    if id = "" or (m.warmNextId = id and m.warmFromId = currentId) then return
+    m.warmNextId = id
+    m.warmFromId = currentId
+    get("/Items/" + id + "?UserId=" + Util.toText(m.top.server.userId) + "&Fields=MediaSources,MediaStreams", { kind: "subWarmInfo", itemId: currentId, nextId: id })
+end sub
+
+sub onNextSubtitleInfo(result as object)
+    if result.tag.itemId <> m.top.item.id or not m.upNext.visible or m.next = invalid then return
+    id = Util.toText(m.next.Id)
+    if result.tag.nextId <> id or result.code <> 200 or not Util.isAA(result.json) then return
+    if Util.toText(result.json.Id) <> id or Util.toText(result.json.Type) <> "Episode" then return
+    t = Tracks.fromItem(result.json)
+    series = Util.toText(result.json.SeriesId)
+    sessionLang = Util.toText(m.subLang)
+    current = Tracks.findSub(m.tracks, m.opts.sub)
+    if current <> invalid then sessionLang = current.language
+    if current = invalid and sessionLang <> "off" then sessionLang = ""
+    audio = Tracks.startAudioPick(t, Prefs.seriesAudioLang(series), Tracks.serverAudioPref(m.top.server))
+    audioLang = Tracks.audioLangOf(t, audio.index)
+    plan = Prefs.subPlan()
+    rokuLang = ""
+    if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
+    pick = Tracks.startSub(t, sessionLang, Prefs.seriesSubLang(series), Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none")
+    SubtitleCache.warmSubtitle(m.top, m.global, m.top.server, id, t, pick.index)
 end sub
 
 ' The card's buttons and countdown bar: credits mode Play Now + Back to Credits (the focused one white),
@@ -3432,6 +3464,8 @@ sub onResponse(ev as object)
     else if k = "intros"
         if r.tag.itemId <> m.top.item.id or not m.waitIntros then return
         onIntrosAnswer(r)
+    else if k = "subWarmInfo"
+        onNextSubtitleInfo(r)
     else if k = "subProbe"
         onSubProbe(r, ev.getRoSGNode())
     else if (k = "segments" or k = "episodes" or k = "epSeries") and r.tag.itemId <> m.top.item.id
