@@ -977,12 +977,7 @@ sub onSubTick()
         end if
     end if
     m.sd.tickAt = now
-    ' (v1.9.1 SC-1) the layer redraws only when a cue starts or ends: inside the span where its text stays the
-    ' same (its window, in clock time), the position isn't written at all
-    p = subClockNow()
-    w = m.subLayer.window
-    if type(w) = "roArray" and w.count() = 2 and p >= w[0] and p < w[1] then return
-    m.subLayer.position = p
+    m.subLayer.position = subClockNow()
 end sub
 
 ' (v1.7.3 S-1) The subtitle clock now: the last anchor plus the time since, capped at 1.5 × the report
@@ -1180,7 +1175,7 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
     t = createObject("roSGNode", "ApiTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", cuesApart: true, tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
+    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
     if part = "piece" then req.timeout = 120000
     if delayMs > 0 then req.delay = delayMs
     if readFrom <> ""
@@ -1198,8 +1193,7 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
     t.control = "RUN"
 end sub
 
-' (v1.9.1 SC-1) src: the ApiTask, whose cues field holds the cues (handed to the layer once, never copied here)
-sub onSubProbe(r as object, src as object)
+sub onSubProbe(r as object)
     tg = r.tag
     ' (a whole track saved in tmp:/ is kept for the session, also when its answer is no longer wanted)
     if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
@@ -1209,7 +1203,8 @@ sub onSubProbe(r as object, src as object)
     if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return
     isReplay = tg.replay = true
     if Util.toNumber(tg.gen) <> m.subGen then isReplay = m.subLoadReplay
-    n = Int(Util.toNumber(r.cueCount))
+    n = 0
+    if r.cues <> invalid then n = r.cues.count()
     ms = 0
     if m.subLoadClock <> invalid then ms = m.subLoadClock.TotalMilliseconds()
     Log.line("Cove: subtitle " + Util.toText(part) + " -> " + Util.toText(r.code) + ", " + Util.toText(n) + " cues, " + Util.toText(ms) + " ms")
@@ -1223,16 +1218,16 @@ sub onSubProbe(r as object, src as object)
         ' (the instant-replay subtitle: kept hidden; nothing to fall back to if it fails)
         if m.opts.sub >= 0 or n = 0 then return
         m.subLayer.visible = false
-        showCues(src)
+        showCues(r.cues)
         m.replayReady = true
         return
     end if
     if m.opts.sub <> tg.index or m.opts.burn then return
     st = Playback.cueStep(r.code, n, part = "piece", m.subsOn)
     if st = "use"
-        showCues(src)
+        showCues(r.cues)
         m.subUpTo = -1.0
-        if part = "piece" and Util.toNumber(r.cueLastEnd) <= tg.endSec + 120 then m.subUpTo = tg.endSec
+        if part = "piece" and r.cues[n - 1].e <= tg.endSec + 120 then m.subUpTo = tg.endSec
         m.subFetching = m.subUpTo >= 0
         if part = "piece"
             Log.line("Cove: player subtitle piece loaded " + Util.toText(ms) + " ms (" + Util.toText(n) + " cues, up to " + Util.toText(Int(tg.endSec)) + " s)")
@@ -1286,11 +1281,10 @@ sub retryWholeSub()
     updateSubNote()
 end sub
 
-' (v1.9.1 SC-1) src: the ApiTask holding the cues; the layer reads them once and empties the task's field
-sub showCues(src as object)
+sub showCues(cues as object)
     m.subLayer.restyle = true
     liftSubs(m.osdShown)
-    m.subLayer.cueSource = src
+    m.subLayer.cues = cues
     m.subsOn = true
     m.sd.tickAt = -1
     if m.video.state = "playing" then m.subTimer.control = "start"
@@ -3634,7 +3628,7 @@ sub onResponse(ev as object)
     else if k = "bif"
         onBif(r)
     else if k = "subProbe"
-        onSubProbe(r, ev.getRoSGNode())
+        onSubProbe(r)
     else if (k = "segments" or k = "episodes" or k = "epSeries") and r.tag.itemId <> m.top.item.id
         ' (the previous episode's answer after Next / Episodes)
         return
