@@ -1,3 +1,4 @@
+import "pkg:/source/Backdrop.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/Tracks.bs"
 import "pkg:/source/Servers.bs"
@@ -20,7 +21,7 @@ sub init()
     Clock.startupMark("MainScene init")
     ' Colours and theme images for every component (v1.5 flat: the page colour chosen in Settings, no accent)
     look = Theme.get()
-    m.global.addFields({ theme: look })
+    m.global.addFields({ theme: look, backdropStyle: Prefs.backdropStyle() })
     ' (v1.5 flat) the system dialogs (messages, PIN pad, keyboards) in the same flat neutral look: a dark grey
     ' panel, the focused button solid white with dark text; keyboards keep Roku's own key colours
     pal = createObject("roSGNode", "RSGPalette")
@@ -146,6 +147,12 @@ sub push(s as object)
     m.stack.push(s)
     ' (v1.8.6 R-2) covered pages let go of their backdrops (see onScreenVisible)
     s.observeField("visible", "onScreenVisible")
+    if hasStyledBackdrop(s)
+        s.callFunc("syncBackdropStyle")
+        logBackdropStyle()
+    else if sid0 = "settings"
+        logBackdropStyle()
+    end if
     ' (v1.9.2 leak) only the pages near the top keep their card pictures
     holdDeepCards()
     s.setFocus(true)
@@ -193,6 +200,8 @@ sub onSettingsAction(ev as object)
         showServers("", m.homeReady)
     else if a.id = "profiles"
         showWho(m.server, "", true)
+    else if a.id = "backdropStyle"
+        applyBackdropStyle()
     else if a.id = "profileChanged"
         ' (the rating limit of the profile on Home: the saved record, read again)
         if m.server <> invalid
@@ -490,6 +499,7 @@ sub showHome(server as object)
     ' (v1.7.1 NV6-11) another profile or server: Diagnostics doesn't show the previous one's last title
     if m.global.hasField("lastPlay") and homeOwnerKey(m.server) <> homeOwnerKey(server) then m.global.lastPlay = {}
     Servers.setActive(Util.toText(server.id))
+    m.global.backdropStyle = Prefs.backdropStyle()
     Clock.startupMark("active server saved")
     m.server = server
     ' (C2-1: a limited profile locks the server list; any other profile on Home unlocks it)
@@ -2998,8 +3008,15 @@ sub onScreenVisible(ev as object)
     s = ev.getRoSGNode()
     if s = invalid then return
     if ev.getData() = true
-        restoreBackdrops(s)
+        refresh = false
+        if hasStyledBackdrop(s) then refresh = s.callFunc("syncBackdropStyle") = true
+        if refresh
+            if s.hasField("coveBackdrops") then s.coveBackdrops = []
+        else
+            restoreBackdrops(s)
+        end if
         restoreHeldCards(s)
+        refreshBackdropCards(s)
         if Util.toText(s.screenId) = "home" and m.homePicsWanted = true
             m.homePicsWanted = false
             if s.hasField("reloadPictures") then s.reloadPictures = true
@@ -3007,6 +3024,32 @@ sub onScreenVisible(ev as object)
     else
         releaseBackdrops(s)
     end if
+end sub
+
+function hasStyledBackdrop(s as object) as boolean
+    id = Util.toText(s.screenId)
+    return id = "home" or id = "library" or id = "seeall" or id = "details"
+end function
+
+sub logBackdropStyle()
+    Log.line("Cove: backdrop style " + m.global.backdropStyle)
+end sub
+
+sub applyBackdropStyle()
+    style = Prefs.backdropStyle()
+    previous = m.global.backdropStyle
+    if previous = style then return
+    m.global.backdropStyle = style
+    logBackdropStyle()
+    for each s in m.stack
+        if s.hasField("coveBackdrops") then s.coveBackdrops = []
+        if hasStyledBackdrop(s) then s.callFunc("syncBackdropStyle")
+        if (previous = "off") <> (style = "off")
+            if not s.hasField("coveBackdropCardsDirty") then s.addFields({ coveBackdropCardsDirty: false })
+            s.coveBackdropCardsDirty = true
+            if s.visible then refreshBackdropCards(s)
+        end if
+    end for
 end sub
 
 function backdropNodeIds() as object
@@ -3022,7 +3065,7 @@ sub releaseBackdrops(s as object)
         p = s.findNode(id)
         if p <> invalid and p.subtype() = "Poster" and p.uri <> ""
             ' (both posters of a cross-fade come back as they were, so the page's fade state still holds)
-            kept.push({ id: id, uri: p.uri })
+            if m.global.backdropStyle <> "off" then kept.push({ id: id, uri: p.uri, style: m.global.backdropStyle })
             p.uri = ""
             n = n + 1
         end if
@@ -3039,7 +3082,7 @@ sub restoreBackdrops(s as object)
     for each e in kept
         p = s.findNode(Util.toText(e.id))
         ' (a picture the page chose meanwhile wins)
-        if p <> invalid and p.uri = "" then p.uri = Util.toText(e.uri)
+        if p <> invalid and p.uri = "" and Backdrop.canRestore(m.global.backdropStyle, Util.toText(e.style)) then p.uri = Util.toText(e.uri)
     end for
     s.coveBackdrops = []
     Log.line("Cove: page " + Util.toText(s.screenId) + " shown, " + Util.toText(kept.count()) + " backdrops back")
@@ -3189,6 +3232,30 @@ sub collectCards(n as object, out as object, depth as integer)
             else if PicMem.isRemote(Util.toText(c.hdPosterUrl))
                 out.push({ node: c, url: c.hdPosterUrl })
                 c.hdPosterUrl = ""
+                bumpLiveRev(c)
+            end if
+        end if
+    end for
+end sub
+
+sub refreshBackdropCards(s as object)
+    if not s.hasField("coveBackdropCardsDirty") or s.coveBackdropCardsDirty <> true then return
+    s.coveBackdropCardsDirty = false
+    lists = []
+    collectLists(s, lists, 0)
+    for each lst in lists
+        if lst.content <> invalid then refreshBackdropLeaves(lst.content, 0)
+    end for
+end sub
+
+sub refreshBackdropLeaves(n as object, depth as integer)
+    if depth > 3 then return
+    for i = 0 to n.getChildCount() - 1
+        c = n.getChild(i)
+        if c <> invalid
+            if c.getChildCount() > 0
+                refreshBackdropLeaves(c, depth + 1)
+            else if Backdrop.isBackdrop(Util.toText(c.hdPosterUrl))
                 bumpLiveRev(c)
             end if
         end if
