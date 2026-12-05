@@ -1,6 +1,6 @@
-# Cove for Roku
+# Cove for Jellyfin
 
-Cove is a free, open-source **Emby and Jellyfin** client for Roku TVs and players: your own media server's
+Cove for Jellyfin is a free, open-source media client for Roku TVs and players: your own media server's
 films, shows and libraries on a clean, full-screen TV interface. It is the TV companion to
 [Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, it follows your Jellyfin or Emby account settings, and server admins can manage the server from the TV.
 Written in BrightScript / SceneGraph with the [BrighterScript](https://github.com/rokucommunity/brighterscript) tooling.
