@@ -1,3 +1,4 @@
+import "pkg:/source/Backdrop.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/QuickPlay.bs"
 import "pkg:/source/Servers.bs"
@@ -73,6 +74,9 @@ sub init()
     m.btn = 0
     m.state = "loading"
     m.front = invalid         ' the backdrop Poster on screen
+    m.backdropStyle = "dim"
+    m.backdropSource = ""
+    m.backdropDirty = false
     m.wantBackdrop = ""
     m.pendingBackdrop = ""
     m.libraries = []
@@ -305,7 +309,7 @@ sub onContent(ev as object)
     end if
     Clock.startupMark("home rows drawn")
     ' (no backdrop to wait for: the startup steps end here)
-    if m.heroes.count() = 0 then m.global.startupDone = true
+    if m.heroes.count() = 0 or m.global.backdropStyle = "off" then m.global.startupDone = true
 end sub
 
 sub onError(ev as object)
@@ -800,7 +804,43 @@ end sub
 
 ' ---------------------------------------------------------------- backdrop crossfade
 
-sub showBackdrop(uri as string)
+function syncBackdropStyle() as boolean
+    style = m.global.backdropStyle
+    if style <> m.backdropStyle
+        m.backdropStyle = style
+        m.backdropDirty = true
+        m.xfade.control = "stop"
+        m.backdropTimer.control = "stop"
+        ' A focus debounce can still hold the artwork of the current row.
+        if m.state = "rows" and m.pendingBackdrop <> "" then m.backdropSource = m.pendingBackdrop
+        m.pendingBackdrop = ""
+        m.wantBackdrop = ""
+        m.front = invalid
+        for each p in [m.bdA, m.bdB]
+            p.uri = ""
+            p.opacity = 0
+            Backdrop.sizePoster(p, style)
+        end for
+        for each id in ["scrimLeft", "scrimTop", "scrimBottom"]
+            m.top.findNode(id).visible = style <> "off"
+        end for
+    end if
+    if not m.top.visible or not m.backdropDirty then return false
+    m.backdropDirty = false
+    if Backdrop.request(m.backdropSource, style) = m.wantBackdrop then return false
+    showBackdrop(m.backdropSource)
+    return true
+end function
+
+sub showBackdrop(sourceUrl as string)
+    if sourceUrl = "" then return
+    if not m.top.visible
+        if sourceUrl <> m.backdropSource then m.backdropDirty = true
+        m.backdropSource = sourceUrl
+        return
+    end if
+    m.backdropSource = sourceUrl
+    uri = Backdrop.request(sourceUrl, m.global.backdropStyle)
     if uri = "" or uri = m.wantBackdrop then return
     m.wantBackdrop = uri
     back = m.bdA
@@ -816,12 +856,13 @@ end sub
 
 sub onBackdropLoaded(ev as object)
     p = ev.getRoSGNode()
+    if not m.top.visible or m.global.backdropStyle = "off" or p.uri = "" then return
     if ev.getData() = "failed" then PicMem.reportFail(p, "backdrop")
-    if ev.getData() = "ready"
+    if ev.getData() = "ready" and p.loadStatus = "ready"
         Clock.startupMark("first backdrop loaded")
         m.global.startupDone = true
     end if
-    if ev.getData() = "ready" and p.uri = m.wantBackdrop and (m.front = invalid or not m.front.isSameNode(p)) then crossfadeTo(p)
+    if ev.getData() = "ready" and p.loadStatus = "ready" and p.uri = m.wantBackdrop and (m.front = invalid or not m.front.isSameNode(p)) then crossfadeTo(p)
 end sub
 
 sub crossfadeTo(p as object)
@@ -1089,6 +1130,10 @@ sub onItemFocused()
         Speak.say(text)
     end if
     ' The backdrop follows only once the focus rests, so scrolling doesn't load every image
+    if m.global.backdropStyle = "off"
+        showBackdrop(it.backdrop)
+        return
+    end if
     m.pendingBackdrop = it.backdrop
     m.backdropTimer.control = "stop"
     m.backdropTimer.control = "start"
@@ -1097,7 +1142,10 @@ end sub
 sub onBackdropTimer()
     ' (v1.8.2 H-1) no image decoding on a hidden Home
     if not m.top.isInFocusChain() or m.top.released = true then return
-    if m.state = "rows" then showBackdrop(m.pendingBackdrop)
+    if m.state = "rows"
+        showBackdrop(m.pendingBackdrop)
+        m.pendingBackdrop = ""
+    end if
 end sub
 
 sub onItemSelected()
@@ -1678,6 +1726,7 @@ sub focusSeeAll()
         m.top.findNode("ov" + i.toStr()).text = ""
     end for
     m.backdropTimer.control = "stop"
+    m.pendingBackdrop = ""
     if Speak.isOn()
         f = m.rows.rowItemFocused
         text = "See All, " + row + ", button"
@@ -1796,7 +1845,9 @@ end sub
 sub onReloadPictures()
     if m.top.released = true then return
     m.wantBackdrop = ""
-    for each p in [m.bdA, m.bdB, m.heroLogo]
+    pictures = [m.heroLogo]
+    if m.global.backdropStyle <> "off" and m.top.visible then pictures = [m.bdA, m.bdB, m.heroLogo]
+    for each p in pictures
         if p.loadStatus = "failed" and p.uri <> ""
             u = p.uri
             p.uri = ""
