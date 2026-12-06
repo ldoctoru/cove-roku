@@ -27,8 +27,8 @@ sub test_backdrop_requests_for_emby_and_jellyfin()
         guessed = base + "maxWidth=1280&quality=85"
         t_eq(Backdrop_request(tagged, "dim"), tagged, backend + " keeps existing tagged URL")
         t_eq(Backdrop_request(guessed, "dim"), guessed, backend + " keeps existing untagged URL")
-        t_eq(Backdrop_request(tagged, "blur"), base + "maxWidth=320&quality=75&tag=abc", backend + " soft tagged request")
-        t_eq(Backdrop_request(guessed, "blur"), base + "maxWidth=320&quality=75", backend + " soft untagged request")
+        t_eq(Backdrop_request(tagged, "blur"), base + "maxWidth=96&quality=90&tag=abc", backend + " soft tagged request")
+        t_eq(Backdrop_request(guessed, "blur"), base + "maxWidth=96&quality=90", backend + " soft untagged request")
         t_eq(Backdrop_request(tagged, "off"), "", backend + " suppresses tagged URL")
         t_eq(Backdrop_request(guessed, "off"), "", backend + " suppresses preview guess")
     end for
@@ -66,11 +66,11 @@ end sub
 sub test_backdrop_blur_texture_and_url_suffix()
     poster = {}
     Backdrop_sizePoster(poster, "blur")
-    t_eq(poster.loadWidth, 16, "Blur removes fine detail before upscaling")
-    t_eq(poster.loadHeight, 9, "Blur keeps the widescreen aspect")
+    t_eq(poster.loadWidth, 48, "Blur keeps broad shapes while softening fine detail")
+    t_eq(poster.loadHeight, 27, "Blur keeps the widescreen aspect")
     Backdrop_sizePoster(poster, "dim")
     t_eq(poster.loadWidth, 1280, "Dim restores the original texture width")
     t_eq(poster.loadHeight, 720, "Dim restores the original texture height")
     uri = "http://server/Items/title/Images/Backdrop/0?maxWidth=1280&quality=85&tag=abc&api_key=fake"
-    t_eq(Backdrop_request(uri, "blur"), "http://server/Items/title/Images/Backdrop/0?maxWidth=320&quality=75&tag=abc&api_key=fake", "Blur preserves all trailing image parameters")
+    t_eq(Backdrop_request(uri, "blur"), "http://server/Items/title/Images/Backdrop/0?maxWidth=96&quality=90&tag=abc&api_key=fake", "Blur preserves all trailing image parameters")
 end sub

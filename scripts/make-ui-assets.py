@@ -20,6 +20,8 @@ Shapes are drawn at 4x and scaled down for smooth edges. Colours follow Cove for
 """
 import argparse
 import filecmp
+from io import BytesIO
+import math
 import os
 import shutil
 import sys
@@ -782,21 +784,21 @@ def draw_macset():
 
 
 def backdrop_blur_overlay() -> Image.Image:
-    """A black veil with a smooth edge and lower-screen falloff for text."""
+    """A light vignette with extra shading behind the left-center text."""
     width, height = 160, 90
     overlay = Image.new("RGBA", (width, height))
     for y in range(height):
         v = y / (height - 1)
         for x in range(width):
             u = 2 * x / (width - 1) - 1
-            alpha = round(76 + 40 * u ** 2 + 28 * (2 * v - 1) ** 2 + 38 * v ** 2)
+            text_shade = 55 * math.exp(-((u + 0.22) / 0.48) ** 2 - ((v - 0.43) / 0.21) ** 2)
+            alpha = round(6 + 12 * u ** 2 + 8 * (2 * v - 1) ** 2 + 22 * v ** 2 + text_shade)
             overlay.putpixel((x, y), (0, 0, 0, alpha))
     return overlay
 
 
 def draw_backdrop_previews():
     """Draw the landscape used by the Backdrop style setting and its soft variant."""
-    import math
     import random
 
     # Keep the seed and draw order fixed so the landscape matches the shipped previews.
@@ -846,7 +848,13 @@ def draw_backdrop_previews():
     save(img, "backdrop_preview.png")
     overlay = backdrop_blur_overlay()
     save(overlay, "backdrop_blur_overlay.png")
-    soft = img.resize((16, 9), Image.Resampling.BILINEAR).resize(img.size, Image.Resampling.BILINEAR)
+    # Match the JPEG request and bilinear display scaling in Backdrop.bs.
+    with BytesIO() as jpeg:
+        img.resize((96, 54), Image.Resampling.LANCZOS).save(jpeg, "JPEG", quality=90)
+        jpeg.seek(0)
+        with Image.open(jpeg) as decoded:
+            texture = decoded.resize((48, 27), Image.Resampling.BILINEAR)
+            soft = texture.resize(img.size, Image.Resampling.BILINEAR)
     veil = overlay.resize(img.size, Image.Resampling.BILINEAR)
     save(Image.alpha_composite(soft.convert("RGBA"), veil), "backdrop_preview_soft.png")
 
