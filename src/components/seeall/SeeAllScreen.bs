@@ -27,6 +27,9 @@ sub init()
     m.backdropDirty = false
     m.top.findNode("bdScrim").uri = t.scrimBottom
     m.top.findNode("bdShade").color = Util.toText(t.bg).left(8) + "66"
+    ' Blur blends the two pictures first, then applies the same 60% background tint as Dim.
+    m.top.findNode("blurDim").color = Util.toText(t.bg).left(8) + "99"
+    m.top.findNode("bdFade").observeField("state", "onBackdropFadeState")
     m.bdTimer = m.top.findNode("bdTimer")
     m.bdTimer.observeField("fire", "onBackdropTimer")
     m.bdFront.observeField("loadStatus", "onBackdropLoaded")
@@ -275,7 +278,8 @@ function syncBackdropStyle() as boolean
     style = m.global.backdropStyle
     if style <> m.backdropStyle
         m.backdropStyle = style
-        m.top.findNode("blurOverlay").visible = style = "blur"
+        Backdrop.configureEdges(m.top, style)
+        m.top.findNode("blurDim").visible = m.top.findNode("blurMask").visible
         m.backdropDirty = true
         m.bdTimer.control = "stop"
         m.top.findNode("bdFade").control = "stop"
@@ -284,7 +288,6 @@ function syncBackdropStyle() as boolean
         for each p in [m.bdFront, m.bdBack]
             p.uri = ""
             p.opacity = 0
-            Backdrop.sizePoster(p, style)
         end for
     end if
     if not m.top.visible or not m.backdropDirty then return false
@@ -321,11 +324,21 @@ sub onBackdropLoaded()
     if m.bdFront.loadStatus <> "ready" then return
     a = m.top.findNode("bdFade")
     a.control = "stop"
+    Backdrop.showEdges(m.top, "", m.global.backdropStyle)
     m.top.findNode("bdIn").fieldToInterp = m.bdFront.id + ".opacity"
-    m.top.findNode("bdIn").keyValue = [m.bdFront.opacity, 0.4]
+    targetOpacity = 0.4
+    if m.top.findNode("blurDim").visible then targetOpacity = 1.0
+    m.top.findNode("bdIn").keyValue = [m.bdFront.opacity, targetOpacity]
     m.top.findNode("bdOut").fieldToInterp = m.bdBack.id + ".opacity"
     m.top.findNode("bdOut").keyValue = [m.bdBack.opacity, 0.0]
     a.control = "start"
+end sub
+
+sub onBackdropFadeState()
+    if not m.top.findNode("blurDim").visible or m.top.findNode("bdFade").state <> "stopped" or not m.top.visible then return
+    if m.bdFront.opacity <> 1 or m.bdFront.uri <> m.bdUrl or m.bdFront.loadStatus <> "ready" then return
+    if m.bdBack.opacity = 0 then m.bdBack.uri = ""
+    Backdrop.showEdges(m.top, m.bdFront.uri, m.global.backdropStyle)
 end sub
 
 sub onFocusChanged()

@@ -1,10 +1,9 @@
 import "pkg:/source/Util.bs"
 
 namespace Backdrop
-    ' Decode a slightly larger JPEG before scaling down to soften edges in the texture.
     const SOFT_REQUEST_WIDTH = 96
-    const SOFT_WIDTH = 48
-    const SOFT_HEIGHT = 27
+    const SOFT_WIDTH = 160
+    const SOFT_HEIGHT = 90
     const SOFT_QUALITY = 90
 
     function styleOf(value as string) as string
@@ -16,7 +15,11 @@ namespace Backdrop
     ' as the source so a live switch can recover the exact Dim request.
     function request(sourceUrl as string, style as string) as string
         if style = "off" then return ""
-        if style <> "blur" or sourceUrl = "" then return sourceUrl
+        return sourceUrl
+    end function
+
+    function edgeRequest(sourceUrl as string, style as string) as string
+        if style <> "blur" or sourceUrl = "" then return ""
         queryStart = sourceUrl.instr("?maxWidth=")
         if queryStart < 0 then return ""
         quality = sourceUrl.instr(queryStart, "&quality=85")
@@ -42,13 +45,32 @@ namespace Backdrop
         return style <> "off" and style = savedStyle
     end function
 
-    sub sizePoster(p as object, style as string)
-        if style = "blur"
-            p.loadWidth = SOFT_WIDTH
-            p.loadHeight = SOFT_HEIGHT
-        else
-            p.loadWidth = 1280
-            p.loadHeight = 720
-        end if
+    sub sizePoster(p as object)
+        p.loadWidth = SOFT_WIDTH
+        p.loadHeight = SOFT_HEIGHT
+    end sub
+
+    ' DirectFB ignores MaskGroup alpha entirely. Draw a feathered black tint there
+    ' using the same PNG and keep the original picture underneath.
+    sub configureEdges(screen as object, style as string)
+        mask = screen.findNode("blurMask")
+        fallback = screen.findNode("blurFallback")
+        mask.visible = false
+        fallback.visible = false
+        edge = screen.findNode("blurEdge")
+        edge.uri = ""
+        if style <> "blur" then return
+        device = CreateObject("roDeviceInfo")
+        mask.visible = device.GetGraphicsPlatform() = "opengl"
+        fallback.visible = not mask.visible
+        if mask.visible then sizePoster(edge)
+    end sub
+
+    sub showEdges(screen as object, sourceUrl as string, style as string)
+        mask = screen.findNode("blurMask")
+        if not mask.visible then return
+        edge = screen.findNode("blurEdge")
+        uri = edgeRequest(sourceUrl, style)
+        if edge.uri <> uri then edge.uri = uri
     end sub
 end namespace

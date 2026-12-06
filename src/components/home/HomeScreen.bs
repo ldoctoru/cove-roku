@@ -61,6 +61,7 @@ sub init()
     m.watchdog.observeField("fire", "onWatchdog")
     m.bdA.observeField("loadStatus", "onBackdropLoaded")
     m.bdB.observeField("loadStatus", "onBackdropLoaded")
+    m.xfade.observeField("state", "onBackdropFadeState")
     m.heroLogo.observeField("loadStatus", "onLogoLoaded")
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
@@ -809,7 +810,7 @@ function syncBackdropStyle() as boolean
     style = m.global.backdropStyle
     if style <> m.backdropStyle
         m.backdropStyle = style
-        m.top.findNode("blurOverlay").visible = style = "blur"
+        Backdrop.configureEdges(m.top, style)
         m.backdropDirty = true
         m.xfade.control = "stop"
         m.backdropTimer.control = "stop"
@@ -821,7 +822,6 @@ function syncBackdropStyle() as boolean
         for each p in [m.bdA, m.bdB]
             p.uri = ""
             p.opacity = 0
-            Backdrop.sizePoster(p, style)
         end for
         for each id in ["scrimLeft", "scrimTop", "scrimBottom"]
             m.top.findNode(id).visible = style <> "off"
@@ -868,6 +868,7 @@ sub onBackdropLoaded(ev as object)
 end sub
 
 sub crossfadeTo(p as object)
+    Backdrop.showEdges(m.top, "", m.global.backdropStyle)
     m.xfade.control = "stop"
     ia = m.top.findNode("xfadeA")
     ib = m.top.findNode("xfadeB")
@@ -880,6 +881,16 @@ sub crossfadeTo(p as object)
     end if
     m.front = p
     m.xfade.control = "start"
+end sub
+
+sub onBackdropFadeState()
+    if m.global.backdropStyle <> "blur" or m.xfade.state <> "stopped" or not m.top.visible or m.front = invalid then return
+    if m.front.opacity <> 1 or m.front.uri <> m.wantBackdrop or m.front.loadStatus <> "ready" then return
+    ' The sharp transition is complete. Keep only the displayed picture and its edges.
+    for each p in [m.bdA, m.bdB]
+        if p.opacity = 0 then p.uri = ""
+    end for
+    Backdrop.showEdges(m.top, m.front.uri, m.global.backdropStyle)
 end sub
 
 ' ---------------------------------------------------------------- focus areas
@@ -1848,7 +1859,7 @@ sub onReloadPictures()
     if m.top.released = true then return
     m.wantBackdrop = ""
     pictures = [m.heroLogo]
-    if m.global.backdropStyle <> "off" and m.top.visible then pictures = [m.bdA, m.bdB, m.heroLogo]
+    if m.global.backdropStyle <> "off" and m.top.visible then pictures = [m.bdA, m.bdB, m.heroLogo, m.top.findNode("blurEdge")]
     for each p in pictures
         if p.loadStatus = "failed" and p.uri <> ""
             u = p.uri

@@ -3813,18 +3813,21 @@ sub setBackdrop(sourceUrl as string)
     m.backdropSource = sourceUrl
     p = m.top.findNode("backdrop")
     uri = Backdrop.request(sourceUrl, m.global.backdropStyle)
-    if p.uri <> uri then p.uri = uri
+    if p.uri <> uri
+        Backdrop.showEdges(m.top, "", m.global.backdropStyle)
+        p.uri = uri
+    end if
+    if p.loadStatus = "ready" then Backdrop.showEdges(m.top, p.uri, m.global.backdropStyle)
 end sub
 
 function syncBackdropStyle() as boolean
     style = m.global.backdropStyle
     if style <> m.backdropStyle
         m.backdropStyle = style
-        m.top.findNode("blurOverlay").visible = style = "blur"
+        Backdrop.configureEdges(m.top, style)
         m.backdropDirty = true
         p = m.top.findNode("backdrop")
         p.uri = ""
-        Backdrop.sizePoster(p, style)
         for each id in ["scrimLeft", "scrimRight", "scrimTop", "scrimBottom"]
             m.top.findNode(id).visible = style <> "off"
         end for
@@ -3841,5 +3844,7 @@ end function
 ' (v1.9.2) The full-screen backdrop ended in "failed": MainScene logs it (throttled)
 sub onDetailsPicStatus(ev as object)
     p = ev.getRoSGNode()
-    if m.top.visible and m.global.backdropStyle <> "off" and p.uri <> "" and ev.getData() = "failed" then PicMem.reportFail(p, "backdrop")
+    if not m.top.visible or p.uri = "" or m.global.backdropStyle = "off" then return
+    if ev.getData() = "failed" then PicMem.reportFail(p, "backdrop")
+    if ev.getData() = "ready" and p.loadStatus = "ready" then Backdrop.showEdges(m.top, p.uri, m.global.backdropStyle)
 end sub

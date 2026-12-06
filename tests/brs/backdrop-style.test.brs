@@ -27,12 +27,18 @@ sub test_backdrop_requests_for_emby_and_jellyfin()
         guessed = base + "maxWidth=1280&quality=85"
         t_eq(Backdrop_request(tagged, "dim"), tagged, backend + " keeps existing tagged URL")
         t_eq(Backdrop_request(guessed, "dim"), guessed, backend + " keeps existing untagged URL")
-        t_eq(Backdrop_request(tagged, "blur"), base + "maxWidth=96&quality=90&tag=abc", backend + " soft tagged request")
-        t_eq(Backdrop_request(guessed, "blur"), base + "maxWidth=96&quality=90", backend + " soft untagged request")
+        t_eq(Backdrop_request(tagged, "blur"), tagged, backend + " Blur keeps the sharp Dim URL")
+        t_eq(Backdrop_request(guessed, "blur"), guessed, backend + " Blur keeps the sharp preview guess")
+        t_eq(Backdrop_edgeRequest(tagged, "blur"), base + "maxWidth=96&quality=90&tag=abc", backend + " tagged edge request")
+        t_eq(Backdrop_edgeRequest(guessed, "blur"), base + "maxWidth=96&quality=90", backend + " untagged edge request")
+        t_eq(Backdrop_edgeRequest(tagged, "dim"), "", backend + " Dim does not request edges")
+        t_eq(Backdrop_edgeRequest(tagged, "off"), "", backend + " Off does not request edges")
         t_eq(Backdrop_request(tagged, "off"), "", backend + " suppresses tagged URL")
         t_eq(Backdrop_request(guessed, "off"), "", backend + " suppresses preview guess")
     end for
     t_eq(Backdrop_request("", "blur"), "", "missing backdrop")
+    t_eq(Backdrop_edgeRequest("", "blur"), "", "missing edge source")
+    t_eq(Backdrop_edgeRequest("pkg:/images/example.jpg", "blur"), "", "unknown URL keeps only the sharp source")
 end sub
 
 sub test_off_blocks_backdrop_card_fallback_but_keeps_other_art()
@@ -55,22 +61,19 @@ end sub
 
 sub test_covered_page_never_restores_a_backdrop_across_styles()
     t_eq(Backdrop_canRestore("dim", "dim"), true, "Dim keeps its cover and restore behavior")
-    t_eq(Backdrop_canRestore("blur", "blur"), true, "Blur restores its small request")
+    t_eq(Backdrop_canRestore("blur", "blur"), true, "Blur restores its saved requests")
     t_eq(Backdrop_canRestore("off", "dim"), false, "Off blocks saved Dim URI")
     t_eq(Backdrop_canRestore("off", "blur"), false, "Off blocks saved Blur URI")
     t_eq(Backdrop_canRestore("off", "off"), false, "Off always blocks restores")
-    t_eq(Backdrop_canRestore("blur", "dim"), false, "Blur never restores a high-resolution URI")
-    t_eq(Backdrop_canRestore("dim", "blur"), false, "Dim never restores a small URI")
+    t_eq(Backdrop_canRestore("blur", "dim"), false, "Blur discards previous style state")
+    t_eq(Backdrop_canRestore("dim", "blur"), false, "Dim discards Blur edge state")
 end sub
 
 sub test_backdrop_blur_texture_and_url_suffix()
     poster = {}
-    Backdrop_sizePoster(poster, "blur")
-    t_eq(poster.loadWidth, 48, "Blur keeps broad shapes while softening fine detail")
-    t_eq(poster.loadHeight, 27, "Blur keeps the widescreen aspect")
-    Backdrop_sizePoster(poster, "dim")
-    t_eq(poster.loadWidth, 1280, "Dim restores the original texture width")
-    t_eq(poster.loadHeight, 720, "Dim restores the original texture height")
+    Backdrop_sizePoster(poster)
+    t_eq(poster.loadWidth, 160, "edge texture has more samples for the Roku scaler")
+    t_eq(poster.loadHeight, 90, "edge texture keeps the widescreen aspect")
     uri = "http://server/Items/title/Images/Backdrop/0?maxWidth=1280&quality=85&tag=abc&api_key=fake"
-    t_eq(Backdrop_request(uri, "blur"), "http://server/Items/title/Images/Backdrop/0?maxWidth=96&quality=90&tag=abc&api_key=fake", "Blur preserves all trailing image parameters")
+    t_eq(Backdrop_edgeRequest(uri, "blur"), "http://server/Items/title/Images/Backdrop/0?maxWidth=96&quality=90&tag=abc&api_key=fake", "Blur preserves all trailing image parameters")
 end sub

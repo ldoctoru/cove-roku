@@ -783,18 +783,27 @@ def draw_macset():
     draw_backdrop_previews()
 
 
-def backdrop_blur_overlay() -> Image.Image:
-    """A light vignette with extra shading behind the left-center text."""
-    width, height = 160, 90
-    overlay = Image.new("RGBA", (width, height))
+def backdrop_edge_mask() -> Image.Image:
+    """Feather all four edges into a clear center, with dithered 8-bit alpha."""
+    width, height = 320, 180
+    mask = Image.new("RGBA", (width, height), (255, 255, 255))
+    alpha = Image.new("L", mask.size)
+    bayer = ((0, 8, 2, 10), (12, 4, 14, 6), (3, 11, 1, 9), (15, 7, 13, 5))
+
+    def feather(distance):
+        t = min(1.0, distance / 0.22)
+        return 1 - t * t * (3 - 2 * t)
+
+    horizontal = [feather(min(x, width - 1 - x) / (width - 1)) for x in range(width)]
     for y in range(height):
-        v = y / (height - 1)
-        for x in range(width):
-            u = 2 * x / (width - 1) - 1
-            text_shade = 55 * math.exp(-((u + 0.22) / 0.48) ** 2 - ((v - 0.43) / 0.21) ** 2)
-            alpha = round(6 + 12 * u ** 2 + 8 * (2 * v - 1) ** 2 + 22 * v ** 2 + text_shade)
-            overlay.putpixel((x, y), (0, 0, 0, alpha))
-    return overlay
+        vertical = feather(min(y, height - 1 - y) / (height - 1))
+        for x, side in enumerate(horizontal):
+            # Combine the feathers without a diagonal seam at the corners.
+            coverage = 1 - (1 - side) * (1 - vertical)
+            level = int(coverage * 255 + (bayer[y % 4][x % 4] + 0.5) / 16)
+            alpha.putpixel((x, y), level)
+    mask.putalpha(alpha)
+    return mask
 
 
 def draw_backdrop_previews():
@@ -846,17 +855,19 @@ def draw_backdrop_previews():
             draw.polygon([(x, branch - 4), (x - spread, branch + 1), (x + spread, branch + 1)], fill=color)
 
     save(img, "backdrop_preview.png")
-    overlay = backdrop_blur_overlay()
-    save(overlay, "backdrop_blur_overlay.png")
+    mask = backdrop_edge_mask()
+    save(mask, "backdrop_blur_overlay.png")
     # Match the JPEG request and bilinear display scaling in Backdrop.bs.
     with BytesIO() as jpeg:
         img.resize((96, 54), Image.Resampling.LANCZOS).save(jpeg, "JPEG", quality=90)
         jpeg.seek(0)
         with Image.open(jpeg) as decoded:
-            texture = decoded.resize((48, 27), Image.Resampling.BILINEAR)
+            texture = decoded.resize((160, 90), Image.Resampling.BILINEAR)
             soft = texture.resize(img.size, Image.Resampling.BILINEAR)
-    veil = overlay.resize(img.size, Image.Resampling.BILINEAR)
-    save(Image.alpha_composite(soft.convert("RGBA"), veil), "backdrop_preview_soft.png")
+    coverage = mask.getchannel("A").resize(img.size, Image.Resampling.BILINEAR)
+    preview = Image.composite(soft, img, coverage)
+    # Settings draws its Dim example under a 40% black shade.
+    save(Image.blend(preview, Image.new("RGB", img.size), 0.4), "backdrop_preview_soft.png")
 
 
 # ==================================================================================================== v1.5 details
