@@ -782,7 +782,7 @@ def draw_macset():
 
 
 def draw_backdrop_previews():
-    """Draw the landscape used by the Backdrop style setting and its soft variant."""
+    """Draw the landscape used by the Backdrop style setting."""
     import math
     import random
 
@@ -831,7 +831,6 @@ def draw_backdrop_previews():
             draw.polygon([(x, branch - 4), (x - spread, branch + 1), (x + spread, branch + 1)], fill=color)
 
     save(img, "backdrop_preview.png")
-    save(down(img.filter(ImageFilter.GaussianBlur(2)), 100, 56), "backdrop_preview_soft.png")
 
 
 # ==================================================================================================== v1.5 details

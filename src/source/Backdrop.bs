@@ -1,24 +1,12 @@
-import "pkg:/source/Util.bs"
-
 namespace Backdrop
-    const SOFT_WIDTH = 320
-    const SOFT_HEIGHT = 180
-
     function styleOf(value as string) as string
-        if value = "blur" or value = "off" then return value
+        if value = "off" then return "off"
         return "dim"
     end function
 
-    ' Both servers use the same image route. Keep the original URL (including its tag)
-    ' as the source so a live switch can recover the exact Dim request.
     function request(sourceUrl as string, style as string) as string
         if style = "off" then return ""
-        if style <> "blur" or sourceUrl = "" then return sourceUrl
-        queryStart = sourceUrl.instr("?maxWidth=")
-        if queryStart < 0 then return ""
-        quality = sourceUrl.instr(queryStart, "&quality=85")
-        if quality < 0 then return ""
-        return sourceUrl.left(queryStart) + "?maxWidth=" + Util.toText(SOFT_WIDTH) + "&quality=35" + sourceUrl.mid(quality + Len("&quality=85"))
+        return sourceUrl
     end function
 
     function isBackdrop(uri as string) as boolean
@@ -27,7 +15,7 @@ namespace Backdrop
         return LCase(uri).endsWith("/images/backdrop/0")
     end function
 
-    ' Blur is for the background only. Off also suppresses Backdrop image GETs
+    ' Off also suppresses Backdrop image GETs
     ' from cards that would otherwise use one as their artwork.
     function card(uri as string, fallback as string, style as string) as string
         if style <> "off" or not isBackdrop(uri) then return uri
@@ -38,14 +26,4 @@ namespace Backdrop
     function canRestore(style as string, savedStyle as string) as boolean
         return style <> "off" and style = savedStyle
     end function
-
-    sub sizePoster(p as object, style as string)
-        if style = "blur"
-            p.loadWidth = SOFT_WIDTH
-            p.loadHeight = SOFT_HEIGHT
-        else
-            p.loadWidth = 1280
-            p.loadHeight = 720
-        end if
-    end sub
 end namespace
