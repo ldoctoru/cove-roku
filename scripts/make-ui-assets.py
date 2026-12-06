@@ -781,6 +781,19 @@ def draw_macset():
     draw_backdrop_previews()
 
 
+def backdrop_blur_overlay() -> Image.Image:
+    """A black veil with a smooth edge and lower-screen falloff for text."""
+    width, height = 160, 90
+    overlay = Image.new("RGBA", (width, height))
+    for y in range(height):
+        v = y / (height - 1)
+        for x in range(width):
+            u = 2 * x / (width - 1) - 1
+            alpha = round(76 + 40 * u ** 2 + 28 * (2 * v - 1) ** 2 + 38 * v ** 2)
+            overlay.putpixel((x, y), (0, 0, 0, alpha))
+    return overlay
+
+
 def draw_backdrop_previews():
     """Draw the landscape used by the Backdrop style setting and its soft variant."""
     import math
@@ -831,7 +844,11 @@ def draw_backdrop_previews():
             draw.polygon([(x, branch - 4), (x - spread, branch + 1), (x + spread, branch + 1)], fill=color)
 
     save(img, "backdrop_preview.png")
-    save(down(img.filter(ImageFilter.GaussianBlur(2)), 100, 56), "backdrop_preview_soft.png")
+    overlay = backdrop_blur_overlay()
+    save(overlay, "backdrop_blur_overlay.png")
+    soft = img.resize((16, 9), Image.Resampling.BILINEAR).resize(img.size, Image.Resampling.BILINEAR)
+    veil = overlay.resize(img.size, Image.Resampling.BILINEAR)
+    save(Image.alpha_composite(soft.convert("RGBA"), veil), "backdrop_preview_soft.png")
 
 
 # ==================================================================================================== v1.5 details
