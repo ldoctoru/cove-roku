@@ -778,6 +778,60 @@ def draw_macset():
     save(circle(28, WHITE), "set_knob.png")
     icon("st_chevron", 28, st_chevron)
     icon("st_updown", 28, st_updown)
+    draw_backdrop_previews()
+
+
+def draw_backdrop_previews():
+    """Draw the landscape used by the Backdrop style setting and its soft variant."""
+    import math
+    import random
+
+    # Keep the seed and draw order fixed so the landscape matches the shipped previews.
+    rng = random.Random(64)
+    width, height = 400, 225
+    img = Image.new("RGB", (width, height))
+    sky = ((45, 154), (66, 64), (95, 13))
+    for y in range(height):
+        for x in range(width):
+            glow = math.exp(-((x - 277) ** 2 + (y - 79) ** 2) / 7000)
+            noise = rng.randrange(-3, 4)
+            img.putpixel((x, y), tuple(int(base + glow * gain + noise) for base, gain in sky))
+
+    draw = ImageDraw.Draw(img)
+    draw.ellipse((253, 48, 288, 83), fill=(248, 192, 130))
+    for color, ridge in (
+        ((116, 117, 135), [(0, 139), (60, 113), (111, 121), (167, 73), (195, 106),
+                           (226, 116), (264, 95), (318, 113), (369, 78), (399, 101)]),
+        ((78, 91, 112), [(0, 147), (71, 145), (129, 111), (162, 130), (211, 128),
+                         (250, 151), (300, 127), (343, 147), (399, 140)]),
+        ((47, 62, 78), [(0, 164), (76, 158), (134, 168), (190, 148), (231, 153),
+                        (271, 170), (351, 150), (399, 161)]),
+    ):
+        draw.polygon(ridge + [(width - 1, height - 1), (0, height - 1)], fill=color)
+
+    for y in range(178, height):
+        depth = y - 178
+        draw.line([(0, y), (width - 1, y)], fill=(37 + depth // 5, 65 + depth // 6, 79 + depth // 8))
+    ripple_colors = ((75, 96, 99), (58, 84, 100), (53, 78, 92), (98, 105, 110))
+    for _ in range(85):
+        y = rng.randrange(179, height)
+        x = rng.randrange(width)
+        color = rng.choice(ripple_colors)
+        draw.line([(x, y), (x + rng.randrange(3, 22), y)], fill=color)
+
+    tree_colors = ((22, 38, 52), (27, 44, 58), (31, 51, 65))
+    for _ in range(68):
+        x = rng.choice((rng.randrange(0, 102), rng.randrange(304, width)))
+        y = rng.randrange(184, height) + min(x, width - 1 - x) // 9
+        top = y - rng.randrange(5, 26)
+        color = rng.choice(tree_colors)
+        draw.line([(x, top), (x, y)], fill=color)
+        for branch in range(top + 2, y - 2, 3):
+            spread = (branch - top) // 3 + 1
+            draw.polygon([(x, branch - 4), (x - spread, branch + 1), (x + spread, branch + 1)], fill=color)
+
+    save(img, "backdrop_preview.png")
+    save(down(img.filter(ImageFilter.GaussianBlur(2)), 100, 56), "backdrop_preview_soft.png")
 
 
 # ==================================================================================================== v1.5 details

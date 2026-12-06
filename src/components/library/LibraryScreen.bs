@@ -1,3 +1,4 @@
+import "pkg:/source/Backdrop.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/QuickPlay.bs"
 import "pkg:/source/Items.bs"
@@ -23,6 +24,8 @@ sub init()
     m.bdBack = m.top.findNode("bdB")
     m.bdUrl = ""
     m.bdPending = ""
+    m.backdropStyle = "dim"
+    m.backdropDirty = false
     m.top.findNode("bdScrim").uri = t.scrimBottom
     m.top.findNode("bdShade").color = Util.toText(t.bg).left(8) + "66"
     m.bdTimer = m.top.findNode("bdTimer")
@@ -1402,14 +1405,48 @@ sub queueBackdrop(index as integer)
         c = m.grid.content.getChild(index)
         if c <> invalid and c.hasField("backdrop") then url = Util.toText(c.backdrop)
     end if
-    if url = "" or url = m.bdUrl then return
+    if url = "" then return
+    style = m.global.backdropStyle
+    if style <> "off" and Backdrop.request(url, style) = m.bdUrl then return
     m.bdPending = url
+    if not m.top.visible
+        m.backdropDirty = true
+        return
+    end if
+    if style = "off" then return
     m.bdTimer.control = "stop"
     m.bdTimer.control = "start"
 end sub
 
+function syncBackdropStyle() as boolean
+    style = m.global.backdropStyle
+    if style <> m.backdropStyle
+        m.backdropStyle = style
+        m.backdropDirty = true
+        m.bdTimer.control = "stop"
+        m.top.findNode("bdFade").control = "stop"
+        m.top.findNode("bdGroup").visible = style <> "off"
+        m.bdUrl = ""
+        for each p in [m.bdFront, m.bdBack]
+            p.uri = ""
+            p.opacity = 0
+            Backdrop.sizePoster(p, style)
+        end for
+    end if
+    if not m.top.visible or not m.backdropDirty then return false
+    m.backdropDirty = false
+    if Backdrop.request(m.bdPending, style) = m.bdUrl then return false
+    onBackdropTimer()
+    return true
+end function
+
 sub onBackdropTimer()
-    if m.bdPending = "" or m.bdPending = m.bdUrl then return
+    if not m.top.visible
+        if Backdrop.request(m.bdPending, m.global.backdropStyle) <> m.bdUrl then m.backdropDirty = true
+        return
+    end if
+    uri = Backdrop.request(m.bdPending, m.global.backdropStyle)
+    if uri = "" or uri = m.bdUrl then return
     ' the new picture goes into the hidden poster; it fades in once loaded, the old one fades out.
     ' (SC5-8) only once the front poster holds a loaded picture: while its last load still runs (or failed),
     ' the picture on screen is the back one, so the front is just pointed at the newer url (no swap)
@@ -1421,13 +1458,14 @@ sub onBackdropTimer()
     m.bdFront.unobserveField("loadStatus")
     m.bdBack.unobserveField("loadStatus")
     m.bdFront.observeField("loadStatus", "onBackdropLoaded")
-    m.bdUrl = m.bdPending
+    m.bdUrl = uri
     m.bdFront.uri = m.bdUrl
     if m.bdFront.loadStatus = "ready" then onBackdropLoaded()
 end sub
 
 sub onBackdropLoaded()
     ' (v1.9.2) "Cove: image failed ... backdrop"
+    if not m.top.visible or m.global.backdropStyle = "off" or m.bdFront.uri = "" or m.bdFront.uri <> m.bdUrl then return
     if m.bdFront.loadStatus = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
     if m.bdFront.loadStatus <> "ready" then return
     a = m.top.findNode("bdFade")

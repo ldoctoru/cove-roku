@@ -1,3 +1,4 @@
+import "pkg:/source/Backdrop.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Api.bs"
@@ -26,6 +27,13 @@ sub init()
     m.itemTimed = false
     m.previewShown = false
     m.previewBackdrop = ""
+    m.backdropStyle = "dim"
+    m.backdropSource = ""
+    m.backdropDirty = false
+    m.artLowSource = ""
+    m.artLowFallback = ""
+    m.artSource = ""
+    m.artFallback = ""
     m.previewLogo = ""
     m.focusEpisodes = false
     m.userAudioAsked = false
@@ -255,12 +263,16 @@ sub showPreview(p as object)
     ' for an episode's still
     low = Util.toText(p.image)
     if low <> "" and Util.flag(p, "imageWide") <> m.wideArt then low = ""
-    m.artLow.uri = low
+    m.artLowSource = low
+    m.artLowFallback = ""
+    if low <> "" then m.artLowFallback = Util.toText(p.nonBackdropArt)
     m.previewArt = art
-    m.artImg.uri = art
+    m.artSource = art
+    m.artFallback = ""
+    renderHeaderArt()
     m.previewBackdrop = bd
     m.previewLogo = lg
-    m.top.findNode("backdrop").uri = bd
+    setBackdrop(bd)
     title = Util.toText(p.title)
     if t = "Episode" and Util.toText(p.seriesName) <> "" then title = Util.toText(p.seriesName)
     m.top.findNode("title").text = title
@@ -570,16 +582,19 @@ sub showItem(it as object)
     bdUrl = Items.backdrop(srv, it, 1280)
     ' (SP-12) the preview's picture is this title's own (untagged or the same URL): keep it, no second load
     if m.previewBackdrop <> "" and bdUrl <> "" then bdUrl = m.previewBackdrop
-    if m.top.findNode("backdrop").uri <> bdUrl then m.top.findNode("backdrop").uri = bdUrl
+    setBackdrop(bdUrl)
     ' (v1.5 details) the artwork: the poster (films, series, collections) or the episode's still
     artUrl = ""
+    m.artFallback = ""
     if m.wideArt
         artUrl = Items.landscape(srv, it, m.artW)
+        if Backdrop.isBackdrop(artUrl) then m.artFallback = Items.landscape(srv, it, m.artW, false)
     else
         artUrl = Items.imageUrl(srv, Util.toText(it.Id), "Primary", Items.tagOf(it.ImageTags, "Primary"), m.artW)
         if m.previewArt <> "" and artUrl <> "" then artUrl = m.previewArt
     end if
-    if m.artImg.uri <> artUrl then m.artImg.uri = artUrl
+    m.artSource = artUrl
+    renderHeaderArt()
     ' the logo (an episode: its series' logo, with "S2:E7 - Name" under it), else the name as text
     title = Util.toText(it.Name)
     if t = "Episode" and Util.toText(it.SeriesName) <> "" then title = Util.toText(it.SeriesName)
@@ -3781,7 +3796,49 @@ sub onThemeSuspended()
     end if
 end sub
 
+sub renderHeaderArt()
+    style = m.global.backdropStyle
+    low = Backdrop.card(m.artLowSource, m.artLowFallback, style)
+    full = Backdrop.card(m.artSource, m.artFallback, style)
+    if m.artLow.uri <> low then m.artLow.uri = low
+    if m.artImg.uri <> full then m.artImg.uri = full
+end sub
+
+sub setBackdrop(sourceUrl as string)
+    if not m.top.visible
+        if sourceUrl <> m.backdropSource then m.backdropDirty = true
+        m.backdropSource = sourceUrl
+        return
+    end if
+    m.backdropSource = sourceUrl
+    p = m.top.findNode("backdrop")
+    uri = Backdrop.request(sourceUrl, m.global.backdropStyle)
+    if p.uri <> uri then p.uri = uri
+end sub
+
+function syncBackdropStyle() as boolean
+    style = m.global.backdropStyle
+    if style <> m.backdropStyle
+        m.backdropStyle = style
+        m.backdropDirty = true
+        p = m.top.findNode("backdrop")
+        p.uri = ""
+        Backdrop.sizePoster(p, style)
+        for each id in ["scrimLeft", "scrimRight", "scrimTop", "scrimBottom"]
+            m.top.findNode(id).visible = style <> "off"
+        end for
+        ' Drop a covered page's Backdrop-based foreground art as well.
+        if style = "off" then renderHeaderArt()
+    end if
+    if not m.top.visible or not m.backdropDirty then return false
+    m.backdropDirty = false
+    setBackdrop(m.backdropSource)
+    renderHeaderArt()
+    return true
+end function
+
 ' (v1.9.2) The full-screen backdrop ended in "failed": MainScene logs it (throttled)
 sub onDetailsPicStatus(ev as object)
-    if ev.getData() = "failed" then PicMem.reportFail(ev.getRoSGNode(), "backdrop")
+    p = ev.getRoSGNode()
+    if m.top.visible and m.global.backdropStyle <> "off" and p.uri <> "" and ev.getData() = "failed" then PicMem.reportFail(p, "backdrop")
 end sub

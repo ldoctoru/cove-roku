@@ -1,21 +1,27 @@
+import "pkg:/source/Backdrop.bs"
+import "pkg:/source/Util.bs"
+
 sub onContent()
     c = m.top.itemContent
     if c = invalid then return
     ' (v1.7.1 CR-5) Now Playing updates the cards in place while the sessions stay the same: redraw on those fields
     if m.shown = invalid or not m.shown.isSameNode(c)
         if m.shown <> invalid
-            for each f in ["pos", "paused", "method"]
+            for each f in ["pos", "paused", "method", "liveRev"]
                 m.shown.unobserveFieldScoped(f)
             end for
         end if
         m.shown = c
-        for each f in ["pos", "paused", "method"]
+        for each f in ["pos", "paused", "method", "liveRev"]
             c.observeFieldScoped(f, "onContent")
         end for
     end if
     ' (v1.8.3 A-13) the poster only when its address changed (a push redraws the text, never the image)
     poster = m.top.findNode("poster")
-    if poster.uri <> c.hdPosterUrl then poster.uri = c.hdPosterUrl
+    fallback = ""
+    if c.hasField("nonBackdropArt") then fallback = Util.toText(c.nonBackdropArt)
+    uri = Backdrop.card(Util.toText(c.hdPosterUrl), fallback, m.global.backdropStyle)
+    if poster.uri <> uri then poster.uri = uri
     m.top.findNode("title").text = c.title
     m.top.findNode("line2").text = c.line2
     who = c.who
