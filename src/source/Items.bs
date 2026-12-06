@@ -1,3 +1,4 @@
+import "pkg:/source/Backdrop.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Clock.bs"
@@ -94,28 +95,30 @@ namespace Items
     end function
 
     ' A hidden episode's picture: the series' thumb, then its backdrop, then its poster
-    function seriesArt(server as object, it as object, w as integer) as string
+    function seriesArt(server as object, it as object, w as integer, allowBackdrop = true as boolean) as string
         if Util.toText(it.ParentThumbImageTag) <> "" then return imageUrl(server, Util.toText(it.ParentThumbItemId), "Thumb", Util.toText(it.ParentThumbImageTag), w)
         b = first(it.ParentBackdropImageTags)
-        if b <> "" then return imageUrl(server, Util.toText(it.ParentBackdropItemId), "Backdrop", b, w)
+        if allowBackdrop and b <> "" then return imageUrl(server, Util.toText(it.ParentBackdropItemId), "Backdrop", b, w)
         return poster(server, it, w)
     end function
 
     ' Landscape (16:9): an episode's own still, otherwise Thumb, then backdrop, then the poster
-    function landscape(server as object, it as object, w as integer) as string
+    function landscape(server as object, it as object, w as integer, allowBackdrop = true as boolean) as string
         id = Util.toText(it.Id)
         t = Util.toText(it.Type)
-        if t = "Episode" and hidesSpoilers(it) then return seriesArt(server, it, w)
+        if t = "Episode" and hidesSpoilers(it) then return seriesArt(server, it, w, allowBackdrop)
         if t = "Episode" and isPortrait(it.PrimaryImageAspectRatio)
             ' (v1.7.2 F-3) the library set a poster as the episode's picture: a wide one instead, the portrait last
-            wide = episodeWide(server, it, w)
+            wide = episodeWide(server, it, w, allowBackdrop)
             if wide <> "" then return wide
         end if
         if t = "Episode" and tagOf(it.ImageTags, "Primary") <> "" then return imageUrl(server, id, "Primary", tagOf(it.ImageTags, "Primary"), w)
         if tagOf(it.ImageTags, "Thumb") <> "" then return imageUrl(server, id, "Thumb", tagOf(it.ImageTags, "Thumb"), w)
         if Util.toText(it.ParentThumbImageTag) <> "" then return imageUrl(server, Util.toText(it.ParentThumbItemId), "Thumb", Util.toText(it.ParentThumbImageTag), w)
-        b = backdrop(server, it, w)
-        if b <> "" then return b
+        if allowBackdrop
+            b = Items.backdrop(server, it, w)
+            if b <> "" then return b
+        end if
         if t = "CollectionFolder" or t = "UserView" then return imageUrl(server, id, "Primary", tagOf(it.ImageTags, "Primary"), w)
         return poster(server, it, w)
     end function
@@ -130,19 +133,19 @@ namespace Items
     ' (v1.7.2 F-3) A wide picture for an episode whose Primary is a poster, in the Mac's order: the episode's Thumb,
     ' its own backdrop, the season's Thumb (ParentThumb when it isn't the series), the series' Thumb, any
     ' ParentThumb, the series' backdrop. "" = none (the caller keeps the portrait Primary, cropped to 16:9).
-    function episodeWide(server as object, it as object, w as integer) as string
+    function episodeWide(server as object, it as object, w as integer, allowBackdrop = true as boolean) as string
         id = Util.toText(it.Id)
         sid = Util.toText(it.SeriesId)
         if tagOf(it.ImageTags, "Thumb") <> "" then return imageUrl(server, id, "Thumb", tagOf(it.ImageTags, "Thumb"), w)
         b = first(it.BackdropImageTags)
-        if b <> "" then return imageUrl(server, id, "Backdrop", b, w)
+        if allowBackdrop and b <> "" then return imageUrl(server, id, "Backdrop", b, w)
         ptId = Util.toText(it.ParentThumbItemId)
         ptTag = Util.toText(it.ParentThumbImageTag)
         if ptId <> "" and ptTag <> "" and ptId <> sid then return imageUrl(server, ptId, "Thumb", ptTag, w)
         if sid <> "" and Util.toText(it.SeriesThumbImageTag) <> "" then return imageUrl(server, sid, "Thumb", Util.toText(it.SeriesThumbImageTag), w)
         if ptId <> "" and ptTag <> "" then return imageUrl(server, ptId, "Thumb", ptTag, w)
         b = first(it.ParentBackdropImageTags)
-        if b <> "" then return imageUrl(server, Util.toText(it.ParentBackdropItemId), "Backdrop", b, w)
+        if allowBackdrop and b <> "" then return imageUrl(server, Util.toText(it.ParentBackdropItemId), "Backdrop", b, w)
         return ""
     end function
 
@@ -446,10 +449,10 @@ namespace Items
     ' (v1.5) A library's tile in Home's My Media row: the library's own Primary picture (Emby / Jellyfin draw the
     ' big name on it), else the wide picture the Libraries row used before (Thumb / backdrop), else "" (the
     ' tile then shows its initial)
-    function viewTileUrl(server as object, view as object, w as integer) as string
+    function viewTileUrl(server as object, view as object, w as integer, allowBackdrop = true as boolean) as string
         own = tagOf(view.ImageTags, "Primary")
         if own <> "" then return imageUrl(server, Util.toText(view.Id), "Primary", own, w)
-        if tagOf(view.ImageTags, "Thumb") <> "" or first(view.BackdropImageTags) <> "" then return landscape(server, view, w)
+        if tagOf(view.ImageTags, "Thumb") <> "" or first(view.BackdropImageTags) <> "" then return landscape(server, view, w, allowBackdrop)
         return ""
     end function
 
@@ -461,6 +464,7 @@ namespace Items
         c.shortDescriptionLine1 = title
         c.shortDescriptionLine2 = ""
         c.hdPosterUrl = viewTileUrl(server, view, w)
+        if Backdrop.isBackdrop(Util.toText(c.hdPosterUrl)) then c.addFields({ nonBackdropArt: viewTileUrl(server, view, w, false) })
         c.backdrop = ""
         c.played = false
         c.unplayed = 0
@@ -498,10 +502,11 @@ namespace Items
         c.landscape = isLandscape
         if isLandscape
             c.hdPosterUrl = landscape(server, it, 480)
+            if Backdrop.isBackdrop(Util.toText(c.hdPosterUrl)) then c.addFields({ nonBackdropArt: landscape(server, it, 480, false) })
         else
             c.hdPosterUrl = poster(server, it, 240)
         end if
-        c.backdrop = backdrop(server, it, 1280)
+        c.backdrop = Items.backdrop(server, it, 1280)
         c.logo = logo(server, it, 700)
         c.heroMeta = heroMeta(it)
         c.chip = episodeChip(it)
@@ -584,7 +589,7 @@ namespace Items
     ' tags: an episode its series' (SeriesId + SeriesPrimaryImageTag), else PrimaryImageItemId + PrimaryImageTag
     ' (Emby) or Id + ImageTags.Primary (Jellyfin), then the series' Thumb / Backdrop; with no tag at all the
     ' tagless /Items/{id}/Images/Primary (both servers serve it). → { url, source, id }
-    function sessionPoster(server as object, it as dynamic, w as integer) as object
+    function sessionPoster(server as object, it as dynamic, w as integer, allowBackdrop = true as boolean) as object
         out = { url: "", source: "none", id: "" }
         if not Util.isAA(it) then return out
         seriesId = Util.toText(it.SeriesId)
@@ -606,7 +611,7 @@ namespace Items
         end if
         backId = Util.toText(it.ParentBackdropItemId)
         btag = first(it.ParentBackdropImageTags)
-        if backId <> "" and btag <> ""
+        if allowBackdrop and backId <> "" and btag <> ""
             return { url: imageUrl(server, backId, "Backdrop", btag, w), source: "backdrop", id: backId }
         end if
         anyId = seriesId

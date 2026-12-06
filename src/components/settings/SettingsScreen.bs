@@ -176,7 +176,7 @@ function contentX() as integer
 end function
 
 function contentW() as integer
-    if m.stack[0].id = "subtitles" then return 900
+    if m.stack[0].id = "subtitles" or m.stack.peek().id = "general" then return 900
     return 1400
 end function
 
@@ -234,6 +234,7 @@ sub draw()
     entry = m.stack.peek()
     m.preview.removeChildrenIndex(m.preview.getChildCount(), 0)
     if entry.id = "subtitles" then drawPreview(m.preview)
+    if entry.id = "general" then drawBackdropPreview(Prefs.backdropStyle())
     rows = pageRows(entry)
     m.rows = rows
     m.nodes = []
@@ -576,6 +577,7 @@ end sub
 ' Builds the choice list: 560 wide, at the right of the content column, beside the row it changes
 sub drawPop()
     p = m.pop
+    if p.row.id = "backdropStyle" then drawBackdropPreview(Util.toText(p.opts[p.focus].id))
     t = m.global.theme
     itemH = 64
     visible = p.opts.count()
@@ -651,11 +653,33 @@ function popKey(key as string) as boolean
         applyValue(Util.toText(src.id), Util.toText(pick.id))
     else if key = "back"
         closePop()
+        if p.row.id = "backdropStyle" then drawBackdropPreview(Prefs.backdropStyle())
         m.spokenKey = ""
         speakFocus()
     end if
     return true
 end function
+
+sub drawBackdropPreview(style as string)
+    g = m.preview
+    g.removeChildrenIndex(g.getChildCount(), 0)
+    base = g.createChild("Rectangle")
+    base.width = 400
+    base.height = 225
+    base.color = m.global.theme.bg
+    if style <> "off"
+        uri = "pkg:/images/ui/backdrop_preview.png"
+        if style = "blur" then uri = "pkg:/images/ui/backdrop_preview_soft.png"
+        addPoster(g, uri, 0, 0, 400, 225)
+        shade = g.createChild("Rectangle")
+        shade.width = 400
+        shade.height = 225
+        shade.color = "0x00000066"
+    end if
+    addLabel(g, "Sample title", 20, 160, 360, 48, m.fRow, "0xFFFFFFFF")
+    cap = addLabel(g, "Backdrop preview", 0, 233, 400, 32, m.fSub, m.global.theme.text2)
+    cap.horizAlign = "center"
+end sub
 
 ' "This is how subtitles will look." on a sample picture, right of the Subtitles rows (the player's own style)
 sub drawPreview(g as object)
@@ -882,6 +906,9 @@ sub applyValue(id as string, value as string)
         ' profile with a rating limit is watching)
         guarded({ do: "askWho", on: isOn })
         return
+    else if id = "backdropStyle"
+        Util.writeText(id, value)
+        m.top.action = { id: "backdropStyle" }
     else if id = "background" or id = "dimWatched"
         Util.writeText(id, value)
         m.global.theme = Theme.get()
@@ -926,6 +953,7 @@ sub applyValue(id as string, value as string)
             srvNow = m.top.server
             if Util.isAA(srvNow) then nk = Live.noticeKey(Util.toText(srvNow.id), Util.toText(srvNow.userId))
             Prefs.resetAll(nk)
+            m.top.action = { id: "backdropStyle" }
             m.global.theme = Theme.get()
             m.top.themeChanged = true
             Toasts.notify("All settings were reset", "check")

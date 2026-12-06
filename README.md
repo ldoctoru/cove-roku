@@ -8,14 +8,14 @@ Licence: GPL-3.0.
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-**Latest release: [v1.9.0](https://github.com/ldoctoru/cove-roku/releases/latest)**
+**Latest release: [v1.10.0](https://github.com/ldoctoru/cove-roku/releases/latest)**
 
 ## Features
 
 **Look**
 - **Clean, flat design** like Apple TV and Emby: the focused button is solid white with dark text, the others have a faint fill. No glass, glow or zoom effects.
 - Neutral white and grey throughout. The resume circle on Continue Watching is green so it's easy to spot, and watched titles get a white check badge.
-- Library pages show a faint picture of the focused title in the background, fading softly as you move.
+- Library pages show a faint picture of the focused title in the background, fading softly as you move. **Backdrop style** (Settings → Appearance, per profile): Dim, Blur (a small soft picture) or Off (no backdrop pictures).
 
 **Servers and sign-in**
 - Emby and Jellyfin servers, several at a time. Sign in with user name and password, or with **Quick Connect** on Jellyfin.
