@@ -8,7 +8,7 @@ Licence: GPL-3.0.
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-**Latest release: [v1.10.1](https://github.com/ldoctoru/cove-roku/releases/latest)**
+**Latest release: [v1.10.2](https://github.com/ldoctoru/cove-roku/releases/latest)**
 
 ## Features
 
