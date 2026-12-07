@@ -42,3 +42,18 @@ test("library: a fully hidden first page keeps paging, bounded", async (t) => {
     assert.ok(r.checks >= 25, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.4 AP-7) Shuffle: a failed search (no answer, an HTTP error, a wrong shape) is an error with a retry
+// notice, not an empty pool; the whole pool is tried only after the unwatched search answered with nothing.
+test("shuffle: a failed search is an error, an empty answer is an empty pool", async (t) => {
+    const r = await runHarness(t, {
+        parts: [
+            { component: "components/tasks/ShuffleTask.brs", names: ["work", "pick", "filterPart", "fetchItems", "mix"] },
+            { component: "components/library/LibraryScreen.brs", names: ["onShuffle", "onShuffleError"] },
+        ],
+        stub: "shuffle-failure.brs",
+    });
+    assert.equal(r.cases, 9);
+    assert.ok(r.checks >= 25, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});

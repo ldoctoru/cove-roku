@@ -18,9 +18,15 @@ sub work()
         if show = "watched" then flag = "IsPlayed"
         if show = "favourites" then flag = "IsFavorite"
         found = pick(q, ct, genre, flag)
-        if found.count() = 0 and flag = "IsUnplayed" and show <> "unwatched" then found = pick(q, ct, genre, "")
-        Log.line("Cove: shuffle -> " + Util.toText(found.count()) + " titles")
-        m.top.result = { queue: found }
+        ' (v1.10.4 AP-7) everything only after the unwatched search answered with nothing, not after it failed
+        if found.ok and found.items.count() = 0 and flag = "IsUnplayed" and show <> "unwatched" then found = pick(q, ct, genre, "")
+        if not found.ok
+            Log.line("Cove: shuffle failed (" + Util.toText(found.code) + ")")
+            m.top.error = "Couldn't shuffle. " + found.why
+            return
+        end if
+        Log.line("Cove: shuffle -> " + Util.toText(found.items.count()) + " titles")
+        m.top.result = { queue: found.items }
     catch e
         Log.line("Cove: ShuffleTask failed: " + Util.redact(Util.toText(e.message)))
         m.top.error = "Shuffle failed: " + Util.toText(e.message)
@@ -29,16 +35,29 @@ sub work()
     Log.flush()
 end sub
 
+' (v1.10.4 AP-7) { ok, items, code, why }: ok false when the request failed (no answer, an error, a wrong shape),
+' so an empty pool and a failed search are told apart
 function pick(q as object, ct as string, genre as string, flag as string) as object
     libId = Util.toText(q.libraryId)
     if ct = "tvshows" and genre <> ""
         ' episodes rarely carry their show's genres: random shows of the genre, a few random episodes of each
         shows = fetchItems("ParentId=" + libId + "&Recursive=true&IncludeItemTypes=Series&SortBy=Random&Limit=10&Genres=" + genre.encodeUriComponent())
+        if not shows.ok then return shows
         out = []
-        for each s in shows
-            out.append(fetchItems("ParentId=" + Util.toText(s.Id) + "&Recursive=true&IncludeItemTypes=Episode&SortBy=Random&Limit=5" + filterPart(flag)))
+        failed = invalid
+        answered = shows.items.count() = 0
+        for each s in shows.items
+            eps = fetchItems("ParentId=" + Util.toText(s.Id) + "&Recursive=true&IncludeItemTypes=Episode&SortBy=Random&Limit=5" + filterPart(flag))
+            if eps.ok
+                answered = true
+                out.append(eps.items)
+            else
+                failed = eps
+            end if
         end for
-        return mix(out)
+        ' (some shows answered: their episodes; none did: the failure)
+        if not answered then return failed
+        return { ok: true, items: mix(out), code: 200, why: "" }
     end if
     types = "Movie"
     if ct = "tvshows" then types = "Episode"
@@ -54,15 +73,14 @@ function filterPart(flag as string) as string
     return "&Filters=" + flag
 end function
 
-' The items of one request, trimmed to what the player and Up next use (the queue rides in a node field)
+' The items of one request, trimmed to what the player and Up next use (the queue rides in a node field):
+' (v1.10.4 AP-7) { ok, items, code, why }, ok false for no answer, an HTTP error or a wrong shape
 function fetchItems(params as string) as object
     srv = m.top.server
-    uid = Util.toText(srv.userId)
-    ' (the profile's rating limit, v0.9.0)
-    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, "/Users/" + uid + "/Items?" + params + "&Fields=PrimaryImageAspectRatio&EnableUserData=false&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"), headers: Api.headers(srv, true), timeout: 20000 })
+    r = getItems(srv, params)
     Log.line("Cove: shuffle items -> " + Util.toText(r.code))
     out = []
-    if r.code <> 200 or not Util.isAA(r.json) or type(r.json.Items) <> "roArray" then return out
+    if r.code <> 200 or not Util.isAA(r.json) or type(r.json.Items) <> "roArray" then return { ok: false, items: out, code: r.code, why: Api.describeFailure(r) }
     ' (v0.9.1: the series ratings of unrated episodes, one request)
     Ratings.prefetchSeries(srv, r.json.Items)
     keep = ["Id", "Name", "Type", "SeriesName", "SeriesId", "ParentIndexNumber", "IndexNumber", "ImageTags", "BackdropImageTags", "ParentBackdropItemId", "ParentBackdropImageTags", "ParentThumbItemId", "ParentThumbImageTag", "SeriesPrimaryImageTag"]
@@ -75,7 +93,13 @@ function fetchItems(params as string) as object
             out.push(o)
         end if
     end for
-    return out
+    return { ok: true, items: out, code: r.code, why: "" }
+end function
+
+' One request of the user's items (the profile's rating limit, v0.9.0)
+function getItems(srv as object, params as string) as object
+    uid = Util.toText(srv.userId)
+    return Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, "/Users/" + uid + "/Items?" + params + "&Fields=PrimaryImageAspectRatio&EnableUserData=false&ImageTypeLimit=1&EnableImageTypes=Primary,Backdrop,Thumb"), headers: Api.headers(srv, true), timeout: 20000 })
 end function
 
 ' Fisher-Yates, so the episodes of one show don't play in a block
