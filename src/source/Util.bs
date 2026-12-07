@@ -361,6 +361,8 @@ namespace Util
     ' trimming if needed.
     ' (v1.6 ST-9) a personal setting (PrefScope) is written to the active profile's own key
     ' (v1.8.2 A-7) false when the value wasn't saved; every failure goes through Log.line (Diagnostics)
+    ' (v1.10.3 SE-04) a failed flush puts the previous value back (or deletes a new key), so a change reported
+    ' as not saved isn't read back as if it were
     function writeText(key as string, value as string) as boolean
         sec = createObject("roRegistrySection", "Cove")
         pk = PrefScope.personalOf(key)
@@ -371,13 +373,25 @@ namespace Util
             Util.storageFull()
             return false
         end if
+        existed = sec.exists(key)
+        before = ""
+        if existed then before = sec.read(key)
         if not sec.write(key, value)
             Log.line("Cove: registry write failed for " + key + " (" + value.len().toStr() + " chars)")
             Util.storageFull()
             return false
         end if
         if not sec.flush()
-            Log.line("Cove: registry flush failed after writing " + key)
+            if existed
+                sec.write(key, before)
+            else
+                sec.delete(key)
+            end if
+            if sec.flush()
+                Log.line("Cove: registry flush failed after writing " + key + ", the previous value restored")
+            else
+                Log.line("Cove: registry flush failed after writing " + key + ", the previous value restored but not flushed")
+            end if
             return false
         end if
         return true

@@ -2,7 +2,9 @@
 // (@rokucommunity/brs) doesn't have, plus one fix for a difference from the device:
 // - roRegistrySection: an in-memory registry, emptied by reset() before each test file; a test makes every
 //   later write fail (as a full or broken registry does on the device) by writing "1" to key "writes" of the
-//   section "__mockFail" ("0" turns it off again; reset() too);
+//   section "__mockFail" ("0" turns it off again; reset() too); "1" at key "flushes" makes every later flush fail
+//   instead while writes still succeed (the written value stays readable, as on the device until it's written
+//   back), turned off the same way;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -10,12 +12,14 @@ const crypto = require("crypto");
 const T = require("@rokucommunity/brs").types;
 
 let registry = new Map(); // section name → Map(key → value)
-let failWrites = false; // (test switch, see above)
+let failWrites = false; // (test switches, see above)
+let failFlushes = false;
 const FAIL_SECTION = "__mockFail";
 
 function reset() {
     registry = new Map();
     failWrites = false;
+    failFlushes = false;
 }
 
 function sectionOf(name) {
@@ -37,6 +41,7 @@ class RoRegistrySection extends T.BrsComponent {
                 method("write", [str("key"), str("value")], T.ValueKind.Boolean, (_, k, v) => {
                     if (name.value === FAIL_SECTION) {
                         if (k.value === "writes") failWrites = v.value === "1";
+                        if (k.value === "flushes") failFlushes = v.value === "1";
                         return T.BrsBoolean.True;
                     }
                     if (failWrites) return T.BrsBoolean.False;
@@ -45,7 +50,7 @@ class RoRegistrySection extends T.BrsComponent {
                 }),
                 method("delete", [str("key")], T.ValueKind.Boolean, (_, k) => T.BrsBoolean.from(sec().delete(k.value))),
                 method("exists", [str("key")], T.ValueKind.Boolean, (_, k) => T.BrsBoolean.from(sec().has(k.value))),
-                method("flush", [], T.ValueKind.Boolean, () => T.BrsBoolean.True),
+                method("flush", [], T.ValueKind.Boolean, () => T.BrsBoolean.from(!failFlushes)),
                 method("getKeyList", [], T.ValueKind.Object, () => new T.RoArray([...sec().keys()].map((k) => new T.BrsString(k)))),
             ],
         });

@@ -232,3 +232,47 @@ sub test_v1103_se04_pin_write_failure()
     t_eq(Servers_saveFailedNote(), "Couldn't save the change. Try again.", "the message shown")
     t_v1103_clearRegistry()
 end sub
+
+' ---- SE-04: a write that succeeded but whose flush failed is undone
+sub t_v1103_failFlushes(isOn as boolean)
+    v = "0"
+    if isOn then v = "1"
+    CreateObject("roRegistrySection", "__mockFail").write("flushes", v)
+end sub
+
+sub test_v1103_se04_flush_failure_restores_value()
+    t_v1103_clearRegistry()
+    t_ok(Util_writeText("probe", "old"), "saved before")
+    t_v1103_failFlushes(true)
+    t_ok(not Util_writeText("probe", "new"), "a failed flush is reported")
+    t_eq(Util_readText("probe"), "old", "the previous value is read back")
+    t_ok(not Util_writeText("fresh", "x"), "a new key: failure reported")
+    t_ok(not CreateObject("roRegistrySection", "Cove").exists("fresh"), "and the key still doesn't exist")
+    t_eq(Util_readText("fresh"), "", "nothing read back")
+    t_v1103_failFlushes(false)
+    t_ok(Util_writeText("probe", "new"), "flush working again: saved")
+    t_eq(Util_readText("probe"), "new", "and read back")
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_flush_failure_keeps_profiles()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    Util_writeText("active", "abc")
+    before = Util_readText("servers")
+    t_v1103_failFlushes(true)
+    t_ok(not Servers_setUserField("abc", "u2", "p", "newhash"), "PIN change: failure reported")
+    t_ok(not Servers_setUserField("abc", "u1", "p", ""), "PIN removal: failure reported")
+    t_ok(not Servers_removeUser("abc", "u2"), "sign out: failure reported")
+    t_ok(not Servers_remove("abc"), "server removal: failure reported")
+    t_eq(Util_readText("servers"), before, "the stored servers are unchanged")
+    s = Servers_find("abc")
+    t_ok(s <> invalid, "the server is still saved")
+    t_eq(Servers_pinOf(s, "u2"), "", "no new PIN for Bob")
+    t_eq(Servers_pinOf(s, "u1"), "salthash", "Ann's PIN still there")
+    t_eq(Servers_profiles(s).count(), 2, "both profiles still saved")
+    t_eq(Servers_sessions(s).count(), 2, "both still signed in")
+    t_eq(Util_readText("active"), "abc", "still the active server")
+    t_v1103_failFlushes(false)
+    t_v1103_clearRegistry()
+end sub
