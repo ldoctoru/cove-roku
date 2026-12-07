@@ -81,6 +81,7 @@ sub init()
     m.lock = invalid
     m.heldAuth = invalid
     m.signinAttempt = 0         ' (v1.10.3 SE-01) the latest sign-in attempt: answers of an earlier one are dropped
+    m.signinScreen = invalid    ' (v1.10.3 SE-01) the sign-in screen the latest attempt was sent from
     m.qcAttempt = invalid
     noteLock(Servers.active())
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
@@ -1693,6 +1694,10 @@ sub backToHome()
 end sub
 
 sub openSignIn(server as object, status as string)
+    ' (v1.10.3 SE-01) a new sign-in screen: no answer to an attempt sent from an earlier one counts here, also at
+    ' the same server and address
+    m.signinAttempt = m.signinAttempt + 1
+    m.signinScreen = invalid
     m.server = server
     m.users = []
     m.quickConnect = false
@@ -1740,17 +1745,20 @@ sub signIn(name as string, password as string)
     request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id), attempt: newSignInAttempt() })
 end sub
 
-' (v1.10.3 SE-01) A sign-in attempt (password or Quick Connect): its number, the server and the origin it went to
+' (v1.10.3 SE-01) A sign-in attempt (password or Quick Connect): its number, the server and the origin it went to;
+' the sign-in screen it was sent from is kept here (its answer counts only while that screen is on top)
 function newSignInAttempt() as object
     m.signinAttempt = m.signinAttempt + 1
+    m.signinScreen = top()
     return { id: m.signinAttempt, serverId: Util.toText(m.server.id), origin: Util.originOf(Util.toText(m.server.url)) }
 end function
 
-' (v1.10.3 SE-01) A sign-in answer counts only for the latest attempt, on the sign-in screen of its server, while
-' that server is still open and saved at the origin the attempt went to: a move keeps the server Id, so an
-' answer from the old address must not sign in at the new one (C2-5: nor under another server)
+' (v1.10.3 SE-01) A sign-in answer counts only for the latest attempt, on the very sign-in screen it was sent from
+' (Back and sign-in opened again is another screen), while that server is still open and saved at the origin
+' the attempt went to: a move keeps the server Id, so an answer from the old address must not sign in at the
+' new one (C2-5: nor under another server)
 function signInCurrent(a as dynamic) as boolean
-    if not Util.isAA(a) or m.server = invalid or not topIs("signin") then return false
+    if not Util.isAA(a) or m.server = invalid or not topIs("signin") or not isTopScreen(m.signinScreen) then return false
     if Util.toNumber(a.id) <> m.signinAttempt or Util.toText(a.serverId) <> Util.toText(m.server.id) then return false
     if Util.toText(a.origin) <> Util.originOf(Util.toText(m.server.url)) then return false
     saved = Servers.find(Util.toText(a.serverId))
@@ -1786,7 +1794,8 @@ sub signedIn(auth as object, attempt as object)
     if m.server <> invalid and lockServer() <> invalid and not (Util.toText(m.server.id) = Util.toText(m.lock.serverId) and uid = Util.toText(m.lock.userId))
         m.heldAuth = { auth: auth, attempt: attempt }
         setStatus("signin", "A parent PIN is needed to sign in as another profile.")
-        guardedAct(invalid, { do: "heldSignIn" })
+        ' (v1.10.3 SE-01) the PIN's answer names the attempt it was asked for (heldSignInDue)
+        guardedAct(invalid, { do: "heldSignIn", attempt: Util.toNumber(Util.field(attempt, "id")) })
         return
     end if
     saveSignIn(auth)
@@ -1804,6 +1813,17 @@ sub saveHeldSignIn()
     end if
     saveSignIn(h.auth)
 end sub
+
+' (v1.10.3 SE-01) A parent PIN given for a held sign-in counts only for the exact attempt held now, still current:
+' checked before the PIN lifts the lock. An answer for an earlier hold leaves the current one (and the lock)
+' as they are; a hold whose sign-in screen is gone is dropped.
+function heldSignInDue(act as object) as boolean
+    h = m.heldAuth
+    if h = invalid or Util.toNumber(act.attempt) <> Util.toNumber(Util.field(h.attempt, "id")) then return false
+    if signInCurrent(h.attempt) then return true
+    m.heldAuth = invalid
+    return false
+end function
 
 sub saveSignIn(auth as object)
     s = m.server
@@ -2149,6 +2169,10 @@ end sub
 
 sub runAct(act as object)
     what = Util.toText(act.do)
+    if what = "heldSignIn" and not heldSignInDue(act)
+        Log.line("Cove: ignored a parent PIN for an earlier or closed held sign-in")
+        return
+    end if
     ' (C2-1: a parent PIN was given: the server list is open until a limited profile is on Home again)
     if Util.flag(act, "unlock") then m.lock = invalid
     if what = "listPick"

@@ -6,6 +6,9 @@
 ' (v1.10.3 SE-01) Also the sign-in answers (signIn, onSignIn, signedIn, saveHeldSignIn, saveSignIn, the Quick
 ' Connect start / result, newSignInAttempt, signInCurrent): an answer from before a move, or from an earlier
 ' attempt, changes nothing.
+' (v1.10.3 SE-01, round 4) Also openSignIn, onPinResult, runAct and heldSignInDue: an answer sent from a sign-in
+' screen closed with Back (sign-in opened again at the same address, nothing sent) changes nothing, and a parent
+' PIN counts only for the exact sign-in held now, checked before it lifts the lock.
 sub Main()
     t_begin("address-move")
     t_case("confirm_sends_tokenless_identity_check")
@@ -40,6 +43,12 @@ sub Main()
     t_move_check_on_another_screen()
     t_case("refused_undo_not_claimed_kept")
     t_move_undo_refused()
+    t_case("signin_reopened_same_address_old_answer_ignored")
+    t_signin_reopened_same_address()
+    t_case("stale_pin_answer_leaves_lock_and_account")
+    t_signin_stale_pin()
+    t_case("matching_pin_answer_signs_in")
+    t_signin_matching_pin()
     t_end()
 end sub
 
@@ -64,6 +73,10 @@ sub t_scene()
     m.lockSrv = invalid
     m.heldAuth = invalid
     m.signinAttempt = 0
+    m.signinScreen = invalid
+    m.users = []
+    m.quickConnect = false
+    m.acts = []
     m.qcAttempt = invalid
     m.qcTask = invalid
 end sub
@@ -105,7 +118,10 @@ function lockServer() as dynamic
     return m.lockSrv
 end function
 
+' (as the real one: a PIN asked while the list is locked lifts the lock when given, act.unlock; the PIN's
+' answer is handed to onPinResult by the test)
 sub guardedAct(srv as dynamic, act as object)
+    if lockServer() <> invalid then act.unlock = true
     m.guarded.push(act)
 end sub
 
@@ -116,6 +132,37 @@ sub onQcCode()
 end sub
 
 sub onQcError()
+end sub
+
+' (openSignIn's screens: a new stand-in node each time, pushed on top)
+function newMenu(id as string, title as string, line as string, items as object) as object
+    return t_screen(id)
+end function
+
+sub push(sc as object)
+    m.screens[sc.screenId] = sc
+    m.topId = sc.screenId
+end sub
+
+sub showServers(status as string, homeBack = false as boolean)
+    m.topId = "servers"
+end sub
+
+' (runAct's other acts: recorded, not run)
+sub listPick(id as string)
+    m.acts.push("listPick")
+end sub
+
+sub askRemove(serverId as string)
+    m.acts.push("askRemove")
+end sub
+
+sub switchProfile(srv as object, userId as string)
+    m.acts.push("switchProfile")
+end sub
+
+sub signOut()
+    m.acts.push("signOut")
 end sub
 
 sub openServer(server as dynamic)
@@ -564,4 +611,138 @@ sub t_move_undo_refused()
     t_mv_nothing_moved("undo refused")
     t_eq(m.status.peek(), "Couldn't save the change. Try again.", "undo refused: the general message, not the old address claimed kept")
     t_eq(Servers_find("abc").url, "https://nas.example.com", "undo refused: what reads back is the new address")
+end sub
+
+' ---- (v1.10.3 SE-01, round 4) the sign-in screen an answer was sent from; the parent PIN of a held sign-in
+' The sign-in screen opened from the server list, as Settings / the list does
+sub t_si_open()
+    m.topId = "servers"
+    openSignIn(m.server, "")
+    t_eq(m.topId, "signin", "sign-in opened")
+end sub
+
+' Back from the sign-in screen, then sign-in opened again for the same server at the same address
+sub t_si_back_and_reopen()
+    old = m.screens.signin
+    m.topId = "servers"
+    t_si_open()
+    t_ok(not m.screens.signin.isSameNode(old), "another sign-in screen")
+    t_eq(m.server.url, "http://nas:8096", "the same address")
+end sub
+
+' Nothing of a dropped answer shows (no move involved): no Home, storage and the open server as they were
+sub t_si_untouched(before as string, statusCount as integer, what as string)
+    t_eq(m.home.count(), 0, what + ": Home not opened")
+    t_eq(Util_readText("servers"), before, what + ": storage unchanged")
+    t_eq(Util_toText(m.server.token), "", what + ": no token on the open server")
+    t_eq(Util_toText(m.server.userId), "u1", what + ": the open server's profile unchanged")
+    t_eq(m.signinStatus.count(), statusCount, what + ": the sign-in screen unchanged")
+end sub
+
+function t_pin_event(ok as boolean, act as object) as object
+    return { d: { ok: ok, tag: act }, getData: t_pin_data }
+end function
+
+function t_pin_data() as object
+    return m.d
+end function
+
+' The open server with no token and a limited profile (Bob) holding the server list: a sign-in as Ann waits
+' for a parent PIN
+sub t_si_locked()
+    t_scene()
+    t_mv_saved(false)
+    m.server = Servers_find("abc")
+    m.lock = { serverId: "abc", userId: "u2" }
+    m.lockSrv = m.server
+    t_si_open()
+end sub
+
+' A password sign-in held for a parent PIN: the PIN's act
+function t_si_held(token as string) as dynamic
+    m.guarded = []
+    tag = t_si_send()
+    onSignIn({ code: 200, json: t_si_auth(token, "u1"), tag: tag })
+    t_ok(m.heldAuth <> invalid, token + ": held for a parent PIN")
+    t_eq(m.guarded.count(), 1, token + ": the PIN asked")
+    if m.guarded.count() <> 1 then return invalid
+    act = m.guarded[0]
+    t_eq(act.do, "heldSignIn", token + ": the held sign-in's act")
+    t_eq(act.attempt, tag.attempt.id, token + ": names its attempt")
+    return act
+end function
+
+sub t_si_lock_kept(what as string)
+    t_ok(m.lock <> invalid, what + ": the lock kept")
+    if m.lock <> invalid then t_eq(m.lock.userId, "u2", what + ": the limited profile still holds it")
+end sub
+
+sub t_signin_reopened_same_address()
+    t_scene()
+    t_mv_saved(false)
+    m.server = Servers_find("abc")
+    t_si_open()
+    tag = t_si_send()
+    ' (Back: no answer counts on the server list either)
+    m.topId = "servers"
+    before = Util_readText("servers")
+    statusCount = m.signinStatus.count()
+    onSignIn({ code: 200, json: t_si_auth("early", "u1"), tag: tag })
+    t_si_untouched(before, statusCount, "an answer after Back")
+    t_si_back_and_reopen()
+    statusCount = m.signinStatus.count()
+    onSignIn({ code: 200, json: t_si_auth("stale", "u2"), tag: tag })
+    t_si_untouched(before, statusCount, "an answer to the closed screen's attempt")
+    t_eq(Util_readText("servers").instr("stale"), -1, "the closed screen's token never saved")
+    onSignIn({ code: 401, tag: tag })
+    t_si_untouched(before, statusCount, "a refusal to the closed screen's attempt")
+    ' (a sign-in sent from the screen opened again works as before)
+    tag2 = t_si_send()
+    onSignIn({ code: 200, json: t_si_auth("fresh", "u1"), tag: tag2 })
+    t_eq(m.home.count(), 1, "the reopened screen's sign-in: Home opened")
+    t_eq(Servers_find("abc").token, "fresh", "the reopened screen's sign-in: saved")
+end sub
+
+sub t_signin_stale_pin()
+    t_si_locked()
+    first = t_si_held("held1")
+    second = t_si_held("held2")
+    if first = invalid or second = invalid then return
+    before = Util_readText("servers")
+    statusCount = m.signinStatus.count()
+    ' (the PIN asked for the first hold answers after the second sign-in replaced it)
+    onPinResult(t_pin_event(true, first))
+    t_si_lock_kept("a PIN for an earlier hold")
+    t_si_untouched(before, statusCount, "a PIN for an earlier hold")
+    t_ok(m.heldAuth <> invalid, "a PIN for an earlier hold: the current hold kept")
+    if m.heldAuth <> invalid then t_eq(m.heldAuth.auth.AccessToken, "held2", "the current hold is the second")
+    t_eq(m.acts.count(), 0, "a PIN for an earlier hold: nothing else run")
+    ' (a refused PIN: nothing either)
+    onPinResult(t_pin_event(false, second))
+    t_si_lock_kept("a refused PIN")
+    t_si_untouched(before, statusCount, "a refused PIN")
+    ' (Back and sign-in opened again, nothing sent: the PIN for the hold of the closed screen)
+    t_si_back_and_reopen()
+    statusCount = m.signinStatus.count()
+    onPinResult(t_pin_event(true, second))
+    t_si_lock_kept("a PIN for a closed screen's hold")
+    t_si_untouched(before, statusCount, "a PIN for a closed screen's hold")
+    t_eq(Util_readText("servers").instr("held"), -1, "no held token saved")
+    t_ok(m.heldAuth = invalid, "the closed screen's hold dropped")
+end sub
+
+sub t_signin_matching_pin()
+    t_si_locked()
+    act = t_si_held("held3")
+    if act = invalid then return
+    onPinResult(t_pin_event(true, act))
+    t_ok(m.lock = invalid, "the PIN for the held sign-in lifts the lock")
+    t_ok(m.heldAuth = invalid, "the hold consumed")
+    t_eq(m.home.count(), 1, "the PIN for the held sign-in: Home opened")
+    s = Servers_find("abc")
+    t_eq(s.token, "held3", "the held sign-in saved")
+    t_eq(s.userId, "u1", "as Ann")
+    ' (the same PIN answer again: nothing more)
+    onPinResult(t_pin_event(true, act))
+    t_eq(m.home.count(), 1, "the PIN answer again: nothing more")
 end sub

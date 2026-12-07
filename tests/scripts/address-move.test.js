@@ -59,9 +59,11 @@ const FAKES = {
 // (v1.10.3 SE-01) and the sign-in answers: password, Quick Connect and the one held for a parent PIN
 const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck", "isTopScreen",
     "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
-    "startQuickConnect", "stopQuickConnect", "onQcResult"];
+    "startQuickConnect", "stopQuickConnect", "onQcResult",
+    // (round 4) the sign-in screen opened again, and the parent PIN of a held sign-in
+    "openSignIn", "heldSignInDue", "onPinResult", "runAct"];
 
-test("address move: token-free identity check, logouts only to the old origin, nothing moves on a refused save; stale sign-in answers dropped", async (t) => {
+test("address move: token-free identity check, logouts only to the old origin, nothing moves on a refused save; stale sign-in answers and PIN results dropped", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/address-move-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.mkdirSync(path.join(pkg, "components/fakes"), { recursive: true });
@@ -102,6 +104,6 @@ test("address move: token-free identity check, logouts only to the old origin, n
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 16);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 19);
     t.diagnostic(`${result[1]} checks passed`);
 });
