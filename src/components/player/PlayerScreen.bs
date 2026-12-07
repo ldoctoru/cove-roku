@@ -3256,6 +3256,13 @@ end sub
 sub applySeek()
     m.seekTimer.control = "stop"
     if m.seekTarget < 0 then return
+    ' (v1.10.3 PL-2) a jump queued while loading (or left over when a restart cleared m.started) is dropped:
+    ' it would land from 0 or a stale base
+    if not Playback.seekReady(m.session <> invalid, m.started)
+        Log.line("Cove: player queued seek to " + Util.toText(Int(m.seekTarget)) + " s dropped before the first frame")
+        m.seekTarget = -1
+        return
+    end if
     m.video.seek = m.seekTarget
     noteJump(m.seekTarget)
     syncSubClock(m.seekTarget)
@@ -3843,6 +3850,11 @@ end sub
 
 sub seekToChapter(c as object)
     focusPlayer()
+    ' (v1.10.3 PL-2) not before the first frame, like the seek keys
+    if not Playback.seekReady(m.session <> invalid, m.started)
+        Log.line("Cove: chapter " + Util.toText(c.id) + " ignored before the first frame")
+        return
+    end if
     Log.line("Cove: chapter " + Util.toText(c.id) + " at " + Util.toText(Int(c.start)) + " s")
     m.seekTarget = -1
     m.seekTimer.control = "stop"
@@ -3858,8 +3870,10 @@ end sub
 ' up, the jump follows 0.8 s later). Previous goes to the current chapter's start, or the one before when
 ' that start is less than 3 s back.
 sub jumpChapter(dir as integer)
+    ' (v1.10.3 PL-2) not before the first frame, like the seek keys
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     list = chapterEntries()
-    if list.count() = 0 or m.session = invalid then return
+    if list.count() = 0 then return
     p = currentPos()
     cur = 0
     for i = 0 to list.count() - 1

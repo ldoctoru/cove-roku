@@ -1,6 +1,7 @@
 ' (v1.10.3 PL-1 / JX-6) The error-driven stops of the deployed player, run by tests/scripts/player-failed-stop.test.js:
 ' report, reportFailedStop, retryConverted, restartAt, showPlayError, onWatchdog, onVideoError, onEarlyEnd,
-' errorFallback, close and markIfWatched are taken from build/staging/components/player/PlayerScreen.brs; the player around
+' errorFallback, close and markIfWatched (and, for PL-2, onPicked, seekToChapter, jumpChapter, applySeek and
+' currentPos) are taken from build/staging/components/player/PlayerScreen.brs; the player around
 ' them is stubbed here. Every request (fire) and every new stream (startInMode / startTitle) is recorded in
 ' order, so the test reads which Stopped reports go out, with which body, and before which new stream.
 sub Main()
@@ -29,6 +30,12 @@ sub Main()
     t_pfs_panel_back_credits()
     t_case("ordinary_stop_in_credits_marked_watched")
     t_pfs_ordinary_stop_credits()
+    t_case("chapter_tools_ignored_before_first_frame")
+    t_pfs_prefirst_chapters()
+    t_case("queued_seek_dropped_before_first_frame")
+    t_pfs_prefirst_queued_seek()
+    t_case("chapter_tools_seek_after_first_frame")
+    t_pfs_started_chapters()
     t_end()
 end sub
 
@@ -88,6 +95,8 @@ sub t_player()
     m.methodTimer = invalid
     m.audioCheckTimer = invalid
     m.replayTimer = invalid
+    m.seekTarget = -1.0
+    m.subLayer = { position: 0, clear: false }
 end sub
 
 ' The first frame showed and the video plays at 20:34.5
@@ -148,6 +157,48 @@ sub orphanPlayTask(t as object)
 end sub
 
 sub clearThumbFiles()
+end sub
+
+' (PL-2) the chapter tools' surroundings: every jump that really happens is recorded
+sub focusPlayer()
+end sub
+
+sub noteJump(t as float)
+    m.events.push({ kind: "jump", at: t })
+end sub
+
+sub syncSubClock(atSec as float)
+end sub
+
+sub drawControls()
+end sub
+
+sub showOsd(autoHide as boolean, area = "row" as string)
+end sub
+
+function positionSpeech(atSec as float) as string
+    return ""
+end function
+
+' Three chapters: 0:00, 30:00, 1:00:00
+function chapterEntries() as object
+    return [{ index: 0, name: "Opening", start: 0 }, { index: 1, name: "Middle", start: 1800 }, { index: 2, name: "Late", start: 3600 }]
+end function
+
+function t_getData() as object
+    return m.data
+end function
+
+' A chapter chosen in the Chapters panel (ChapterPanel's "chosen" event, as onPicked gets it)
+sub t_pickChapter(id as string, start as float)
+    onPicked({ data: { purpose: "chapter", id: id, start: start }, getData: t_getData })
+end sub
+
+' No seek reached the Video node and nothing is queued
+sub t_noSeek(what as string)
+    t_eq(m.video.seek, invalid, what + ": no seek")
+    t_eq(m.seekTarget, -1, what + ": nothing queued")
+    t_eq(t_at("jump"), -1, what + ": no jump")
 end sub
 
 ' ---- helpers
@@ -355,4 +406,66 @@ sub t_pfs_ordinary_stop_credits()
     t_eq(marks.count(), 1, "Back in the credits after the first frame: marked watched, as before")
     if marks.count() = 1 then t_eq(marks[0].path, "/Users/u1/PlayedItems/i1", "the watched mark: the user's PlayedItems")
     t_eq(m.info.UserData.Played, true, "taken as played")
+end sub
+
+' (v1.10.3 PL-2) Loading, no frame yet: the Chapters panel's pick and Previous / Next Chapter do nothing (no seek,
+' nothing queued for later, the position and the subtitle clock stay where they were)
+sub t_pfs_prefirst_chapters()
+    t_player()
+    t_pickChapter("1", 1800)
+    t_noSeek("chapter picked while loading")
+    jumpChapter(1)
+    t_noSeek("next chapter while loading")
+    t_eq(m.seekTimer.control, "", "next chapter while loading: no delayed jump started")
+    jumpChapter(-1)
+    t_noSeek("previous chapter while loading")
+    applySeek()
+    t_noSeek("the delay timer firing while loading")
+    t_eq(m.video.position, 0, "position unchanged")
+    t_eq(m.subLayer.position, 0, "subtitle position unchanged")
+    t_eq(m.video.control, "", "playback not resumed by a chapter")
+end sub
+
+' (v1.10.3 PL-2) A jump queued before the first frame (or left queued when a restart cleared the first frame)
+' does not land when the delay timer fires: it would seek from 0 or a stale base
+sub t_pfs_prefirst_queued_seek()
+    t_player()
+    m.seekTarget = 1800
+    applySeek()
+    t_noSeek("a jump queued while loading")
+    ' playing: Next Chapter queues 30:00, then a restart before the 0.8 s delay ends
+    t_player()
+    t_playing()
+    jumpChapter(1)
+    t_eq(m.seekTarget, 1800, "next chapter queued while playing")
+    restartAt(m.video.position)
+    t_eq(m.started, false, "restart: loading again")
+    applySeek()
+    t_eq(m.video.seek, invalid, "the queued chapter does not land on the new stream")
+    t_eq(m.seekTarget, -1, "the queued chapter is dropped")
+    t_eq(t_at("jump"), -1, "no jump")
+end sub
+
+' (v1.10.3 PL-2) Control: after the first frame the chapter tools seek as before
+sub t_pfs_started_chapters()
+    t_player()
+    t_playing()
+    t_pickChapter("2", 3600)
+    t_eq(m.video.seek, 3600, "chapter picked: seeks at once")
+    t_eq(m.subLayer.position, 3600, "chapter picked: subtitles follow")
+    t_ok(t_at("jump") >= 0, "chapter picked: jump noted")
+    m.video.seek = invalid
+    m.events = []
+    jumpChapter(1)
+    t_eq(m.seekTarget, 1800, "next chapter: 30:00 queued")
+    t_eq(m.seekTimer.control, "start", "next chapter: the delayed jump starts")
+    t_eq(m.video.seek, invalid, "next chapter: not yet applied")
+    applySeek()
+    t_eq(m.video.seek, 1800, "next chapter: applied when the delay ends")
+    t_eq(m.seekTarget, -1, "next chapter: queue cleared")
+    m.video.seek = invalid
+    jumpChapter(-1)
+    t_eq(m.seekTarget, 0, "previous chapter: 0:00 queued (20:34 is past the first chapter's start)")
+    applySeek()
+    t_eq(m.video.seek, 0, "previous chapter: applied")
 end sub

@@ -12,11 +12,14 @@ const staging = path.join(root, "build/staging");
 // (v1.10.3 PL-1 / JX-6) The deployed player's error-driven stops (PlayerScreen: video error, start watchdog,
 // error panel, same-stream and converted retries, Back) with the player around them stubbed in
 // tests/brs/player-failed-stop.brs: which Stopped reports go out, with which body, before which new stream;
-// and (the real markIfWatched) which stops mark the title watched.
+// and (the real markIfWatched) which stops mark the title watched; and (PL-2) the chapter pick, Previous / Next
+// Chapter and the delayed jump before and after the first frame.
 const SUBS = ["report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
-    "onVideoError", "onEarlyEnd", "errorFallback", "close", "markIfWatched"];
+    "onVideoError", "onEarlyEnd", "errorFallback", "close", "markIfWatched",
+    // (PL-2) the chapter tools and the delayed jump
+    "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
 
-test("player: a failed session's Stopped carries Failed and goes out before a retry replaces it; only an ordinary stop after the first frame marks watched; user stops unchanged", async (t) => {
+test("player: a failed session's Stopped carries Failed and goes out before a retry replaces it; only an ordinary stop after the first frame marks watched; user stops unchanged; chapter seeks wait for the first frame", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/player-failed-stop-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.copyFileSync(path.join(staging, "manifest"), path.join(pkg, "manifest"));
@@ -51,6 +54,6 @@ test("player: a failed session's Stopped carries Failed and goes out before a re
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 60, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 12);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 15);
     t.diagnostic(`${result[1]} checks passed`);
 });
