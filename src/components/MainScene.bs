@@ -80,6 +80,8 @@ sub init()
     ' opens another server, and a sign-in as someone else waits for one too
     m.lock = invalid
     m.heldAuth = invalid
+    m.signinAttempt = 0         ' (v1.10.3 SE-01) the latest sign-in attempt: answers of an earlier one are dropped
+    m.qcAttempt = invalid
     noteLock(Servers.active())
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
@@ -1411,9 +1413,6 @@ sub dispatchResponse(r as object)
     else if kind = "qcEnabled"
         m.quickConnect = r.code = 200 and Util.flag({ v: r.value }, "v")
         showSignInItems("")
-    else if kind = "signin" and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or not topIs("signin"))
-        ' (C2-5: Back and another server picked meanwhile: its token must not be saved under, or sent to, that one)
-        Log.line("Cove: ignored a sign-in answer for another server or a closed sign-in")
     else if kind = "signin"
         onSignIn(r)
     else if kind = "validate"
@@ -1718,12 +1717,33 @@ end sub
 
 sub signIn(name as string, password as string)
     setStatus("signin", "Signing in as " + name + "...")
-    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id) })
+    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id), attempt: newSignInAttempt() })
 end sub
 
+' (v1.10.3 SE-01) A sign-in attempt (password or Quick Connect): its number, the server and the origin it went to
+function newSignInAttempt() as object
+    m.signinAttempt = m.signinAttempt + 1
+    return { id: m.signinAttempt, serverId: Util.toText(m.server.id), origin: Util.originOf(Util.toText(m.server.url)) }
+end function
+
+' (v1.10.3 SE-01) A sign-in answer counts only for the latest attempt, on the sign-in screen of its server, while
+' that server is still open and saved at the origin the attempt went to: a move keeps the server Id, so an
+' answer from the old address must not sign in at the new one (C2-5: nor under another server)
+function signInCurrent(a as dynamic) as boolean
+    if not Util.isAA(a) or m.server = invalid or not topIs("signin") then return false
+    if Util.toNumber(a.id) <> m.signinAttempt or Util.toText(a.serverId) <> Util.toText(m.server.id) then return false
+    if Util.toText(a.origin) <> Util.originOf(Util.toText(m.server.url)) then return false
+    saved = Servers.find(Util.toText(a.serverId))
+    return saved <> invalid and Util.originOf(Util.toText(saved.url)) = Util.toText(a.origin)
+end function
+
 sub onSignIn(r as object)
+    if not signInCurrent(Util.field(r.tag, "attempt"))
+        Log.line("Cove: ignored a sign-in answer for another server, address or attempt, or a closed sign-in")
+        return
+    end if
     if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> ""
-        signedIn(r.json)
+        signedIn(r.json, r.tag.attempt)
     else if r.code = 401 and Util.toText(m.emptyTry) <> "" and Util.toText(m.emptyTry) = Util.toText(m.pendingUser) and topIs("signin")
         ' a user tile tried without a password and the server wants one: ask for it instead of failing
         m.emptyTry = ""
@@ -1738,17 +1758,31 @@ sub onSignIn(r as object)
 end sub
 
 ' Successful sign-in (password or Quick Connect): save it and go home
-sub signedIn(auth as object)
+' (v1.10.3 SE-01) attempt: the sign-in attempt it answers (newSignInAttempt), checked again after a parent PIN
+sub signedIn(auth as object, attempt as object)
     ' (C2-1) the sign-in screen under a limited profile (an expired sign-in): signing in as anyone else, or on
     ' another server, could lift the limit, so it waits for a parent PIN
     uid = Util.toText(Util.field(Util.field(auth, "User"), "Id"))
     if m.server <> invalid and lockServer() <> invalid and not (Util.toText(m.server.id) = Util.toText(m.lock.serverId) and uid = Util.toText(m.lock.userId))
-        m.heldAuth = { auth: auth, serverId: Util.toText(m.server.id) }
+        m.heldAuth = { auth: auth, attempt: attempt }
         setStatus("signin", "A parent PIN is needed to sign in as another profile.")
         guardedAct(invalid, { do: "heldSignIn" })
         return
     end if
     saveSignIn(auth)
+end sub
+
+' (C2-1) The sign-in held for a parent PIN, once given: only while its attempt is still the current one
+' (v1.10.3 SE-01: not after the server moved to another address meanwhile)
+sub saveHeldSignIn()
+    h = m.heldAuth
+    m.heldAuth = invalid
+    if h = invalid then return
+    if not signInCurrent(h.attempt)
+        Log.line("Cove: ignored a held sign-in for another server, address or attempt, or a closed sign-in")
+        return
+    end if
+    saveSignIn(h.auth)
 end sub
 
 sub saveSignIn(auth as object)
@@ -1776,6 +1810,7 @@ sub startQuickConnect()
     t = top()
     t.items = [{ id: "cancelqc", label: "Cancel" }]
     t.status = "Getting a code..."
+    m.qcAttempt = newSignInAttempt()
     m.qcTask = createObject("roSGNode", "QuickConnectTask")
     m.qcTask.server = m.server
     m.qcTask.observeField("code", "onQcCode")
@@ -1805,7 +1840,12 @@ sub onQcResult()
     if m.qcTask = invalid then return
     auth = m.qcTask.result
     stopQuickConnect()
-    signedIn(auth)
+    ' (v1.10.3 SE-01) as a password answer: only for the current attempt at the origin it started on
+    if not signInCurrent(m.qcAttempt)
+        Log.line("Cove: ignored a Quick Connect sign-in for another server, address or attempt, or a closed sign-in")
+        return
+    end if
+    signedIn(auth, m.qcAttempt)
 end sub
 
 sub onQcError()
@@ -2096,9 +2136,7 @@ sub runAct(act as object)
     else if what = "askRemove"
         askRemove(Util.toText(act.serverId))
     else if what = "heldSignIn"
-        h = m.heldAuth
-        m.heldAuth = invalid
-        if h <> invalid and m.server <> invalid and Util.toText(m.server.id) = h.serverId and topIs("signin") then saveSignIn(h.auth)
+        saveHeldSignIn()
     else if what = "switchProfile"
         srv = Servers.find(Util.toText(act.serverId))
         if srv <> invalid then switchProfile(srv, Util.toText(act.userId))

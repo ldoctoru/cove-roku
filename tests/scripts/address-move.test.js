@@ -33,10 +33,25 @@ const FAKES = {
     </interface>
 </component>
 `,
+    "QuickConnectTask.xml": `<?xml version="1.0" encoding="utf-8" ?>
+<component name="QuickConnectTask" extends="Node">
+    <interface>
+        <field id="server" type="assocarray" />
+        <field id="code" type="string" />
+        <field id="result" type="assocarray" />
+        <field id="error" type="string" />
+        <field id="cancel" type="boolean" />
+        <field id="control" type="string" />
+    </interface>
+</component>
+`,
 };
-const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck"];
+// (v1.10.3 SE-01) and the sign-in answers: password, Quick Connect and the one held for a parent PIN
+const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck",
+    "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
+    "startQuickConnect", "stopQuickConnect", "onQcResult"];
 
-test("address move: token-free identity check, logouts only to the old origin, nothing moves on a refused save", async (t) => {
+test("address move: token-free identity check, logouts only to the old origin, nothing moves on a refused save; stale sign-in answers dropped", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/address-move-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.mkdirSync(path.join(pkg, "components/fakes"), { recursive: true });
@@ -45,7 +60,7 @@ test("address move: token-free identity check, logouts only to the old origin, n
 
     const scene = fs.readFileSync(path.join(staging, "components/MainScene.brs"), "utf8");
     const subs = SUBS.map((name) => {
-        const match = scene.match(new RegExp(`^sub ${name}\\(.*?^end sub`, "ms"));
+        const match = scene.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
         assert.ok(match, `missing deployed ${name}`);
         // (the real request() runs under another name, the harness's request() records its arguments around it)
         return name === "request" ? match[0].replace(/^sub request\(/, "sub t_realRequest(") : match[0];
@@ -69,7 +84,7 @@ test("address move: token-free identity check, logouts only to the old origin, n
     const fails = stdout.split("\n").filter((l) => l.startsWith("FAIL "));
     // (observeField needs a component host in the interpreter: those calls are no-ops here, the button press is
     // handed to onMoveButton by the harness, and the wiring is checked on the deployed source below)
-    const errors = stderr.split("\n").filter((l) => l.trim() && !/^BRIGHTSCRIPT: ERROR: roSGNode\.ObserveField: no active host node: /.test(l));
+    const errors = stderr.split("\n").filter((l) => l.trim() && !/^BRIGHTSCRIPT: ERROR: roSGNode\.(ObserveField|unObserveField): no active host node: /.test(l));
     assert.deepEqual(errors, [], stdout.split("\n").filter((l) => l.startsWith("CASE ")).pop());
     assert.match(subs[SUBS.indexOf("askAddressMove")], /d\.observeField\("buttonSelected", "onMoveButton"\)/);
     assert.deepEqual(fails, []);
@@ -77,6 +92,6 @@ test("address move: token-free identity check, logouts only to the old origin, n
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 6);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 10);
     t.diagnostic(`${result[1]} checks passed`);
 });

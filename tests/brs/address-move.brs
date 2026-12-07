@@ -3,6 +3,9 @@
 ' build/staging/components/MainScene.brs (request renamed t_realRequest); the scene around them is stubbed
 ' here. Every request goes through the real request() into a stand-in ApiTask, so the test reads what would
 ' be sent: the url, the headers and withToken.
+' (v1.10.3 SE-01) Also the sign-in answers (signIn, onSignIn, signedIn, saveHeldSignIn, saveSignIn, the Quick
+' Connect start / result, newSignInAttempt, signInCurrent): an answer from before a move, or from an earlier
+' attempt, changes nothing.
 sub Main()
     t_begin("address-move")
     t_case("confirm_sends_tokenless_identity_check")
@@ -17,6 +20,14 @@ sub Main()
     t_move_save_fails("writes")
     t_case("plain_move_not_opened_when_not_saved")
     t_move_plain_save_fails()
+    t_case("stale_signin_answer_after_move_ignored")
+    t_signin_stale_after_move()
+    t_case("superseded_signin_attempt_ignored")
+    t_signin_superseded_attempt()
+    t_case("held_signin_dropped_after_move")
+    t_signin_held_after_move()
+    t_case("stale_quick_connect_result_ignored")
+    t_signin_quick_connect_after_move()
     t_end()
 end sub
 
@@ -32,6 +43,16 @@ sub t_scene()
     m.server = invalid
     m.moveAsk = invalid
     m.moveCheck = invalid
+    m.signinStatus = []
+    m.topScreen = {}
+    m.home = []
+    m.guarded = []
+    m.lock = invalid
+    m.lockSrv = invalid
+    m.heldAuth = invalid
+    m.signinAttempt = 0
+    m.qcAttempt = invalid
+    m.qcTask = invalid
 end sub
 
 sub request(method as string, server as object, path as string, withToken as boolean, body as string, tag as object)
@@ -49,6 +70,32 @@ end function
 
 sub setStatus(id as string, text as string)
     if id = "address" then m.status.push(text)
+    if id = "signin" then m.signinStatus.push(text)
+end sub
+
+function top() as dynamic
+    return m.topScreen
+end function
+
+sub showHome(server as object)
+    m.home.push(server)
+end sub
+
+function lockServer() as dynamic
+    return m.lockSrv
+end function
+
+sub guardedAct(srv as dynamic, act as object)
+    m.guarded.push(act)
+end sub
+
+sub askTextLater(purpose as string, title as string, message as string, text as string, secure as boolean)
+end sub
+
+sub onQcCode()
+end sub
+
+sub onQcError()
 end sub
 
 sub openServer(server as dynamic)
@@ -247,4 +294,140 @@ sub t_move_plain_save_fails()
     addProbed(t_mv_probed())
     t_eq(m.opened.count(), 1, "saved: opened")
     t_eq(Servers_find("abc").url, "https://nas.example.com", "saved: at the new address")
+end sub
+
+' ---- (v1.10.3 SE-01) sign-in answers bound to their attempt and to the origin it went to
+function t_si_auth(token as string, userId as string) as object
+    return { AccessToken: token, User: { Id: userId, Name: "Ann", PrimaryImageTag: "" } }
+end function
+
+' A password sign-in from the sign-in screen of the open server: the tag of the request sent
+function t_si_send() as object
+    m.topId = "signin"
+    n = m.sent.count()
+    signIn("Ann", "pw")
+    t_eq(m.sent.count(), n + 1, "the sign-in request sent")
+    rq = m.sent.peek()
+    t_eq(rq.path, "/Users/AuthenticateByName", "sign-in: the password path")
+    return rq.task.tag
+end function
+
+' The open server confirmed at https://nas.example.com meanwhile, then its sign-in screen there
+sub t_si_move()
+    m.topId = "address"
+    m.sent = []
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
+    m.server = Servers_find("abc")
+    t_eq(m.server.url, "https://nas.example.com", "moved meanwhile")
+    m.topId = "signin"
+end sub
+
+' Nothing of a dropped answer shows: no Home, no token saved or on the open server, no status, nothing held
+sub t_si_nothing_changed(before as string, statusCount as integer, what as string)
+    t_eq(m.home.count(), 0, what + ": Home not opened")
+    t_eq(Util_readText("servers"), before, what + ": storage unchanged")
+    t_eq(Util_toText(m.server.token), "", what + ": no token on the open server")
+    t_eq(m.server.url, "https://nas.example.com", what + ": the open server stays at the new address")
+    t_eq(m.signinStatus.count(), statusCount, what + ": the sign-in screen unchanged")
+    t_ok(m.heldAuth = invalid, what + ": nothing held for a PIN")
+    t_eq(m.guarded.count(), 0, what + ": no PIN asked")
+end sub
+
+sub t_signin_stale_after_move()
+    t_scene()
+    t_mv_saved(true)
+    m.server = Servers_find("abc")
+    tag = t_si_send()
+    t_eq(Util_toText(Util_field(tag.attempt, "origin")), Util_originOf("http://nas:8096"), "the attempt carries the origin it went to")
+    t_si_move()
+    before = Util_readText("servers")
+    statusCount = m.signinStatus.count()
+    onSignIn({ code: 200, json: t_si_auth("stale", "u1"), tag: tag })
+    t_si_nothing_changed(before, statusCount, "a token from the old address")
+    t_eq(Util_readText("servers").instr("stale"), -1, "the old address's token never saved")
+    onSignIn({ code: 401, tag: tag })
+    t_si_nothing_changed(before, statusCount, "a refusal from the old address")
+    ' (a sign-in at the new address works as before)
+    tag2 = t_si_send()
+    t_eq(Util_toText(Util_field(tag2.attempt, "origin")), Util_originOf("https://nas.example.com"), "the new attempt: the new origin")
+    onSignIn({ code: 200, json: t_si_auth("fresh", "u1"), tag: tag2 })
+    t_eq(m.home.count(), 1, "fresh sign-in: Home opened")
+    s = Servers_find("abc")
+    t_eq(s.token, "fresh", "fresh sign-in: saved")
+    t_eq(s.url, "https://nas.example.com", "fresh sign-in: at the new address")
+    t_eq(Servers_sessions(s).count(), 1, "fresh sign-in: one profile signed in")
+end sub
+
+sub t_signin_superseded_attempt()
+    t_scene()
+    t_mv_saved(false)
+    m.server = Servers_find("abc")
+    first = t_si_send()
+    second = t_si_send()
+    before = Util_readText("servers")
+    statusCount = m.signinStatus.count()
+    onSignIn({ code: 200, json: t_si_auth("first", "u1"), tag: first })
+    t_eq(m.home.count(), 0, "an earlier attempt's answer: Home not opened")
+    t_eq(Util_readText("servers"), before, "an earlier attempt's answer: nothing saved")
+    t_eq(m.signinStatus.count(), statusCount, "an earlier attempt's answer: no status")
+    onSignIn({ code: 200, json: t_si_auth("second", "u1"), tag: second })
+    t_eq(m.home.count(), 1, "the latest attempt: Home opened")
+    t_eq(Servers_find("abc").token, "second", "the latest attempt's token saved")
+end sub
+
+sub t_signin_held_after_move()
+    t_scene()
+    t_mv_saved(true)
+    ' (a limited profile is active: signing in as someone else waits for a parent PIN)
+    m.server = Servers_find("abc")
+    m.lock = { serverId: "abc", userId: "u2" }
+    m.lockSrv = m.server
+    tag = t_si_send()
+    onSignIn({ code: 200, json: t_si_auth("held", "u1"), tag: tag })
+    t_ok(m.heldAuth <> invalid, "held for a parent PIN")
+    t_eq(m.guarded.count(), 1, "the PIN asked")
+    t_eq(m.home.count(), 0, "not signed in yet")
+    m.guarded = []
+    t_si_move()
+    before = Util_readText("servers")
+    statusCount = m.signinStatus.count()
+    ' (the parent PIN given after the move)
+    saveHeldSignIn()
+    t_si_nothing_changed(before, statusCount, "a held sign-in from the old address")
+    t_eq(Util_readText("servers").instr("held"), -1, "the held token never saved")
+    ' (held and given without a move: saved as before)
+    tag2 = t_si_send()
+    onSignIn({ code: 200, json: t_si_auth("held2", "u1"), tag: tag2 })
+    t_ok(m.heldAuth <> invalid, "held again at the new address")
+    saveHeldSignIn()
+    t_eq(m.home.count(), 1, "PIN given: Home opened")
+    t_eq(Servers_find("abc").token, "held2", "PIN given: saved")
+end sub
+
+sub t_signin_quick_connect_after_move()
+    t_scene()
+    t_mv_saved(true)
+    m.server = Servers_find("abc")
+    m.topId = "signin"
+    startQuickConnect()
+    t_ok(m.qcTask <> invalid, "Quick Connect started")
+    if m.qcTask = invalid then return
+    task = m.qcTask
+    t_si_move()
+    m.qcTask = task
+    before = Util_readText("servers")
+    statusCount = m.signinStatus.count()
+    task.result = t_si_auth("stale", "u1")
+    onQcResult()
+    t_si_nothing_changed(before, statusCount, "a Quick Connect result from the old address")
+    t_ok(m.qcTask = invalid, "the old Quick Connect stopped")
+    ' (Quick Connect at the new address works as before)
+    startQuickConnect()
+    m.qcTask.result = t_si_auth("fresh", "u1")
+    onQcResult()
+    t_eq(m.home.count(), 1, "Quick Connect at the new address: Home opened")
+    t_eq(Servers_find("abc").token, "fresh", "Quick Connect at the new address: saved")
 end sub
