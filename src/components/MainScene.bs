@@ -1538,9 +1538,8 @@ end sub
 ' server id is public (any host can answer /System/Info/Public with it), so a known id at a new address
 ' (another host or port, or http instead of https) must not get the saved token. Sign in again there; the
 ' old session is ended at the old address, where the token belongs (best effort).
-' (v1.8.2 A-10, decision 2a) A known Id at a new address is asked about first, then the saved sign-in is
-' checked there (the same server Id and the token accepted): everyone stays signed in when it is the same
-' server; only a refused token or another server's Id signs the profiles out.
+' (v1.10.3 SE-01) A known Id at a new address with saved sign-ins is asked about first; once confirmed, the new
+' address is checked with the public server info only (no token), and every profile signs in again there.
 sub addProbed(srv as object)
     prev = Servers.find(Util.toText(srv.id))
     if prev <> invalid
@@ -1558,17 +1557,19 @@ sub addProbed(srv as object)
     openServer(srv)
 end sub
 
-' The saved sign-ins are ended at the old address (where the tokens belong) and every profile signs in again
+' The saved sign-ins are ended at the old address (where the tokens belong, best effort; no token goes to the
+' new one), the server is saved at the new address without any token and every profile signs in again there
 sub moveSignOut(prev as object, srv as object)
     for each us in Servers.sessions(prev)
         Log.line("Cove: known server at a new address: the saved sign-in is not reused")
         request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
     end for
-    srv.token = ""
-    srv.userId = ""
     ' (Servers.upsert clears every token of a new address; the profiles stay to sign in again)
-    Servers.upsert(srv)
-    openServer(srv)
+    Servers.upsert(Servers.movedRecord(srv))
+    ' (the server on Home moved: its Home is rebuilt at the new address after the sign-in, not shown again)
+    if m.server <> invalid and Util.toText(m.server.id) = Util.toText(prev.id) then m.server = invalid
+    moved = Servers.find(Util.toText(prev.id))
+    if moved <> invalid then openServer(moved)
 end sub
 
 sub askAddressMove(prev as object, srv as object)
@@ -1578,7 +1579,7 @@ sub askAddressMove(prev as object, srv as object)
     Log.line("Cove: saved server answered at a new address: asking first")
     d = createObject("roSGNode", "StandardMessageDialog")
     d.title = "Found at a new address"
-    d.message = [Util.toText(prev.name) + " is saved at " + oldAt + ". Use " + newAt + " instead?", "Cove first checks that the saved sign-in still works there. If it doesn't, everyone signs in again."]
+    d.message = [Util.toText(prev.name) + " is saved at " + oldAt + ". Use " + newAt + " instead?", "Everyone signs in again at the new address: saved sign-ins stay with the address they were made on."]
     d.buttons = ["Cancel", "Use New Address"]
     d.observeField("buttonSelected", "onMoveButton")
     d.observeField("wasClosed", "onDialogClosed")
@@ -1595,27 +1596,11 @@ sub onMoveButton()
         probeStatus("Kept the saved address of " + Util.toText(a.prev.name) + ".")
         return
     end if
-    ' (the profile used last, else any signed-in one)
-    uid = Util.toText(a.prev.userId)
-    if Util.toText(a.prev.token) = ""
-        list = Servers.sessions(a.prev)
-        if list.count() > 0 then uid = Util.toText(list[0].userId)
-    end if
-    us = Servers.asUser(a.prev, uid)
-    if us = invalid
-        moveSignOut(a.prev, a.srv)
-        return
-    end if
-    ' (the user confirmed the move: the token goes only to that address, through the usual origin rule)
-    us.url = Util.toText(a.srv.url)
-    checkUrl = us.url + "/Users/" + uid
-    if not Util.tokenSafeTarget(us.url, checkUrl)
-        moveSignOut(a.prev, a.srv)
-        return
-    end if
+    ' (v1.10.3 SE-01) the new address is checked once more with the public server info, without any token
+    rq = Servers.moveIdentityRequest(a.srv)
     m.moveCheck = a
-    probeStatus("Checking the saved sign-in at " + Util.originOf(us.url) + "...")
-    request("GET", us, "/Users/" + uid, true, "", { kind: "moveCheck", gen: m.probeGen, serverId: Util.toText(a.prev.id) })
+    probeStatus("Checking the server at " + Util.originOf(Util.toText(a.srv.url)) + "...")
+    request("GET", rq.server, rq.path, rq.withToken, "", { kind: "moveCheck", gen: m.probeGen, serverId: Util.toText(a.prev.id) })
 end sub
 
 sub onMoveCheck(r as object)
@@ -1626,19 +1611,16 @@ sub onMoveCheck(r as object)
     end if
     m.moveCheck = invalid
     answered = ""
-    if Util.isAA(r.json) then answered = Util.toText(r.json.ServerId)
+    if Util.isAA(r.json) then answered = Util.toText(r.json.Id)
     result = Servers.addressMoveResult(Util.toText(a.prev.id), answered, Util.toNumber(r.code))
-    Log.line("Cove: saved sign-in at the new address -> " + Util.toText(r.code) + " (" + result + ")")
-    if result = "keep"
-        Servers.moveAddress(a.srv)
-        moved = Servers.find(Util.toText(a.prev.id))
-        ' (the server on Home moved: its Home is rebuilt at the new address, not just shown again)
-        if m.server <> invalid and Util.toText(m.server.id) = Util.toText(a.prev.id) then m.server = invalid
-        if moved <> invalid then openServer(moved)
-    else if result = "signout"
+    Log.line("Cove: server at the new address -> " + Util.toText(r.code) + " (" + result + ")")
+    newAt = Util.originOf(Util.toText(a.srv.url))
+    if result = "signin"
         moveSignOut(a.prev, a.srv)
+    else if result = "reject"
+        probeStatus("The server at " + newAt + " didn't answer as " + Util.toText(a.prev.name) + ", so the saved address was kept.")
     else
-        probeStatus("Couldn't check the saved sign-in at " + Util.originOf(Util.toText(a.srv.url)) + ", so the saved address was kept. " + Api.describeFailure(r))
+        probeStatus("Couldn't check the server at " + newAt + ", so the saved address was kept. " + Api.describeFailure(r))
     end if
 end sub
 

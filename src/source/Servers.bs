@@ -415,40 +415,37 @@ namespace Servers
     ' ---------------------------------------------------------------- v1.8.2 A-10: a saved server at a new address
 
     ' A saved server answered at another address (typed, or found on the network):
-    '   "same"  the same origin: nothing moves
+    '   "same"  the same origin (scheme, host and port): nothing moves
     '   "move"  no saved sign-in to protect: the new address is saved and the profiles sign in there
-    '   "ask"   saved sign-ins: the user confirms the move first, then the saved sign-in is checked there
-    '           (the server Id is public, so a device answering with it is not proof)
+    '   "ask"   saved sign-ins: the user confirms the move first; the profiles then sign in again at the new
+    '           address (v1.10.3 SE-01: a saved token never goes to another origin, the server Id being public)
     function addressMovePlan(oldUrl as string, newUrl as string, anySignIn as boolean) as string
         if Util.originOf(oldUrl) = Util.originOf(newUrl) then return "same"
         if not anySignIn then return "move"
         return "ask"
     end function
 
-    ' The check at the new address (GET /Users/{id} with the saved token, after the user confirmed the move):
-    '   "keep"        accepted, and the user belongs to the same server: everyone stays signed in
-    '   "signout"     refused (401 / 403) or another server's Id: every profile signs in again there
-    '   "unverified"  no usable answer (network, timeout, 5xx, 404): nothing changes, the old address stays
+    ' (v1.10.3 SE-01) The identity check at the new address after the user confirmed the move: the public
+    ' /System/Info/Public, without any token (moveIdentityRequest):
+    '   "signin"      the same server Id: the address moves and every profile signs in again there
+    '   "reject"      no Id or another server's Id: nothing changes, the old address and sign-ins stay
+    '   "unverified"  no usable answer (network, timeout, 4xx, 5xx): nothing changes either
     function addressMoveResult(savedId as string, answeredId as string, code as integer) as string
-        if code = 401 or code = 403 then return "signout"
         if code < 200 or code >= 300 then return "unverified"
-        if answeredId <> "" and answeredId <> savedId then return "signout"
-        return "keep"
+        if savedId = "" or answeredId <> savedId then return "reject"
+        return "signin"
     end function
 
-    ' The saved server answers at newUrl and accepted its sign-in there: the address moves, every token stays
-    ' (the user's own name for the server too)
-    function moveAddress(server as object) as boolean
-        list = all()
-        for each s in list
-            if Util.toText(s.id) = Util.toText(server.id)
-                s.url = Util.toText(server.url)
-                if Util.toText(server.type) <> "" then s.type = Util.toText(server.type)
-                if Util.toText(server.version) <> "" then s.version = Util.toText(server.version)
-                return saveAll(list)
-            end if
-        end for
-        return false
+    ' (v1.10.3 SE-01) The request for that check: only the new address and the server type (for the header's
+    ' shape), no user and no token, and asked without one
+    function moveIdentityRequest(target as object) as object
+        return { server: { url: Util.toText(target.url), type: Util.toText(target.type) }, path: "/System/Info/Public", withToken: false }
+    end function
+
+    ' (v1.10.3 SE-01) The record saved at the new address: the server's new details with no active user and no
+    ' token (upsert then clears every saved token, the profiles stay to sign in again)
+    function movedRecord(target as object) as object
+        return { id: Util.toText(target.id), name: Util.toText(target.name), url: Util.toText(target.url), type: Util.toText(target.type), version: Util.toText(target.version), userId: "", userName: "", token: "" }
     end function
 
     ' (LAN discovery, DiscoveryTask) { Address: "http://192.168.1.20:8096", Id, Name } → { id, name, address } or
