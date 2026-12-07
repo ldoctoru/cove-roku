@@ -45,9 +45,19 @@ const FAKES = {
     </interface>
 </component>
 `,
+    "Screen.xml": `<?xml version="1.0" encoding="utf-8" ?>
+<component name="Screen" extends="Group">
+    <interface>
+        <field id="screenId" type="string" />
+        <field id="items" type="array" />
+        <field id="status" type="string" />
+        <field id="code" type="string" />
+    </interface>
+</component>
+`,
 };
 // (v1.10.3 SE-01) and the sign-in answers: password, Quick Connect and the one held for a parent PIN
-const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck",
+const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck", "isTopScreen",
     "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
     "startQuickConnect", "stopQuickConnect", "onQcResult"];
 
@@ -92,6 +102,6 @@ test("address move: token-free identity check, logouts only to the old origin, n
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 10);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 15);
     t.diagnostic(`${result[1]} checks passed`);
 });

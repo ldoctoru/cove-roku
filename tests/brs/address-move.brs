@@ -28,6 +28,16 @@ sub Main()
     t_signin_held_after_move()
     t_case("stale_quick_connect_result_ignored")
     t_signin_quick_connect_after_move()
+    t_case("removed_while_checking_not_readded")
+    t_move_removed_while_checking()
+    t_case("sessions_changed_while_checking")
+    t_move_sessions_changed_while_checking()
+    t_case("moved_elsewhere_while_checking")
+    t_move_moved_elsewhere_while_checking()
+    t_case("earlier_check_ignored")
+    t_move_earlier_check_ignored()
+    t_case("check_answered_on_another_screen_ignored")
+    t_move_check_on_another_screen()
     t_end()
 end sub
 
@@ -39,12 +49,13 @@ sub t_scene()
     m.status = []
     m.opened = []
     m.probeGen = 7
+    m.moveSeq = 0
     m.topId = "address"
     m.server = invalid
     m.moveAsk = invalid
     m.moveCheck = invalid
     m.signinStatus = []
-    m.topScreen = {}
+    m.screens = { address: t_screen("address"), servers: t_screen("servers"), signin: t_screen("signin") }
     m.home = []
     m.guarded = []
     m.lock = invalid
@@ -73,8 +84,15 @@ sub setStatus(id as string, text as string)
     if id = "signin" then m.signinStatus.push(text)
 end sub
 
+' (the screen on top: a stand-in node per screen id; a test replaces one to reopen that screen)
 function top() as dynamic
-    return m.topScreen
+    return m.screens[m.topId]
+end function
+
+function t_screen(id as string) as object
+    s = CreateObject("roSGNode", "Screen")
+    s.screenId = id
+    return s
 end function
 
 sub showHome(server as object)
@@ -430,4 +448,99 @@ sub t_signin_quick_connect_after_move()
     onQcResult()
     t_eq(m.home.count(), 1, "Quick Connect at the new address: Home opened")
     t_eq(Servers_find("abc").token, "fresh", "Quick Connect at the new address: saved")
+end sub
+
+' ---- (v1.10.3 SE-01) the move check's answer: its own flow only, against the saved record as it is then
+' (nothing sent after the identity check, nothing opened)
+sub t_mv_nothing_moved(what as string)
+    t_eq(m.sent.count(), 1, what + ": no logout sent")
+    t_eq(m.opened.count(), 0, what + ": nothing opened")
+end sub
+
+sub t_move_removed_while_checking()
+    t_scene()
+    t_mv_saved(true)
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    t_ok(Servers_remove("abc"), "removed while the check runs")
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
+    t_ok(Servers_find("abc") = invalid, "the removed server is not saved again")
+    t_eq(Util_readText("servers"), "[]", "storage keeps the removal")
+    t_mv_nothing_moved("removed")
+end sub
+
+sub t_move_sessions_changed_while_checking()
+    t_scene()
+    t_mv_saved(true)
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    ' (meanwhile Bob signs out and Ann signs in again: a new token)
+    t_ok(Servers_removeUser("abc", "u2"), "Bob signed out meanwhile")
+    t_ok(Servers_setUserField("abc", "u1", "t", "tok1b"), "Ann's new sign-in meanwhile")
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
+    t_eq(m.sent.count(), 2, "one logout: the one sign-in saved now")
+    if m.sent.count() = 2
+        lo = m.sent[1]
+        t_eq(lo.path, "/Sessions/Logout", "logout: the logout path")
+        t_eq(lo.task.url, "http://nas:8096/Sessions/Logout", "logout: to the old address")
+        text = FormatJson(lo.task.headers)
+        t_ok(text.instr("tok1b") >= 0, "logout: Ann's current token")
+        t_eq(text.instr("tok2"), -1, "logout: not Bob's token from before")
+    end if
+    s = Servers_find("abc")
+    t_eq(s.url, "https://nas.example.com", "moved")
+    t_eq(Servers_profiles(s).count(), 1, "Bob not saved again")
+    t_eq(Servers_sessions(s).count(), 0, "no token at the new address")
+    t_eq(m.opened.count(), 1, "the moved server opened")
+end sub
+
+sub t_move_moved_elsewhere_while_checking()
+    t_scene()
+    t_mv_saved(true)
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    ' (meanwhile saved at a third address)
+    t_ok(Servers_upsert(Servers_movedRecord({ id: "abc", name: "My NAS", url: "http://nas2:8096", type: "emby", version: "4.8" })), "saved elsewhere meanwhile")
+    before = Util_readText("servers")
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
+    t_eq(Util_readText("servers"), before, "storage unchanged")
+    t_eq(Servers_find("abc").url, "http://nas2:8096", "the address saved meanwhile kept")
+    t_mv_nothing_moved("moved elsewhere")
+    t_eq(m.status.peek(), "Kept the saved address of My NAS.", "moved elsewhere: said so")
+end sub
+
+sub t_move_earlier_check_ignored()
+    t_scene()
+    t_mv_saved(true)
+    t_mv_ask_and_press(1)
+    first = t_mv_identity_check()
+    if first = invalid then return
+    ' (the same server found again and confirmed again: a second check)
+    m.sent = []
+    t_mv_ask_and_press(1)
+    second = t_mv_identity_check()
+    if second = invalid then return
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: first.task.tag })
+    t_mv_nothing_moved("the earlier check's answer")
+    t_mv_kept_original("the earlier check's answer")
+    t_ok(m.moveCheck <> invalid, "the latest check still waits")
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: second.task.tag })
+    t_eq(Servers_find("abc").url, "https://nas.example.com", "the latest check's answer moves it")
+    t_eq(m.opened.count(), 1, "and opens it")
+end sub
+
+sub t_move_check_on_another_screen()
+    t_scene()
+    t_mv_saved(true)
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    ' (Back, then Add a server opened again: another address screen)
+    m.screens.address = t_screen("address")
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
+    t_mv_nothing_moved("another screen")
+    t_mv_kept_original("another screen")
 end sub

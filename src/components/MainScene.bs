@@ -84,6 +84,7 @@ sub init()
     m.qcAttempt = invalid
     noteLock(Servers.active())
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
+    m.moveSeq = 0               ' (v1.10.3 SE-01) the latest address-move check: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
     m.homeLoadedAt = 0          ' when Home last loaded its rows
     m.toastOnHome = invalid     ' a toast for the next Home (profile switch): { text, owner } (v1.8.3 A-4)
@@ -1573,12 +1574,27 @@ end sub
 ' again there
 ' (v1.10.3 SE-01) the new address saved first: when the registry refuses it, no session is ended and nothing
 ' moves (the old address and its sign-ins stay usable)
+' (v1.10.3 SE-01) prev: the record when the move was confirmed. The saved record is read again: removed or saved
+' at another address while the check ran, nothing moves (and nothing is saved again); otherwise its sign-ins as
+' they are now are the ones ended
 sub moveSignOut(prev as object, srv as object)
-    oldSessions = Servers.sessions(prev)
+    cur = Servers.find(Util.toText(prev.id))
+    if cur = invalid
+        Log.line("Cove: the saved server was removed while its new address was checked: nothing moved")
+        return
+    end if
+    if Util.originOf(Util.toText(cur.url)) <> Util.originOf(Util.toText(prev.url))
+        Log.line("Cove: the saved server changed address while its new address was checked: nothing moved")
+        probeStatus("Kept the saved address of " + Util.toText(cur.name) + ".")
+        return
+    end if
+    oldSessions = Servers.sessions(cur)
+    target = Servers.movedRecord(srv)
+    target.name = Util.toText(cur.name)
     ' (Servers.upsert clears every token of a new address; the profiles stay to sign in again)
-    if not Servers.upsert(Servers.movedRecord(srv))
+    if not Servers.upsert(target)
         Log.line("Cove: the new address of a saved server wasn't saved (registry): nothing moved, no sign-out")
-        probeStatus(Servers.moveSaveFailedNote(Util.toText(prev.name)))
+        probeStatus(Servers.moveSaveFailedNote(Util.toText(cur.name)))
         return
     end if
     for each us in oldSessions
@@ -1617,14 +1633,18 @@ sub onMoveButton()
     end if
     ' (v1.10.3 SE-01) the new address is checked once more with the public server info, without any token
     rq = Servers.moveIdentityRequest(a.srv)
+    ' (its answer counts only for this check, on the screen it was confirmed on)
+    m.moveSeq = m.moveSeq + 1
+    a.id = m.moveSeq
+    a.screen = top()
     m.moveCheck = a
     probeStatus("Checking the server at " + Util.originOf(Util.toText(a.srv.url)) + "...")
-    request("GET", rq.server, rq.path, rq.withToken, "", { kind: "moveCheck", gen: m.probeGen, serverId: Util.toText(a.prev.id) })
+    request("GET", rq.server, rq.path, rq.withToken, "", { kind: "moveCheck", gen: m.probeGen, serverId: Util.toText(a.prev.id), moveId: a.id })
 end sub
 
 sub onMoveCheck(r as object)
     a = m.moveCheck
-    if a = invalid or Util.toNumber(r.tag.gen) <> m.probeGen or Util.toText(r.tag.serverId) <> Util.toText(a.prev.id) or not (topIs("servers") or topIs("address"))
+    if a = invalid or Util.toNumber(r.tag.moveId) <> a.id or Util.toNumber(r.tag.gen) <> m.probeGen or Util.toText(r.tag.serverId) <> Util.toText(a.prev.id) or not (topIs("servers") or topIs("address")) or not isTopScreen(a.screen)
         Log.line("Cove: ignored an earlier address check")
         return
     end if
