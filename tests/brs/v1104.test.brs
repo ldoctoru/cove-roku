@@ -248,3 +248,87 @@ sub test_v1104_ap6_keep_looking()
     t_ok(not LibGrid_keepLooking(0, 14, 50, 50, 0), "the server total reached")
     t_ok(not LibGrid_keepLooking(0, 0, 100, 100, 0), "an empty page (served 0)")
 end sub
+
+' ---- (AP-8) Notices: ties at the mark's second, and paging back to the mark
+
+function t_ap8_ep(id as string, created as string) as object
+    return { Id: id, Type: "Episode", Name: "Ep " + id, SeriesId: "s" + id, SeriesName: "Show " + id, ParentIndexNumber: 1, IndexNumber: 1, DateCreated: created, UserData: {} }
+end function
+
+function t_ap8_ids(list as object) as string
+    out = []
+    for each it in list
+        out.push(it.Id)
+    end for
+    return out.join(",")
+end function
+
+' 7 titles at the same second: each announced once, none again on the next check (6 prefixes used to fit)
+sub test_v1104_ap8_seven_at_one_second()
+    old = { k: "k", n: "2026-12-01T09:00:00", s: ["old"], u: [], c: 1000, v: 2 }
+    burst = []
+    for i = 1 to 7
+        burst.push(t_ap8_ep("e" + i.toStr(), "2026-12-01T10:00:00.5000000Z"))
+    end for
+    d = Live_freshItems(old, burst, "k", 2000)
+    t_eq(d.fresh.count(), 7, "all 7 announced")
+    t_eq(d.entry.n, "2026-12-01T10:00:00", "mark at their second")
+    t_eq(d.entry.s.count(), 7, "all 7 ids kept at the mark")
+    again = Live_freshItems(d.entry, burst, "k", 2100)
+    t_eq(again.fresh.count(), 0, "none announced twice")
+    ' an 8th arrives later at the very same second: announced, the 7 not again
+    late = []
+    late.append(burst)
+    late.push(t_ap8_ep("e8", "2026-12-01T10:00:00Z"))
+    third = Live_freshItems(again.entry, late, "k", 2200)
+    t_eq(t_ap8_ids(third.fresh), "e8", "only the late one")
+    t_eq(third.entry.s.count(), 8, "8 ids at the mark")
+end sub
+
+' Two ids with the same first 8 characters at the mark's second: the second one is not hidden
+sub test_v1104_ap8_same_prefix_ids()
+    a = t_ap8_ep("abcdefgh-1111", "2026-12-01T10:00:00Z")
+    b = t_ap8_ep("abcdefgh-2222", "2026-12-01T10:00:00Z")
+    d = Live_freshItems({ k: "k", n: "2026-12-01T09:00:00", s: [], u: [], c: 1000, v: 2 }, [a], "k", 2000)
+    t_eq(t_ap8_ids(d.fresh), "abcdefgh-1111", "a announced")
+    d2 = Live_freshItems(d.entry, [b, a], "k", 2100)
+    t_eq(t_ap8_ids(d2.fresh), "abcdefgh-2222", "b announced too (a prefix match used to hide it)")
+    ' an entry saved by v1.10.3 (8-character prefixes, no v) still matches by prefix
+    legacy = { k: "k", n: "2026-12-01T10:00:00", s: ["abcdefgh"], u: [], c: 1000 }
+    t_eq(Live_freshItems(legacy, [a], "k", 2000).fresh.count(), 0, "an older entry's prefix still matches")
+    up = Live_freshItems(legacy, [a], "k", 2000)
+    t_eq(up.entry.v, 2, "and the entry is saved in the new form")
+    t_eq(up.entry.s, ["abcdefgh-1111"], "with the full id of what was at the mark")
+end sub
+
+' More titles at one second than the mark keeps: all of that second counts as seen ("*")
+sub test_v1104_ap8_tie_overflow()
+    many = []
+    for i = 1 to Live_noticeTieMax() + 2
+        many.push(t_ap8_ep("e" + i.toStr(), "2026-12-01T10:00:00Z"))
+    end for
+    d = Live_freshItems({ k: "k", n: "2026-12-01T09:00:00", s: [], u: [], c: 1000, v: 2 }, many, "k", 2000)
+    t_eq(d.fresh.count(), 12, "all 12 announced")
+    t_eq(d.entry.s, ["*"], "the whole second marked seen")
+    t_eq(Live_freshItems(d.entry, many, "k", 2100).fresh.count(), 0, "none announced twice")
+    newer = []
+    newer.append(many)
+    newer.unshift(t_ap8_ep("n1", "2026-12-01T10:00:01Z"))
+    t_eq(t_ap8_ids(Live_freshItems(d.entry, newer, "k", 2200).fresh), "n1", "a newer second still announced")
+end sub
+
+sub test_v1104_ap8_need_older_page()
+    page = []
+    for i = 1 to 40
+        page.push(t_ap8_ep("e" + i.toStr(), "2026-12-01T10:00:" + Right("0" + (59 - i).toStr(), 2) + "Z"))
+    end for
+    t_ok(Live_needOlderPage(page, "2026-12-01T09:00:00", 40), "a full page, all newer than the mark: the next one")
+    t_ok(Live_needOlderPage(page, "2026-12-01T10:00:19", 40), "the oldest exactly at the mark: the next one (ties)")
+    t_ok(not Live_needOlderPage(page, "2026-12-01T10:00:20", 40), "the oldest older than the mark: done")
+    t_ok(not Live_needOlderPage(page, "", 40), "a baseline: one page")
+    page.pop()
+    t_ok(not Live_needOlderPage(page, "2026-12-01T09:00:00", 40), "a short page: the end of the list")
+    t_eq(Live_noticePagesMax(), 5, "5 pages at most")
+    t_eq(Live_noticeMarkOf({ n: "x", c: 1000 }, 1000 + 3 * 86400), "x", "3 days: still the mark")
+    t_eq(Live_noticeMarkOf({ n: "x", c: 1000 }, 1001 + 3 * 86400), "", "more: a baseline")
+end sub

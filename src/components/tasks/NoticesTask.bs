@@ -47,8 +47,8 @@ function readStore() as object
     return v
 end function
 
-' (v1.7.1 LV-10: at most 6 profiles, 15 unread ids and 6 short ids at the mark each: ~4 KB at worst with
-' Jellyfin's 32-character ids). (v1.7.1 LV-3) The entry is put into the store as it is NOW (read again right
+' (v1.7.1 LV-10: at most 6 profiles, 15 unread ids each; v1.10.4 AP-8: and 10 full ids at the mark (or "*"):
+' ~5.7 KB at worst with Jellyfin's 32-character ids, was ~4 KB with 6 short ones). (v1.7.1 LV-3) The entry is put into the store as it is NOW (read again right
 ' before the write); (LV-16) nothing is written when the entry is unchanged, and a refused write is logged.
 sub writeEntry(entry as object)
     store = readStore()
@@ -62,26 +62,37 @@ function nowSecs() as integer
     return createObject("roDateTime").asSeconds()
 end function
 
-' The newest episodes and films against the mark; what is new and followed goes to the unread list
+' The newest episodes and films against the mark; what is new and followed goes to the unread list.
+' (v1.10.4 AP-8) Pages of 40, newest first, back to the mark (Live.needOlderPage, at most Live.noticePagesMax):
+' a burst of more than 40 titles between two checks is read whole. A failed page fails the check (nothing saved,
+' the next check reads it again).
 sub checkNew(srv as object, out as object)
     spent = createObject("roTimespan")
     uid = Util.toText(srv.userId)
-    q = "IncludeItemTypes=Episode,Movie&Recursive=true&IsMissing=false&SortBy=DateCreated&SortOrder=Descending&Limit=40&Fields=DateCreated,SeriesId,ProductionYear,OfficialRating&EnableImages=false&EnableUserData=true" + Items.noCount()
-    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Users/" + uid + "/Items?" + q, headers: Api.headers(srv, true), timeout: 20000 })
-    if r.code = 404 then r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Items?userId=" + uid + "&" + q, headers: Api.headers(srv, true), timeout: 20000 })
-    list = Util.field(r.json, "Items")
-    if type(list) <> "roArray"
-        Log.line("Cove: notices check " + Util.toText(out.reason) + " -> " + Util.toText(r.code) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
-        out.error = Api.describeFailure(r)
-        m.top.result = out
-        return
-    end if
-    found = []
-    for each it in list
-        if Util.isAA(it) then found.push(it)
-    end for
     key = Live.noticeKey(out.serverId, out.userId)
-    d = Live.freshItems(Live.entryOf(readStore(), key), found, key, nowSecs())
+    atSecs = nowSecs()
+    mark = Live.noticeMarkOf(Live.entryOf(readStore(), key), atSecs)
+    found = []
+    page = []
+    pages = 0
+    while pages = 0 or (Live.needOlderPage(page, mark, noticePageSize()) and pages < Live.noticePagesMax())
+        r = noticePage(srv, uid, pages * noticePageSize())
+        list = Util.field(r.json, "Items")
+        if type(list) <> "roArray"
+            Log.line("Cove: notices check " + Util.toText(out.reason) + " page " + Util.toText(pages + 1) + " -> " + Util.toText(r.code) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
+            out.error = Api.describeFailure(r)
+            m.top.result = out
+            return
+        end if
+        page = []
+        for each it in list
+            if Util.isAA(it) then page.push(it)
+        end for
+        found.append(page)
+        pages = pages + 1
+    end while
+    if Live.needOlderPage(page, mark, noticePageSize()) then Log.line("Cove: notices stopped after " + Util.toText(pages) + " pages, older new titles not announced")
+    d = Live.freshItems(Live.entryOf(readStore(), key), found, key, atSecs)
     fresh = d.fresh
     ' (the profile's rating limit, unrated episodes by their series' rating)
     if fresh.count() > 0 then fresh = Ratings.keepChecked(srv, fresh)
@@ -103,9 +114,21 @@ sub checkNew(srv as object, out as object)
     out.unread = d.entry.u.count()
     out.fresh = notes
     out.baseline = d.baseline
-    Log.line("Cove: notices check " + Util.toText(out.reason) + " " + Util.toText(r.code) + " " + Util.toText(found.count()) + " items, " + Util.toText(fresh.count()) + " new, " + Util.toText(notes.count()) + " announced, " + Util.toText(out.unread) + " unread, baseline " + Util.toText(d.baseline) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
+    Log.line("Cove: notices check " + Util.toText(out.reason) + " " + Util.toText(pages) + " pages " + Util.toText(found.count()) + " items, " + Util.toText(fresh.count()) + " new, " + Util.toText(notes.count()) + " announced, " + Util.toText(out.unread) + " unread, baseline " + Util.toText(d.baseline) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
     m.top.result = out
 end sub
+
+function noticePageSize() as integer
+    return 40
+end function
+
+' One page of the newest episodes and films (newest first) from start
+function noticePage(srv as object, uid as string, start as integer) as object
+    q = "IncludeItemTypes=Episode,Movie&Recursive=true&IsMissing=false&SortBy=DateCreated&SortOrder=Descending&StartIndex=" + start.toStr() + "&Limit=" + noticePageSize().toStr() + "&Fields=DateCreated,SeriesId,ProductionYear,OfficialRating&EnableImages=false&EnableUserData=true" + Items.noCount()
+    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Users/" + uid + "/Items?" + q, headers: Api.headers(srv, true), timeout: 20000 })
+    if r.code = 404 then r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Items?userId=" + uid + "&" + q, headers: Api.headers(srv, true), timeout: 20000 })
+    return r
+end function
 
 ' My Shows: the series that are favourites or have something watched / started (the series' own UserData first;
 ' for the ones it doesn't settle, at most 5, one played or in-progress episode of it)

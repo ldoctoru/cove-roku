@@ -57,3 +57,16 @@ test("shuffle: a failed search is an error, an empty answer is an empty pool", a
     assert.ok(r.checks >= 25, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.4 AP-8) Notices: a check reads pages of 40 back to the mark (at most 5), a failed page saves nothing, and
+// titles at the mark's second (also across a page boundary) are announced once.
+test("notices: a burst over 40 is read back to the mark, ties announced once", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/tasks/NoticesTask.brs",
+        names: ["checkNew", "storeKey", "readStore", "writeEntry", "noticePageSize"],
+        stub: "notices-paging.brs",
+    });
+    assert.equal(r.cases, 5);
+    assert.ok(r.checks >= 20, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
