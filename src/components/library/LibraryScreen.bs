@@ -65,6 +65,10 @@ sub init()
     m.adminTask = invalid
     m.shuffleTask = invalid
     m.keepIndex = -1        ' refresh: the card to focus again once the first page is back
+    ' (v1.10.4 UX-1) a refresh's pages collected off screen until they reach the focused card (invalid: none)
+    m.refreshHold = invalid
+    m.refreshNext = 0
+    m.refreshTotal = 0
     m.phCount = 0           ' (SP-6) placeholder cards at the end of the grid while the next page loads
     ' (v1.2 NV-14) the card this page was left on, kept for the session (m.global.libPositions, not the registry)
     m.restoring = false
@@ -222,6 +226,7 @@ end sub
 
 sub reload(restore = false as boolean)
     m.gen = m.gen + 1
+    m.refreshHold = invalid
     firstLimit = LibGrid.firstPage()
     ' (v1.2 NV-14) back on a remembered card: one request that reaches it (36 + 96 ..., at most restoreCap);
     ' any other reload (a new sort or filter, Try Again) starts at the top
@@ -252,11 +257,37 @@ sub onRefresh()
     if m.top.library = invalid or m.top.server = invalid then return
     m.gen = m.gen + 1
     m.keepIndex = m.grid.itemFocused
-    ' (enough items in one request to reach the focused card)
-    limit = 60
-    if m.keepIndex >= 40 then limit = (Int((m.keepIndex + 21) / 60) + 1) * 60
-    loadPage(0, limit)
+    ' (v1.10.4 UX-1) the usual page sizes up to the focused card (the first at most restoreCap, then 96 at a
+    ' time, at most refreshCap in all), collected off screen and shown together, not one request that large
+    m.refreshHold = createObject("roSGNode", "ContentNode")
+    m.refreshNext = 0
+    m.refreshTotal = 0
+    loadPage(0, LibGrid.refreshFirst(m.keepIndex))
 end sub
+
+' (v1.10.4 UX-1) One page of a refresh: kept with the others; the next one asked for while the focused card's
+' screen is not in yet. Returns the whole refresh as a first page for onPage once done, else invalid.
+function refreshPage(r as object) as dynamic
+    hold = m.refreshHold
+    if r.startIndex = 0 then m.refreshTotal = r.total
+    served = Util.toNumber(r.served)
+    m.refreshNext = r.startIndex + served
+    if served = 0 then m.refreshNext = m.refreshTotal
+    nodes = []
+    for i = 0 to r.nodes.getChildCount() - 1
+        nodes.push(r.nodes.getChild(i))
+    end for
+    if nodes.count() > 0 then hold.appendChildren(nodes)
+    limit = LibGrid.refreshNext(m.keepIndex, hold.getChildCount(), m.refreshNext, m.refreshTotal)
+    if limit > 0
+        loadPage(m.refreshNext, limit)
+        return invalid
+    end if
+    m.refreshHold = invalid
+    Log.line("Cove: library refresh " + Util.toText(hold.getChildCount()) + " cards to " + Util.toText(m.refreshNext) + " of " + Util.toText(m.refreshTotal) + " for card " + Util.toText(m.keepIndex))
+    if m.keepIndex > hold.getChildCount() - 1 and m.refreshNext < m.refreshTotal then Toasts.notify("Back near where you were", "info")
+    return { gen: r.gen, startIndex: 0, total: m.refreshTotal, served: m.refreshNext, nodes: hold }
+end function
 
 function sortQuery() as string
     dir = "Ascending"
@@ -1065,7 +1096,7 @@ sub loadPage(startIndex as integer, limit as integer)
     t.observeField("error", "onError")
     m.task = t
     t.control = "RUN"
-    if startIndex > 0 then addPlaceholders()
+    if startIndex > 0 and m.refreshHold = invalid then addPlaceholders()
 end sub
 
 ' The cards loaded so far, without the placeholders at the end
@@ -1101,6 +1132,10 @@ end sub
 sub onPage(ev as object)
     r = ev.getData()
     if r.gen <> m.gen then return
+    if m.refreshHold <> invalid
+        r = refreshPage(r)
+        if r = invalid then return
+    end if
     m.loading = false
     m.skeleton.active = false
     ' (later pages are asked without the count: the first page's total stays)
@@ -1205,6 +1240,8 @@ end sub
 sub onError(ev as object)
     ' (the answer to a page of an earlier sort / filter: the current request is still running)
     if ev.getRoSGNode().gen <> m.gen then return
+    ' (a refresh that fails part way keeps the grid as it was)
+    m.refreshHold = invalid
     m.keepIndex = -1
     m.restoring = false
     m.loading = false

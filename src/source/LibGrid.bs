@@ -199,12 +199,39 @@ namespace LibGrid
     ' steps of the normal paging, enough for the card's screen (two rows after its own), at most maxCards
     function restoreLimit(index as integer, maxCards as integer) as integer
         limit = firstPage()
-        want = 0
-        if index >= 0 then want = (Int(index / cols()) + 3) * cols()
+        want = cardsToShow(index)
         while limit < want and limit < maxCards
             limit = limit + nextPage()
         end while
         if limit > maxCards then limit = maxCards
+        return limit
+    end function
+
+    ' (v1.2 NV-14) The cards needed to show card index's screen: its row and the two after it (0 for no card)
+    function cardsToShow(index as integer) as integer
+        if index < 0 then return 0
+        return (Int(index / cols()) + 3) * cols()
+    end function
+
+    ' (v1.10.4 UX-1) The most cards a refresh (back after playback or a change) reloads to come back on the
+    ' focused card (36 + 20 x 96 = 1,956): past it the focus lands on the last loaded card
+    function refreshCap() as integer
+        return firstPage() + 20 * nextPage()
+    end function
+
+    ' (v1.10.4 UX-1) A refresh's first request: as for a remembered card (at most restoreCap), never one request
+    ' as large as the focused index
+    function refreshFirst(index as integer) as integer
+        return restoreLimit(index, restoreCap())
+    end function
+
+    ' (v1.10.4 UX-1) The refresh's next request once collected cards are in (the server's next offset nextStart
+    ' of total): 96 more, cut at refreshCap; 0 = done (the focused card's screen is in, the end or the cap reached)
+    function refreshNext(index as integer, collected as integer, nextStart as integer, total as integer) as integer
+        if nextStart >= total or nextStart >= refreshCap() then return 0
+        if collected >= cardsToShow(index) then return 0
+        limit = nextPage()
+        if nextStart + limit > refreshCap() then limit = refreshCap() - nextStart
         return limit
     end function
 

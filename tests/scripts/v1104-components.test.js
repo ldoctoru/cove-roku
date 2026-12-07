@@ -70,3 +70,16 @@ test("notices: a burst over 40 is read back to the mark, ties announced once", a
     assert.ok(r.checks >= 20, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.4 UX-1) Library refresh (back after playback / a change): the usual page sizes up to the focused card (the
+// first at most restoreCap, then 96, at most refreshCap in all), collected off screen and shown together.
+test("library: a refresh reloads in normal pages up to the focused card", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/library/LibraryScreen.brs",
+        names: ["onRefresh", "refreshPage", "onPage", "onError", "realCount", "removePlaceholders", "pageMore"],
+        stub: "library-refresh.brs",
+    });
+    assert.equal(r.cases, 5);
+    assert.ok(r.checks >= 40, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});

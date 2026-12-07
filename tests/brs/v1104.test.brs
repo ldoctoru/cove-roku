@@ -249,6 +249,61 @@ sub test_v1104_ap6_keep_looking()
     t_ok(not LibGrid_keepLooking(0, 0, 100, 100, 0), "an empty page (served 0)")
 end sub
 
+' ---- (UX-1) Library refresh: the requests that reload up to the focused card
+
+' The Limits a refresh asks for, the server serving every request fully (total titles, none hidden)
+function t_ux1_plan(index as integer, total as integer) as object
+    asks = []
+    limit = LibGrid_refreshFirst(index)
+    start = 0
+    collected = 0
+    while limit > 0 and asks.count() < 50
+        asks.push(limit)
+        n = limit
+        if start + n > total then n = total - start
+        collected = collected + n
+        start = start + n
+        if n = 0 then start = total
+        limit = LibGrid_refreshNext(index, collected, start, total)
+    end while
+    return asks
+end function
+
+sub test_v1104_ux1_refresh_requests()
+    t_eq(LibGrid_refreshCap(), 1956, "36 + 20 x 96")
+    t_eq(LibGrid_cardsToShow(-1), 0, "no card")
+    t_eq(LibGrid_cardsToShow(1500), 1519, "card 1500's row and two more")
+    t_eq(LibGrid_refreshFirst(1500), 420, "card 1500: the first request at most restoreCap (was one of 1560)")
+    t_eq(LibGrid_refreshFirst(10), 36, "near the top: the first page")
+    t_eq(LibGrid_refreshFirst(0), 36, "the first card")
+    t_eq(LibGrid_refreshFirst(-1), 36, "no focus")
+    far = t_ux1_plan(1500, 2000)
+    t_eq(far.count(), 13, "card 1500: 13 requests")
+    t_eq(far[0], 420, "first 420")
+    ok = true
+    for i = 1 to far.count() - 1
+        if far[i] <> 96 then ok = false
+    end for
+    t_ok(ok, "then 96 each")
+    t_eq(t_ux1_plan(10, 2000).count(), 1, "near the top: one request")
+    t_eq(t_ux1_plan(300, 2000).count(), 1, "within restoreCap: one request")
+    capped = t_ux1_plan(5000, 9000)
+    sum = 0
+    for each n in capped
+        sum = sum + n
+    end for
+    t_eq(sum, 1956, "a far card: at most refreshCap cards")
+    t_eq(capped.count(), 17, "in 17 requests")
+    t_eq(t_ux1_plan(1500, 500).count(), 2, "the end of a smaller library stops it")
+    t_eq(LibGrid_refreshNext(1500, 1519, 1519, 2000), 0, "the focused card's screen in: done")
+    t_eq(LibGrid_refreshNext(1500, 100, 1500, 2000), 96, "titles hidden by the limit: keep going by shown cards")
+    t_eq(LibGrid_refreshNext(5000, 1900, 1900, 9000), 56, "the last request cut at the cap")
+    t_eq(LibGrid_refreshNext(5000, 1956, 1956, 9000), 0, "the cap reached")
+    t_eq(LibGrid_refreshNext(500, 300, 300, 300), 0, "the server total reached")
+    t_eq(LibGrid_restoreLimit(1500, LibGrid_restoreCap()), 420, "the restore path unchanged")
+    t_eq(LibGrid_restoreLimit(100, 1000), 132, "restoreLimit unchanged")
+end sub
+
 ' ---- (AP-8) Notices: ties at the mark's second, and paging back to the mark
 
 function t_ap8_ep(id as string, created as string) as object
