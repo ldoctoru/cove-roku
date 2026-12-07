@@ -96,3 +96,16 @@ test("see all: back after a change lands on the same card past the first page", 
     assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.4 UX-3) Home hero: Play on a series plays it as the Play key does (QuickPlay.cardAction: next up / first
+// unwatched), not its page; films unchanged; the Audio Guide says what the button does.
+test("home: the hero's Play on a series plays it", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/home/HomeScreen.brs",
+        names: ["useButton", "speakHero"],
+        stub: "home-hero.brs",
+    });
+    assert.equal(r.cases, 7);
+    assert.ok(r.checks >= 14, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});

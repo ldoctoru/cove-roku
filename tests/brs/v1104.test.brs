@@ -304,6 +304,23 @@ sub test_v1104_ux1_refresh_requests()
     t_eq(LibGrid_restoreLimit(100, 1000), 132, "restoreLimit unchanged")
 end sub
 
+' ---- (UX-3) the Home hero's buttons
+
+sub test_v1104_ux3_hero_use()
+    t_eq(QuickPlay_heroUse(0, "Series"), "quick", "Play on a series: as the Play key (was open)")
+    t_eq(QuickPlay_heroUse(0, "Season"), "quick", "a season: its first unwatched")
+    t_eq(QuickPlay_heroUse(0, "BoxSet"), "quick", "a collection: its first unwatched film")
+    t_eq(QuickPlay_heroUse(0, "Movie"), "play", "a film: itself")
+    t_eq(QuickPlay_heroUse(0, "Episode"), "play", "an episode: itself")
+    t_eq(QuickPlay_heroUse(0, "Video"), "play", "a video: itself")
+    t_eq(QuickPlay_heroUse(0, "Folder"), "open", "nothing to play: its page")
+    t_eq(QuickPlay_heroUse(0, ""), "open", "no type: its page")
+    t_eq(QuickPlay_heroUse(1, "Series"), "favorite", "Favorite")
+    t_eq(QuickPlay_heroUse(1, "Movie"), "favorite", "Favorite on a film")
+    t_eq(QuickPlay_heroUse(2, "Series"), "open", "More Information on a series")
+    t_eq(QuickPlay_heroUse(2, "Movie"), "open", "More Information on a film")
+end sub
+
 ' ---- (AP-8) Notices: ties at the mark's second, and paging back to the mark
 
 function t_ap8_ep(id as string, created as string) as object

@@ -791,9 +791,16 @@ sub useButton()
     ' (SC5-11) no banner titles (left behind by a reload): nothing to act on
     if m.heroIndex < 0 or m.heroIndex >= m.heroes.count() then return
     it = m.heroes[m.heroIndex]
-    if m.btn = 1
+    use = QuickPlay.heroUse(m.btn, Util.toText(it.itemType))
+    ' (v1.10.4 UX-3) Play on a series plays it (next up / first unwatched) as the Play key does; its page only
+    ' when there is nothing to play
+    a = invalid
+    if use = "quick" then a = quickAction(it)
+    if use = "favorite"
         toggleFavourite(it)
-    else if m.btn = 2 or it.itemType = "Series"
+    else if a <> invalid
+        m.top.action = a
+    else if use <> "play"
         m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title }
     else
         start = 0.0
@@ -801,6 +808,11 @@ sub useButton()
         m.top.action = { id: "play", itemId: it.itemId, itemType: Util.toText(it.itemType), title: it.title, subtitle: it.episode, start: start }
     end if
 end sub
+
+' (v1.10.4 UX-3) What the Play key does on a card (also a seam for the harness test)
+function quickAction(card as dynamic) as dynamic
+    return QuickPlay.cardAction(card)
+end function
 
 ' ---------------------------------------------------------------- backdrop crossfade
 
@@ -920,7 +932,7 @@ sub speakHero(withTitle as boolean)
     if not Speak.isOn() or m.heroes.count() = 0 or not m.top.isInFocusChain() then return
     it = m.heroes[m.heroIndex]
     names = ["Play", "Add to Favorites", "More Information"]
-    if it.itemType = "Series" then names[0] = "Open"
+    if QuickPlay.heroUse(0, Util.toText(it.itemType)) = "open" then names[0] = "Open"
     if it.favorite then names[1] = "Remove from Favorites"
     text = Speak.button(names[m.btn]) + Speak.position(m.btn, 3)
     if withTitle then text = Speak.clean(it.title + ", " + it.heroMeta) + ". " + text
