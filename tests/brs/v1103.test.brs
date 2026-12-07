@@ -40,3 +40,20 @@ sub test_v1103_pl1_normal_stop_unchanged()
     t_eq(body.AudioStreamIndex, 2, "audio index kept")
     t_eq(body.SubtitleStreamIndex, 3, "subtitle index kept")
 end sub
+
+' ---- PL-2: seek keys wait for the first frame
+sub test_v1103_pl2_seek_ignored_until_first_frame()
+    t_ok(not Playback_seekReady(false, false), "no session yet: no seek")
+    t_ok(not Playback_seekReady(true, false), "session, loading ring (no first frame): no seek")
+    t_ok(Playback_seekReady(true, true), "playing: seeks work")
+    t_ok(not Playback_seekReady(false, true), "no session: no seek")
+end sub
+
+sub test_v1103_pl2_voice_seek_commands()
+    for each c in ["forward", "rewind", "replay", "startover", "seek"]
+        t_ok(Playback_isSeekCommand(c), c + " moves the position")
+    end for
+    for each c in ["play", "pause", "stop", "next", "skip", ""]
+        t_ok(not Playback_isSeekCommand(c), c + " is not a seek")
+    end for
+end sub

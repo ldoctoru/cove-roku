@@ -3114,7 +3114,8 @@ end function
 
 ' Presses add up: the bar shows where playback will continue, the jump happens 0.8 s after the last press
 sub seekBy(delta as integer)
-    if m.session = invalid then return
+    ' (v1.10.3 PL-2) not before the first frame: the position still reads 0
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     ' (v1.2 SP-15) Emby's BIF: the first scrub starts it if the 8 s after "playing" haven't passed yet (only a
     ' real seek: showing the controls or moving between buttons doesn't)
     if m.thumbs = invalid and m.thumbStream <> invalid then startDeferredThumbs()
@@ -3138,6 +3139,8 @@ end sub
 ' without a release, or a press right after its release), else by holdTimer every 0.25 s from 0.5 s on.
 ' The jump follows 0.8 s after the release (seekTimer), with the thumbnail showing meanwhile.
 sub holdSeek(key as string)
+    ' (v1.10.3 PL-2) still loading: the key is taken, no hold starts and nothing moves
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     ' (a repeat comes within 0.6 s of the last step; a later press is a new one, even if a release was lost)
     if m.holdKey = key and m.holdLast.TotalMilliseconds() < 600
         m.holdNative = true
@@ -3219,6 +3222,7 @@ end sub
 ' (v1.3 NV-16) Rewind / Fast forward: a press within 1 s of the last one in the same direction jumps further
 ' (Playback.jumpStreakStep); 1.5 s without one starts over at the Jump buttons step
 sub jumpStreakSeek(key as string)
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     dirn = 1
     if key = "rewind" then dirn = -1
     gap = m.jumpClock.TotalMilliseconds()
@@ -4430,7 +4434,7 @@ end sub
 ' Instant Replay: 10 s back at once; with the Roku's captions on "Instant replay" (and subtitles off), the
 ' subtitle shows for the replayed part (Roku's guideline)
 sub instantReplay()
-    if m.session = invalid then return
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     jumpTo(currentPos() - 10)
     if m.opts.sub < 0 and m.replayReady
         m.subLayer.visible = true
@@ -4482,6 +4486,8 @@ function handleTransport(evt as object) as object
     end if
     ' (still starting: nothing to control yet)
     if m.session = invalid then return { status: "error" }
+    ' (v1.10.3 PL-2) no seeking before the first frame (it would start from 0)
+    if Playback.isSeekCommand(cmd) and not Playback.seekReady(true, m.started) then return { status: "error" }
     st = m.video.state
     if cmd = "play" or cmd = "resume"
         if st <> "paused" then return { status: "error.redundant" }
