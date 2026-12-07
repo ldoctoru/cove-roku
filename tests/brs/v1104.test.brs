@@ -236,3 +236,15 @@ sub test_v1104_se04_new_key_refused_delete_not_shown()
     t_ok(not CreateObject("roRegistrySection", "Cove").exists("fresh"), "and is gone from memory")
     t_v1104_fresh()
 end sub
+
+' (AP-6) the next page while nothing is shown, the server has more and the cap isn't reached
+sub test_v1104_ap6_keep_looking()
+    t_eq(LibGrid_autoPageMax(), 3, "3 pages in a row")
+    t_ok(LibGrid_keepLooking(0, 36, 36, 100, 0), "all hidden, more on the server")
+    t_ok(LibGrid_keepLooking(0, 96, 132, 1000, 2), "third in a row")
+    t_ok(not LibGrid_keepLooking(0, 96, 228, 1000, 3), "cap reached")
+    t_ok(not LibGrid_keepLooking(1, 36, 36, 100, 0), "something shown: the usual paging")
+    t_ok(not LibGrid_keepLooking(0, 0, 0, 0, 0), "an empty library")
+    t_ok(not LibGrid_keepLooking(0, 14, 50, 50, 0), "the server total reached")
+    t_ok(not LibGrid_keepLooking(0, 0, 100, 100, 0), "an empty page (served 0)")
+end sub

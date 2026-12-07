@@ -29,3 +29,16 @@ test("home: a live row update changes only the row with its id when two rows sha
     assert.ok(r.checks >= 11, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.4 AP-6) Library paging: a page whose titles are all hidden by the rating limit asks for the next one
+// (up to LibGrid.autoPageMax in a row, then a Keep Looking panel) until a title shows or the server total is reached.
+test("library: a fully hidden first page keeps paging, bounded", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/library/LibraryScreen.brs",
+        names: ["onPage", "realCount", "pageMore", "onErrorChosen"],
+        stub: "library-paging.brs",
+    });
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 25, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});

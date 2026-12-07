@@ -53,6 +53,8 @@ sub init()
     m.total = 0
     m.nextStart = 0         ' the server offset of the next page (R-3)
     m.loading = false
+    ' (v1.10.4 AP-6) pages asked for in a row because every title so far was hidden (LibGrid.keepLooking)
+    m.autoPaged = 0
     m.gen = 0
     m.task = invalid
     ' (v1.8.4) what is open over the bar: the Sort / More menu (DetailsMenu) or the Filters panel
@@ -1099,7 +1101,10 @@ sub onPage(ev as object)
     m.loading = false
     m.skeleton.active = false
     ' (later pages are asked without the count: the first page's total stays)
-    if r.startIndex = 0 then m.total = r.total
+    if r.startIndex = 0
+        m.total = r.total
+        m.autoPaged = 0
+    end if
     ' (R-3: the next page starts at the server's offset; the rating limit may have dropped titles from this one)
     served = Util.toNumber(r.served)
     m.nextStart = r.startIndex + served
@@ -1132,6 +1137,22 @@ sub onPage(ev as object)
         content.appendChildren(rest)
     end if
     count = content.getChildCount()
+    ' (v1.10.4 AP-6) every title so far hidden by the rating limit, and the server has more: the next page
+    if LibGrid.keepLooking(count, served, m.nextStart, m.total, m.autoPaged)
+        m.autoPaged = m.autoPaged + 1
+        Log.line("Cove: library page at " + Util.toText(r.startIndex) + " all hidden, next from " + Util.toText(m.nextStart) + " of " + Util.toText(m.total) + " (" + Util.toText(m.autoPaged) + "/" + Util.toText(LibGrid.autoPageMax()) + ")")
+        m.skeleton.active = true
+        loadPage(m.nextStart, LibGrid.nextPage())
+        return
+    end if
+    if count = 0 and served > 0 and m.nextStart < m.total
+        Log.line("Cove: library " + Util.toText(m.nextStart) + " of " + Util.toText(m.total) + " looked at, all hidden: stopped")
+        showEmpty("Nothing to show yet", "The titles so far are above this profile's rating limit.", [{ id: "more", label: "Keep Looking" }, { id: "retry", label: "Try Again" }])
+        m.keepIndex = -1
+        m.restoring = false
+        updateInfo()
+        return
+    end if
     if count = 0
         ' (v1.1.1 VD-20: an empty page looks unlike a failed one: a glyph, a title and a hint)
         noun = kindNoun()
@@ -1247,6 +1268,12 @@ sub onErrorChosen(ev as object)
     id = ev.getData().id
     if id = "retry"
         reload()
+    else if id = "more"
+        ' (v1.10.4 AP-6) the next pages after the hidden ones, autoPageMax more at most
+        m.autoPaged = 0
+        hidePanel()
+        m.skeleton.active = true
+        loadPage(m.nextStart, LibGrid.nextPage())
     else if id = "clear"
         m.show = "all"
         m.genre = ""
