@@ -26,15 +26,28 @@ namespace Servers
     end function
 
     ' (v1.8.2 A-7) false when the registry refused the list (full)
+    ' (v1.10.4 SE-04) then nothing else is written or flushed (no preference sync)
     function saveAll(list as object) as boolean
+        if not Util.writeText("servers", storedJson(list)) then return false
+        ' (v1.6 ST-9) the personal settings follow the active profile
+        PrefScope.sync()
+        return true
+    end function
+
+    ' (v1.10.4 SE-04) The list and the active server saved together (one flush): both are saved or neither, so
+    ' a removal that isn't saved never leaves the server it kept inactive
+    function saveWithActive(list as object, activeId as string) as boolean
+        if not Util.writeAll([{ k: "active", v: activeId }, { k: "servers", v: storedJson(list) }]) then return false
+        PrefScope.sync()
+        return true
+    end function
+
+    function storedJson(list as object) as string
         clean = []
         for each s in list
             clean.push(stripped(s))
         end for
-        ok = Util.writeText("servers", formatJson(clean))
-        ' (v1.6 ST-9) the personal settings follow the active profile
-        PrefScope.sync()
-        return ok
+        return formatJson(clean)
     end function
 
     ' A record in the current shape: users (from the old single-user fields when needed) and cur
@@ -196,7 +209,9 @@ namespace Servers
 
     ' Forgets one user of a server (sign out): their token, PIN and rating limit go with them
     ' (v1.10.3 SE-04) false when the registry refused the write: the user stays saved, their settings too
-    function removeUser(serverId as string, userId as string) as boolean
+    ' (v1.10.4 SE-04) letGoActive (the last profile signed in there): no active server any more, saved
+    ' together with the removal
+    function removeUser(serverId as string, userId as string, letGoActive = false as boolean) as boolean
         list = all()
         for each s in list
             if Util.toText(s.id) = serverId
@@ -206,7 +221,12 @@ namespace Servers
                 end for
                 s.users = kept
                 if Util.toText(s.cur) = userId then s.cur = ""
-                if not saveAll(list)
+                if letGoActive and Util.readText("active") <> ""
+                    saved = saveWithActive(list, "")
+                else
+                    saved = saveAll(list)
+                end if
+                if not saved
                     Log.line("Cove: sign out not saved (registry)")
                     return false
                 end if
@@ -309,8 +329,8 @@ namespace Servers
 
     ' (v1.10.3 SE-04) Forgets a server: false when the registry refused the write (the server and all its
     ' settings stay); else its settings go too (forgetAll, with the record read before the removal).
-    ' The active server is let go first: when that isn't saved nothing is removed, and when the removal then
-    ' isn't saved it is the active one again (a removal reported as done never leaves it active)
+    ' (v1.10.4) The active server is let go in the same save (saveWithActive): a removal reported as done never
+    ' leaves it active, and one that isn't saved leaves it saved AND active
     function remove(id as string) as boolean
         kept = []
         gone = invalid
@@ -321,17 +341,13 @@ namespace Servers
                 gone = s
             end if
         end for
-        wasActive = Util.readText("active") = id
-        if wasActive and not Util.writeText("active", "")
-            Log.line("Cove: server removal not saved (registry: the active server)")
-            return false
+        if Util.readText("active") = id
+            saved = saveWithActive(kept, "")
+        else
+            saved = saveAll(kept)
         end if
-        if not saveAll(kept)
+        if not saved
             Log.line("Cove: server removal not saved (registry)")
-            if wasActive
-                if not Util.writeText("active", id) then Log.line("Cove: the server kept isn't the active one any more (registry)")
-                PrefScope.sync()
-            end if
             return false
         end if
         if gone <> invalid then forgetAll(id, gone)
@@ -340,7 +356,7 @@ namespace Servers
         sec = createObject("roRegistrySection", "Cove")
         if sec.exists("libOrder:" + id)
             sec.delete("libOrder:" + id)
-            sec.flush()
+            Util.flushSection(sec)
         end if
         return true
     end function
@@ -360,10 +376,12 @@ namespace Servers
     function setActive(id as string) as boolean
         ' (v1.2) a registry write + flush on every launch cost time before Home: only when it changes
         if Util.readText("active") = id then return true
-        ok = Util.writeText("active", id)
-        if not ok then Log.line("Cove: active server not saved (registry)")
+        if not Util.writeText("active", id)
+            Log.line("Cove: active server not saved (registry)")
+            return false
+        end if
         PrefScope.sync()
-        return ok
+        return true
     end function
 
     function isJellyfin(server as object) as boolean
@@ -433,7 +451,7 @@ namespace Servers
                 if keptShapes.count() <> shapes.count() then sec.write("authShape", formatJson(keptShapes))
             end if
         end if
-        if not sec.flush() then Log.line("Cove: registry flush failed after forgetting a server")
+        if not Util.flushSection(sec) then Log.line("Cove: registry flush failed after forgetting a server")
         Log.line("Cove: forgot the settings of a removed server (" + Util.toText(gone) + " keys)")
     end sub
 

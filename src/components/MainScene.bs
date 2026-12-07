@@ -1996,9 +1996,8 @@ sub signOut()
         return
     end if
     ' (v1.10.3 SE-04) signed out here first: a refused registry write keeps the profile as it was (and its
-    ' session on the server). The last profile signed in there also lets the server go as the active one: that
-    ' is saved first (the easier one to undo), and put back when the profile's removal then isn't saved.
-    ' Logout and the message only once every write is saved.
+    ' session on the server). (v1.10.4) The last profile signed in there also lets the server go as the active
+    ' one, in the same save: both are saved or neither. Logout and the message only once it is saved.
     uid = Util.toText(s.userId)
     last = true
     if saved <> invalid
@@ -2006,13 +2005,7 @@ sub signOut()
             if Util.toText(u.userId) <> uid then last = false
         end for
     end if
-    wasActive = Util.readText("active")
-    if last and not Servers.setActive("")
-        showNotice("Couldn't Sign Out", Servers.saveFailedNote())
-        return
-    end if
-    if not Servers.removeUser(Util.toText(s.id), uid)
-        if last then Servers.setActive(wasActive)
+    if not Servers.removeUser(Util.toText(s.id), uid, last)
         showNotice("Couldn't Sign Out", Servers.saveFailedNote())
         return
     end if

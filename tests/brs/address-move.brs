@@ -11,7 +11,8 @@
 ' nothing on the sign-in screen opened again and leaves the Quick Connect running there alone.
 ' (v1.10.3 SE-04, round 5) Also signOut (run as t_realSignOut; runAct's acts keep the stub): the last
 ' profile's sign-out with one registry write or flush refused keeps the profile and the active server, sends
-' no logout and shows no success.
+' no logout and shows no success. (v1.10.4) The profile's removal and the active server are one save; with the
+' undo refused too, both still read and stay saved as before, also after a later save.
 ' (v1.10.3 SE-01, round 4) Also openSignIn, onPinResult, runAct and heldSignInDue: an answer sent from a sign-in
 ' screen closed with Back (sign-in opened again at the same address, nothing sent) changes nothing, and a parent
 ' PIN counts only for the exact sign-in held now, checked before it lifts the lock.
@@ -47,7 +48,7 @@ sub Main()
     t_move_earlier_check_ignored()
     t_case("check_answered_on_another_screen_ignored")
     t_move_check_on_another_screen()
-    t_case("refused_undo_not_claimed_kept")
+    t_case("refused_undo_keeps_old_address")
     t_move_undo_refused()
     t_case("signin_reopened_same_address_old_answer_ignored")
     t_signin_reopened_same_address()
@@ -200,6 +201,8 @@ sub t_mv_clear()
     for each k in sec.getKeyList()
         sec.delete(k)
     end for
+    ' (v1.10.4 SE-04: and the keys noted for this session)
+    Util_setUndoNotes({})
 end sub
 
 sub t_mv_switch(key as string, isOn as boolean)
@@ -628,8 +631,13 @@ sub t_move_undo_refused()
     fail.write("writePlan", "")
     fail.write("flushPlan", "")
     t_mv_nothing_moved("undo refused")
-    t_eq(m.status.peek(), "Couldn't save the change. Try again.", "undo refused: the general message, not the old address claimed kept")
-    t_eq(Servers_find("abc").url, "https://nas.example.com", "undo refused: what reads back is the new address")
+    ' (v1.10.4 SE-04) the old address is what reads back and what stays saved, also after a later save
+    t_eq(Servers_find("abc").url, "http://nas:8096", "undo refused: the old address reads back")
+    t_eq(m.status.peek(), "Couldn't save the new address of My NAS. The saved address was kept.", "undo refused: the old address truly kept")
+    t_ok(Util_writeText("probe", "1"), "undo refused: a later save goes through")
+    saved = fail.read("saved:Cove:servers")
+    t_ok(saved.instr("http://nas:8096") >= 0 and saved.instr("nas.example.com") < 0, "undo refused: the old address saved, not the new one")
+    t_eq(Servers_find("abc").url, "http://nas:8096", "undo refused: the old address after the later save")
 end sub
 
 ' ---- (v1.10.3 SE-01, round 4) the sign-in screen an answer was sent from; the parent PIN of a held sign-in
@@ -906,19 +914,22 @@ sub t_so_last_saved()
     t_eq(m.notices.count(), 0, "no failure shown")
     t_eq(m.serverMsgs.count(), 1, "the server list opened with the message")
     if m.serverMsgs.count() = 1 then t_eq(m.serverMsgs[0], "Ann signed out of My NAS.", "the success message")
-    t_eq(t_so_log(), "write:active:ok flush:ok write:servers:ok flush:ok", "the active server let go first, then the profile")
+    t_eq(t_so_log(), "write:active:ok write:servers:ok flush:ok", "the active server let go and the profile removed in one save")
 end sub
 
-' One write or flush refused (the nth of its kind): the active server's change (1st) or the profile's removal (2nd)
+' The active server's change (1st write) or the profile's removal (2nd) refused, their one flush refused, and
+' with it the undo refused (each or both)
 sub t_so_last_refused()
-    cases = [{ op: "write", plan: "fail", what: "the active server's write refused" }, { op: "flush", plan: "fail", what: "the active server's flush refused" }, { op: "write", plan: "ok,fail", what: "the removal's write refused" }, { op: "flush", plan: "ok,fail", what: "the removal's flush refused" }]
+    cases = [{ w: "fail", f: "", what: "the active server's write refused" }, { w: "ok,fail", f: "", what: "the removal's write refused" }, { w: "ok,fail,fail", f: "", what: "the removal's write and the active server's undo refused" }, { w: "", f: "fail", what: "the flush refused" }, { w: "ok,ok,fail,fail", f: "fail", what: "the flush and both undos refused" }, { w: "ok,ok,ok,fail", f: "fail", what: "the flush and the removal's undo refused" }]
     for each c in cases
         t_scene()
         t_so_saved()
         before = Util_readText("servers")
-        t_so_plan(c.op, c.plan)
+        t_so_plan("write", c.w)
+        t_so_plan("flush", c.f)
         t_realSignOut()
-        t_so_plan(c.op, "")
+        t_so_plan("write", "")
+        t_so_plan("flush", "")
         t_eq(Util_readText("servers"), before, c.what + ": the profile kept as it was")
         s = Servers_find("abc")
         t_ok(s <> invalid and Servers_sessions(s).count() = 1, c.what + ": Ann still signed in")
@@ -928,5 +939,11 @@ sub t_so_last_refused()
         t_eq(m.notices.count(), 1, c.what + ": the failure shown")
         if m.notices.count() = 1 then t_eq(m.notices[0], "Couldn't Sign Out: Couldn't save the change. Try again.", c.what + ": the failure message")
         t_eq(m.server.token, "tok1", c.what + ": the open server unchanged")
+        ' (v1.10.4) a later save doesn't save the refused change with it
+        t_ok(Util_writeText("probe", "1"), c.what + ": a later save goes through")
+        fail = CreateObject("roRegistrySection", "__mockFail")
+        t_eq(fail.read("saved:Cove:servers"), before, c.what + ": after a later save: the profile saved as it was")
+        t_eq(fail.read("saved:Cove:active"), "abc", c.what + ": after a later save: still saved as the active server")
+        t_eq(Util_readText("active"), "abc", c.what + ": after a later save: still the active server")
     end for
 end sub

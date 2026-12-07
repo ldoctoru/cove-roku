@@ -9,6 +9,10 @@
 //   decides the next writes / flushes / deletes in order (then the switches above apply again); every write,
 //   delete and flush outside "__mockFail" is logged as "write:<key>:ok", "delete:<key>:fail", "flush:ok"...,
 //   read back (space-separated) from key "log" of "__mockFail" and cleared by writing "" there;
+//   (v1.10.4 SE-04) a successful flush saves the section's memory as it is then (as on the device, any key's
+//   flush also saves the other keys' unflushed changes): key "saved:<section>:<key>" of "__mockFail" reads the
+//   saved value ("<none>" when not saved); writing "1" at "restart" puts every section back to what was saved
+//   (a restart loses the unflushed changes); writing "1" at "wipe" empties memory and saved alike;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -20,6 +24,7 @@ let failWrites = false; // (test switches, see above)
 let failFlushes = false;
 let plans = { write: [], flush: [], delete: [] };
 let opLog = [];
+let saved = new Map(); // section name → Map(key → value) as last flushed
 const FAIL_SECTION = "__mockFail";
 
 function reset() {
@@ -28,6 +33,7 @@ function reset() {
     failFlushes = false;
     plans = { write: [], flush: [], delete: [] };
     opLog = [];
+    saved = new Map();
 }
 
 // (true: this operation fails) the next planned outcome for it, else the switch
@@ -53,6 +59,11 @@ class RoRegistrySection extends T.BrsComponent {
             ifRegistrySection: [
                 method("read", [str("key")], T.ValueKind.String, (_, k) => {
                     if (name.value === FAIL_SECTION && k.value === "log") return new T.BrsString(opLog.join(" "));
+                    if (name.value === FAIL_SECTION && k.value.startsWith("saved:")) {
+                        const rest = k.value.slice(6), at = rest.indexOf(":");
+                        const got = saved.get(rest.slice(0, at))?.get(rest.slice(at + 1));
+                        return new T.BrsString(got ?? "<none>");
+                    }
                     return new T.BrsString(sec().get(k.value) ?? "");
                 }),
                 method("write", [str("key"), str("value")], T.ValueKind.Boolean, (_, k, v) => {
@@ -62,6 +73,13 @@ class RoRegistrySection extends T.BrsComponent {
                         const op = { writePlan: "write", flushPlan: "flush", deletePlan: "delete" }[k.value];
                         if (op) plans[op] = v.value ? v.value.split(",") : [];
                         if (k.value === "log") opLog = [];
+                        if (k.value === "restart" && v.value === "1") {
+                            registry = new Map([...saved].map(([n, m]) => [n, new Map(m)]));
+                        }
+                        if (k.value === "wipe" && v.value === "1") {
+                            registry = new Map([[FAIL_SECTION, sec()]]);
+                            saved = new Map();
+                        }
                         return T.BrsBoolean.True;
                     }
                     const fail = fails("write", failWrites);
@@ -81,6 +99,7 @@ class RoRegistrySection extends T.BrsComponent {
                 method("flush", [], T.ValueKind.Boolean, () => {
                     const fail = name.value !== FAIL_SECTION && fails("flush", failFlushes);
                     if (name.value !== FAIL_SECTION) opLog.push(`flush:${fail ? "fail" : "ok"}`);
+                    if (name.value !== FAIL_SECTION && !fail) saved.set(name.value, new Map(sec()));
                     return T.BrsBoolean.from(!fail);
                 }),
                 method("getKeyList", [], T.ValueKind.Object, () => new T.RoArray([...sec().keys()].map((k) => new T.BrsString(k)))),
