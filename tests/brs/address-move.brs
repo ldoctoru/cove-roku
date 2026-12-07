@@ -5,6 +5,12 @@
 ' be sent: the url, the headers and withToken.
 sub Main()
     t_begin("address-move")
+    t_case("confirm_sends_tokenless_identity_check")
+    t_move_confirm_matching_id()
+    t_case("confirm_answer_without_id_is_rejected")
+    t_move_confirm_answer_without_id()
+    t_case("cancel_sends_nothing")
+    t_move_cancel()
     t_case("refused_flush_keeps_old_address")
     t_move_save_fails("flushes")
     t_case("refused_write_keeps_old_address")
@@ -138,6 +144,74 @@ function t_mv_identity_check() as dynamic
 end function
 
 ' ---- cases
+sub t_move_confirm_matching_id()
+    t_scene()
+    t_mv_saved(true)
+    m.server = Servers_find("abc")
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    t_mv_kept_original("while checking")
+    onMoveCheck({ code: 200, json: { Id: "abc", ServerName: "NAS" }, tag: rq.task.tag })
+    logouts = []
+    for i = 1 to m.sent.count() - 1
+        logouts.push(m.sent[i])
+    end for
+    t_eq(logouts.count(), 2, "a logout for each old sign-in")
+    toks = []
+    for each lo in logouts
+        t_eq(lo.method, "POST", "logout: POST")
+        t_eq(lo.path, "/Sessions/Logout", "logout: the logout path")
+        t_ok(lo.withToken, "logout: with the old token")
+        t_eq(lo.task.url, "http://nas:8096/Sessions/Logout", "logout: only to the old address")
+        t_eq(Util_originOf(lo.task.url), Util_originOf("http://nas:8096"), "logout: the old origin")
+        text = FormatJson(lo.task.headers)
+        if text.instr("tok1") >= 0 then toks.push("tok1")
+        if text.instr("tok2") >= 0 then toks.push("tok2")
+        t_eq(lo.task.url.instr("nas.example.com"), -1, "logout: never to the new address")
+    end for
+    toks.sort()
+    t_eq(toks, ["tok1", "tok2"], "logouts carry the old tokens, one each")
+    s = Servers_find("abc")
+    t_eq(s.url, "https://nas.example.com", "saved at the new address")
+    t_eq(Servers_sessions(s).count(), 0, "with no token")
+    t_eq(s.token, "", "and no active token")
+    t_eq(Servers_profiles(s).count(), 2, "both profiles stay to sign in again")
+    text = Util_readText("servers")
+    t_eq(text.instr("tok1"), -1, "old token 1 gone from storage")
+    t_eq(text.instr("tok2"), -1, "old token 2 gone from storage")
+    t_ok(m.server = invalid, "the server on Home is let go")
+    t_eq(m.opened.count(), 1, "the moved server opened")
+    if m.opened.count() = 1 then t_eq(m.opened[0].url, "https://nas.example.com", "at the new address")
+end sub
+
+sub t_move_confirm_answer_without_id()
+    t_scene()
+    t_mv_saved(true)
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    onMoveCheck({ code: 200, json: { ServerName: "NAS" }, tag: rq.task.tag })
+    t_eq(m.sent.count(), 1, "rejected: no logout")
+    t_eq(m.opened.count(), 0, "rejected: nothing opened")
+    t_eq(m.status.peek(), "The server at https://nas.example.com:443 didn't answer as My NAS, so the saved address was kept.", "rejected: said so")
+    t_mv_kept_original("rejected")
+end sub
+
+sub t_move_cancel()
+    t_scene()
+    t_mv_saved(true)
+    before = Util_readText("servers")
+    t_mv_ask_and_press(0)
+    t_eq(m.sent.count(), 0, "cancel: no move check, no logout")
+    t_eq(m.pending.count(), 0, "cancel: no task started")
+    t_eq(m.opened.count(), 0, "cancel: nothing opened")
+    t_ok(m.moveCheck = invalid, "cancel: no check waiting")
+    t_eq(m.status.peek(), "Kept the saved address of My NAS.", "cancel: said so")
+    t_eq(Util_readText("servers"), before, "cancel: storage unchanged")
+    t_mv_kept_original("cancel")
+end sub
+
 sub t_move_save_fails(how as string)
     t_scene()
     t_mv_saved(true)
