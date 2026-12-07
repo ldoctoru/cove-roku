@@ -102,6 +102,6 @@ test("address move: token-free identity check, logouts only to the old origin, n
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 15);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 16);
     t.diagnostic(`${result[1]} checks passed`);
 });

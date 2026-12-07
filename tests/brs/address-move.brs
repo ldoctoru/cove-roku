@@ -38,6 +38,8 @@ sub Main()
     t_move_earlier_check_ignored()
     t_case("check_answered_on_another_screen_ignored")
     t_move_check_on_another_screen()
+    t_case("refused_undo_not_claimed_kept")
+    t_move_undo_refused()
     t_end()
 end sub
 
@@ -543,4 +545,23 @@ sub t_move_check_on_another_screen()
     onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
     t_mv_nothing_moved("another screen")
     t_mv_kept_original("another screen")
+end sub
+
+' (v1.10.3 SE-04) the new address written, its flush refused and the undo refused too: the message doesn't
+' claim the old address was kept (the new one reads back)
+sub t_move_undo_refused()
+    t_scene()
+    t_mv_saved(true)
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    fail = CreateObject("roRegistrySection", "__mockFail")
+    fail.write("writePlan", "ok,fail")
+    fail.write("flushPlan", "fail")
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
+    fail.write("writePlan", "")
+    fail.write("flushPlan", "")
+    t_mv_nothing_moved("undo refused")
+    t_eq(m.status.peek(), "Couldn't save the change. Try again.", "undo refused: the general message, not the old address claimed kept")
+    t_eq(Servers_find("abc").url, "https://nas.example.com", "undo refused: what reads back is the new address")
 end sub

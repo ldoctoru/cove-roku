@@ -308,7 +308,9 @@ namespace Servers
     end sub
 
     ' (v1.10.3 SE-04) Forgets a server: false when the registry refused the write (the server and all its
-    ' settings stay); else its settings go too (forgetAll, with the record read before the removal)
+    ' settings stay); else its settings go too (forgetAll, with the record read before the removal).
+    ' The active server is let go first: when that isn't saved nothing is removed, and when the removal then
+    ' isn't saved it is the active one again (a removal reported as done never leaves it active)
     function remove(id as string) as boolean
         kept = []
         gone = invalid
@@ -319,12 +321,20 @@ namespace Servers
                 gone = s
             end if
         end for
+        wasActive = Util.readText("active") = id
+        if wasActive and not Util.writeText("active", "")
+            Log.line("Cove: server removal not saved (registry: the active server)")
+            return false
+        end if
         if not saveAll(kept)
             Log.line("Cove: server removal not saved (registry)")
+            if wasActive
+                if not Util.writeText("active", id) then Log.line("Cove: the server kept isn't the active one any more (registry)")
+                PrefScope.sync()
+            end if
             return false
         end if
         if gone <> invalid then forgetAll(id, gone)
-        if Util.readText("active") = id then Util.writeText("active", "")
         PrefScope.sync()
         ' (its library order goes with it)
         sec = createObject("roRegistrySection", "Cove")
@@ -473,6 +483,14 @@ namespace Servers
     ' (v1.10.3 SE-01) The message when the registry refused a server's new address (nothing moved)
     function moveSaveFailedNote(name as string) as string
         return "Couldn't save the new address of " + name + ". The saved address was kept."
+    end function
+
+    ' (v1.10.3 SE-04) That message only when the saved record still reads at the old address (read again: an
+    ' undo the registry refused can leave the new one readable); else the general one
+    function moveFailedNote(id as string, oldUrl as string, name as string) as string
+        s = find(id)
+        if s <> invalid and Util.originOf(Util.toText(s.url)) = Util.originOf(oldUrl) then return moveSaveFailedNote(name)
+        return saveFailedNote()
     end function
 
     ' (LAN discovery, DiscoveryTask) { Address: "http://192.168.1.20:8096", Id, Name } → { id, name, address } or

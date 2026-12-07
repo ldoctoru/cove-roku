@@ -276,3 +276,137 @@ sub test_v1103_se04_flush_failure_keeps_profiles()
     t_v1103_failFlushes(false)
     t_v1103_clearRegistry()
 end sub
+
+' ---- SE-04: per operation (brs-mocks: writePlan / flushPlan / deletePlan, and the operation log)
+sub t_v1103_plan(op as string, outcomes as string)
+    CreateObject("roRegistrySection", "__mockFail").write(op + "Plan", outcomes)
+end sub
+
+sub t_v1103_noPlans()
+    for each op in ["write", "flush", "delete"]
+        t_v1103_plan(op, "")
+    end for
+end sub
+
+function t_v1103_log() as string
+    return CreateObject("roRegistrySection", "__mockFail").read("log")
+end function
+
+sub t_v1103_clearLog()
+    CreateObject("roRegistrySection", "__mockFail").write("log", "")
+end sub
+
+' "ok,ok,...,fail": the nth operation fails
+function t_v1103_nth(n as integer) as string
+    out = ""
+    for i = 1 to n - 1
+        out = out + "ok,"
+    end for
+    return out + "fail"
+end function
+
+sub test_v1103_se04_write_ok_flush_fail_undone()
+    t_v1103_clearRegistry()
+    t_ok(Util_writeText("probe", "old"), "saved before")
+    t_v1103_clearLog()
+    t_v1103_plan("flush", "fail")
+    t_ok(not Util_writeText("probe", "new"), "a failed flush is reported")
+    t_eq(t_v1103_log(), "write:probe:ok flush:fail write:probe:ok flush:ok", "the write, its failed flush, the undo and its flush")
+    t_eq(Util_readText("probe"), "old", "the previous value is read back")
+    t_v1103_noPlans()
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_undo_write_refused_not_flushed()
+    t_v1103_clearRegistry()
+    t_ok(Util_writeText("probe", "old"), "saved before")
+    t_v1103_clearLog()
+    t_v1103_plan("write", "ok,fail")
+    t_v1103_plan("flush", "fail")
+    t_ok(not Util_writeText("probe", "new"), "failure reported")
+    t_eq(t_v1103_log(), "write:probe:ok flush:fail write:probe:fail", "the refused undo isn't flushed (that would save the change reported as failed)")
+    t_v1103_noPlans()
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_undo_delete_refused_not_flushed()
+    t_v1103_clearRegistry()
+    t_v1103_clearLog()
+    t_v1103_plan("flush", "fail")
+    t_v1103_plan("delete", "fail")
+    t_ok(not Util_writeText("fresh", "x"), "a new key: failure reported")
+    t_eq(t_v1103_log(), "write:fresh:ok flush:fail delete:fresh:fail", "the refused delete isn't flushed")
+    t_v1103_noPlans()
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_undo_flush_fails_reported()
+    t_v1103_clearRegistry()
+    t_ok(Util_writeText("probe", "old"), "saved before")
+    t_v1103_clearLog()
+    t_v1103_plan("flush", "fail,fail")
+    t_ok(not Util_writeText("probe", "new"), "failure reported")
+    t_eq(t_v1103_log(), "write:probe:ok flush:fail write:probe:ok flush:fail", "the undo is tried once, not reported as saved")
+    t_eq(Util_readText("probe"), "old", "the previous value is what reads back")
+    t_v1103_noPlans()
+    t_v1103_clearRegistry()
+end sub
+
+' Any one write or flush of a removal refused: reported done only with the server gone and not active,
+' reported failed only with the server, its settings and its active mark kept
+sub t_v1103_removalOutcome(op as string, n as integer)
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    Util_writeText("active", "abc")
+    Util_writeText("homeRows:abc", "[1]")
+    t_v1103_plan(op, t_v1103_nth(n))
+    removed = Servers_remove("abc")
+    t_v1103_noPlans()
+    what = op + " " + n.toStr() + " refused"
+    s = Servers_find("abc")
+    if removed
+        t_ok(s = invalid, what + ": reported removed: gone")
+        t_eq(Util_readText("active"), "", what + ": reported removed: not the active server")
+    else
+        t_ok(s <> invalid, what + ": reported not removed: still saved")
+        if s <> invalid then t_eq(Servers_sessions(s).count(), 2, what + ": reported not removed: still signed in")
+        t_eq(Util_readText("active"), "abc", what + ": reported not removed: still the active server")
+        t_eq(Util_readText("homeRows:abc"), "[1]", what + ": reported not removed: its settings kept")
+    end if
+end sub
+
+sub test_v1103_se04_removal_cleanup_write_refused()
+    for n = 1 to 4
+        t_v1103_removalOutcome("write", n)
+    end for
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_removal_cleanup_flush_refused()
+    for n = 1 to 5
+        t_v1103_removalOutcome("flush", n)
+    end for
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_removal_active_restore_refused()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    Util_writeText("active", "abc")
+    ' (the active mark let go, the removal refused, putting the mark back refused too)
+    t_v1103_plan("write", "ok,fail,fail")
+    t_ok(not Servers_remove("abc"), "failure reported")
+    t_v1103_noPlans()
+    t_ok(Servers_find("abc") <> invalid, "the server is still saved")
+    t_eq(Servers_sessions(Servers_find("abc")).count(), 2, "still signed in")
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_move_note_reads_state_back()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    t_eq(Servers_moveFailedNote("abc", "http://nas:8096", "My NAS"), "Couldn't save the new address of My NAS. The saved address was kept.", "still at the old address: kept")
+    t_eq(Servers_moveFailedNote("abc", "https://nas.example.com", "My NAS"), "Couldn't save the change. Try again.", "not at the old address: not claimed kept")
+    t_eq(Servers_moveFailedNote("zzz", "http://nas:8096", "My NAS"), "Couldn't save the change. Try again.", "not saved: not claimed kept")
+    t_v1103_clearRegistry()
+end sub
