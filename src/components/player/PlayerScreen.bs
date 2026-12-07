@@ -1604,7 +1604,8 @@ sub showPlayError(text as string, atSec as float, why as string)
     m.osdShown = false
     m.osd.opacity = 0
     ' (the failed session ends on the server, as before a restart; the position is kept)
-    if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.10.3 JX-6) as failed, also before the first frame: Try Again replaces the session
+    reportFailedStop(atSec)
     m.started = false
     m.progressTimer.control = "stop"
     m.errorAt = atSec
@@ -1621,6 +1622,14 @@ sub showPlayError(text as string, atSec as float, why as string)
     m.errorPanel.buttons = btns
     m.errorBox.visible = true
     m.errorPanel.setFocus(true)
+end sub
+
+' (v1.10.3 JX-6) The Stopped report of a session that ended in a playback error (error panel, converted retry,
+' same-stream retry), sent before a retry replaces the session: Failed, at the real position once a frame
+' showed, else where the title was (the last reported position or its resume point, as close() reports it)
+sub reportFailedStop(atSec as float)
+    if not m.started then atSec = Playback.stopPositionSecs(false, 0, m.lastPos, Util.toNumber(m.top.item.start))
+    report("/Sessions/Playing/Stopped", false, atSec, true)
 end sub
 
 sub onErrorChoice(ev as object)
@@ -1692,7 +1701,8 @@ sub retryConverted(atSec as float, why as string)
     if m.pauseOnStart then Log.line("Cove: converted retry keeps the pause")
     m.pausedByPicker = false
     ' (end the first session on the server too, as restartAt does: the retry starts a new PlaySessionId)
-    if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.10.3 JX-6: as failed, also before the first frame)
+    reportFailedStop(atSec)
     m.video.control = "stop"
     stopEncoding()
     m.started = false
@@ -2539,7 +2549,12 @@ sub restartAt(atSec as float)
     m.pauseOnStart = Playback.keepPauseOnRestart(m.started, Util.toText(m.playState), m.pausedByPicker)
     if m.pauseOnStart then Log.line("Cove: player restart keeps the pause")
     m.pausedByPicker = false
-    if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.10.3 JX-6) the same-stream retry after a playback error ends the session as failed
+    if m.failed
+        reportFailedStop(atSec)
+    else if m.started
+        report("/Sessions/Playing/Stopped", false, atSec)
+    end if
     stopEncoding()
     m.video.control = "stop"
     m.started = false
