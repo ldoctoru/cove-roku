@@ -729,7 +729,9 @@ namespace Playback
     ' JSON for /Sessions/Playing, /Playing/Progress and /Playing/Stopped
     ' (v1.8.1 T-4) with the server's stream Index of the audio track (left out when unknown, < 0) and of the
     ' subtitle (-1 when off; also a burned-in one), as Emby and Jellyfin read them for Now Playing
-    function reportBody(s as object, positionSeconds as float, paused as boolean, audioIndex = -1 as integer, subIndex = -1 as integer) as string
+    ' (v1.10.3 JX-6) failed: the session ends after a playback error without having played ("Failed": true, so
+    ' the server keeps the saved resume point); left out of every other report
+    function reportBody(s as object, positionSeconds as float, paused as boolean, audioIndex = -1 as integer, subIndex = -1 as integer, failed = false as boolean) as string
         body = {
             "ItemId": s.itemId,
             "MediaSourceId": s.mediaSourceId,
@@ -742,7 +744,39 @@ namespace Playback
         if audioIndex >= 0 then body["AudioStreamIndex"] = audioIndex
         if subIndex < 0 then subIndex = -1
         body["SubtitleStreamIndex"] = subIndex
+        if failed then body["Failed"] = true
         return formatJson(body)
+    end function
+
+    ' (v1.10.3 PL-1) Where the player stops, for the Stopped report on Back. Before the first frame the Video
+    ' node reads 0: the last position reported for this title, else the title's own resume point (itemStartSecs,
+    ' before Rewind on resume), so Back while loading or after a failed start keeps Continue Watching as it was
+    function stopPositionSecs(started as boolean, videoPos as float, lastPos as float, itemStartSecs as float) as float
+        if started then return videoPos
+        if lastPos > 0 then return lastPos
+        if itemStartSecs > 0 then return itemStartSecs
+        return 0.0
+    end function
+
+    ' (v1.10.3 PL-2) Seek keys (Left / Right and their hold repeats, Rewind / Fast forward, Instant Replay, the
+    ' jump buttons) and voice seeks act only once the first frame showed: while loading the Video node reads 0,
+    ' so a seek would start from 0 and overwrite the resume point
+    function seekReady(hasSession as boolean, started as boolean) as boolean
+        return hasSession and started
+    end function
+
+    ' (v1.10.3 PL-2) The voice / transport commands that move the position
+    function isSeekCommand(cmd as string) as boolean
+        for each c in ["forward", "rewind", "replay", "startover", "seek"]
+            if cmd = c then return true
+        end for
+        return false
+    end function
+
+    ' (v1.10.3 JX-6) A Stopped report marks the session as failed: it never showed a frame and ended after a
+    ' playback error (the error panel, a video error or the start watchdog)
+    function stopFailed(started as boolean, hadError as boolean) as boolean
+        return hadError and not started
     end function
 
     ' The server's SRT version of a text subtitle (Cove draws it over the video). No token in the URL (it would

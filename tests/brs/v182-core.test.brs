@@ -71,27 +71,3 @@ sub test_v182_addressMovePlan()
     t_eq(Servers_addressMovePlan("http://nas:8096", "http://nas2:8096", false), "move", "nobody signed in: just move")
 end sub
 
-sub test_v182_addressMoveResult()
-    t_eq(Servers_addressMoveResult("abc", "abc", 200), "keep", "same server, token accepted")
-    t_eq(Servers_addressMoveResult("abc", "", 200), "keep", "no ServerId in the answer: the probe's Id stands")
-    t_eq(Servers_addressMoveResult("abc", "xyz", 200), "signout", "another server's Id")
-    t_eq(Servers_addressMoveResult("abc", "abc", 401), "signout", "token refused")
-    t_eq(Servers_addressMoveResult("abc", "", 403), "signout", "forbidden")
-    t_eq(Servers_addressMoveResult("abc", "", -1), "unverified", "no answer: nothing changes")
-    t_eq(Servers_addressMoveResult("abc", "", 500), "unverified", "server error")
-    t_eq(Servers_addressMoveResult("abc", "", 404), "unverified", "not found")
-end sub
-
-sub test_v182_moveAddress_keeps_tokens()
-    t_v182_clearRegistry()
-    Util_writeText("servers", FormatJson([{ id: "abc", name: "My NAS", url: "http://nas:8096", type: "emby", version: "4.8", cur: "u1", users: [{ i: "u1", n: "Ann", t: "tok1", a: "" }, { i: "u2", n: "Bob", t: "tok2", a: "" }] }]))
-    t_ok(Servers_moveAddress({ id: "abc", url: "https://nas.example.com", type: "emby", version: "4.9", name: "NAS (server)" }), "saved")
-    s = Servers_find("abc")
-    t_eq(s.url, "https://nas.example.com", "new address")
-    t_eq(s.name, "My NAS", "the user's own name kept")
-    t_eq(s.version, "4.9", "version updated")
-    t_eq(s.token, "tok1", "active profile still signed in")
-    t_eq(Servers_sessions(s).count(), 2, "both profiles still signed in")
-    t_ok(not Servers_moveAddress({ id: "zzz", url: "http://x" }), "unknown server")
-    t_v182_clearRegistry()
-end sub

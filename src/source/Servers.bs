@@ -163,23 +163,23 @@ namespace Servers
     end function
 
     ' Changes one stored field of a user (n, t, a, p, r, h); "" removes p / r / h
-    sub setUserField(serverId as string, userId as string, key as string, value as string)
+    ' (v1.10.3 SE-04) false when the server or user isn't saved, or the registry refused the write
+    function setUserField(serverId as string, userId as string, key as string, value as string) as boolean
         list = all()
         for each s in list
             if Util.toText(s.id) = serverId
                 u = userOf(s, userId)
-                if u <> invalid
-                    if value = "" and (key = "p" or key = "r" or key = "h")
-                        u.delete(key)
-                    else
-                        u[key] = value
-                    end if
-                    saveAll(list)
+                if u = invalid then return false
+                if value = "" and (key = "p" or key = "r" or key = "h")
+                    u.delete(key)
+                else
+                    u[key] = value
                 end if
-                return
+                return saveAll(list)
             end if
         end for
-    end sub
+        return false
+    end function
 
     ' Makes a saved user the active one on that server (the server's record with them on top, or invalid)
     function useUser(serverId as string, userId as string) as dynamic
@@ -195,7 +195,8 @@ namespace Servers
     end function
 
     ' Forgets one user of a server (sign out): their token, PIN and rating limit go with them
-    sub removeUser(serverId as string, userId as string)
+    ' (v1.10.3 SE-04) false when the registry refused the write: the user stays saved, their settings too
+    function removeUser(serverId as string, userId as string) as boolean
         list = all()
         for each s in list
             if Util.toText(s.id) = serverId
@@ -205,13 +206,17 @@ namespace Servers
                 end for
                 s.users = kept
                 if Util.toText(s.cur) = userId then s.cur = ""
-                saveAll(list)
+                if not saveAll(list)
+                    Log.line("Cove: sign out not saved (registry)")
+                    return false
+                end if
                 ' (v1.6 ST-9) their own settings go with them
                 PrefScope.forgetProfile(userId)
-                return
+                return true
             end if
         end for
-    end sub
+        return true
+    end function
 
     ' The server as each signed-in user (to end every session when the server is removed or moved)
     function sessions(s as object) as object
@@ -302,13 +307,34 @@ namespace Servers
         end for
     end sub
 
-    sub remove(id as string)
+    ' (v1.10.3 SE-04) Forgets a server: false when the registry refused the write (the server and all its
+    ' settings stay); else its settings go too (forgetAll, with the record read before the removal).
+    ' The active server is let go first: when that isn't saved nothing is removed, and when the removal then
+    ' isn't saved it is the active one again (a removal reported as done never leaves it active)
+    function remove(id as string) as boolean
         kept = []
+        gone = invalid
         for each s in all()
-            if Util.toText(s.id) <> id then kept.push(s)
+            if Util.toText(s.id) <> id
+                kept.push(s)
+            else
+                gone = s
+            end if
         end for
-        saveAll(kept)
-        if Util.readText("active") = id then Util.writeText("active", "")
+        wasActive = Util.readText("active") = id
+        if wasActive and not Util.writeText("active", "")
+            Log.line("Cove: server removal not saved (registry: the active server)")
+            return false
+        end if
+        if not saveAll(kept)
+            Log.line("Cove: server removal not saved (registry)")
+            if wasActive
+                if not Util.writeText("active", id) then Log.line("Cove: the server kept isn't the active one any more (registry)")
+                PrefScope.sync()
+            end if
+            return false
+        end if
+        if gone <> invalid then forgetAll(id, gone)
         PrefScope.sync()
         ' (its library order goes with it)
         sec = createObject("roRegistrySection", "Cove")
@@ -316,7 +342,13 @@ namespace Servers
             sec.delete("libOrder:" + id)
             sec.flush()
         end if
-    end sub
+        return true
+    end function
+
+    ' (v1.10.3 SE-04) The message when a sign-out, removal or profile change couldn't be saved
+    function saveFailedNote() as string
+        return "Couldn't save the change. Try again."
+    end function
 
     function active() as dynamic
         id = Util.readText("active")
@@ -324,12 +356,15 @@ namespace Servers
         return find(id)
     end function
 
-    sub setActive(id as string)
+    ' (v1.10.3 SE-04) false when the registry refused the change (the active server stays as it was)
+    function setActive(id as string) as boolean
         ' (v1.2) a registry write + flush on every launch cost time before Home: only when it changes
-        if Util.readText("active") = id then return
-        Util.writeText("active", id)
+        if Util.readText("active") = id then return true
+        ok = Util.writeText("active", id)
+        if not ok then Log.line("Cove: active server not saved (registry)")
         PrefScope.sync()
-    end sub
+        return ok
+    end function
 
     function isJellyfin(server as object) as boolean
         return Util.toText(server.type) = "jellyfin"
@@ -345,8 +380,8 @@ namespace Servers
     ' (homeRows:<id>), its library order (libOrder:<id>), and (v1.5.2 CS-3 / ST-1) everything kept under its tag
     ' (Prefs.tagOf): its libraries' settings (lib:<tag>:<libId>), its menu lists (navtop:<tag>, navside:<tag>),
     ' its library page filters and series languages (entries "<tag>:<id>"), and its profiles' PIN lockouts
-    ' (pinWait). Call it before remove(id).
-    sub forgetAll(serverId as string)
+    ' (pinWait). remove(id) calls it once the server's removal is saved; srv: the server's record from before.
+    sub forgetAll(serverId as string, srv = invalid as dynamic)
         if serverId = "" then return
         sec = createObject("roRegistrySection", "Cove")
         ' (= Prefs.tagOf: Servers doesn't import Prefs)
@@ -382,7 +417,7 @@ namespace Servers
             if sec.exists(k) then sec.delete(k)
         end for
         ' (v1.6 ST-9) and its profiles' own settings
-        srv = Servers.find(serverId)
+        if srv = invalid then srv = Servers.find(serverId)
         if srv <> invalid
             for each u in srv.users
                 PrefScope.forgetProfile(Util.toText(u.i))
@@ -415,40 +450,50 @@ namespace Servers
     ' ---------------------------------------------------------------- v1.8.2 A-10: a saved server at a new address
 
     ' A saved server answered at another address (typed, or found on the network):
-    '   "same"  the same origin: nothing moves
+    '   "same"  the same origin (scheme, host and port): nothing moves
     '   "move"  no saved sign-in to protect: the new address is saved and the profiles sign in there
-    '   "ask"   saved sign-ins: the user confirms the move first, then the saved sign-in is checked there
-    '           (the server Id is public, so a device answering with it is not proof)
+    '   "ask"   saved sign-ins: the user confirms the move first; the profiles then sign in again at the new
+    '           address (v1.10.3 SE-01: a saved token never goes to another origin, the server Id being public)
     function addressMovePlan(oldUrl as string, newUrl as string, anySignIn as boolean) as string
         if Util.originOf(oldUrl) = Util.originOf(newUrl) then return "same"
         if not anySignIn then return "move"
         return "ask"
     end function
 
-    ' The check at the new address (GET /Users/{id} with the saved token, after the user confirmed the move):
-    '   "keep"        accepted, and the user belongs to the same server: everyone stays signed in
-    '   "signout"     refused (401 / 403) or another server's Id: every profile signs in again there
-    '   "unverified"  no usable answer (network, timeout, 5xx, 404): nothing changes, the old address stays
+    ' (v1.10.3 SE-01) The identity check at the new address after the user confirmed the move: the public
+    ' /System/Info/Public, without any token (moveIdentityRequest):
+    '   "signin"      the same server Id: the address moves and every profile signs in again there
+    '   "reject"      no Id or another server's Id: nothing changes, the old address and sign-ins stay
+    '   "unverified"  no usable answer (network, timeout, 4xx, 5xx): nothing changes either
     function addressMoveResult(savedId as string, answeredId as string, code as integer) as string
-        if code = 401 or code = 403 then return "signout"
         if code < 200 or code >= 300 then return "unverified"
-        if answeredId <> "" and answeredId <> savedId then return "signout"
-        return "keep"
+        if savedId = "" or answeredId <> savedId then return "reject"
+        return "signin"
     end function
 
-    ' The saved server answers at newUrl and accepted its sign-in there: the address moves, every token stays
-    ' (the user's own name for the server too)
-    function moveAddress(server as object) as boolean
-        list = all()
-        for each s in list
-            if Util.toText(s.id) = Util.toText(server.id)
-                s.url = Util.toText(server.url)
-                if Util.toText(server.type) <> "" then s.type = Util.toText(server.type)
-                if Util.toText(server.version) <> "" then s.version = Util.toText(server.version)
-                return saveAll(list)
-            end if
-        end for
-        return false
+    ' (v1.10.3 SE-01) The request for that check: only the new address and the server type (for the header's
+    ' shape), no user and no token, and asked without one
+    function moveIdentityRequest(target as object) as object
+        return { server: { url: Util.toText(target.url), type: Util.toText(target.type) }, path: "/System/Info/Public", withToken: false }
+    end function
+
+    ' (v1.10.3 SE-01) The record saved at the new address: the server's new details with no active user and no
+    ' token (upsert then clears every saved token, the profiles stay to sign in again)
+    function movedRecord(target as object) as object
+        return { id: Util.toText(target.id), name: Util.toText(target.name), url: Util.toText(target.url), type: Util.toText(target.type), version: Util.toText(target.version), userId: "", userName: "", token: "" }
+    end function
+
+    ' (v1.10.3 SE-01) The message when the registry refused a server's new address (nothing moved)
+    function moveSaveFailedNote(name as string) as string
+        return "Couldn't save the new address of " + name + ". The saved address was kept."
+    end function
+
+    ' (v1.10.3 SE-04) That message only when the saved record still reads at the old address (read again: an
+    ' undo the registry refused can leave the new one readable); else the general one
+    function moveFailedNote(id as string, oldUrl as string, name as string) as string
+        s = find(id)
+        if s <> invalid and Util.originOf(Util.toText(s.url)) = Util.originOf(oldUrl) then return moveSaveFailedNote(name)
+        return saveFailedNote()
     end function
 
     ' (LAN discovery, DiscoveryTask) { Address: "http://192.168.1.20:8096", Id, Name } → { id, name, address } or

@@ -1283,8 +1283,12 @@ sub runAct(act as object)
     else if what = "pinSet"
         askPin({ goal: "set", userId: uid, doneText: "PIN saved. Cove asks for it when someone picks this profile." }, invalid)
     else if what = "pinRemove"
-        Servers.setUserField(sid, uid, "p", "")
-        notice("PIN removed. Anyone can pick this profile now.")
+        ' (v1.10.3 SE-04) only a saved change is reported
+        if Servers.setUserField(sid, uid, "p", "")
+            notice("PIN removed. Anyone can pick this profile now.")
+        else
+            notice(Servers.saveFailedNote())
+        end if
     else if what = "rating"
         m.menuProfile = uid
         openRatingChoice()
@@ -1294,8 +1298,11 @@ sub runAct(act as object)
         isOn = u <> invalid and Util.toText(u.h) = "1"
         value = "1"
         if isOn then value = ""
-        Servers.setUserField(sid, uid, "h", value)
-        profileChanged(uid)
+        if Servers.setUserField(sid, uid, "h", value)
+            profileChanged(uid)
+        else
+            notice(Servers.saveFailedNote())
+        end if
     end if
     draw()
 end sub
@@ -1319,8 +1326,11 @@ sub setRating(userId as string, value as string)
         draw()
         return
     end if
-    Servers.setUserField(Util.toText(srv.id), userId, "r", value)
-    profileChanged(userId)
+    if Servers.setUserField(Util.toText(srv.id), userId, "r", value)
+        profileChanged(userId)
+    else
+        notice(Servers.saveFailedNote())
+    end if
     draw()
 end sub
 
@@ -1374,8 +1384,12 @@ sub signOutProfile(userId as string)
     end if
     us = Servers.asUser(srv, userId)
     if us = invalid then return
+    ' (v1.10.3 SE-04) forgotten here first: a refused registry write keeps the profile, its list and its session
+    if not Servers.removeUser(Util.toText(srv.id), userId)
+        notice(Servers.saveFailedNote())
+        return
+    end if
     if Util.toText(us.token) <> "" then sendLogout(us)
-    Servers.removeUser(Util.toText(srv.id), userId)
     ' (its sub-list is gone: back to the Profiles tab)
     popToTab()
 end sub
@@ -1384,12 +1398,15 @@ end sub
 sub removeServer(id as string)
     s = Servers.find(id)
     if s = invalid then return
+    ' (v1.10.3 SE-04) forgotten here first: a refused registry write keeps the server and its sign-ins
+    if not Servers.remove(id)
+        notice(Servers.saveFailedNote())
+        return
+    end if
     ' (every profile's session; the tasks outlive this screen, see sendLogout)
     for each us in Servers.sessions(s)
         sendLogout(us)
     end for
-    Servers.forgetAll(id)
-    Servers.remove(id)
     HomeLayout.forget(id)
     popToTab()
 end sub
