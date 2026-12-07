@@ -1604,7 +1604,8 @@ sub showPlayError(text as string, atSec as float, why as string)
     m.osdShown = false
     m.osd.opacity = 0
     ' (the failed session ends on the server, as before a restart; the position is kept)
-    if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.10.3 JX-6) as failed, also before the first frame: Try Again replaces the session
+    reportFailedStop(atSec)
     m.started = false
     m.progressTimer.control = "stop"
     m.errorAt = atSec
@@ -1621,6 +1622,14 @@ sub showPlayError(text as string, atSec as float, why as string)
     m.errorPanel.buttons = btns
     m.errorBox.visible = true
     m.errorPanel.setFocus(true)
+end sub
+
+' (v1.10.3 JX-6) The Stopped report of a session that ended in a playback error (error panel, converted retry,
+' same-stream retry), sent before a retry replaces the session: Failed, at the real position once a frame
+' showed, else where the title was (the last reported position or its resume point, as close() reports it)
+sub reportFailedStop(atSec as float)
+    if not m.started then atSec = Playback.stopPositionSecs(false, 0, m.lastPos, Util.toNumber(m.top.item.start))
+    report("/Sessions/Playing/Stopped", false, atSec, true)
 end sub
 
 sub onErrorChoice(ev as object)
@@ -1692,7 +1701,8 @@ sub retryConverted(atSec as float, why as string)
     if m.pauseOnStart then Log.line("Cove: converted retry keeps the pause")
     m.pausedByPicker = false
     ' (end the first session on the server too, as restartAt does: the retry starts a new PlaySessionId)
-    if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.10.3 JX-6: as failed, also before the first frame)
+    reportFailedStop(atSec)
     m.video.control = "stop"
     stopEncoding()
     m.started = false
@@ -2539,7 +2549,12 @@ sub restartAt(atSec as float)
     m.pauseOnStart = Playback.keepPauseOnRestart(m.started, Util.toText(m.playState), m.pausedByPicker)
     if m.pauseOnStart then Log.line("Cove: player restart keeps the pause")
     m.pausedByPicker = false
-    if m.started then report("/Sessions/Playing/Stopped", false, atSec)
+    ' (v1.10.3 JX-6) the same-stream retry after a playback error ends the session as failed
+    if m.failed
+        reportFailedStop(atSec)
+    else if m.started
+        report("/Sessions/Playing/Stopped", false, atSec)
+    end if
     stopEncoding()
     m.video.control = "stop"
     m.started = false
@@ -3114,7 +3129,8 @@ end function
 
 ' Presses add up: the bar shows where playback will continue, the jump happens 0.8 s after the last press
 sub seekBy(delta as integer)
-    if m.session = invalid then return
+    ' (v1.10.3 PL-2) not before the first frame: the position still reads 0
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     ' (v1.2 SP-15) Emby's BIF: the first scrub starts it if the 8 s after "playing" haven't passed yet (only a
     ' real seek: showing the controls or moving between buttons doesn't)
     if m.thumbs = invalid and m.thumbStream <> invalid then startDeferredThumbs()
@@ -3138,6 +3154,8 @@ end sub
 ' without a release, or a press right after its release), else by holdTimer every 0.25 s from 0.5 s on.
 ' The jump follows 0.8 s after the release (seekTimer), with the thumbnail showing meanwhile.
 sub holdSeek(key as string)
+    ' (v1.10.3 PL-2) still loading: the key is taken, no hold starts and nothing moves
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     ' (a repeat comes within 0.6 s of the last step; a later press is a new one, even if a release was lost)
     if m.holdKey = key and m.holdLast.TotalMilliseconds() < 600
         m.holdNative = true
@@ -3219,6 +3237,7 @@ end sub
 ' (v1.3 NV-16) Rewind / Fast forward: a press within 1 s of the last one in the same direction jumps further
 ' (Playback.jumpStreakStep); 1.5 s without one starts over at the Jump buttons step
 sub jumpStreakSeek(key as string)
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     dirn = 1
     if key = "rewind" then dirn = -1
     gap = m.jumpClock.TotalMilliseconds()
@@ -3237,6 +3256,13 @@ end sub
 sub applySeek()
     m.seekTimer.control = "stop"
     if m.seekTarget < 0 then return
+    ' (v1.10.3 PL-2) a jump queued while loading (or left over when a restart cleared m.started) is dropped:
+    ' it would land from 0 or a stale base
+    if not Playback.seekReady(m.session <> invalid, m.started)
+        Log.line("Cove: player queued seek to " + Util.toText(Int(m.seekTarget)) + " s dropped before the first frame")
+        m.seekTarget = -1
+        return
+    end if
     m.video.seek = m.seekTarget
     noteJump(m.seekTarget)
     syncSubClock(m.seekTarget)
@@ -3474,15 +3500,23 @@ sub close(atSec = -1.0 as float)
     if m.audioCheckTimer <> invalid then m.audioCheckTimer.control = "stop"
     if m.replayTimer <> invalid then m.replayTimer.control = "stop"
     m.audioSwitchId = ""
-    if atSec <= 0 then atSec = m.video.position
+    ' (v1.10.3 PL-1) before the first frame the Video node reads 0: the last reported position, else the title's
+    ' resume point, so Back while loading or after a failed start doesn't wipe it
+    if atSec <= 0 then atSec = Playback.stopPositionSecs(m.started, m.video.position, m.lastPos, Util.toNumber(m.top.item.start))
+    ' (v1.10.3 JX-6) a start that failed (error panel, video error) is reported as failed
+    failed = Playback.stopFailed(m.started, m.failed or m.errorBox.visible)
     m.video.control = "stop"
     ' (v1.8.5 R-4) also before the first frame: the server may already show the session (the HLS or static
     ' request opened it). Sent when a session exists and its Stopped hasn't gone out yet (report guards it)
     if not m.started and not isIntro() and Playback.stopReportDue(m.session <> invalid, m.stopReported = true) then Log.line("Cove: player stop report before the first frame (session " + Util.toText(m.session.playSessionId) + ")")
-    report("/Sessions/Playing/Stopped", false, atSec)
+    report("/Sessions/Playing/Stopped", false, atSec, failed)
+    ' (v1.10.3 PL-1 / JX-6) the watched mark only for an ordinary stop of a session that showed its first frame:
+    ' Back before it, or from the error panel (which clears m.started), keeps the resume point without marking
+    ' the title played, even when that point is in the credits
+    wasPlaying = m.started and not failed and not m.errorBox.visible
     ' (v1.8.2 P-3) one Stopped only: nothing later can report or restart this session
     m.started = false
-    markIfWatched(atSec)
+    if wasPlaying then markIfWatched(atSec)
     stopEncoding()
     ' still preparing a stream: drop it, but end the conversion when the server answers
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
@@ -3550,7 +3584,7 @@ sub markIfWatched(atSec as float)
     if Util.isAA(m.info.UserData) then m.info.UserData.Played = true
 end sub
 
-sub report(path as string, paused as boolean, atSec = -1 as float)
+sub report(path as string, paused as boolean, atSec = -1 as float, failed = false as boolean)
     s = m.session
     if s = invalid then return
     ' (PL-7: a Cinema Mode intro isn't reported, so the server doesn't mark it played or list it in the history)
@@ -3575,7 +3609,7 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
         m.stoppedSession = Util.toText(s.playSessionId)
         onFail = encodingsPath(s)
     end if
-    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex), 0, "", onFail)
+    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex, failed), 0, "", onFail)
 end sub
 
 ' ---------------------------------------------------------------- requests
@@ -3816,6 +3850,11 @@ end sub
 
 sub seekToChapter(c as object)
     focusPlayer()
+    ' (v1.10.3 PL-2) not before the first frame, like the seek keys
+    if not Playback.seekReady(m.session <> invalid, m.started)
+        Log.line("Cove: chapter " + Util.toText(c.id) + " ignored before the first frame")
+        return
+    end if
     Log.line("Cove: chapter " + Util.toText(c.id) + " at " + Util.toText(Int(c.start)) + " s")
     m.seekTarget = -1
     m.seekTimer.control = "stop"
@@ -3831,8 +3870,10 @@ end sub
 ' up, the jump follows 0.8 s later). Previous goes to the current chapter's start, or the one before when
 ' that start is less than 3 s back.
 sub jumpChapter(dir as integer)
+    ' (v1.10.3 PL-2) not before the first frame, like the seek keys
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     list = chapterEntries()
-    if list.count() = 0 or m.session = invalid then return
+    if list.count() = 0 then return
     p = currentPos()
     cur = 0
     for i = 0 to list.count() - 1
@@ -4426,7 +4467,7 @@ end sub
 ' Instant Replay: 10 s back at once; with the Roku's captions on "Instant replay" (and subtitles off), the
 ' subtitle shows for the replayed part (Roku's guideline)
 sub instantReplay()
-    if m.session = invalid then return
+    if not Playback.seekReady(m.session <> invalid, m.started) then return
     jumpTo(currentPos() - 10)
     if m.opts.sub < 0 and m.replayReady
         m.subLayer.visible = true
@@ -4478,6 +4519,8 @@ function handleTransport(evt as object) as object
     end if
     ' (still starting: nothing to control yet)
     if m.session = invalid then return { status: "error" }
+    ' (v1.10.3 PL-2) no seeking before the first frame (it would start from 0)
+    if Playback.isSeekCommand(cmd) and not Playback.seekReady(true, m.started) then return { status: "error" }
     st = m.video.state
     if cmd = "play" or cmd = "resume"
         if st <> "paused" then return { status: "error.redundant" }

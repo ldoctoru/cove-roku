@@ -1,6 +1,14 @@
 // Stand-ins for the Roku components the pure namespaces use that the Node BrightScript interpreter
 // (@rokucommunity/brs) doesn't have, plus one fix for a difference from the device:
-// - roRegistrySection: an in-memory registry, emptied by reset() before each test file;
+// - roRegistrySection: an in-memory registry, emptied by reset() before each test file; a test makes every
+//   later write fail (as a full or broken registry does on the device) by writing "1" to key "writes" of the
+//   section "__mockFail" ("0" turns it off again; reset() too); "1" at key "flushes" makes every later flush fail
+//   instead while writes still succeed (the written value stays readable, as on the device until it's written
+//   back), turned off the same way;
+//   (v1.10.3 SE-04) per operation: "ok,fail,..." at key "writePlan", "flushPlan" or "deletePlan" of "__mockFail"
+//   decides the next writes / flushes / deletes in order (then the switches above apply again); every write,
+//   delete and flush outside "__mockFail" is logged as "write:<key>:ok", "delete:<key>:fail", "flush:ok"...,
+//   read back (space-separated) from key "log" of "__mockFail" and cleared by writing "" there;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -8,9 +16,24 @@ const crypto = require("crypto");
 const T = require("@rokucommunity/brs").types;
 
 let registry = new Map(); // section name → Map(key → value)
+let failWrites = false; // (test switches, see above)
+let failFlushes = false;
+let plans = { write: [], flush: [], delete: [] };
+let opLog = [];
+const FAIL_SECTION = "__mockFail";
 
 function reset() {
     registry = new Map();
+    failWrites = false;
+    failFlushes = false;
+    plans = { write: [], flush: [], delete: [] };
+    opLog = [];
+}
+
+// (true: this operation fails) the next planned outcome for it, else the switch
+function fails(op, fallback) {
+    const next = plans[op].shift();
+    return next === undefined ? fallback : next === "fail";
 }
 
 function sectionOf(name) {
@@ -28,14 +51,38 @@ class RoRegistrySection extends T.BrsComponent {
         const sec = () => sectionOf(name.value);
         this.registerMethods({
             ifRegistrySection: [
-                method("read", [str("key")], T.ValueKind.String, (_, k) => new T.BrsString(sec().get(k.value) ?? "")),
+                method("read", [str("key")], T.ValueKind.String, (_, k) => {
+                    if (name.value === FAIL_SECTION && k.value === "log") return new T.BrsString(opLog.join(" "));
+                    return new T.BrsString(sec().get(k.value) ?? "");
+                }),
                 method("write", [str("key"), str("value")], T.ValueKind.Boolean, (_, k, v) => {
+                    if (name.value === FAIL_SECTION) {
+                        if (k.value === "writes") failWrites = v.value === "1";
+                        if (k.value === "flushes") failFlushes = v.value === "1";
+                        const op = { writePlan: "write", flushPlan: "flush", deletePlan: "delete" }[k.value];
+                        if (op) plans[op] = v.value ? v.value.split(",") : [];
+                        if (k.value === "log") opLog = [];
+                        return T.BrsBoolean.True;
+                    }
+                    const fail = fails("write", failWrites);
+                    opLog.push(`write:${k.value}:${fail ? "fail" : "ok"}`);
+                    if (fail) return T.BrsBoolean.False;
                     sec().set(k.value, v.value);
                     return T.BrsBoolean.True;
                 }),
-                method("delete", [str("key")], T.ValueKind.Boolean, (_, k) => T.BrsBoolean.from(sec().delete(k.value))),
+                method("delete", [str("key")], T.ValueKind.Boolean, (_, k) => {
+                    if (name.value === FAIL_SECTION) return T.BrsBoolean.from(sec().delete(k.value));
+                    const fail = fails("delete", false);
+                    opLog.push(`delete:${k.value}:${fail ? "fail" : "ok"}`);
+                    if (fail) return T.BrsBoolean.False;
+                    return T.BrsBoolean.from(sec().delete(k.value));
+                }),
                 method("exists", [str("key")], T.ValueKind.Boolean, (_, k) => T.BrsBoolean.from(sec().has(k.value))),
-                method("flush", [], T.ValueKind.Boolean, () => T.BrsBoolean.True),
+                method("flush", [], T.ValueKind.Boolean, () => {
+                    const fail = name.value !== FAIL_SECTION && fails("flush", failFlushes);
+                    if (name.value !== FAIL_SECTION) opLog.push(`flush:${fail ? "fail" : "ok"}`);
+                    return T.BrsBoolean.from(!fail);
+                }),
                 method("getKeyList", [], T.ValueKind.Object, () => new T.RoArray([...sec().keys()].map((k) => new T.BrsString(k)))),
             ],
         });

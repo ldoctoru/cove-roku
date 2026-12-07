@@ -80,8 +80,12 @@ sub init()
     ' opens another server, and a sign-in as someone else waits for one too
     m.lock = invalid
     m.heldAuth = invalid
+    m.signinAttempt = 0         ' (v1.10.3 SE-01) the latest sign-in attempt: answers of an earlier one are dropped
+    m.signinScreen = invalid    ' (v1.10.3 SE-01) the sign-in screen the latest attempt was sent from
+    m.qcAttempt = invalid
     noteLock(Servers.active())
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
+    m.moveSeq = 0               ' (v1.10.3 SE-01) the latest address-move check: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
     m.homeLoadedAt = 0          ' when Home last loaded its rows
     m.toastOnHome = invalid     ' a toast for the next Home (profile switch): { text, owner } (v1.8.3 A-4)
@@ -1262,14 +1266,18 @@ sub onRemoveButton()
     remove = m.top.dialog.buttonSelected = 0
     closeDialog()
     if remove
-        ' end the sessions of all its profiles on the server too (best effort, nothing waits for them)
-        for each us in Servers.sessions(Servers.find(m.removeId))
-            request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
-        end for
+        signIns = Servers.sessions(Servers.find(m.removeId))
         ' (SC-5) another server than the one on Home, from the list opened over Home: Home stays under it
         keepStack = m.homeReady and m.server <> invalid and Util.toText(m.server.id) <> m.removeId and topIs("servers") and m.stack.count() > 1
-        Servers.forgetAll(m.removeId)
-        Servers.remove(m.removeId)
+        ' (v1.10.3 SE-04) the removal saved first: a refused write leaves the server and its list as they were
+        if not Servers.remove(m.removeId)
+            showNotice("Couldn't Remove the Server", Servers.saveFailedNote())
+            return
+        end if
+        ' end the sessions of all its profiles on the server too (best effort, nothing waits for them)
+        for each us in signIns
+            request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
+        end for
         if keepStack
             dropTop()
             showServers("Server removed.", true)
@@ -1407,9 +1415,6 @@ sub dispatchResponse(r as object)
     else if kind = "qcEnabled"
         m.quickConnect = r.code = 200 and Util.flag({ v: r.value }, "v")
         showSignInItems("")
-    else if kind = "signin" and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or not topIs("signin"))
-        ' (C2-5: Back and another server picked meanwhile: its token must not be saved under, or sent to, that one)
-        Log.line("Cove: ignored a sign-in answer for another server or a closed sign-in")
     else if kind = "signin"
         onSignIn(r)
     else if kind = "validate"
@@ -1538,9 +1543,8 @@ end sub
 ' server id is public (any host can answer /System/Info/Public with it), so a known id at a new address
 ' (another host or port, or http instead of https) must not get the saved token. Sign in again there; the
 ' old session is ended at the old address, where the token belongs (best effort).
-' (v1.8.2 A-10, decision 2a) A known Id at a new address is asked about first, then the saved sign-in is
-' checked there (the same server Id and the token accepted): everyone stays signed in when it is the same
-' server; only a refused token or another server's Id signs the profiles out.
+' (v1.10.3 SE-01) A known Id at a new address with saved sign-ins is asked about first; once confirmed, the new
+' address is checked with the public server info only (no token), and every profile signs in again there.
 sub addProbed(srv as object)
     prev = Servers.find(Util.toText(srv.id))
     if prev <> invalid
@@ -1554,21 +1558,54 @@ sub addProbed(srv as object)
             srv.userId = ""
         end if
     end if
-    Servers.upsert(srv)
+    ' (v1.10.3 SE-01) a server the registry refused isn't opened: the saved record (if any) stays as it was
+    if not Servers.upsert(srv)
+        if prev <> invalid and Util.originOf(Util.toText(prev.url)) <> Util.originOf(Util.toText(srv.url))
+            probeStatus(Servers.moveFailedNote(Util.toText(prev.id), Util.toText(prev.url), Util.toText(prev.name)))
+        else
+            probeStatus("Couldn't save " + Util.toText(srv.name) + ". Try again.")
+        end if
+        return
+    end if
     openServer(srv)
 end sub
 
-' The saved sign-ins are ended at the old address (where the tokens belong) and every profile signs in again
+' The server is saved at the new address without any token, then the saved sign-ins are ended at the old
+' address (where the tokens belong, best effort; no token goes to the new one) and every profile signs in
+' again there
+' (v1.10.3 SE-01) the new address saved first: when the registry refuses it, no session is ended and nothing
+' moves (the old address and its sign-ins stay usable)
+' (v1.10.3 SE-01) prev: the record when the move was confirmed. The saved record is read again: removed or saved
+' at another address while the check ran, nothing moves (and nothing is saved again); otherwise its sign-ins as
+' they are now are the ones ended
 sub moveSignOut(prev as object, srv as object)
-    for each us in Servers.sessions(prev)
+    cur = Servers.find(Util.toText(prev.id))
+    if cur = invalid
+        Log.line("Cove: the saved server was removed while its new address was checked: nothing moved")
+        return
+    end if
+    if Util.originOf(Util.toText(cur.url)) <> Util.originOf(Util.toText(prev.url))
+        Log.line("Cove: the saved server changed address while its new address was checked: nothing moved")
+        probeStatus("Kept the saved address of " + Util.toText(cur.name) + ".")
+        return
+    end if
+    oldSessions = Servers.sessions(cur)
+    target = Servers.movedRecord(srv)
+    target.name = Util.toText(cur.name)
+    ' (Servers.upsert clears every token of a new address; the profiles stay to sign in again)
+    if not Servers.upsert(target)
+        Log.line("Cove: the new address of a saved server wasn't saved (registry): nothing moved, no sign-out")
+        probeStatus(Servers.moveFailedNote(Util.toText(cur.id), Util.toText(cur.url), Util.toText(cur.name)))
+        return
+    end if
+    for each us in oldSessions
         Log.line("Cove: known server at a new address: the saved sign-in is not reused")
         request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
     end for
-    srv.token = ""
-    srv.userId = ""
-    ' (Servers.upsert clears every token of a new address; the profiles stay to sign in again)
-    Servers.upsert(srv)
-    openServer(srv)
+    ' (the server on Home moved: its Home is rebuilt at the new address after the sign-in, not shown again)
+    if m.server <> invalid and Util.toText(m.server.id) = Util.toText(prev.id) then m.server = invalid
+    moved = Servers.find(Util.toText(prev.id))
+    if moved <> invalid then openServer(moved)
 end sub
 
 sub askAddressMove(prev as object, srv as object)
@@ -1578,7 +1615,7 @@ sub askAddressMove(prev as object, srv as object)
     Log.line("Cove: saved server answered at a new address: asking first")
     d = createObject("roSGNode", "StandardMessageDialog")
     d.title = "Found at a new address"
-    d.message = [Util.toText(prev.name) + " is saved at " + oldAt + ". Use " + newAt + " instead?", "Cove first checks that the saved sign-in still works there. If it doesn't, everyone signs in again."]
+    d.message = [Util.toText(prev.name) + " is saved at " + oldAt + ". Use " + newAt + " instead?", "Everyone signs in again at the new address: saved sign-ins stay with the address they were made on."]
     d.buttons = ["Cancel", "Use New Address"]
     d.observeField("buttonSelected", "onMoveButton")
     d.observeField("wasClosed", "onDialogClosed")
@@ -1595,50 +1632,35 @@ sub onMoveButton()
         probeStatus("Kept the saved address of " + Util.toText(a.prev.name) + ".")
         return
     end if
-    ' (the profile used last, else any signed-in one)
-    uid = Util.toText(a.prev.userId)
-    if Util.toText(a.prev.token) = ""
-        list = Servers.sessions(a.prev)
-        if list.count() > 0 then uid = Util.toText(list[0].userId)
-    end if
-    us = Servers.asUser(a.prev, uid)
-    if us = invalid
-        moveSignOut(a.prev, a.srv)
-        return
-    end if
-    ' (the user confirmed the move: the token goes only to that address, through the usual origin rule)
-    us.url = Util.toText(a.srv.url)
-    checkUrl = us.url + "/Users/" + uid
-    if not Util.tokenSafeTarget(us.url, checkUrl)
-        moveSignOut(a.prev, a.srv)
-        return
-    end if
+    ' (v1.10.3 SE-01) the new address is checked once more with the public server info, without any token
+    rq = Servers.moveIdentityRequest(a.srv)
+    ' (its answer counts only for this check, on the screen it was confirmed on)
+    m.moveSeq = m.moveSeq + 1
+    a.id = m.moveSeq
+    a.screen = top()
     m.moveCheck = a
-    probeStatus("Checking the saved sign-in at " + Util.originOf(us.url) + "...")
-    request("GET", us, "/Users/" + uid, true, "", { kind: "moveCheck", gen: m.probeGen, serverId: Util.toText(a.prev.id) })
+    probeStatus("Checking the server at " + Util.originOf(Util.toText(a.srv.url)) + "...")
+    request("GET", rq.server, rq.path, rq.withToken, "", { kind: "moveCheck", gen: m.probeGen, serverId: Util.toText(a.prev.id), moveId: a.id })
 end sub
 
 sub onMoveCheck(r as object)
     a = m.moveCheck
-    if a = invalid or Util.toNumber(r.tag.gen) <> m.probeGen or Util.toText(r.tag.serverId) <> Util.toText(a.prev.id) or not (topIs("servers") or topIs("address"))
+    if a = invalid or Util.toNumber(r.tag.moveId) <> a.id or Util.toNumber(r.tag.gen) <> m.probeGen or Util.toText(r.tag.serverId) <> Util.toText(a.prev.id) or not (topIs("servers") or topIs("address")) or not isTopScreen(a.screen)
         Log.line("Cove: ignored an earlier address check")
         return
     end if
     m.moveCheck = invalid
     answered = ""
-    if Util.isAA(r.json) then answered = Util.toText(r.json.ServerId)
+    if Util.isAA(r.json) then answered = Util.toText(r.json.Id)
     result = Servers.addressMoveResult(Util.toText(a.prev.id), answered, Util.toNumber(r.code))
-    Log.line("Cove: saved sign-in at the new address -> " + Util.toText(r.code) + " (" + result + ")")
-    if result = "keep"
-        Servers.moveAddress(a.srv)
-        moved = Servers.find(Util.toText(a.prev.id))
-        ' (the server on Home moved: its Home is rebuilt at the new address, not just shown again)
-        if m.server <> invalid and Util.toText(m.server.id) = Util.toText(a.prev.id) then m.server = invalid
-        if moved <> invalid then openServer(moved)
-    else if result = "signout"
+    Log.line("Cove: server at the new address -> " + Util.toText(r.code) + " (" + result + ")")
+    newAt = Util.originOf(Util.toText(a.srv.url))
+    if result = "signin"
         moveSignOut(a.prev, a.srv)
+    else if result = "reject"
+        probeStatus("The server at " + newAt + " didn't answer as " + Util.toText(a.prev.name) + ", so the saved address was kept.")
     else
-        probeStatus("Couldn't check the saved sign-in at " + Util.originOf(Util.toText(a.srv.url)) + ", so the saved address was kept. " + Api.describeFailure(r))
+        probeStatus("Couldn't check the server at " + newAt + ", so the saved address was kept. " + Api.describeFailure(r))
     end if
 end sub
 
@@ -1672,6 +1694,10 @@ sub backToHome()
 end sub
 
 sub openSignIn(server as object, status as string)
+    ' (v1.10.3 SE-01) a new sign-in screen: no answer to an attempt sent from an earlier one counts here, also at
+    ' the same server and address
+    m.signinAttempt = m.signinAttempt + 1
+    m.signinScreen = invalid
     m.server = server
     m.users = []
     m.quickConnect = false
@@ -1716,12 +1742,36 @@ end sub
 
 sub signIn(name as string, password as string)
     setStatus("signin", "Signing in as " + name + "...")
-    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id) })
+    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id), attempt: newSignInAttempt() })
 end sub
 
+' (v1.10.3 SE-01) A sign-in attempt (password or Quick Connect): its number, the server and the origin it went to;
+' the sign-in screen it was sent from is kept here (its answer counts only while that screen is on top)
+function newSignInAttempt() as object
+    m.signinAttempt = m.signinAttempt + 1
+    m.signinScreen = top()
+    return { id: m.signinAttempt, serverId: Util.toText(m.server.id), origin: Util.originOf(Util.toText(m.server.url)) }
+end function
+
+' (v1.10.3 SE-01) A sign-in answer counts only for the latest attempt, on the very sign-in screen it was sent from
+' (Back and sign-in opened again is another screen), while that server is still open and saved at the origin
+' the attempt went to: a move keeps the server Id, so an answer from the old address must not sign in at the
+' new one (C2-5: nor under another server)
+function signInCurrent(a as dynamic) as boolean
+    if not Util.isAA(a) or m.server = invalid or not topIs("signin") or not isTopScreen(m.signinScreen) then return false
+    if Util.toNumber(a.id) <> m.signinAttempt or Util.toText(a.serverId) <> Util.toText(m.server.id) then return false
+    if Util.toText(a.origin) <> Util.originOf(Util.toText(m.server.url)) then return false
+    saved = Servers.find(Util.toText(a.serverId))
+    return saved <> invalid and Util.originOf(Util.toText(saved.url)) = Util.toText(a.origin)
+end function
+
 sub onSignIn(r as object)
+    if not signInCurrent(Util.field(r.tag, "attempt"))
+        Log.line("Cove: ignored a sign-in answer for another server, address or attempt, or a closed sign-in")
+        return
+    end if
     if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> ""
-        signedIn(r.json)
+        signedIn(r.json, r.tag.attempt)
     else if r.code = 401 and Util.toText(m.emptyTry) <> "" and Util.toText(m.emptyTry) = Util.toText(m.pendingUser) and topIs("signin")
         ' a user tile tried without a password and the server wants one: ask for it instead of failing
         m.emptyTry = ""
@@ -1736,18 +1786,44 @@ sub onSignIn(r as object)
 end sub
 
 ' Successful sign-in (password or Quick Connect): save it and go home
-sub signedIn(auth as object)
+' (v1.10.3 SE-01) attempt: the sign-in attempt it answers (newSignInAttempt), checked again after a parent PIN
+sub signedIn(auth as object, attempt as object)
     ' (C2-1) the sign-in screen under a limited profile (an expired sign-in): signing in as anyone else, or on
     ' another server, could lift the limit, so it waits for a parent PIN
     uid = Util.toText(Util.field(Util.field(auth, "User"), "Id"))
     if m.server <> invalid and lockServer() <> invalid and not (Util.toText(m.server.id) = Util.toText(m.lock.serverId) and uid = Util.toText(m.lock.userId))
-        m.heldAuth = { auth: auth, serverId: Util.toText(m.server.id) }
+        m.heldAuth = { auth: auth, attempt: attempt }
         setStatus("signin", "A parent PIN is needed to sign in as another profile.")
-        guardedAct(invalid, { do: "heldSignIn" })
+        ' (v1.10.3 SE-01) the PIN's answer names the attempt it was asked for (heldSignInDue)
+        guardedAct(invalid, { do: "heldSignIn", attempt: Util.toNumber(Util.field(attempt, "id")) })
         return
     end if
     saveSignIn(auth)
 end sub
+
+' (C2-1) The sign-in held for a parent PIN, once given: only while its attempt is still the current one
+' (v1.10.3 SE-01: not after the server moved to another address meanwhile)
+sub saveHeldSignIn()
+    h = m.heldAuth
+    m.heldAuth = invalid
+    if h = invalid then return
+    if not signInCurrent(h.attempt)
+        Log.line("Cove: ignored a held sign-in for another server, address or attempt, or a closed sign-in")
+        return
+    end if
+    saveSignIn(h.auth)
+end sub
+
+' (v1.10.3 SE-01) A parent PIN given for a held sign-in counts only for the exact attempt held now, still current:
+' checked before the PIN lifts the lock. An answer for an earlier hold leaves the current one (and the lock)
+' as they are; a hold whose sign-in screen is gone is dropped.
+function heldSignInDue(act as object) as boolean
+    h = m.heldAuth
+    if h = invalid or Util.toNumber(act.attempt) <> Util.toNumber(Util.field(h.attempt, "id")) then return false
+    if signInCurrent(h.attempt) then return true
+    m.heldAuth = invalid
+    return false
+end function
 
 sub saveSignIn(auth as object)
     s = m.server
@@ -1774,6 +1850,7 @@ sub startQuickConnect()
     t = top()
     t.items = [{ id: "cancelqc", label: "Cancel" }]
     t.status = "Getting a code..."
+    m.qcAttempt = newSignInAttempt()
     m.qcTask = createObject("roSGNode", "QuickConnectTask")
     m.qcTask.server = m.server
     m.qcTask.observeField("code", "onQcCode")
@@ -1792,23 +1869,38 @@ sub stopQuickConnect()
     end if
 end sub
 
-sub onQcCode()
-    if not topIs("signin") or m.qcTask = invalid then return
+' (v1.10.3 SE-01) A Quick Connect event counts only when it comes from the task running now, for the current
+' attempt on the sign-in screen it was started from and at that origin (signInCurrent), checked before any UI
+' or state changes: a late code, error or result from a task stopped with Back (sign-in opened again, also at
+' the same address) is logged and dropped. The running task is stopped when its attempt no longer counts.
+function qcEventCurrent(ev as object, what as string) as boolean
+    node = ev.getRoSGNode()
+    if m.qcTask <> invalid and node <> invalid and m.qcTask.isSameNode(node)
+        if signInCurrent(m.qcAttempt) then return true
+        stopQuickConnect()
+    end if
+    Log.line("Cove: ignored a Quick Connect " + what + " from a stopped task, another server, address or attempt, or a closed sign-in")
+    return false
+end function
+
+sub onQcCode(ev as object)
+    if not qcEventCurrent(ev, "code") then return
     t = top()
-    t.code = m.qcTask.code
+    t.code = Util.toText(ev.getData())
     t.status = "In another signed-in Jellyfin app: Settings → Quick Connect, enter this code."
 end sub
 
-sub onQcResult()
-    if m.qcTask = invalid then return
-    auth = m.qcTask.result
+sub onQcResult(ev as object)
+    ' (v1.10.3 SE-01) as a password answer: only for the current attempt at the origin it started on
+    if not qcEventCurrent(ev, "sign-in") then return
+    auth = ev.getData()
     stopQuickConnect()
-    signedIn(auth)
+    signedIn(auth, m.qcAttempt)
 end sub
 
-sub onQcError()
-    if m.qcTask = invalid then return
-    msg = m.qcTask.error
+sub onQcError(ev as object)
+    if not qcEventCurrent(ev, "error") then return
+    msg = Util.toText(ev.getData())
     stopQuickConnect()
     showSignInItems(msg)
 end sub
@@ -1903,19 +1995,38 @@ sub signOut()
         showNotice("Can't Sign Out", Servers.lastParentNote())
         return
     end if
-    ' only this profile: the server's other profiles stay signed in
+    ' (v1.10.3 SE-04) signed out here first: a refused registry write keeps the profile as it was (and its
+    ' session on the server). The last profile signed in there also lets the server go as the active one: that
+    ' is saved first (the easier one to undo), and put back when the profile's removal then isn't saved.
+    ' Logout and the message only once every write is saved.
+    uid = Util.toText(s.userId)
+    last = true
+    if saved <> invalid
+        for each u in Servers.sessions(saved)
+            if Util.toText(u.userId) <> uid then last = false
+        end for
+    end if
+    wasActive = Util.readText("active")
+    if last and not Servers.setActive("")
+        showNotice("Couldn't Sign Out", Servers.saveFailedNote())
+        return
+    end if
+    if not Servers.removeUser(Util.toText(s.id), uid)
+        if last then Servers.setActive(wasActive)
+        showNotice("Couldn't Sign Out", Servers.saveFailedNote())
+        return
+    end if
+    ' only this profile: the server's other profiles stay signed in (ending the session there is best effort)
     if Util.toText(s.token) <> "" then request("POST", s, "/Sessions/Logout", true, "", { kind: "logout" })
     who = Util.toText(s.userName)
-    Servers.removeUser(Util.toText(s.id), Util.toText(s.userId))
     rest = Servers.find(Util.toText(s.id))
     msg = "Signed out of " + Util.toText(s.name) + "."
     if who <> "" then msg = who + " signed out of " + Util.toText(s.name) + "."
-    if rest <> invalid and Servers.sessions(rest).count() > 0
+    if not last and rest <> invalid and Servers.sessions(rest).count() > 0
         m.server = rest
         afterSignOut(rest, msg)
         return
     end if
-    Servers.setActive("")
     showServers(msg)
 end sub
 
@@ -2082,6 +2193,10 @@ end sub
 
 sub runAct(act as object)
     what = Util.toText(act.do)
+    if what = "heldSignIn" and not heldSignInDue(act)
+        Log.line("Cove: ignored a parent PIN for an earlier or closed held sign-in")
+        return
+    end if
     ' (C2-1: a parent PIN was given: the server list is open until a limited profile is on Home again)
     if Util.flag(act, "unlock") then m.lock = invalid
     if what = "listPick"
@@ -2089,9 +2204,7 @@ sub runAct(act as object)
     else if what = "askRemove"
         askRemove(Util.toText(act.serverId))
     else if what = "heldSignIn"
-        h = m.heldAuth
-        m.heldAuth = invalid
-        if h <> invalid and m.server <> invalid and Util.toText(m.server.id) = h.serverId and topIs("signin") then saveSignIn(h.auth)
+        saveHeldSignIn()
     else if what = "switchProfile"
         srv = Servers.find(Util.toText(act.serverId))
         if srv <> invalid then switchProfile(srv, Util.toText(act.userId))
