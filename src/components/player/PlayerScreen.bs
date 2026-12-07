@@ -3503,9 +3503,13 @@ sub close(atSec = -1.0 as float)
     ' request opened it). Sent when a session exists and its Stopped hasn't gone out yet (report guards it)
     if not m.started and not isIntro() and Playback.stopReportDue(m.session <> invalid, m.stopReported = true) then Log.line("Cove: player stop report before the first frame (session " + Util.toText(m.session.playSessionId) + ")")
     report("/Sessions/Playing/Stopped", false, atSec, failed)
+    ' (v1.10.3 PL-1 / JX-6) the watched mark only for an ordinary stop of a session that showed its first frame:
+    ' Back before it, or from the error panel (which clears m.started), keeps the resume point without marking
+    ' the title played, even when that point is in the credits
+    wasPlaying = m.started and not failed and not m.errorBox.visible
     ' (v1.8.2 P-3) one Stopped only: nothing later can report or restart this session
     m.started = false
-    markIfWatched(atSec)
+    if wasPlaying then markIfWatched(atSec)
     stopEncoding()
     ' still preparing a stream: drop it, but end the conversion when the server answers
     if m.playTask <> invalid then orphanPlayTask(m.playTask)

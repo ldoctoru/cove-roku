@@ -1,6 +1,6 @@
 ' (v1.10.3 PL-1 / JX-6) The error-driven stops of the deployed player, run by tests/scripts/player-failed-stop.test.js:
 ' report, reportFailedStop, retryConverted, restartAt, showPlayError, onWatchdog, onVideoError, onEarlyEnd,
-' errorFallback and close are taken from build/staging/components/player/PlayerScreen.brs; the player around
+' errorFallback, close and markIfWatched are taken from build/staging/components/player/PlayerScreen.brs; the player around
 ' them is stubbed here. Every request (fire) and every new stream (startInMode / startTitle) is recorded in
 ' order, so the test reads which Stopped reports go out, with which body, and before which new stream.
 sub Main()
@@ -23,6 +23,12 @@ sub Main()
     t_pfs_user_back()
     t_case("user_restart_unchanged")
     t_pfs_user_restart()
+    t_case("prefirst_back_in_credits_not_marked_watched")
+    t_pfs_prefirst_back_credits()
+    t_case("error_panel_back_in_credits_not_marked_watched")
+    t_pfs_panel_back_credits()
+    t_case("ordinary_stop_in_credits_marked_watched")
+    t_pfs_ordinary_stop_credits()
     t_end()
 end sub
 
@@ -42,7 +48,10 @@ end sub
 ' resume): loading, no frame yet
 sub t_player()
     m.events = []
-    m.top = { item: { id: "i1", start: 2400 }, server: { type: "emby", url: "http://nas:8096" }, getScene: t_noScene }
+    m.top = { item: { id: "i1", start: 2400 }, server: { type: "emby", url: "http://nas:8096", userId: "u1" }, getScene: t_noScene }
+    ' (no item details yet: the real markIfWatched marks nothing; the credits cases set them)
+    m.info = invalid
+    m.marks = { credits: 0 }
     m.session = { itemId: "i1", mediaSourceId: "ms1", playSessionId: "ps1", method: "DirectPlay", streamFormat: "mkv" }
     m.stopReported = false
     m.started = false
@@ -91,7 +100,9 @@ sub t_playing()
 end sub
 
 sub fire(method as string, path as string, body as string, delay = 0 as integer, fallbackPath = "" as string, onFailPath = "" as string)
-    m.events.push({ kind: "fire", path: path, body: ParseJson(body), session: Util_toText(m.session.playSessionId) })
+    parsed = invalid
+    if body <> "" then parsed = ParseJson(body)
+    m.events.push({ kind: "fire", path: path, body: parsed, session: Util_toText(m.session.playSessionId) })
 end sub
 
 sub startInMode(atSec as float, mode as string)
@@ -132,9 +143,6 @@ end function
 function videoErrorText() as string
     return "(test)"
 end function
-
-sub markIfWatched(atSec as float)
-end sub
 
 sub orphanPlayTask(t as object)
 end sub
@@ -179,6 +187,24 @@ sub t_plainStop(secs as float, what as string)
     if stops.count() <> 1 then return
     t_eq(stops[0].body.Failed, invalid, what + ": no Failed key")
     t_eq(stops[0].body.PositionTicks, Playback_ticks(secs), what + ": at " + Int(secs).toStr() + " s")
+end sub
+
+' The PlayedItems marks sent (the real markIfWatched)
+function t_marks() as object
+    out = []
+    for each e in m.events
+        if e.kind = "fire" and e.path.instr("/PlayedItems/") >= 0 then out.push(e)
+    end for
+    return out
+end function
+
+' (v1.10.3 PL-1 / JX-6) A 2-hour title (positive duration), its credits at 1:40:00, resumed at 1:43:20: in the
+' credits and under 90 %, so a stop there is the one the player marks watched itself
+sub t_creditsTitle()
+    m.top.item.start = 6200
+    m.startAt = 6190
+    m.info = { UserData: { Played: false } }
+    m.marks = { credits: 6000 }
 end sub
 
 ' ---- cases
@@ -279,4 +305,54 @@ sub t_pfs_user_restart()
     restartAt(0)
     t_eq(t_stops().count(), 0, "a restart while loading: no Stopped, as before")
     t_ok(t_at("start") >= 0, "a restart while loading: the new stream")
+end sub
+
+sub t_pfs_prefirst_back_credits()
+    t_player()
+    t_creditsTitle()
+    t_ok(m.video.duration > 0, "a positive duration")
+    close()
+    t_plainStop(6200, "Back before the first frame")
+    t_eq(t_marks().count(), 0, "Back before the first frame: not marked watched")
+    t_eq(m.info.UserData.Played, false, "Back before the first frame: not taken as played")
+end sub
+
+sub t_pfs_panel_back_credits()
+    ' (no start before the first frame, no retry left: the error panel, then Back)
+    t_player()
+    t_creditsTitle()
+    m.retried = true
+    onWatchdog()
+    t_ok(m.errorBox.visible, "the error panel shows")
+    close()
+    t_failedStop(6200, "the error panel before the first frame")
+    t_eq(t_marks().count(), 0, "Back from the error panel: not marked watched")
+    t_eq(m.info.UserData.Played, false, "Back from the error panel: not taken as played")
+    ' (and a session that played into the credits, then failed with no retry left)
+    m.events = []
+    t_player()
+    t_creditsTitle()
+    t_playing()
+    m.video.position = 6200
+    m.subPos = 6200
+    m.retried = true
+    onVideoError()
+    t_ok(m.errorBox.visible, "the error panel shows after a mid-credits error")
+    close()
+    t_failedStop(6200, "the error panel in the credits")
+    t_eq(t_marks().count(), 0, "Back from the error panel in the credits: not marked watched")
+end sub
+
+sub t_pfs_ordinary_stop_credits()
+    t_player()
+    t_creditsTitle()
+    t_playing()
+    m.video.position = 6200
+    m.subPos = 6200
+    close()
+    t_plainStop(6200, "Back in the credits")
+    marks = t_marks()
+    t_eq(marks.count(), 1, "Back in the credits after the first frame: marked watched, as before")
+    if marks.count() = 1 then t_eq(marks[0].path, "/Users/u1/PlayedItems/i1", "the watched mark: the user's PlayedItems")
+    t_eq(m.info.UserData.Played, true, "taken as played")
 end sub
