@@ -2,6 +2,7 @@ import "pkg:/source/Util.bs"
 import "pkg:/source/QuickPlay.bs"
 import "pkg:/source/Items.bs"
 import "pkg:/source/Speak.bs"
+import "pkg:/source/Log.bs"
 
 sub init()
     m.keyboard = m.top.findNode("keyboard")
@@ -11,6 +12,12 @@ sub init()
     m.errorPanel.observeField("chosen", "onErrorChosen")
     m.debounce = m.top.findNode("debounce")
     m.keyboard.observeField("text", "onText")
+    ' (v1.10.4 UX-4) voice entry on the keyboard's VoiceTextEditBox (Roku OS 10+; off by default)
+    editBox = m.keyboard.textEditBox
+    if editBox <> invalid and editBox.hasField("voiceEnabled") then editBox.voiceEnabled = true
+    ' (v1.10.4 UX-4) the last term of this session comes back once the server is known
+    m.recalled = false
+    m.top.observeField("server", "onServer")
     m.debounce.observeField("fire", "search")
     m.grid.observeField("rowItemSelected", "onSelected")
     m.found = {}
@@ -38,6 +45,28 @@ sub onResultFocused()
     Speak.rowCard(m.grid)
 end sub
 
+' (v1.10.4 UX-4) A new Search page: the term last searched this session on this server and profile, searched again
+sub onServer()
+    if m.recalled then return
+    m.recalled = true
+    memo = invalid
+    if m.global.hasField("searchMemo") then memo = m.global.searchMemo
+    term = Items.recallTerm(memo, Items.searchKey(m.top.server))
+    if term = "" then return
+    Log.line("Cove: search term kept for the session")
+    m.keyboard.text = term
+    editBox = m.keyboard.textEditBox
+    if editBox <> invalid and editBox.hasField("cursorPosition") then editBox.cursorPosition = term.len()
+end sub
+
+' (v1.10.4 UX-4) The term searched, kept for the session (m.global, not the registry)
+sub keepTerm(term as string)
+    key = Items.searchKey(m.top.server)
+    if key = "" then return
+    if not m.global.hasField("searchMemo") then m.global.addFields({ searchMemo: {} })
+    m.global.searchMemo = Items.rememberTerm(key, term)
+end sub
+
 ' Search once typing pauses
 sub onText()
     m.debounce.control = "stop"
@@ -46,6 +75,7 @@ end sub
 
 sub search()
     term = m.keyboard.text.trim()
+    keepTerm(term)
     m.gen = m.gen + 1
     hidePanel()
     if term.len() < 2

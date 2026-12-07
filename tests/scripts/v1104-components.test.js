@@ -109,3 +109,16 @@ test("home: the hero's Play on a series plays it", async (t) => {
     assert.ok(r.checks >= 14, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.4 UX-4) Search: the last term comes back on a new Search page for the session (m.global.searchMemo, per server
+// and profile), never written to the registry.
+test("search: the last term is kept for the session", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/search/SearchScreen.brs",
+        names: ["onServer", "keepTerm"],
+        stub: "search-term.brs",
+    });
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 9, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});

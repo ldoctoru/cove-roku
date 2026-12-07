@@ -321,6 +321,25 @@ sub test_v1104_ux3_hero_use()
     t_eq(QuickPlay_heroUse(2, "Movie"), "open", "More Information on a film")
 end sub
 
+' ---- (UX-4) Search: the last term for the session
+
+sub test_v1104_ux4_search_term()
+    srv = { url: "http://nas:8096", userId: "u1" }
+    k = Items_searchKey(srv)
+    t_eq(k, "http://nas:8096|u1", "server and user")
+    t_eq(Items_searchKey(invalid), "", "no server")
+    t_eq(Items_searchKey({ url: "http://nas:8096" }), "", "no user")
+    memo = Items_rememberTerm(k, "  dune ")
+    t_eq(memo.term, "dune", "trimmed")
+    t_eq(Items_recallTerm(memo, k), "dune", "the same server and profile")
+    t_eq(Items_recallTerm(memo, Items_searchKey({ url: "http://nas:8096", userId: "kid" })), "", "another profile: empty")
+    t_eq(Items_recallTerm(memo, Items_searchKey({ url: "http://other:8096", userId: "u1" })), "", "another server: empty")
+    t_eq(Items_recallTerm(memo, ""), "", "no key")
+    t_eq(Items_recallTerm(invalid, k), "", "nothing kept")
+    t_eq(Items_recallTerm({}, k), "", "an empty memo")
+    t_eq(Items_recallTerm(Items_rememberTerm(k, ""), k), "", "an emptied box is remembered empty")
+end sub
+
 ' ---- (AP-8) Notices: ties at the mark's second, and paging back to the mark
 
 function t_ap8_ep(id as string, created as string) as object
