@@ -6,6 +6,9 @@
 ' (v1.10.3 SE-01) Also the sign-in answers (signIn, onSignIn, signedIn, saveHeldSignIn, saveSignIn, the Quick
 ' Connect start / result, newSignInAttempt, signInCurrent): an answer from before a move, or from an earlier
 ' attempt, changes nothing.
+' (v1.10.3 SE-01, round 5) Also the Quick Connect code / error / result observers (qcEventCurrent,
+' showSignInItems): a late event from a task stopped with Back, or started from a closed sign-in screen, shows
+' nothing on the sign-in screen opened again and leaves the Quick Connect running there alone.
 ' (v1.10.3 SE-01, round 4) Also openSignIn, onPinResult, runAct and heldSignInDue: an answer sent from a sign-in
 ' screen closed with Back (sign-in opened again at the same address, nothing sent) changes nothing, and a parent
 ' PIN counts only for the exact sign-in held now, checked before it lifts the lock.
@@ -49,6 +52,10 @@ sub Main()
     t_signin_stale_pin()
     t_case("matching_pin_answer_signs_in")
     t_signin_matching_pin()
+    t_case("late_quick_connect_events_after_reopen_ignored")
+    t_signin_qc_reopened()
+    t_case("current_quick_connect_events_shown")
+    t_signin_qc_current()
     t_end()
 end sub
 
@@ -126,12 +133,6 @@ sub guardedAct(srv as dynamic, act as object)
 end sub
 
 sub askTextLater(purpose as string, title as string, message as string, text as string, secure as boolean)
-end sub
-
-sub onQcCode()
-end sub
-
-sub onQcError()
 end sub
 
 ' (openSignIn's screens: a new stand-in node each time, pushed on top)
@@ -488,13 +489,13 @@ sub t_signin_quick_connect_after_move()
     before = Util_readText("servers")
     statusCount = m.signinStatus.count()
     task.result = t_si_auth("stale", "u1")
-    onQcResult()
+    onQcResult(t_qc_ev(task, task.result))
     t_si_nothing_changed(before, statusCount, "a Quick Connect result from the old address")
     t_ok(m.qcTask = invalid, "the old Quick Connect stopped")
     ' (Quick Connect at the new address works as before)
     startQuickConnect()
     m.qcTask.result = t_si_auth("fresh", "u1")
-    onQcResult()
+    onQcResult(t_qc_ev(m.qcTask, m.qcTask.result))
     t_eq(m.home.count(), 1, "Quick Connect at the new address: Home opened")
     t_eq(Servers_find("abc").token, "fresh", "Quick Connect at the new address: saved")
 end sub
@@ -745,4 +746,106 @@ sub t_signin_matching_pin()
     ' (the same PIN answer again: nothing more)
     onPinResult(t_pin_event(true, act))
     t_eq(m.home.count(), 1, "the PIN answer again: nothing more")
+end sub
+
+' ---- (v1.10.3 SE-01, round 5) Quick Connect events: only from the running task, for the current attempt on
+' the sign-in screen it was started from
+' A Quick Connect task's field event as its observer gets it: the emitting task and the field's new value
+function t_qc_ev(task as object, value as dynamic) as object
+    return { n: task, d: value, getRoSGNode: t_qc_node, getData: t_pin_data }
+end function
+
+function t_qc_node() as object
+    return m.n
+end function
+
+' Quick Connect started on the open sign-in screen: the task (its code already set, as a late event reads it)
+function t_qc_start(code as string) as dynamic
+    startQuickConnect()
+    t_ok(m.qcTask <> invalid, "Quick Connect started")
+    if m.qcTask <> invalid then m.qcTask.code = code
+    return m.qcTask
+end function
+
+' The sign-in screen shows nothing of a dropped event: no code, the same status and menu, nothing saved or opened
+sub t_qc_untouched(sc as object, status as string, items as integer, before as string, what as string)
+    t_eq(Util_toText(sc.code), "", what + ": no code shown")
+    t_eq(Util_toText(sc.status), status, what + ": the status unchanged (no error text)")
+    t_eq(sc.items.count(), items, what + ": the menu unchanged")
+    t_eq(m.home.count(), 0, what + ": Home not opened")
+    t_eq(Util_readText("servers"), before, what + ": storage unchanged")
+    t_eq(Util_toText(m.server.token), "", what + ": no token on the open server")
+end sub
+
+sub t_signin_qc_reopened()
+    t_scene()
+    t_mv_saved(false)
+    m.server = Servers_find("abc")
+    t_si_open()
+    old = t_qc_start("OLD123")
+    if old = invalid then return
+    before = Util_readText("servers")
+    ' (Back stops it, as onKeyEvent does, and sign-in opens again at the same address)
+    stopQuickConnect()
+    t_si_back_and_reopen()
+    sc = top()
+    status = Util_toText(sc.status)
+    items = sc.items.count()
+    onQcCode(t_qc_ev(old, "OLD123"))
+    t_qc_untouched(sc, status, items, before, "a late code, nothing running")
+    onQcError(t_qc_ev(old, "Quick Connect isn't available (old)"))
+    t_qc_untouched(sc, status, items, before, "a late error, nothing running")
+    ' (Quick Connect started on the reopened screen: the old task's late events neither show nor stop it)
+    cur = t_qc_start("")
+    if cur = invalid then return
+    status = Util_toText(sc.status)
+    items = sc.items.count()
+    onQcCode(t_qc_ev(old, "OLD123"))
+    t_qc_untouched(sc, status, items, before, "a late code during the new Quick Connect")
+    onQcError(t_qc_ev(old, "Quick Connect isn't available (old)"))
+    t_qc_untouched(sc, status, items, before, "a late error during the new Quick Connect")
+    onQcResult(t_qc_ev(old, t_si_auth("stale", "u1")))
+    t_qc_untouched(sc, status, items, before, "a late sign-in during the new Quick Connect")
+    t_ok(m.qcTask <> invalid and m.qcTask.isSameNode(cur), "the new Quick Connect keeps running")
+    ' (sign-in opened again while the old task still runs, Back not having stopped it: its events show nothing
+    ' and it is stopped)
+    stopQuickConnect()
+    t_si_open()
+    lingering = t_qc_start("LEFT99")
+    if lingering = invalid then return
+    t_si_back_and_reopen()
+    sc = top()
+    status = Util_toText(sc.status)
+    items = sc.items.count()
+    onQcCode(t_qc_ev(lingering, "LEFT99"))
+    t_qc_untouched(sc, status, items, before, "a code from a task left running")
+    t_ok(m.qcTask = invalid, "the task left running is stopped")
+    m.qcTask = lingering
+    onQcError(t_qc_ev(lingering, "Quick Connect isn't available (left)"))
+    t_qc_untouched(sc, status, items, before, "an error from a task left running")
+    t_ok(m.qcTask = invalid, "the task left running is stopped (error)")
+end sub
+
+sub t_signin_qc_current()
+    t_scene()
+    t_mv_saved(false)
+    m.server = Servers_find("abc")
+    t_si_open()
+    sc = top()
+    cur = t_qc_start("")
+    if cur = invalid then return
+    onQcCode(t_qc_ev(cur, "ABC123"))
+    t_eq(Util_toText(sc.code), "ABC123", "the current code shown")
+    t_ok(Util_toText(sc.status).instr("Quick Connect") >= 0, "the current code's instructions shown")
+    t_ok(m.qcTask <> invalid and m.qcTask.isSameNode(cur), "still running after the code")
+    onQcError(t_qc_ev(cur, "The code expired."))
+    t_eq(Util_toText(sc.status), "The code expired.", "the current error shown")
+    t_eq(Util_toText(sc.code), "", "the code cleared after the error")
+    t_ok(sc.items.count() >= 1, "the sign-in menu back after the error")
+    t_ok(m.qcTask = invalid, "stopped after the error")
+    cur = t_qc_start("")
+    if cur = invalid then return
+    onQcResult(t_qc_ev(cur, t_si_auth("fresh", "u1")))
+    t_eq(m.home.count(), 1, "the current sign-in: Home opened")
+    t_eq(Servers_find("abc").token, "fresh", "the current sign-in: saved")
 end sub

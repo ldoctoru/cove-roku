@@ -60,6 +60,8 @@ const FAKES = {
 const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck", "isTopScreen",
     "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
     "startQuickConnect", "stopQuickConnect", "onQcResult",
+    // (round 5) every Quick Connect observer, through the same check
+    "qcEventCurrent", "onQcCode", "onQcError", "showSignInItems",
     // (round 4) the sign-in screen opened again, and the parent PIN of a held sign-in
     "openSignIn", "heldSignInDue", "onPinResult", "runAct"];
 
@@ -99,11 +101,14 @@ test("address move: token-free identity check, logouts only to the old origin, n
     const errors = stderr.split("\n").filter((l) => l.trim() && !/^BRIGHTSCRIPT: ERROR: roSGNode\.(ObserveField|unObserveField): no active host node: /.test(l));
     assert.deepEqual(errors, [], stdout.split("\n").filter((l) => l.startsWith("CASE ")).pop());
     assert.match(subs[SUBS.indexOf("askAddressMove")], /d\.observeField\("buttonSelected", "onMoveButton"\)/);
+    for (const [field, handler] of [["code", "onQcCode"], ["result", "onQcResult"], ["error", "onQcError"]]) {
+        assert.match(subs[SUBS.indexOf("startQuickConnect")], new RegExp(`m\\.qcTask\\.observeField\\("${field}", "${handler}"\\)`));
+    }
     assert.deepEqual(fails, []);
     const result = /^RESULT (\d+) (\d+)$/m.exec(stdout);
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 19);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 21);
     t.diagnostic(`${result[1]} checks passed`);
 });

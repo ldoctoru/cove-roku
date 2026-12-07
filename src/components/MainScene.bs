@@ -1869,28 +1869,38 @@ sub stopQuickConnect()
     end if
 end sub
 
-sub onQcCode()
-    if not topIs("signin") or m.qcTask = invalid then return
+' (v1.10.3 SE-01) A Quick Connect event counts only when it comes from the task running now, for the current
+' attempt on the sign-in screen it was started from and at that origin (signInCurrent), checked before any UI
+' or state changes: a late code, error or result from a task stopped with Back (sign-in opened again, also at
+' the same address) is logged and dropped. The running task is stopped when its attempt no longer counts.
+function qcEventCurrent(ev as object, what as string) as boolean
+    node = ev.getRoSGNode()
+    if m.qcTask <> invalid and node <> invalid and m.qcTask.isSameNode(node)
+        if signInCurrent(m.qcAttempt) then return true
+        stopQuickConnect()
+    end if
+    Log.line("Cove: ignored a Quick Connect " + what + " from a stopped task, another server, address or attempt, or a closed sign-in")
+    return false
+end function
+
+sub onQcCode(ev as object)
+    if not qcEventCurrent(ev, "code") then return
     t = top()
-    t.code = m.qcTask.code
+    t.code = Util.toText(ev.getData())
     t.status = "In another signed-in Jellyfin app: Settings → Quick Connect, enter this code."
 end sub
 
-sub onQcResult()
-    if m.qcTask = invalid then return
-    auth = m.qcTask.result
-    stopQuickConnect()
+sub onQcResult(ev as object)
     ' (v1.10.3 SE-01) as a password answer: only for the current attempt at the origin it started on
-    if not signInCurrent(m.qcAttempt)
-        Log.line("Cove: ignored a Quick Connect sign-in for another server, address or attempt, or a closed sign-in")
-        return
-    end if
+    if not qcEventCurrent(ev, "sign-in") then return
+    auth = ev.getData()
+    stopQuickConnect()
     signedIn(auth, m.qcAttempt)
 end sub
 
-sub onQcError()
-    if m.qcTask = invalid then return
-    msg = m.qcTask.error
+sub onQcError(ev as object)
+    if not qcEventCurrent(ev, "error") then return
+    msg = Util.toText(ev.getData())
     stopQuickConnect()
     showSignInItems(msg)
 end sub
