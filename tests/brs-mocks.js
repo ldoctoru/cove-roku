@@ -1,6 +1,8 @@
 // Stand-ins for the Roku components the pure namespaces use that the Node BrightScript interpreter
 // (@rokucommunity/brs) doesn't have, plus one fix for a difference from the device:
-// - roRegistrySection: an in-memory registry, emptied by reset() before each test file;
+// - roRegistrySection: an in-memory registry, emptied by reset() before each test file; a test makes every
+//   later write fail (as a full or broken registry does on the device) by writing "1" to key "writes" of the
+//   section "__mockFail" ("0" turns it off again; reset() too);
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -8,9 +10,12 @@ const crypto = require("crypto");
 const T = require("@rokucommunity/brs").types;
 
 let registry = new Map(); // section name → Map(key → value)
+let failWrites = false; // (test switch, see above)
+const FAIL_SECTION = "__mockFail";
 
 function reset() {
     registry = new Map();
+    failWrites = false;
 }
 
 function sectionOf(name) {
@@ -30,6 +35,11 @@ class RoRegistrySection extends T.BrsComponent {
             ifRegistrySection: [
                 method("read", [str("key")], T.ValueKind.String, (_, k) => new T.BrsString(sec().get(k.value) ?? "")),
                 method("write", [str("key"), str("value")], T.ValueKind.Boolean, (_, k, v) => {
+                    if (name.value === FAIL_SECTION) {
+                        if (k.value === "writes") failWrites = v.value === "1";
+                        return T.BrsBoolean.True;
+                    }
+                    if (failWrites) return T.BrsBoolean.False;
                     sec().set(k.value, v.value);
                     return T.BrsBoolean.True;
                 }),

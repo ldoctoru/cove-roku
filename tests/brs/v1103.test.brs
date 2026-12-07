@@ -146,3 +146,89 @@ sub test_v1103_se01_same_origin_keeps_signins()
     t_eq(Servers_sessions(Servers_find("abc")).count(), 2, "same origin: both profiles stay signed in")
     t_v1103_clearRegistry()
 end sub
+
+' ---- SE-04: a refused registry write is reported, nothing looks done
+sub t_v1103_failWrites(isOn as boolean)
+    v = "0"
+    if isOn then v = "1"
+    CreateObject("roRegistrySection", "__mockFail").write("writes", v)
+end sub
+
+sub test_v1103_se04_mock_switch()
+    t_v1103_clearRegistry()
+    t_v1103_failWrites(true)
+    t_ok(not Util_writeText("probe", "x"), "the switch makes writes fail")
+    t_v1103_failWrites(false)
+    t_ok(Util_writeText("probe", "x"), "and off again")
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_signout_failure_keeps_profile()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    t_v1103_failWrites(true)
+    t_ok(not Servers_removeUser("abc", "u2"), "sign out of an inactive profile: failure reported")
+    t_ok(not Servers_removeUser("abc", "u1"), "sign out of the active profile: failure reported")
+    t_v1103_failWrites(false)
+    s = Servers_find("abc")
+    t_eq(Servers_profiles(s).count(), 2, "both profiles still saved")
+    t_eq(Servers_sessions(s).count(), 2, "both still signed in (no partial state)")
+    t_eq(s.userId, "u1", "the active profile unchanged")
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_signout_success()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    t_ok(Servers_removeUser("abc", "u1"), "local sign out saved (no server needed)")
+    s = Servers_find("abc")
+    t_eq(Servers_profiles(s).count(), 1, "one profile left")
+    t_eq(s.userId, "", "no active profile")
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_server_removal_failure_keeps_everything()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    Util_writeText("active", "abc")
+    Util_writeText("homeRows:abc", "[1]")
+    t_v1103_failWrites(true)
+    t_ok(not Servers_remove("abc"), "removal failure reported")
+    t_v1103_failWrites(false)
+    t_ok(Servers_find("abc") <> invalid, "the server is still saved")
+    t_eq(Util_readText("active"), "abc", "still the active server")
+    t_eq(Util_readText("homeRows:abc"), "[1]", "its settings were not forgotten")
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_server_removal_success()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    Util_writeText("active", "abc")
+    Util_writeText("homeRows:abc", "[1]")
+    t_ok(Servers_remove("abc"), "removed (offline: nothing waits for the server)")
+    t_eq(Servers_find("abc"), invalid, "gone")
+    t_eq(Util_readText("active"), "", "no active server")
+    t_eq(Util_readText("homeRows:abc"), "", "its settings forgotten")
+    t_v1103_clearRegistry()
+end sub
+
+sub test_v1103_se04_pin_write_failure()
+    t_v1103_clearRegistry()
+    t_v1103_twoProfiles()
+    t_v1103_failWrites(true)
+    t_ok(not Servers_setUserField("abc", "u2", "p", "newhash"), "PIN write failure reported")
+    t_ok(not Servers_setUserField("abc", "u2", "r", "PG"), "rating limit write failure reported")
+    t_ok(not Servers_setUserField("abc", "u1", "p", ""), "PIN removal failure reported")
+    t_v1103_failWrites(false)
+    s = Servers_find("abc")
+    t_eq(Servers_pinOf(s, "u2"), "", "no PIN saved for Bob")
+    t_eq(Servers_pinOf(s, "u1"), "salthash", "Ann's PIN still there")
+    t_eq(Util_toText(Servers_userOf(s, "u2").r), "", "no limit saved")
+    t_ok(Servers_setUserField("abc", "u2", "p", "newhash"), "a saved PIN reports success")
+    t_eq(Servers_pinOf(Servers_find("abc"), "u2"), "newhash", "and is stored")
+    t_ok(not Servers_setUserField("abc", "nobody", "p", "x"), "an unknown profile: not saved")
+    t_ok(not Servers_setUserField("zzz", "u1", "p", "x"), "an unknown server: not saved")
+    t_eq(Servers_saveFailedNote(), "Couldn't save the change. Try again.", "the message shown")
+    t_v1103_clearRegistry()
+end sub

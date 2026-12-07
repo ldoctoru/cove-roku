@@ -163,23 +163,23 @@ namespace Servers
     end function
 
     ' Changes one stored field of a user (n, t, a, p, r, h); "" removes p / r / h
-    sub setUserField(serverId as string, userId as string, key as string, value as string)
+    ' (v1.10.3 SE-04) false when the server or user isn't saved, or the registry refused the write
+    function setUserField(serverId as string, userId as string, key as string, value as string) as boolean
         list = all()
         for each s in list
             if Util.toText(s.id) = serverId
                 u = userOf(s, userId)
-                if u <> invalid
-                    if value = "" and (key = "p" or key = "r" or key = "h")
-                        u.delete(key)
-                    else
-                        u[key] = value
-                    end if
-                    saveAll(list)
+                if u = invalid then return false
+                if value = "" and (key = "p" or key = "r" or key = "h")
+                    u.delete(key)
+                else
+                    u[key] = value
                 end if
-                return
+                return saveAll(list)
             end if
         end for
-    end sub
+        return false
+    end function
 
     ' Makes a saved user the active one on that server (the server's record with them on top, or invalid)
     function useUser(serverId as string, userId as string) as dynamic
@@ -195,7 +195,8 @@ namespace Servers
     end function
 
     ' Forgets one user of a server (sign out): their token, PIN and rating limit go with them
-    sub removeUser(serverId as string, userId as string)
+    ' (v1.10.3 SE-04) false when the registry refused the write: the user stays saved, their settings too
+    function removeUser(serverId as string, userId as string) as boolean
         list = all()
         for each s in list
             if Util.toText(s.id) = serverId
@@ -205,13 +206,17 @@ namespace Servers
                 end for
                 s.users = kept
                 if Util.toText(s.cur) = userId then s.cur = ""
-                saveAll(list)
+                if not saveAll(list)
+                    Log.line("Cove: sign out not saved (registry)")
+                    return false
+                end if
                 ' (v1.6 ST-9) their own settings go with them
                 PrefScope.forgetProfile(userId)
-                return
+                return true
             end if
         end for
-    end sub
+        return true
+    end function
 
     ' The server as each signed-in user (to end every session when the server is removed or moved)
     function sessions(s as object) as object
@@ -302,12 +307,23 @@ namespace Servers
         end for
     end sub
 
-    sub remove(id as string)
+    ' (v1.10.3 SE-04) Forgets a server: false when the registry refused the write (the server and all its
+    ' settings stay); else its settings go too (forgetAll, with the record read before the removal)
+    function remove(id as string) as boolean
         kept = []
+        gone = invalid
         for each s in all()
-            if Util.toText(s.id) <> id then kept.push(s)
+            if Util.toText(s.id) <> id
+                kept.push(s)
+            else
+                gone = s
+            end if
         end for
-        saveAll(kept)
+        if not saveAll(kept)
+            Log.line("Cove: server removal not saved (registry)")
+            return false
+        end if
+        if gone <> invalid then forgetAll(id, gone)
         if Util.readText("active") = id then Util.writeText("active", "")
         PrefScope.sync()
         ' (its library order goes with it)
@@ -316,7 +332,13 @@ namespace Servers
             sec.delete("libOrder:" + id)
             sec.flush()
         end if
-    end sub
+        return true
+    end function
+
+    ' (v1.10.3 SE-04) The message when a sign-out, removal or profile change couldn't be saved
+    function saveFailedNote() as string
+        return "Couldn't save the change. Try again."
+    end function
 
     function active() as dynamic
         id = Util.readText("active")
@@ -345,8 +367,8 @@ namespace Servers
     ' (homeRows:<id>), its library order (libOrder:<id>), and (v1.5.2 CS-3 / ST-1) everything kept under its tag
     ' (Prefs.tagOf): its libraries' settings (lib:<tag>:<libId>), its menu lists (navtop:<tag>, navside:<tag>),
     ' its library page filters and series languages (entries "<tag>:<id>"), and its profiles' PIN lockouts
-    ' (pinWait). Call it before remove(id).
-    sub forgetAll(serverId as string)
+    ' (pinWait). remove(id) calls it once the server's removal is saved; srv: the server's record from before.
+    sub forgetAll(serverId as string, srv = invalid as dynamic)
         if serverId = "" then return
         sec = createObject("roRegistrySection", "Cove")
         ' (= Prefs.tagOf: Servers doesn't import Prefs)
@@ -382,7 +404,7 @@ namespace Servers
             if sec.exists(k) then sec.delete(k)
         end for
         ' (v1.6 ST-9) and its profiles' own settings
-        srv = Servers.find(serverId)
+        if srv = invalid then srv = Servers.find(serverId)
         if srv <> invalid
             for each u in srv.users
                 PrefScope.forgetProfile(Util.toText(u.i))

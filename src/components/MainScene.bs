@@ -1262,14 +1262,18 @@ sub onRemoveButton()
     remove = m.top.dialog.buttonSelected = 0
     closeDialog()
     if remove
-        ' end the sessions of all its profiles on the server too (best effort, nothing waits for them)
-        for each us in Servers.sessions(Servers.find(m.removeId))
-            request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
-        end for
+        signIns = Servers.sessions(Servers.find(m.removeId))
         ' (SC-5) another server than the one on Home, from the list opened over Home: Home stays under it
         keepStack = m.homeReady and m.server <> invalid and Util.toText(m.server.id) <> m.removeId and topIs("servers") and m.stack.count() > 1
-        Servers.forgetAll(m.removeId)
-        Servers.remove(m.removeId)
+        ' (v1.10.3 SE-04) the removal saved first: a refused write leaves the server and its list as they were
+        if not Servers.remove(m.removeId)
+            showNotice("Couldn't Remove the Server", Servers.saveFailedNote())
+            return
+        end if
+        ' end the sessions of all its profiles on the server too (best effort, nothing waits for them)
+        for each us in signIns
+            request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
+        end for
         if keepStack
             dropTop()
             showServers("Server removed.", true)
@@ -1885,10 +1889,15 @@ sub signOut()
         showNotice("Can't Sign Out", Servers.lastParentNote())
         return
     end if
-    ' only this profile: the server's other profiles stay signed in
+    ' (v1.10.3 SE-04) signed out here first: a refused registry write keeps the profile as it was (and its
+    ' session on the server)
+    if not Servers.removeUser(Util.toText(s.id), Util.toText(s.userId))
+        showNotice("Couldn't Sign Out", Servers.saveFailedNote())
+        return
+    end if
+    ' only this profile: the server's other profiles stay signed in (ending the session there is best effort)
     if Util.toText(s.token) <> "" then request("POST", s, "/Sessions/Logout", true, "", { kind: "logout" })
     who = Util.toText(s.userName)
-    Servers.removeUser(Util.toText(s.id), Util.toText(s.userId))
     rest = Servers.find(Util.toText(s.id))
     msg = "Signed out of " + Util.toText(s.name) + "."
     if who <> "" then msg = who + " signed out of " + Util.toText(s.name) + "."
