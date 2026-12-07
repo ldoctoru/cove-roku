@@ -3474,12 +3474,16 @@ sub close(atSec = -1.0 as float)
     if m.audioCheckTimer <> invalid then m.audioCheckTimer.control = "stop"
     if m.replayTimer <> invalid then m.replayTimer.control = "stop"
     m.audioSwitchId = ""
-    if atSec <= 0 then atSec = m.video.position
+    ' (v1.10.3 PL-1) before the first frame the Video node reads 0: the last reported position, else the title's
+    ' resume point, so Back while loading or after a failed start doesn't wipe it
+    if atSec <= 0 then atSec = Playback.stopPositionSecs(m.started, m.video.position, m.lastPos, Util.toNumber(m.top.item.start))
+    ' (v1.10.3 JX-6) a start that failed (error panel, video error) is reported as failed
+    failed = Playback.stopFailed(m.started, m.failed or m.errorBox.visible)
     m.video.control = "stop"
     ' (v1.8.5 R-4) also before the first frame: the server may already show the session (the HLS or static
     ' request opened it). Sent when a session exists and its Stopped hasn't gone out yet (report guards it)
     if not m.started and not isIntro() and Playback.stopReportDue(m.session <> invalid, m.stopReported = true) then Log.line("Cove: player stop report before the first frame (session " + Util.toText(m.session.playSessionId) + ")")
-    report("/Sessions/Playing/Stopped", false, atSec)
+    report("/Sessions/Playing/Stopped", false, atSec, failed)
     ' (v1.8.2 P-3) one Stopped only: nothing later can report or restart this session
     m.started = false
     markIfWatched(atSec)
@@ -3550,7 +3554,7 @@ sub markIfWatched(atSec as float)
     if Util.isAA(m.info.UserData) then m.info.UserData.Played = true
 end sub
 
-sub report(path as string, paused as boolean, atSec = -1 as float)
+sub report(path as string, paused as boolean, atSec = -1 as float, failed = false as boolean)
     s = m.session
     if s = invalid then return
     ' (PL-7: a Cinema Mode intro isn't reported, so the server doesn't mark it played or list it in the history)
@@ -3575,7 +3579,7 @@ sub report(path as string, paused as boolean, atSec = -1 as float)
         m.stoppedSession = Util.toText(s.playSessionId)
         onFail = encodingsPath(s)
     end if
-    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex), 0, "", onFail)
+    fire("POST", path, Playback.reportBody(s, m.lastPos, paused, effectiveAudio(), subIndex, failed), 0, "", onFail)
 end sub
 
 ' ---------------------------------------------------------------- requests
