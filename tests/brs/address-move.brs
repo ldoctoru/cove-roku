@@ -9,6 +9,9 @@
 ' (v1.10.3 SE-01, round 5) Also the Quick Connect code / error / result observers (qcEventCurrent,
 ' showSignInItems): a late event from a task stopped with Back, or started from a closed sign-in screen, shows
 ' nothing on the sign-in screen opened again and leaves the Quick Connect running there alone.
+' (v1.10.3 SE-04, round 5) Also signOut (run as t_realSignOut; runAct's acts keep the stub): the last
+' profile's sign-out with one registry write or flush refused keeps the profile and the active server, sends
+' no logout and shows no success.
 ' (v1.10.3 SE-01, round 4) Also openSignIn, onPinResult, runAct and heldSignInDue: an answer sent from a sign-in
 ' screen closed with Back (sign-in opened again at the same address, nothing sent) changes nothing, and a parent
 ' PIN counts only for the exact sign-in held now, checked before it lifts the lock.
@@ -56,6 +59,10 @@ sub Main()
     t_signin_qc_reopened()
     t_case("current_quick_connect_events_shown")
     t_signin_qc_current()
+    t_case("last_profile_sign_out_saved")
+    t_so_last_saved()
+    t_case("last_profile_sign_out_single_refusal_keeps_all")
+    t_so_last_refused()
     t_end()
 end sub
 
@@ -86,6 +93,8 @@ sub t_scene()
     m.acts = []
     m.qcAttempt = invalid
     m.qcTask = invalid
+    m.notices = []
+    m.serverMsgs = []
 end sub
 
 sub request(method as string, server as object, path as string, withToken as boolean, body as string, tag as object)
@@ -147,6 +156,15 @@ end sub
 
 sub showServers(status as string, homeBack = false as boolean)
     m.topId = "servers"
+    if m.serverMsgs <> invalid then m.serverMsgs.push(status)
+end sub
+
+sub showNotice(title as string, text as string)
+    m.notices.push(title + ": " + text)
+end sub
+
+sub afterSignOut(server as object, msg as string)
+    m.serverMsgs.push("who: " + msg)
 end sub
 
 ' (runAct's other acts: recorded, not run)
@@ -848,4 +866,67 @@ sub t_signin_qc_current()
     onQcResult(t_qc_ev(cur, t_si_auth("fresh", "u1")))
     t_eq(m.home.count(), 1, "the current sign-in: Home opened")
     t_eq(Servers_find("abc").token, "fresh", "the current sign-in: saved")
+end sub
+
+' ---- (v1.10.3 SE-04, round 5) the last profile's sign-out: the profile's removal and the active server's
+' change saved together, logout and the message only after both
+sub t_so_saved()
+    t_mv_clear()
+    Util_writeText("servers", FormatJson([{ id: "abc", name: "My NAS", url: "http://nas:8096", type: "emby", version: "4.8", cur: "u1", users: [{ i: "u1", n: "Ann", t: "tok1", a: "" }, { i: "u2", n: "Bob", t: "", a: "" }] }]))
+    Util_writeText("active", "abc")
+    m.server = Servers_find("abc")
+    m.topId = "settings"
+    t_so_clearLog()
+end sub
+
+sub t_so_plan(op as string, outcomes as string)
+    CreateObject("roRegistrySection", "__mockFail").write(op + "Plan", outcomes)
+end sub
+
+function t_so_log() as string
+    return CreateObject("roRegistrySection", "__mockFail").read("log")
+end function
+
+sub t_so_clearLog()
+    CreateObject("roRegistrySection", "__mockFail").write("log", "")
+end sub
+
+sub t_so_last_saved()
+    t_scene()
+    t_so_saved()
+    t_realSignOut()
+    s = Servers_find("abc")
+    t_ok(s <> invalid, "the server stays saved")
+    if s = invalid then return
+    t_eq(Servers_sessions(s).count(), 0, "nobody signed in there")
+    t_eq(s.users.count(), 1, "Ann's profile removed, Bob's kept")
+    t_eq(Util_readText("active"), "", "the active server cleared")
+    t_eq(m.sent.count(), 1, "one logout sent")
+    if m.sent.count() = 1 then t_eq(m.sent[0].path, "/Sessions/Logout", "the logout")
+    t_eq(m.notices.count(), 0, "no failure shown")
+    t_eq(m.serverMsgs.count(), 1, "the server list opened with the message")
+    if m.serverMsgs.count() = 1 then t_eq(m.serverMsgs[0], "Ann signed out of My NAS.", "the success message")
+    t_eq(t_so_log(), "write:active:ok flush:ok write:servers:ok flush:ok", "the active server let go first, then the profile")
+end sub
+
+' One write or flush refused (the nth of its kind): the active server's change (1st) or the profile's removal (2nd)
+sub t_so_last_refused()
+    cases = [{ op: "write", plan: "fail", what: "the active server's write refused" }, { op: "flush", plan: "fail", what: "the active server's flush refused" }, { op: "write", plan: "ok,fail", what: "the removal's write refused" }, { op: "flush", plan: "ok,fail", what: "the removal's flush refused" }]
+    for each c in cases
+        t_scene()
+        t_so_saved()
+        before = Util_readText("servers")
+        t_so_plan(c.op, c.plan)
+        t_realSignOut()
+        t_so_plan(c.op, "")
+        t_eq(Util_readText("servers"), before, c.what + ": the profile kept as it was")
+        s = Servers_find("abc")
+        t_ok(s <> invalid and Servers_sessions(s).count() = 1, c.what + ": Ann still signed in")
+        t_eq(Util_readText("active"), "abc", c.what + ": still the active server")
+        t_eq(m.sent.count(), 0, c.what + ": no logout sent")
+        t_eq(m.serverMsgs.count(), 0, c.what + ": no success shown")
+        t_eq(m.notices.count(), 1, c.what + ": the failure shown")
+        if m.notices.count() = 1 then t_eq(m.notices[0], "Couldn't Sign Out: Couldn't save the change. Try again.", c.what + ": the failure message")
+        t_eq(m.server.token, "tok1", c.what + ": the open server unchanged")
+    end for
 end sub

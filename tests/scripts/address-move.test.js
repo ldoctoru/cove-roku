@@ -62,6 +62,8 @@ const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressM
     "startQuickConnect", "stopQuickConnect", "onQcResult",
     // (round 5) every Quick Connect observer, through the same check
     "qcEventCurrent", "onQcCode", "onQcError", "showSignInItems",
+    // (round 5, SE-04) the last profile's sign-out (runs as t_realSignOut: runAct's acts keep the harness stub)
+    "signOut",
     // (round 4) the sign-in screen opened again, and the parent PIN of a held sign-in
     "openSignIn", "heldSignInDue", "onPinResult", "runAct"];
 
@@ -77,6 +79,7 @@ test("address move: token-free identity check, logouts only to the old origin, n
         const match = scene.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
         assert.ok(match, `missing deployed ${name}`);
         // (the real request() runs under another name, the harness's request() records its arguments around it)
+        if (name === "signOut") return match[0].replace(/^sub signOut\(/, "sub t_realSignOut(");
         return name === "request" ? match[0].replace(/^sub request\(/, "sub t_realRequest(") : match[0];
     });
     const main = path.join(pkg, "address-move.brs");
@@ -109,6 +112,6 @@ test("address move: token-free identity check, logouts only to the old origin, n
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 21);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 23);
     t.diagnostic(`${result[1]} checks passed`);
 });
