@@ -12,15 +12,18 @@ const mocks = require("../brs-mocks");
 const root = path.resolve(__dirname, "../..");
 const staging = path.join(root, "build/staging");
 
-async function runHarness(t, { component, names, stub }) {
+// parts: [{ component, names }] to take subs from several components (or component + names for one)
+async function runHarness(t, { component, names, stub, parts }) {
     const pkg = fs.mkdtempSync(path.join(root, "build/harness-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.copyFileSync(path.join(staging, "manifest"), path.join(pkg, "manifest"));
-    const code = fs.readFileSync(path.join(staging, component), "utf8");
-    const subs = names.map((name) => {
-        const match = code.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
-        assert.ok(match, `missing deployed ${name} in ${component}`);
-        return match[0];
+    const subs = (parts || [{ component, names }]).flatMap((part) => {
+        const code = fs.readFileSync(path.join(staging, part.component), "utf8");
+        return part.names.map((name) => {
+            const match = code.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
+            assert.ok(match, `missing deployed ${name} in ${part.component}`);
+            return match[0];
+        });
     });
     const main = path.join(pkg, path.basename(stub));
     fs.writeFileSync(main, [fs.readFileSync(path.join(root, "tests/brs", stub), "utf8"), ...subs].join("\n"));

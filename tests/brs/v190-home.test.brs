@@ -292,10 +292,14 @@ end sub
 
 sub test_ja3_insertAt()
     shown = [{ id: "resume", title: "Continue Watching" }, { id: "nextup", title: "Next Up" }, { id: "favorites", title: "Favorites" }, { id: "L1", title: "New in Movies" }]
-    t_eq(HomeLive_insertAt(shown, "nextup", ["Continue Watching", "Favorites", "New in Movies"]), 1, "after Continue Watching")
-    t_eq(HomeLive_insertAt(shown, "resume", ["Next Up", "Favorites"]), 0, "first")
-    t_eq(HomeLive_insertAt(shown, "favorites", ["New in Movies"]), 0, "nothing before it on screen")
-    t_eq(HomeLive_insertAt(shown, "favorites", ["Continue Watching", "Because You Watched X", "New in Movies"]), 1, "after the nearest one on screen")
+    ' (v1.10.4 AP-5) the rows on screen by their row ids ("" for a Because You Watched row)
+    t_eq(HomeLive_insertAt(shown, "nextup", ["resume", "favorites", "L1"]), 1, "after Continue Watching")
+    t_eq(HomeLive_insertAt(shown, "resume", ["nextup", "favorites"]), 0, "first")
+    t_eq(HomeLive_insertAt(shown, "favorites", ["L1"]), 0, "nothing before it on screen")
+    t_eq(HomeLive_insertAt(shown, "favorites", ["resume", "", "L1"]), 1, "after the nearest one on screen")
+    ' two rows of the same title: placed after the one with the right id
+    same = [{ id: "L1", title: "New in Movies" }, { id: "nextup", title: "Next Up" }, { id: "L2", title: "New in Movies" }]
+    t_eq(HomeLive_insertAt(same, "nextup", ["L1", "L2"]), 1, "after L1, not after the last New in Movies")
 end sub
 
 sub test_ja3_userDataLine()
