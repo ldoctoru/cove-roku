@@ -38,6 +38,10 @@ sub init()
     m.gen = 0
     m.task = invalid
     m.keepIndex = -1
+    ' (v1.10.4 UX-2) the pages of a reload back to a card past the first page, held until they reach it
+    m.refreshHold = invalid
+    m.refreshNext = 0
+    m.refreshTotal = 0
     m.jumpClock = createObject("roTimespan")
     m.jumpStreak = 0
     m.jumpForward = true
@@ -83,12 +87,46 @@ sub reload()
     m.gen = m.gen + 1
     m.nextStart = 0
     m.total = 0
+    m.refreshHold = invalid
+    firstLimit = SeeAll.firstPage()
+    ' (v1.10.4 UX-2) back on a card (keepIndex): the usual pages up to it (as the library's refresh, at most
+    ' LibGrid.refreshCap), collected off screen while the list on screen stays, then shown on that card
+    if m.keepIndex > 0
+        m.refreshHold = createObject("roSGNode", "ContentNode")
+        m.refreshNext = 0
+        m.refreshTotal = 0
+        firstLimit = LibGrid.refreshFirst(m.keepIndex)
+    end if
     if m.grid.content = invalid or m.grid.content.getChildCount() = 0
         m.status.visible = false
         m.skeleton.active = true
     end if
-    loadPage(0, SeeAll.firstPage())
+    loadPage(0, firstLimit)
 end sub
+
+' (v1.10.4 UX-2) One page of a reload back to a card: kept with the others; the next one asked for while that
+' card's screen is not in yet. Returns them all as a first page for onPage once done, else invalid.
+function refreshPage(r as object) as dynamic
+    hold = m.refreshHold
+    if r.startIndex = 0 then m.refreshTotal = r.total
+    served = Util.toNumber(r.served)
+    m.refreshNext = r.startIndex + served
+    if served = 0 or r.paged <> true then m.refreshNext = m.refreshTotal
+    nodes = []
+    for i = 0 to r.nodes.getChildCount() - 1
+        nodes.push(r.nodes.getChild(i))
+    end for
+    if nodes.count() > 0 then hold.appendChildren(nodes)
+    limit = LibGrid.refreshNext(m.keepIndex, hold.getChildCount(), m.refreshNext, m.refreshTotal)
+    if limit > 0
+        loadPage(m.refreshNext, limit)
+        return invalid
+    end if
+    m.refreshHold = invalid
+    Log.line("Cove: see all reload " + Util.toText(hold.getChildCount()) + " cards to " + Util.toText(m.refreshNext) + " of " + Util.toText(m.refreshTotal) + " for card " + Util.toText(m.keepIndex))
+    if m.keepIndex > hold.getChildCount() - 1 and m.refreshNext < m.refreshTotal then Toasts.notify("Back near where you were", "info")
+    return { gen: r.gen, startIndex: 0, total: m.refreshTotal, served: m.refreshNext, paged: r.paged, nodes: hold }
+end function
 
 sub loadPage(startIndex as integer, limit as integer)
     if m.task <> invalid
@@ -111,6 +149,10 @@ end sub
 sub onPage(ev as object)
     r = ev.getData()
     if ev.getRoSGNode().gen <> m.gen or r.gen <> m.gen then return
+    if m.refreshHold <> invalid
+        r = refreshPage(r)
+        if r = invalid then return
+    end if
     m.loading = false
     m.skeleton.active = false
     m.paged = r.paged = true
@@ -151,6 +193,8 @@ end sub
 
 sub onError(ev as object)
     if ev.getRoSGNode().gen <> m.gen then return
+    ' (a reload that fails part way keeps the list on screen)
+    m.refreshHold = invalid
     m.loading = false
     m.skeleton.active = false
     m.keepIndex = -1

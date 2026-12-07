@@ -83,3 +83,16 @@ test("library: a refresh reloads in normal pages up to the focused card", async 
     assert.ok(r.checks >= 40, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.4 UX-2) See All back after playback / a change: the pages up to the focused card (as the library's refresh),
+// held off screen and shown on that card, not the first 36 with the focus on the last of them.
+test("see all: back after a change lands on the same card past the first page", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/seeall/SeeAllScreen.brs",
+        names: ["onFocusChanged", "reload", "refreshPage", "onPage", "onError", "pageMore"],
+        stub: "seeall-refresh.brs",
+    });
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
