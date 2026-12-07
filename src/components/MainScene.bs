@@ -1557,19 +1557,35 @@ sub addProbed(srv as object)
             srv.userId = ""
         end if
     end if
-    Servers.upsert(srv)
+    ' (v1.10.3 SE-01) a server the registry refused isn't opened: the saved record (if any) stays as it was
+    if not Servers.upsert(srv)
+        if prev <> invalid and Util.originOf(Util.toText(prev.url)) <> Util.originOf(Util.toText(srv.url))
+            probeStatus(Servers.moveSaveFailedNote(Util.toText(prev.name)))
+        else
+            probeStatus("Couldn't save " + Util.toText(srv.name) + ". Try again.")
+        end if
+        return
+    end if
     openServer(srv)
 end sub
 
-' The saved sign-ins are ended at the old address (where the tokens belong, best effort; no token goes to the
-' new one), the server is saved at the new address without any token and every profile signs in again there
+' The server is saved at the new address without any token, then the saved sign-ins are ended at the old
+' address (where the tokens belong, best effort; no token goes to the new one) and every profile signs in
+' again there
+' (v1.10.3 SE-01) the new address saved first: when the registry refuses it, no session is ended and nothing
+' moves (the old address and its sign-ins stay usable)
 sub moveSignOut(prev as object, srv as object)
-    for each us in Servers.sessions(prev)
+    oldSessions = Servers.sessions(prev)
+    ' (Servers.upsert clears every token of a new address; the profiles stay to sign in again)
+    if not Servers.upsert(Servers.movedRecord(srv))
+        Log.line("Cove: the new address of a saved server wasn't saved (registry): nothing moved, no sign-out")
+        probeStatus(Servers.moveSaveFailedNote(Util.toText(prev.name)))
+        return
+    end if
+    for each us in oldSessions
         Log.line("Cove: known server at a new address: the saved sign-in is not reused")
         request("POST", us, "/Sessions/Logout", true, "", { kind: "logout" })
     end for
-    ' (Servers.upsert clears every token of a new address; the profiles stay to sign in again)
-    Servers.upsert(Servers.movedRecord(srv))
     ' (the server on Home moved: its Home is rebuilt at the new address after the sign-in, not shown again)
     if m.server <> invalid and Util.toText(m.server.id) = Util.toText(prev.id) then m.server = invalid
     moved = Servers.find(Util.toText(prev.id))

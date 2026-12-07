@@ -1,0 +1,176 @@
+' (v1.10.3 SE-01) The address-move flow of the deployed MainScene, run by tests/scripts/address-move.test.js:
+' addProbed, askAddressMove, onMoveButton, onMoveCheck, moveSignOut, probeStatus and request are taken from
+' build/staging/components/MainScene.brs (request renamed t_realRequest); the scene around them is stubbed
+' here. Every request goes through the real request() into a stand-in ApiTask, so the test reads what would
+' be sent: the url, the headers and withToken.
+sub Main()
+    t_begin("address-move")
+    t_case("refused_flush_keeps_old_address")
+    t_move_save_fails("flushes")
+    t_case("refused_write_keeps_old_address")
+    t_move_save_fails("writes")
+    t_case("plain_move_not_opened_when_not_saved")
+    t_move_plain_save_fails()
+    t_end()
+end sub
+
+' ---- the scene around the extracted subs
+sub t_scene()
+    m.top = { dialog: invalid }
+    m.pending = []
+    m.sent = []
+    m.status = []
+    m.opened = []
+    m.probeGen = 7
+    m.topId = "address"
+    m.server = invalid
+    m.moveAsk = invalid
+    m.moveCheck = invalid
+end sub
+
+sub request(method as string, server as object, path as string, withToken as boolean, body as string, tag as object)
+    t_realRequest(method, server, path, withToken, body, tag)
+    m.sent.push({ method: method, path: path, withToken: withToken, task: m.pending[m.pending.count() - 1].request })
+end sub
+
+sub closeDialog()
+    m.top.dialog = invalid
+end sub
+
+function topIs(id as string) as boolean
+    return m.topId = id
+end function
+
+sub setStatus(id as string, text as string)
+    if id = "address" then m.status.push(text)
+end sub
+
+sub openServer(server as dynamic)
+    m.opened.push(server)
+end sub
+
+sub onDialogClosed()
+end sub
+
+sub onResponse()
+end sub
+
+' ---- helpers
+sub t_mv_clear()
+    sec = CreateObject("roRegistrySection", "Cove")
+    for each k in sec.getKeyList()
+        sec.delete(k)
+    end for
+end sub
+
+sub t_mv_switch(key as string, isOn as boolean)
+    v = "0"
+    if isOn then v = "1"
+    CreateObject("roRegistrySection", "__mockFail").write(key, v)
+end sub
+
+sub t_mv_saved(withTokens as boolean)
+    t1 = ""
+    t2 = ""
+    if withTokens
+        t1 = "tok1"
+        t2 = "tok2"
+    end if
+    t_mv_clear()
+    Util_writeText("servers", FormatJson([{ id: "abc", name: "My NAS", url: "http://nas:8096", type: "emby", version: "4.8", cur: "u1", users: [{ i: "u1", n: "Ann", t: t1, a: "", p: "salthash" }, { i: "u2", n: "Bob", t: t2, a: "" }] }]))
+end sub
+
+' The server as onProbe builds it: the saved record (its token on top) with the new address
+function t_mv_probed() as object
+    srv = Servers_find("abc")
+    srv.url = "https://nas.example.com"
+    srv.version = "4.9"
+    return srv
+end function
+
+' Asks, then presses a button of the dialog (0 Cancel, 1 Use New Address)
+sub t_mv_ask_and_press(button as integer)
+    addProbed(t_mv_probed())
+    d = m.top.dialog
+    t_ok(d <> invalid, "the move is asked about first")
+    t_eq(m.sent.count(), 0, "nothing sent before the answer")
+    if d = invalid then return
+    t_eq(d.buttons, ["Cancel", "Use New Address"], "the dialog's buttons")
+    ' (outside a component the interpreter's observers don't fire: the press is handed to onMoveButton here,
+    ' as its observer does; the JS test checks that askAddressMove wires the two)
+    d.buttonSelected = button
+    onMoveButton()
+    t_ok(m.top.dialog = invalid, "the dialog closed")
+end sub
+
+sub t_mv_no_token_in(rq as object, what as string)
+    text = FormatJson(rq.task)
+    for each tok in ["tok1", "tok2"]
+        t_eq(text.instr(tok), -1, what + ": no saved token " + tok + " in the url or headers")
+    end for
+    t_eq(text.instr("Token="), -1, what + ": no Token= field")
+    t_ok(not rq.task.headers.doesExist("X-Emby-Token"), what + ": no X-Emby-Token")
+end sub
+
+sub t_mv_kept_original(what as string)
+    s = Servers_find("abc")
+    t_eq(s.url, "http://nas:8096", what + ": the saved address kept")
+    t_eq(Servers_profiles(s).count(), 2, what + ": both profiles kept")
+    t_eq(Servers_userOf(s, "u1").t, "tok1", what + ": Ann's sign-in kept")
+    t_eq(Servers_userOf(s, "u2").t, "tok2", what + ": Bob's sign-in kept")
+    t_eq(s.userId, "u1", what + ": the active profile kept")
+    t_eq(Servers_pinOf(s, "u1"), "salthash", what + ": the PIN kept")
+end sub
+
+function t_mv_identity_check() as dynamic
+    t_eq(m.sent.count(), 1, "one request: the identity check")
+    if m.sent.count() <> 1 then return invalid
+    rq = m.sent[0]
+    t_eq(rq.method, "GET", "check: GET")
+    t_eq(rq.path, "/System/Info/Public", "check: the public identity path")
+    t_ok(not rq.withToken, "check: asked without a token")
+    t_eq(rq.task.url, "https://nas.example.com/System/Info/Public", "check: at the new address")
+    t_eq(Util_originOf(rq.task.url), "https://nas.example.com:443", "check: the new origin")
+    t_eq(rq.task.tag.kind, "moveCheck", "check: tagged moveCheck")
+    t_eq(rq.task.tag.serverId, "abc", "check: for the saved server")
+    t_mv_no_token_in(rq, "check")
+    return rq
+end function
+
+' ---- cases
+sub t_move_save_fails(how as string)
+    t_scene()
+    t_mv_saved(true)
+    before = Util_readText("servers")
+    home = Servers_find("abc")
+    m.server = home
+    t_mv_ask_and_press(1)
+    rq = t_mv_identity_check()
+    if rq = invalid then return
+    t_mv_switch(how, true)
+    onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
+    t_mv_switch(how, false)
+    t_eq(m.sent.count(), 1, how + ": no logout sent")
+    t_eq(m.opened.count(), 0, how + ": nothing opened")
+    t_eq(m.status.peek(), "Couldn't save the new address of My NAS. The saved address was kept.", how + ": the error shown")
+    t_eq(Util_readText("servers"), before, how + ": storage unchanged")
+    t_ok(m.server <> invalid, how + ": the server on Home kept")
+    if m.server <> invalid then t_eq(m.server.token, "tok1", how + ": with its sign-in")
+    t_mv_kept_original(how)
+end sub
+
+sub t_move_plain_save_fails()
+    t_scene()
+    t_mv_saved(false)
+    t_mv_switch("flushes", true)
+    srv = t_mv_probed()
+    addProbed(srv)
+    t_mv_switch("flushes", false)
+    t_ok(m.top.dialog = invalid, "no sign-in to protect: not asked")
+    t_eq(m.opened.count(), 0, "not opened when the save failed")
+    t_eq(m.status.peek(), "Couldn't save the new address of My NAS. The saved address was kept.", "the error shown")
+    t_eq(Servers_find("abc").url, "http://nas:8096", "the saved address kept")
+    addProbed(t_mv_probed())
+    t_eq(m.opened.count(), 1, "saved: opened")
+    t_eq(Servers_find("abc").url, "https://nas.example.com", "saved: at the new address")
+end sub
