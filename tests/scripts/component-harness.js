@@ -13,10 +13,19 @@ const root = path.resolve(__dirname, "../..");
 const staging = path.join(root, "build/staging");
 
 // parts: [{ component, names }] to take subs from several components (or component + names for one)
-async function runHarness(t, { component, names, stub, parts }) {
+// nodes: deployed SceneGraph components the stub creates for real (e.g. "components/player/SubtitleLayer"): their
+// .xml and .brs are copied into the package, with the deployed source/ beside them for their script imports
+async function runHarness(t, { component, names, stub, parts, nodes }) {
     const pkg = fs.mkdtempSync(path.join(root, "build/harness-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.copyFileSync(path.join(staging, "manifest"), path.join(pkg, "manifest"));
+    if (nodes && nodes.length) {
+        fs.symlinkSync(path.join(staging, "source"), path.join(pkg, "source"), "dir");
+        for (const node of nodes) {
+            fs.mkdirSync(path.join(pkg, path.dirname(node)), { recursive: true });
+            for (const ext of [".xml", ".brs"]) fs.copyFileSync(path.join(staging, node + ext), path.join(pkg, node + ext));
+        }
+    }
     const subs = (parts || [{ component, names }]).flatMap((part) => {
         const code = fs.readFileSync(path.join(staging, part.component), "utf8");
         return part.names.map((name) => {

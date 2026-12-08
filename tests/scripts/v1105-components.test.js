@@ -37,3 +37,21 @@ test("subtitles: a reload drops the whole track asked before it", async (t) => {
     assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.5 CQ-02) The deployed subtitle path end to end as far as the interpreter goes: the ApiTask answer through
+// the response observer (onResponse → onSubProbe → showCues) into the real SubtitleLayer, the real subtitle clock
+// (syncSubClock / subClockNow / Subs.clockAt) moved by the Video state and position callbacks (onState /
+// onPosition, with the seek guard of noteJump) and drawn by onSubTick. Stubbed: the Video node, the timer, the
+// wall time, the ApiTask and the rest of the player (see tests/brs/subtitle-clock.brs).
+test("subtitles: resume, partial then whole track, pause mid-cue, seek with a stale report", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/player/PlayerScreen.brs",
+        names: ["onResponse", "onSubProbe", "requestSubPart", "showCues", "liftSubs", "onSubTick", "subClockNow",
+            "syncSubClock", "onState", "onPosition", "subSyncReport", "noteJump", "resetSubSync"],
+        stub: "subtitle-clock.brs",
+        nodes: ["components/player/SubtitleLayer"],
+    });
+    assert.equal(r.cases, 2);
+    assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
