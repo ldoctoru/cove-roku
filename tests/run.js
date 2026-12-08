@@ -5,7 +5,9 @@
 // Each tests/brs/*.test.brs holds `sub test_<name>()` cases that call the t_* asserts in tests/brs/assert.brs.
 // The runner loads every source file except main.brs, the asserts and one test file, and generates a Main that
 // runs each test_ sub in order. Each test file gets a fresh interpreter and an empty registry (brs-mocks.js).
-// A runtime error stops that file and counts as a failure.
+// A runtime error stops that file and counts as a failure. So does a file with no `sub test_<name>()` case, a
+// declaration that looks like a test but isn't that form (`function test_x()`, `sub test_x(arg)`, `sub testX()`),
+// or a run that made no assertion: none of them may pass silently.
 const fs = require("fs"), path = require("path"), os = require("os");
 const { Writable } = require("stream");
 const brs = require("@rokucommunity/brs");
@@ -14,7 +16,9 @@ const mocks = require("./brs-mocks");
 const ROOT = path.join(__dirname, "..");
 const STAGING = path.join(ROOT, "build", "staging");
 const SOURCE = path.join(STAGING, "source");
-const TESTS = path.join(__dirname, "brs");
+// (COVE_BRS_TESTS: another folder of test files with its own assert.brs, for tests/scripts/brs-runner.test.js)
+const TESTS = process.env.COVE_BRS_TESTS ? path.resolve(process.env.COVE_BRS_TESTS) : path.join(__dirname, "brs");
+const CASE_FORM = "sub test_<name>() with no parameters";
 
 if (!fs.existsSync(SOURCE)) {
     console.error("tests: build/staging/source is missing; run `npm run build` first");
@@ -37,7 +41,11 @@ function capture() {
 
 async function runFile(file) {
     const src = fs.readFileSync(path.join(TESTS, file), "utf8");
-    const cases = [...src.matchAll(/^\s*sub\s+(test_[A-Za-z0-9_]+)\s*\(\s*\)/gim)].map((m) => m[1]);
+    const { cases, problems } = discover(src);
+    if (problems.length || !cases.length) {
+        const why = problems.length ? problems : [`no test cases: expected at least one ${CASE_FORM}`];
+        return { file, pass: 0, fail: why.length, cases: cases.length, report: why.map((p) => `FAIL ${file}: ${p}`) };
+    }
     const main = ["sub Main()", `    t_begin("${file}")`]
         .concat(cases.flatMap((c) => [`    t_case("${c}")`, `    ${c}()`]))
         .concat(["    t_end()", "end sub", ""]).join("\n");
@@ -60,7 +68,24 @@ async function runFile(file) {
         const last = lines.filter((l) => l.startsWith("CASE ")).pop();
         return { file, pass: Number(result ? result[1] : 0), fail: fails.length + 1, cases: cases.length, report: [`FAIL ${file}: stopped${last ? " in " + last.slice(5) : ""}`, ...fails, errText].filter(Boolean) };
     }
+    if (Number(result[1]) + Number(result[2]) === 0) {
+        return { file, pass: 0, fail: 1, cases: cases.length, report: [`FAIL ${file}: ${cases.length} cases ran but made no assertion`] };
+    }
     return { file, pass: Number(result[1]), fail: Number(result[2]), cases: cases.length, report: fails };
+}
+
+// The test cases of a file, in order, and every declaration that looks like a test but isn't a case: a sub or
+// function whose name starts with "test" (any case) that isn't `sub test_<name>()`
+function discover(src) {
+    const cases = [], problems = [];
+    src.split(/\r?\n/).forEach((line, i) => {
+        const decl = /^\s*(sub|function)\s+(test\w*)/i.exec(line);
+        if (!decl) return;
+        const ok = /^\s*sub\s+(test_[A-Za-z0-9_]+)\s*\(\s*\)/i.exec(line);
+        if (ok) cases.push(ok[1]);
+        else problems.push(`line ${i + 1}: "${line.trim()}" is not a test case; write ${CASE_FORM}`);
+    });
+    return { cases, problems };
 }
 
 (async () => {
