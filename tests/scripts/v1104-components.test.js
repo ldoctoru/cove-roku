@@ -53,8 +53,8 @@ test("shuffle: a failed search is an error, an empty answer is an empty pool", a
         ],
         stub: "shuffle-failure.brs",
     });
-    assert.equal(r.cases, 9);
-    assert.ok(r.checks >= 25, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 12);
+    assert.ok(r.checks >= 37, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

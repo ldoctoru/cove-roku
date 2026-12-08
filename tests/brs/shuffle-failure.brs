@@ -18,6 +18,12 @@ sub Main()
     t_sh_genre_partial()
     t_case("genre_every_show_fails")
     t_sh_genre_all_fail()
+    t_case("genre_empty_and_failed_show_all")
+    t_sh_genre_empty_failed("all")
+    t_case("genre_empty_and_failed_unwatched")
+    t_sh_genre_empty_failed("unwatched")
+    t_case("genre_partial_with_an_empty_show")
+    t_sh_genre_partial_empty()
     t_case("library_error_notice_and_line")
     t_sh_library_error()
     t_case("library_empty_pool_line")
@@ -150,6 +156,30 @@ sub t_sh_genre_all_fail()
     work()
     t_eq(m.asked.count(), 3, "no fallback to every episode after failures")
     t_eq(m.top.error, "Couldn't shuffle. The server answered with error 503.", "an error")
+end sub
+
+' (round 2) one show answers with nothing, the other fails: no usable episode and a failure = the failure (Show
+' All doesn't widen to watched titles, Unwatched doesn't say "Nothing to shuffle here"); a retry that answers plays
+sub t_sh_genre_empty_failed(show as string)
+    answers = [{ key: "IncludeItemTypes=Series", r: t_sh_ok(["s1", "s2"]) }, { key: "ParentId=s1", r: t_sh_ok([]) }, { key: "ParentId=s2", r: t_sh_down() }]
+    t_sh_task({ libraryId: "lib", collectionType: "tvshows", genre: "Drama", show: show }, answers)
+    work()
+    t_eq(m.asked.count(), 3, show + ": the shows and their two searches only, no wider search")
+    t_eq(m.top.result, invalid, show + ": no queue (not an empty pool, not watched titles)")
+    t_eq(m.top.error, "Couldn't shuffle. The request timed out.", show + ": the failure")
+    ' (Shuffle pressed again, the server answers now)
+    t_sh_task({ libraryId: "lib", collectionType: "tvshows", genre: "Drama", show: show }, [{ key: "IncludeItemTypes=Series", r: t_sh_ok(["s1", "s2"]) }, { key: "ParentId=s1", r: t_sh_ok([]) }, { key: "ParentId=s2", r: t_sh_ok(["e3", "e4"]) }])
+    work()
+    t_eq(m.top.error, "", show + ", retry: no error")
+    t_eq(t_sh_ids(), "e3,e4", show + ", retry: the episodes play")
+end sub
+
+' Candidates found: played even though another show failed (and one answered with nothing)
+sub t_sh_genre_partial_empty()
+    t_sh_task({ libraryId: "lib", collectionType: "tvshows", genre: "Drama", show: "unwatched" }, [{ key: "IncludeItemTypes=Series", r: t_sh_ok(["s1", "s2", "s3"]) }, { key: "ParentId=s1", r: t_sh_ok([]) }, { key: "ParentId=s2", r: t_sh_down() }, { key: "ParentId=s3", r: t_sh_ok(["e5"]) }])
+    work()
+    t_eq(m.top.error, "", "no error")
+    t_eq(t_sh_ids(), "e5", "the episode found")
 end sub
 
 sub t_sh_library_error()
