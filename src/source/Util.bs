@@ -533,9 +533,14 @@ namespace Util
 
     ' (v1.10.4 SE-04, round 2) A save or flush a Task handed over ({ op: "write", pairs } | { op: "flush" }), run
     ' on the owner's thread
-    function storeRun(req as object) as boolean
+    ' (round 3) { op: "read", keys }: the keys as one snapshot (readTexts)
+    function storeRun(req as object) as dynamic
         if not Util.isAA(req) then return false
         if Util.toText(req.op) = "flush" then return Util.flushSection(createObject("roRegistrySection", "Cove"))
+        if Util.toText(req.op) = "read"
+            if type(req.keys) <> "roArray" then return {}
+            return Util.readTexts(req.keys)
+        end if
         if type(req.pairs) <> "roArray" then return false
         return Util.writeAll(req.pairs)
     end function
@@ -593,16 +598,31 @@ namespace Util
     ' (v1.6 ST-9) a personal setting (PrefScope): the active profile's own value when it has one (also "", a
     ' setting put back to its default), else the shared value of v1.5 and before
     function readText(key as string) as string
-        sec = createObject("roRegistrySection", "Cove")
-        pk = PrefScope.personalOf(key)
-        ' (v1.10.4 SE-04) as last saved
-        if pk <> ""
-            v = Util.savedText(sec, pk)
-            if v <> invalid then return v
+        return Util.toText(Util.readTexts([key])[key])
+    end function
+
+    ' (v1.10.4 SE-04, round 3) Several keys as one snapshot ({ key: text, "" when not saved }), as last saved.
+    ' A Task's read is one operation on the owner's thread (storeOwner), the profile's keys resolved there
+    ' too, so it never sees half of a save the render thread is in the middle of (the active key written, the
+    ' list not yet). Related keys (the active server and the list) are read together for the same reason.
+    function readTexts(keys as object) as object
+        owner = Util.storeOwner()
+        if owner <> invalid
+            got = owner.callFunc("coveStore", { op: "read", keys: keys })
+            if Util.isAA(got) then return got
         end if
-        v = Util.savedText(sec, key)
-        if v = invalid then return ""
-        return v
+        sec = createObject("roRegistrySection", "Cove")
+        out = {}
+        for each key in keys
+            pk = PrefScope.personalOf(key)
+            v = invalid
+            ' (v1.10.4 SE-04) as last saved
+            if pk <> "" then v = Util.savedText(sec, pk)
+            if v = invalid then v = Util.savedText(sec, key)
+            if v = invalid then v = ""
+            out[key] = v
+        end for
+        return out
     end function
 
     ' ---------------------------------------------------------------- v1.6 CORE

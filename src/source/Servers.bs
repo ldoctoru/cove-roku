@@ -16,7 +16,13 @@ import "pkg:/source/Log.bs"
 namespace Servers
 
     function all() as object
-        v = Util.readJson("servers")
+        return listOf(Util.readText("servers"))
+    end function
+
+    ' (v1.10.4 SE-04, round 3) The records of a stored list (JSON)
+    function listOf(js as dynamic) as object
+        if Util.toText(js) = "" then return []
+        v = parseJson(js)
         if type(v) <> "roArray" then return []
         out = []
         for each s in v
@@ -366,10 +372,19 @@ namespace Servers
         return "Couldn't save the change. Try again."
     end function
 
+    ' (v1.10.4 SE-04, round 3) the active key and the list read together (one snapshot, see Util.readTexts)
     function active() as dynamic
-        id = Util.readText("active")
+        return activeOf(Util.readTexts(["active", "servers"]))
+    end function
+
+    ' The active server of a snapshot { active, servers } (invalid: none)
+    function activeOf(snap as object) as dynamic
+        id = Util.toText(snap.active)
         if id = "" then return invalid
-        return find(id)
+        for each s in listOf(snap.servers)
+            if Util.toText(s.id) = id then return s
+        end for
+        return invalid
     end function
 
     ' (v1.10.3 SE-04) false when the registry refused the change (the active server stays as it was)

@@ -310,6 +310,78 @@ sub test_v1104_se04_task_flush_inside_account_save()
     t_v1104_fresh()
 end sub
 
+' ---- (SE-04, round 3) a Task reading while the render thread is between the two writes of an account save
+
+' (called by brs-mocks right after the active key is written) a Task looking up the active server, then the
+' list's write planned as m.t_v1104_after. Its read waits for the render thread (recorded by the stand-in
+' owner); a read that doesn't wait (no call recorded) is what it saw then.
+sub t_v1104_taskReads()
+    m.coveStore = m.t_v1104_owner
+    m.t_v1104_direct = Servers_active()
+    m.coveStore = invalid
+    t_v1104_mock("writePlan", m.t_v1104_after)
+end sub
+
+sub test_v1104_se04_task_read_inside_account_save()
+    for each refused in [true, false]
+        what = "list refused"
+        if not refused then what = "control"
+        t_v1104_fresh()
+        m.t_v1104_owner = t_v1104_taskOwner()
+        m.t_v1104_after = ""
+        if refused then m.t_v1104_after = "fail"
+        t_v1104_mock("interleave", "active:t_v1104_taskReads")
+        ok = Servers_remove("abc")
+        t_v1104_noPlans()
+        t_eq(ok, not refused, what + ": the removal's result")
+        calls = m.t_v1104_owner.calls
+        t_eq(calls.count(), 1, what + ": the Task's read went to the owner, as one operation")
+        seen = m.t_v1104_direct
+        if calls.count() = 1
+            ' (the render thread is free: the read is answered now)
+            snap = Util_storeRun(calls[0].req)
+            t_ok(Util_isAA(snap), what + ": the owner answers the read")
+            if not Util_isAA(snap) then snap = {}
+            t_eq(Util_toText(snap.active), t_v1104_saved("active"), what + ": the active key it read is the saved one")
+            t_eq(Util_toText(snap.servers), t_v1104_saved("servers"), what + ": the list it read is the saved one")
+            seen = Servers_activeOf(snap)
+        end if
+        if refused
+            t_ok(seen <> invalid, what + ": the Task sees the previous active server")
+            if seen <> invalid then t_eq(Util_toText(seen.id), "abc", what + ": abc, as saved")
+            t_v1104_shown(what + ", at once")
+            t_v1104_savedAsBefore(what + ", at once")
+        else
+            t_eq(seen, invalid, what + ": the Task sees no active server, as saved")
+        end if
+    end for
+    m.t_v1104_owner = invalid
+    t_v1104_fresh()
+end sub
+
+' The owner's side of a read: last saved values, a personal setting from the active profile's own key
+sub test_v1104_se04_store_read()
+    t_v1104_fresh()
+    t_ok(Util_writeText("subLang", "ro"), "Ann's subtitle language saved")
+    t_v1104_mock("writePlan", "ok,fail")
+    t_v1104_mock("flushPlan", "fail")
+    t_ok(not Servers_removeUser("abc", "u2"), "Bob's sign-out: not saved, its undo refused")
+    t_v1104_noPlans()
+    snap = Util_storeRun({ op: "read", keys: ["active", "servers", "subLang", "nothing"] })
+    t_ok(Util_isAA(snap), "a snapshot")
+    if not Util_isAA(snap) then return
+    t_eq(snap.active, "abc", "the active key")
+    t_eq(snap.servers, t_v1104_origJson(), "the list as saved, not the refused change in memory")
+    t_eq(snap.subLang, "ro", "Ann's own subtitle language")
+    t_eq(snap.nothing, "", "a key never saved")
+    t_eq(Util_storeRun({ op: "read" }).count(), 0, "no keys")
+    a = Servers_activeOf(snap)
+    t_ok(a <> invalid, "the snapshot's active server")
+    if a <> invalid then t_eq(Servers_profiles(a).count(), 2, "with both profiles")
+    t_eq(Account_activeKey(), "abc:u1", "the active profile's key")
+    t_v1104_fresh()
+end sub
+
 ' The owner's side: a handed-over save or flush runs as on the render thread; anything else is refused
 sub test_v1104_se04_store_run()
     t_v1104_fresh()
