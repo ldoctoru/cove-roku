@@ -19,6 +19,10 @@ sub Main()
     t_np8_catch_up()
     t_case("catch_up_http_and_storage_refusal")
     t_np8_catch_up_failures()
+    t_case("fixed_feed_tie_at_the_page_limit")
+    t_np8_tie_at_limit(false)
+    t_case("fixed_feed_tie_at_the_page_limit_other_order")
+    t_np8_tie_at_limit(true)
     t_end()
 end sub
 
@@ -236,4 +240,67 @@ sub t_np8_catch_up_failures()
     t_eq(Util_toText(c.out.error), "", "then the check goes through")
     t_eq(c.out.fresh.count(), 30, "the 30 below the band announced")
     t_eq(t_np8_entry().n, "2026-12-01T10:03:49", "the mark at the newest")
+end sub
+
+' (v1.10.5 AP-8) A fixed feed (nothing added between checks): 185 newer titles, then 25 at one second (09:30:00),
+' then the mark. The 5 pages stop inside that second (15 of the 25 read): check 1 announces the 200 read, check 2
+' exactly the other 10 of that second, check 3 nothing. otherOrder: the server lists that second's titles in
+' another order on the later checks (no stable order within one second): the same result.
+sub t_np8_tie_at_limit(otherOrder as boolean)
+    t_np8_reset()
+    m.feed = t_np8_old()
+    t_np8_check()
+    tied = []
+    for i = 24 to 0 step -1
+        tied.push(t_np8_ep("t" + Right("0" + i.toStr(), 2), "2026-12-01T09:30:00Z"))
+    end for
+    m.feed = t_np8_new("n", 185)
+    m.feed.append(tied)
+    m.feed.append(t_np8_old())
+    seen = {}
+    c = t_np8_check()
+    t_eq(c.starts, "0,40,80,120,160", "check 1: 5 pages")
+    t_eq(c.out.fresh.count(), 200, "check 1: the 200 read announced")
+    for each f in c.out.fresh
+        seen[Util_toText(f.id)] = 1
+    end for
+    t_ok(seen.doesExist("n184") and seen.doesExist("n0"), "check 1: all 185 newer ones")
+    t_ok(seen.doesExist("t24") and seen.doesExist("t10") and not seen.doesExist("t09"), "check 1: the first 15 of the tie")
+    e = t_np8_entry()
+    t_eq(e.n, "2026-12-01T09:00:00", "check 1: the mark kept")
+    if Util_isAA(e.r)
+        t_eq(e.r.o, "2026-12-01T09:30:00", "check 1: the band ends inside the tie")
+        t_eq(Live_listOrEmpty(e.r.os).count(), 15, "check 1: exactly the 15 tied ids read kept, not *")
+        t_ok(not Live_tieHas(e.r.os, "t09"), "check 1: an unread tied id is not in the band")
+    else
+        t_ok(false, "check 1: the band read noted")
+    end if
+    if otherOrder
+        ' (the tie in reverse order now: the 10 not yet announced come first within the second)
+        rev = []
+        for i = tied.count() - 1 to 0 step -1
+            rev.push(tied[i])
+        end for
+        m.feed = t_np8_new("n", 185)
+        m.feed.append(rev)
+        m.feed.append(t_np8_old())
+    end if
+    c = t_np8_check()
+    t_eq(c.starts, "0,160,200", "check 2: the top, then one page back from where it stopped, then on")
+    ids = t_np8_fresh(c)
+    t_eq(c.out.fresh.count(), 10, "check 2: exactly the remaining 10")
+    dupes = 0
+    for each id in ids
+        if seen.doesExist(id) then dupes = dupes + 1
+        seen[id] = 1
+    end for
+    t_eq(dupes, 0, "check 2: none announced twice")
+    t_ok(ids.doesExist("t00") and ids.doesExist("t09"), "check 2: the tied titles the first check didn't read")
+    t_eq(seen.count(), 210, "after check 2: all 210 announced, each once")
+    e = t_np8_entry()
+    t_eq(e.n, "2026-12-01T10:03:04", "check 2: the mark moves to the newest")
+    t_eq(e.r, invalid, "check 2: no band left")
+    c = t_np8_check()
+    t_eq(c.starts, "0", "check 3: one page")
+    t_eq(c.out.fresh.count(), 0, "check 3: nothing announced")
 end sub
