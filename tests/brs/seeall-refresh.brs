@@ -22,6 +22,10 @@ sub Main()
     t_sr_gone()
     t_case("paging_goes_on_after_a_failed_reload")
     t_sr_failed_paging()
+    t_case("first_card_moved_to_1")
+    t_sr_first_moved()
+    t_case("no_focus_no_restore")
+    t_sr_no_focus()
     t_end()
 end sub
 
@@ -284,4 +288,28 @@ sub t_sr_failed_paging()
     m.grid.itemFocused = 695
     pageMore(700)
     t_eq(m.loads[m.loads.count() - 1], "700:" + SeeAll_nextPage().toStr(), "paging goes on")
+end sub
+
+' ---- (round 3) the first card is a card to come back on too; -1 is none
+
+sub t_sr_first_moved()
+    ' card 0 is "i1"; a title added ahead of it meanwhile (Continue Watching after another title was played)
+    t_sr_pageIds(0, 36)
+    ids = ["n1"]
+    ids.append(t_sr_ids(99))
+    onFocusChanged()
+    t_sr_serveIds(ids)
+    t_eq(m.grid.content.getChild(1).itemId, "i1", "(the title now at 1)")
+    t_eq(m.grid.jumpToItem, 1, "back on the same title at card 1, not on card 0")
+    t_eq(m.keepIndex, -1, "nothing more to come back on")
+end sub
+
+sub t_sr_no_focus()
+    ' a stale list without a focused card (-1): reloaded, no jump
+    t_sr_page(-1, 0)
+    onFocusChanged()
+    t_eq(m.keepIndex, -1, "nothing to come back on")
+    onPage(t_sr_answer(0, 100, 36, true))
+    t_eq(m.grid.content.getChildCount(), 36, "the list shown")
+    t_eq(m.grid.jumpToItem, -1, "no jump")
 end sub
