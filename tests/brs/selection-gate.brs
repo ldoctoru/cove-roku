@@ -20,6 +20,12 @@ sub Main()
     t_sg_controls()
     t_case("other_server_profile_and_active_one_save")
     t_sg_one_save()
+    t_case("sign_in_refused_then_back_keeps_home_owner")
+    t_sg_each_back("servers")
+    t_case("sign_in_refused_from_settings_then_back_keeps_home_owner")
+    t_sg_each_back("settings")
+    t_case("sign_in_refused_then_retry_saves")
+    t_sg_retry()
     t_end()
 end sub
 
@@ -38,6 +44,21 @@ sub t_sg_scene()
     m.notices = []
     m.serverLists = 0
     m.server = Servers_find("abc")
+    m.signinServer = invalid
+    m.signinAttempt = 0
+    m.signinScreen = invalid
+    m.heldAuth = invalid
+    m.users = []
+    m.quickConnect = false
+    m.themeDirty = false
+    m.navPrint = ""
+    m.homeStale = false
+    m.stack = []
+    m.screenSeq = 0
+    m.requests = []
+    m.acts = []
+    m.whoFor = []
+    m.screens = { removeChild: t_sg_removeChild }
 end sub
 
 sub showHome(server as object)
@@ -51,9 +72,6 @@ sub validate(server as object, homeFirst = false as boolean)
     m.validated.push(server)
 end sub
 
-sub openSignIn(server as object, status as string)
-    m.signIns.push(server)
-end sub
 
 sub showNotice(title as string, text as string)
     m.notices.push(title + ": " + text)
@@ -68,12 +86,74 @@ sub backToHome()
 end sub
 
 function topIs(id as string) as boolean
-    return m.topId = id
+    t = top()
+    return t <> invalid and t.screenId = id
 end function
 
+' (the screen stack, once a case builds one: the deployed openSignIn pushes on it, the deployed pop takes from it)
 function top() as dynamic
-    return { screenId: m.topId }
+    if m.stack.count() > 0 then return m.stack.peek()
+    return { screenId: m.topId, uid: -1 }
 end function
+
+function isTopScreen(node as dynamic) as boolean
+    t = top()
+    return t <> invalid and node <> invalid and t.uid = node.uid
+end function
+
+function t_sg_screen(id as string) as object
+    m.screenSeq = m.screenSeq + 1
+    return { screenId: id, uid: m.screenSeq, visible: false, focused: false, setFocus: t_sg_setFocus }
+end function
+
+sub t_sg_setFocus(on as boolean)
+    m.focused = on
+end sub
+
+sub t_sg_removeChild(s as object)
+end sub
+
+function newMenu(id as string, title as string, subtitle as string, items as object) as object
+    s = t_sg_screen(id)
+    s.items = items
+    s.status = ""
+    return s
+end function
+
+sub push(s as object)
+    if Util_toText(s.screenId) = "signin" then m.signIns.push(s)
+    m.stack.push(s)
+end sub
+
+sub request(method as string, server as object, path as string, auth as boolean, body as string, tag as object)
+    m.requests.push({ server: server, path: path, tag: tag })
+end sub
+
+sub setStatus(id as string, text as string)
+    if topIs(id) then top().status = text
+end sub
+
+function lockServer() as dynamic
+    return invalid
+end function
+
+sub detachScreen(s as dynamic)
+end sub
+
+sub liveAfterSettings()
+end sub
+
+sub syncSideNav()
+end sub
+
+' (where the Home actions under test go: they name the server they act for)
+sub guardedAct(srv as dynamic, act as object)
+    m.acts.push({ server: srv, act: act })
+end sub
+
+sub showWho(server as object, status as string, asPush as boolean)
+    m.whoFor.push(server)
+end sub
 
 function homeOwnerKey(s as dynamic) as string
     if s = invalid then return ""
@@ -139,11 +219,10 @@ sub t_sg_run(op as string)
         m.server = Servers_find("xyz")
         onValidate({ code: 200, json: { Id: "v1", Name: "Cara" }, tag: { kind: "validate", serverId: "xyz", userId: "v1" } })
     else if op = "signIn"
-        ' (a new profile signs in on xyz: the sign-in page holds xyz)
-        m.homeReady = false
-        m.topId = "signin"
-        m.server = Servers_find("xyz")
-        saveSignIn({ AccessToken: "tokv3", User: { Id: "v3", Name: "Eve" } })
+        ' (a new profile signs in on xyz from the start: no Home, the deployed openSignIn opens the page)
+        t_sg_noHome()
+        openSignIn(Servers_find("xyz"), "")
+        t_sg_signInAs("Eve", "v3", "tokv3")
     end if
 end sub
 
@@ -207,16 +286,20 @@ sub t_sg_refused(op as string, fault as object)
     ' (nothing opens for the new selection)
     t_eq(m.home.count(), 0, what + ": no Home")
     t_eq(m.validated.count(), 0, what + ": the new profile isn't opened")
-    t_eq(m.signIns.count(), 0, what + ": no sign-in page for it")
+    if op <> "signIn" then t_eq(m.signIns.count(), 0, what + ": no sign-in page for it")
     t_eq(m.toastOnHome, invalid, what + ": no Switched-to toast waiting")
     t_eq(m.notices.count(), 1, what + ": one note")
     if m.notices.count() = 1 then t_ok(m.notices[0].instr(Servers_saveFailedNote()) > 0, what + ": the Couldn't save note: " + m.notices[0])
     t_ok(m.server <> invalid, what + ": MainScene keeps a server")
     if op = "signIn"
         ' (the sign-in page stays on xyz; the token of the sign-in that wasn't saved isn't kept anywhere)
-        t_eq(Util_toText(m.server.id), "xyz", what + ": the sign-in page's server")
-        t_eq(Util_toText(m.server.token), "tokv1", what + ": not the new sign-in's token")
-        t_eq(m.topId, "signin", what + ": still on the sign-in page")
+        pending = Util_field(m, "signinServer")
+        t_ok(Util_isAA(pending), what + ": the sign-in page keeps its server")
+        if not Util_isAA(pending) then pending = {}
+        t_eq(Util_toText(pending.id), "xyz", what + ": the sign-in page's server")
+        t_eq(Util_toText(pending.token), "tokv1", what + ": not the new sign-in's token")
+        t_eq(Util_toText(m.server.token), "tokv1", what + ": MainScene's server hasn't the new sign-in's token")
+        t_ok(topIs("signin"), what + ": still on the sign-in page")
     else
         t_eq(homeOwnerKey(m.server), "abc|u1", what + ": MainScene's server is the previous selection")
     end if
@@ -295,5 +378,105 @@ sub t_sg_one_save()
     t_sg_fresh()
     t_sg_run("switchSame")
     t_eq(t_sg_log().instr("write:active"), -1, "the same server: the active key isn't written")
+    t_sg_fresh()
+end sub
+
+' ---- (v1.10.5 SE-04 round 2) a refused sign-in save, then Back to the Home under it
+sub t_sg_noHome()
+    ' (the first sign-in: the stack starts at the server list, nothing is on Home)
+    m.homeReady = false
+    m.server = invalid
+    m.stack = [t_sg_screen("servers")]
+end sub
+
+' The sign-in sent as the user, then its answer (200 with a token): the deployed signIn → onSignIn → signedIn →
+' saveSignIn, with the attempt the request was tagged with
+sub t_sg_signInAs(name as string, uid as string, token as string)
+    signIn(name, "pw")
+    t_ok(m.requests.count() > 0, "the sign-in was sent")
+    if m.requests.count() = 0 then return
+    rq = m.requests.peek()
+    t_eq(Util_toText(rq.tag.kind), "signin", "the last request is the sign-in")
+    t_eq(Util_toText(rq.server.id), "xyz", "the sign-in goes to the sign-in page's server")
+    onSignIn({ code: 200, json: { AccessToken: token, User: { Id: uid, Name: name } }, tag: rq.tag })
+end sub
+
+' Ann on abc is on Home (committed), under the server list (Settings → Switch Server) or Settings (Connect);
+' a new profile's sign-in on xyz is refused (each fault); Back to Home; Home's actions: abc and Ann.
+sub t_sg_back_refused(via as string, fault as object)
+    t_sg_fresh()
+    m.homeReady = true
+    m.server = Servers_find("abc")
+    home = t_sg_screen("home")
+    m.stack = [home, t_sg_screen(via)]
+    if via = "settings" then m.themeDirty = true
+    openSignIn(Servers_find("xyz"), "")
+    what = via + " (" + fault.name + ")"
+    t_ok(topIs("signin"), what + ": the sign-in page is on top")
+    t_sg_mock("writePlan", fault.w)
+    t_sg_mock("flushPlan", fault.f)
+    t_sg_mock("deletePlan", fault.d)
+    t_sg_signInAs("Eve", "v3", "tokv3")
+    t_sg_noPlans()
+    t_eq(m.notices.count(), 1, what + ": the Couldn't save note")
+    t_eq(m.home.count(), 0, what + ": no Home for the refused sign-in")
+    t_eq(homeOwnerKey(m.server), "abc|u1", what + ": while the sign-in is open, Home is still Ann's on abc")
+    ' (Back from the sign-in page, then Back from the list / Settings: the deployed pop)
+    pop()
+    pop()
+    if via = "settings"
+        ' (Settings closed with a change: Home rebuilt for the server on Home, the committed one)
+        t_eq(m.home.count(), 1, what + ": Home rebuilt when Settings closes")
+        if m.home.count() = 1 then t_eq(homeOwnerKey(m.home[0]), "abc|u1", what + ": the rebuilt Home is Ann's on abc")
+        t_sg_previous(what + ", after Settings closed")
+        return
+    end if
+    t_ok(topIs("home") and home.focused, what + ": back on the previous Home")
+    ' (the real Home action dispatch: Switch Server, Sign Out and the profile entry name their server)
+    for each id in ["switch", "signout", "profile"]
+        onHomeAction({ data: { id: id }, node: home, getData: t_sg_evData, getRoSGNode: t_sg_evNode })
+    end for
+    t_eq(m.acts.count(), 2, what + ": Switch Server and Sign Out dispatched")
+    for each a in m.acts
+        t_eq(homeOwnerKey(a.server), "abc|u1", what + ": Home's " + Util_toText(a.act.do) + " acts for Ann on abc")
+        if a.server <> invalid then t_eq(Util_toText(a.server.token), "tok1", what + ": with Ann's token")
+    end for
+    t_eq(m.whoFor.count(), 1, what + ": Who's watching? opened")
+    if m.whoFor.count() = 1 then t_eq(Util_toText(m.whoFor[0].id), "abc", what + ": for abc")
+    t_sg_previous(what + ", after Back")
+end sub
+
+function t_sg_evData() as object
+    return m.data
+end function
+
+function t_sg_evNode() as object
+    return m.node
+end function
+
+sub t_sg_each_back(via as string)
+    for each fault in t_sg_faults(2)
+        t_sg_back_refused(via, fault)
+    end for
+end sub
+
+' Refused once, then tried again on the same page with the registry saving: Eve's Home on xyz opens
+sub t_sg_retry()
+    t_sg_fresh()
+    m.homeReady = true
+    m.server = Servers_find("abc")
+    m.stack = [t_sg_screen("home"), t_sg_screen("servers")]
+    openSignIn(Servers_find("xyz"), "")
+    t_sg_mock("flushPlan", "fail")
+    t_sg_signInAs("Eve", "v3", "tokv3")
+    t_sg_noPlans()
+    t_eq(m.home.count(), 0, "retry: the refused try opens nothing")
+    t_eq(homeOwnerKey(m.server), "abc|u1", "retry: Ann's Home is still the owner")
+    t_sg_signInAs("Eve", "v3", "tokv3")
+    t_eq(m.home.count(), 1, "retry: the second try opens Home")
+    if m.home.count() = 1 then t_eq(homeOwnerKey(m.home[0]), "xyz|v3", "retry: Eve's Home on xyz")
+    t_eq(homeOwnerKey(m.server), "xyz|v3", "retry: MainScene on Eve's profile")
+    t_sg_restart()
+    t_eq(homeOwnerKey(Servers_active()), "xyz|v3", "retry: xyz and Eve after a restart")
     t_sg_fresh()
 end sub

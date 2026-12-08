@@ -40,7 +40,8 @@ sub init()
     m.pending = []              ' running ApiTasks (kept referenced until they answer)
     m.beaconSent = false
     m.inDialog = false
-    m.server = invalid          ' the server being added / signed in to
+    m.server = invalid          ' the server on Home (its saved selection); before any Home, the one being opened
+    m.signinServer = invalid    ' (v1.10.5 SE-04) the server the sign-in page signs in to, until its save commits
     m.users = []                ' its public users
     m.quickConnect = false      ' Jellyfin Quick Connect enabled on it
     m.qcTask = invalid
@@ -1206,7 +1207,7 @@ sub onSelected(ev as object)
         listPick(id)
     else if s.screenId = "signin"
         if id = "manual"
-            askText("username", "Username", "Your username on " + Util.toText(m.server.name), "", false)
+            askText("username", "Username", "Your username on " + Util.toText(m.signinServer.name), "", false)
         else if id = "quick"
             startQuickConnect()
         else if id = "cancelqc"
@@ -1424,7 +1425,7 @@ sub dispatchResponse(r as object)
     kind = Util.toText(Util.field(r.tag, "kind"))
     if kind = "probe"
         onProbe(r)
-    else if (kind = "users" or kind = "qcEnabled") and (m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id))
+    else if (kind = "users" or kind = "qcEnabled") and (m.signinServer = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.signinServer.id))
         Log.line("Cove: ignored a sign-in answer from another server")
     else if kind = "users"
         onUsers(r)
@@ -1714,7 +1715,10 @@ sub openSignIn(server as object, status as string)
     ' the same server and address
     m.signinAttempt = m.signinAttempt + 1
     m.signinScreen = invalid
-    m.server = server
+    ' (v1.10.5 SE-04) the sign-in's server is kept apart: the Home under this page (Back, Settings closing) stays
+    ' with the server and profile saved for it until saveSignIn's save commits; with no Home it stands in as before
+    m.signinServer = server
+    if not m.homeReady or m.server = invalid then m.server = server
     m.users = []
     m.quickConnect = false
     line = Servers.typeName(server) + " " + Util.toText(server.version) + "   ·   " + Util.toText(server.url)
@@ -1758,7 +1762,7 @@ end sub
 
 sub signIn(name as string, password as string)
     setStatus("signin", "Signing in as " + name + "...")
-    request("POST", m.server, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.server.id), attempt: newSignInAttempt() })
+    request("POST", m.signinServer, "/Users/AuthenticateByName", false, Api.credentialsBody(name, password), { kind: "signin", serverId: Util.toText(m.signinServer.id), attempt: newSignInAttempt() })
 end sub
 
 ' (v1.10.3 SE-01) A sign-in attempt (password or Quick Connect): its number, the server and the origin it went to;
@@ -1766,7 +1770,7 @@ end sub
 function newSignInAttempt() as object
     m.signinAttempt = m.signinAttempt + 1
     m.signinScreen = top()
-    return { id: m.signinAttempt, serverId: Util.toText(m.server.id), origin: Util.originOf(Util.toText(m.server.url)) }
+    return { id: m.signinAttempt, serverId: Util.toText(m.signinServer.id), origin: Util.originOf(Util.toText(m.signinServer.url)) }
 end function
 
 ' (v1.10.3 SE-01) A sign-in answer counts only for the latest attempt, on the very sign-in screen it was sent from
@@ -1774,9 +1778,9 @@ end function
 ' the attempt went to: a move keeps the server Id, so an answer from the old address must not sign in at the
 ' new one (C2-5: nor under another server)
 function signInCurrent(a as dynamic) as boolean
-    if not Util.isAA(a) or m.server = invalid or not topIs("signin") or not isTopScreen(m.signinScreen) then return false
-    if Util.toNumber(a.id) <> m.signinAttempt or Util.toText(a.serverId) <> Util.toText(m.server.id) then return false
-    if Util.toText(a.origin) <> Util.originOf(Util.toText(m.server.url)) then return false
+    if not Util.isAA(a) or m.signinServer = invalid or not topIs("signin") or not isTopScreen(m.signinScreen) then return false
+    if Util.toNumber(a.id) <> m.signinAttempt or Util.toText(a.serverId) <> Util.toText(m.signinServer.id) then return false
+    if Util.toText(a.origin) <> Util.originOf(Util.toText(m.signinServer.url)) then return false
     saved = Servers.find(Util.toText(a.serverId))
     return saved <> invalid and Util.originOf(Util.toText(saved.url)) = Util.toText(a.origin)
 end function
@@ -1807,7 +1811,7 @@ sub signedIn(auth as object, attempt as object)
     ' (C2-1) the sign-in screen under a limited profile (an expired sign-in): signing in as anyone else, or on
     ' another server, could lift the limit, so it waits for a parent PIN
     uid = Util.toText(Util.field(Util.field(auth, "User"), "Id"))
-    if m.server <> invalid and lockServer() <> invalid and not (Util.toText(m.server.id) = Util.toText(m.lock.serverId) and uid = Util.toText(m.lock.userId))
+    if m.signinServer <> invalid and lockServer() <> invalid and not (Util.toText(m.signinServer.id) = Util.toText(m.lock.serverId) and uid = Util.toText(m.lock.userId))
         m.heldAuth = { auth: auth, attempt: attempt }
         setStatus("signin", "A parent PIN is needed to sign in as another profile.")
         ' (v1.10.3 SE-01) the PIN's answer names the attempt it was asked for (heldSignInDue)
@@ -1842,9 +1846,9 @@ function heldSignInDue(act as object) as boolean
 end function
 
 sub saveSignIn(auth as object)
-    ' (v1.10.5 SE-04) a copy: the sign-in becomes MainScene's server only once it is saved
+    ' (v1.10.5 SE-04) a copy of the sign-in page's server: it becomes MainScene's server only once it is saved
     s = {}
-    s.append(m.server)
+    s.append(m.signinServer)
     s.token = Util.toText(Util.field(auth, "AccessToken"))
     if Util.isAA(Util.field(auth, "User"))
         s.userId = Util.toText(auth.User.Id)
@@ -1876,7 +1880,7 @@ sub startQuickConnect()
     t.status = "Getting a code..."
     m.qcAttempt = newSignInAttempt()
     m.qcTask = createObject("roSGNode", "QuickConnectTask")
-    m.qcTask.server = m.server
+    m.qcTask.server = m.signinServer
     m.qcTask.observeField("code", "onQcCode")
     m.qcTask.observeField("result", "onQcResult")
     m.qcTask.observeField("error", "onQcError")
