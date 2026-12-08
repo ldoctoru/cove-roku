@@ -63,6 +63,7 @@ sub t_player()
     m.stopReported = false
     m.started = false
     m.closing = false
+    m.pending = []
     m.failed = false
     m.lastPos = 0
     m.startAt = 2390

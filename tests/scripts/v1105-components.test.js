@@ -28,15 +28,21 @@ test("selection: a refused save keeps the previous profile and server, nothing o
 
 // (v1.10.5 CQ-01) The same subtitle track picked again: a whole-track answer asked before the reload is dropped (not
 // drawn, not cached) in either order, the reload asks for its own whole track, and an ordinary restart still waits
-// for the whole track on its way.
+// for the whole track on its way. Each download writes a file of its own (also across players: a closed player's
+// late task can't write into the next player's file, and is told to discard), and a reload deletes the file it
+// supersedes, so ten reloads leave one file for the track.
 test("subtitles: a reload drops the whole track asked before it", async (t) => {
     const r = await runHarness(t, {
         component: "components/player/PlayerScreen.brs",
-        names: ["loadTextSub", "reuseSubLoad", "staleSubLoads", "subKeyFor", "clearSubs", "startSubLoad", "startSubDownload",
-            "requestSubPart", "onSubProbe", "subCachePath", "rememberSubCache", "forgetSubCache"],
+        parts: [
+            { component: "components/player/PlayerScreen.brs", names: ["loadTextSub", "reuseSubLoad", "staleSubLoads", "subKeyFor",
+                "clearSubs", "startSubLoad", "startSubDownload", "requestSubPart", "onSubProbe", "subCachePath", "rememberSubCache",
+                "forgetSubCache", "onResponse", "discardPending", "subOutputPath"] },
+            { component: "components/tasks/ApiTask.brs", names: ["saveCached"] },
+        ],
         stub: "subtitle-reload.brs",
     });
-    assert.equal(r.cases, 3);
+    assert.equal(r.cases, 6);
     assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -49,7 +55,7 @@ test("subtitles: a reload drops the whole track asked before it", async (t) => {
 test("subtitles: resume, partial then whole track, pause mid-cue, seek with a stale report", async (t) => {
     const r = await runHarness(t, {
         component: "components/player/PlayerScreen.brs",
-        names: ["onResponse", "onSubProbe", "requestSubPart", "showCues", "liftSubs", "onSubTick", "subClockNow",
+        names: ["onResponse", "onSubProbe", "requestSubPart", "subOutputPath", "showCues", "liftSubs", "onSubTick", "subClockNow",
             "syncSubClock", "onState", "onPosition", "subSyncReport", "noteJump", "resetSubSync"],
         stub: "subtitle-clock.brs",
         nodes: ["components/player/SubtitleLayer"],

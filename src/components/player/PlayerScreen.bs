@@ -1191,15 +1191,23 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
         req.readFrom = readFrom
     else
         ' (the whole track is kept for the session: a piece only when the server sent it all anyway)
-        ' (v1.10.5 CQ-01) after a reload in a file of its own: a download from before it can't write over it
-        req.cacheTo = Playback.subCacheFile(m.subCacheKey)
-        if m.subFresh > 0 then req.cacheTo = Playback.subCacheFile(m.subCacheKey + "-r" + m.subFresh.toStr())
+        req.cacheTo = subOutputPath()
         req.cacheIfPast = -1.0
         if part = "piece" then req.cacheIfPast = endSec + 120
     end if
     Log.line("Cove: player subtitle " + Util.toText(part) + " asked (track " + Util.toText(index) + ")")
     runSubTask(req)
 end sub
+
+' (v1.10.5 CQ-01) A file of its own for each subtitle download, numbered for the session on m.global: a task of
+' a closed player that ends late can't write into the file of the player after it, nor one from before a reload
+' into the reload's (tmp:/ is emptied when Cove exits, the count starts again with it)
+function subOutputPath() as string
+    if not m.global.hasField("subFileSeq") then m.global.addFields({ subFileSeq: 0 })
+    n = Int(Util.toNumber(m.global.subFileSeq)) + 1
+    m.global.subFileSeq = n
+    return Playback.subCacheFile(m.subCacheKey + "-" + n.toStr())
+end function
 
 sub runSubTask(req as object)
     t = createObject("roSGNode", "ApiTask")
@@ -1337,7 +1345,11 @@ sub rememberSubCache(key as string, path as string)
     order = m.global.subCacheOrder
     if not Util.isAA(c) then c = {}
     if type(order) <> "roArray" then order = []
-    if c.doesExist(key) then return
+    if c.doesExist(key)
+        ' (v1.10.5 CQ-01) the copy cached first stays; another file of the same track isn't kept
+        if Util.toText(c[key]) <> path then DeleteFile(path)
+        return
+    end if
     c[key] = path
     order.push(key)
     while order.count() > 8
@@ -1356,16 +1368,19 @@ sub forgetItemSubCache(itemId as string)
     if not Util.isAA(c) then return
     gone = Playback.subKeysOfItem(c.keys(), itemId)
     for each k in gone
-        DeleteFile(Util.toText(c[k]))
         forgetSubCache(k)
     end for
     if gone.count() > 0 then Log.line("Cove: subtitle copies dropped after a download (" + gone.count().toStr() + ")")
 end sub
 
+' (v1.10.5 CQ-01) its file too: a reload (the same track picked again) leaves none behind outside the 8 kept. The
+' Video node never reads these files (cues are drawn by the SubtitleLayer); a session-copy read of one deleted
+' meanwhile answers "gone" and the track is downloaded again (onSubProbe)
 sub forgetSubCache(key as string)
     if key = "" or m.global = invalid or not m.global.hasField("subCache") then return
     c = m.global.subCache
     if Util.isAA(c) and c.doesExist(key)
+        DeleteFile(Util.toText(c[key]))
         c.delete(key)
         m.global.subCache = c
     end if
@@ -3505,6 +3520,7 @@ end sub
 sub close(atSec = -1.0 as float)
     if m.closing then return
     m.closing = true
+    discardPending()
     m.subTimer.control = "stop"
     m.startDiagTimer.control = "stop"     ' (v1.7.1 SP6-1)
     m.progressTimer.control = "stop"
@@ -3644,6 +3660,13 @@ sub get(path as string, tag as object)
     t.control = "RUN"
 end sub
 
+' (v1.10.5 CQ-01) The player closes: its downloads still running keep no file (ApiTask discard)
+sub discardPending()
+    for each t in m.pending
+        t.discard = true
+    end for
+end sub
+
 sub onResponse(ev as object)
     t = ev.getRoSGNode()
     for i = 0 to m.pending.count() - 1
@@ -3658,6 +3681,8 @@ sub onResponse(ev as object)
     ' (v1.8.2 P-3) a thumbnail file that arrives after Back is deleted, not kept in tmp:
     if m.closing
         if k = "bif" then DeleteFile(Util.toText(r.tag.path))
+        ' (v1.10.5 CQ-01) a subtitle file saved before the task saw discard: not kept either
+        if k = "subProbe" and Util.toText(r.savedTo) <> "" then DeleteFile(Util.toText(r.savedTo))
         return
     end if
     if k = "user"

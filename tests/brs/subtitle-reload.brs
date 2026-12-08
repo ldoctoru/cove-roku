@@ -12,12 +12,25 @@ sub Main()
     t_sr_old_after_new_whole()
     t_case("restart_still_reuses_whole_in_flight")
     t_sr_restart_reuse()
+    t_case("old_player_task_late_keeps_new_player_file")
+    t_sr_cross_player()
+    t_case("old_player_task_discarded_on_close")
+    t_sr_discarded_on_close()
+    t_case("repeated_reloads_delete_superseded_files")
+    t_sr_repeated_reloads()
     t_end()
 end sub
 
 ' ---- the player around the extracted subs
-sub t_sr_player()
-    m.global = CreateObject("roSGNode", "Node")
+sub t_sr_player(keepGlobal = false as boolean)
+    ' (another player of the same session keeps m.global: the subtitle cache and its files are the session's)
+    if not keepGlobal or m.global = invalid
+        m.global = CreateObject("roSGNode", "Node")
+        ' (a new session: tmp:/ starts empty, as after Cove exits; the file count on m.global starts again)
+        for each f in t_sr_files()
+            DeleteFile(f)
+        end for
+    end if
     m.top = { server: { id: "srv1", url: "http://nas:8096", type: "emby", token: "tok", userId: "u1" }, item: { id: "item1" } }
     m.session = { mediaSourceId: "src1" }
     m.tracks = { subs: [{ index: 3, isText: true, language: "eng", label: "English" }], audio: [] }
@@ -47,9 +60,15 @@ sub t_sr_player()
     m.drawn = ""
 end sub
 
+' (the ApiTask: its request, and discard as the player sets it)
 sub runSubTask(req as object)
     m.reqs.push(req)
+    m.pending.push({ request: req, discard: false, isSameNode: t_sr_sameNode })
 end sub
+
+function t_sr_sameNode(other as dynamic) as boolean
+    return false
+end function
 
 sub showCues(cues as object)
     m.drawn = cues[0].t
@@ -64,12 +83,62 @@ end sub
 
 ' ---- helpers
 ' The answer to request i: cues with text (one cue, before the piece's end), saved in its cache file if it had one
+' (the file written there, as ApiTask's saveCached writes it)
 function t_sr_answer(i as integer, text as string) as object
     req = m.reqs[i]
     saved = ""
-    if req.cacheTo <> invalid and req.tag.part = "whole" then saved = req.cacheTo
+    if req.cacheTo <> invalid and req.tag.part = "whole"
+        saved = req.cacheTo
+        WriteAsciiFile(saved, text)
+    end if
     return { code: 200, cues: [{ s: 1.0, e: 2.0, t: text }], tag: req.tag, savedTo: saved }
 end function
+
+' The session's subtitle files in tmp:/
+function t_sr_files() as object
+    out = []
+    for each f in ListDir("tmp:/")
+        if f.startsWith("cove-sub-") then out.push("tmp:/" + f)
+    end for
+    return out
+end function
+
+function t_sr_has(list as object, path as string) as boolean
+    for each p in list
+        if p = path then return true
+    end for
+    return false
+end function
+
+' The ApiTask's own save (deployed saveCached) of a whole-track answer, with the discard flag its player set
+function t_sr_task_save(task as object, text as string) as object
+    r = { code: 200, cues: [{ s: 1.0, e: 2.0, t: text }], text: text, tag: task.request.tag }
+    player = m.top
+    m.top = { discard: task.discard }
+    saveCached(task.request, r)
+    m.top = player
+    r.text = invalid
+    return r
+end function
+
+function t_sr_evData() as object
+    return m.d
+end function
+
+function t_sr_evNode() as object
+    return m.n
+end function
+
+' A player loaded, picked the track again, its piece answered and the reload's whole track asked (request 3)
+sub t_sr_reloaded_whole_asked(keepGlobal as boolean)
+    t_sr_player(keepGlobal)
+    loadTextSub()
+    onSubProbe(t_sr_answer(0, "old piece"))
+    m.subReload = true
+    loadTextSub()
+    if m.reqs.count() > 2 then onSubProbe(t_sr_answer(2, "new piece"))
+    t_eq(m.reqs.count(), 4, "loaded, reloaded and the reload's whole track asked")
+end sub
 
 function t_sr_wholes() as integer
     n = 0
@@ -149,4 +218,93 @@ sub t_sr_restart_reuse()
     onSubProbe(t_sr_answer(1, "whole"))
     t_eq(m.drawn, "whole", "the whole track asked before the restart is used")
     t_eq(subCachePath(t_sr_key()), m.reqs[1].cacheTo, "and cached")
+end sub
+
+' ---- (v1.10.5 CQ-01 round 2) output files of their own across players, superseded ones deleted
+
+' Player A reloads and closes with its whole track still on its way; player B (same session) reloads the same
+' track. A's task finishes after B published its own file: it can't have written into B's file, its answer is
+' neither cached nor drawn, and its file is deleted.
+sub t_sr_cross_player()
+    t_sr_reloaded_whole_asked(false)
+    if m.reqs.count() < 4 then return
+    aReqs = m.reqs
+    aTask = m.pending.peek()
+    ' (Back: the player closes; its answers from now on go to onResponse's closing branch)
+    m.closing = true
+    t_sr_reloaded_whole_asked(true)
+    if m.reqs.count() < 4 then return
+    for each a in aReqs
+        for each b in m.reqs
+            if a.cacheTo <> invalid and b.cacheTo <> invalid then t_ok(a.cacheTo <> b.cacheTo, "A's output " + a.cacheTo + " isn't B's")
+        end for
+    end for
+    onSubProbe(t_sr_answer(3, "B whole"))
+    t_eq(m.drawn, "B whole", "B's whole track drawn")
+    bPath = m.reqs[3].cacheTo
+    t_eq(subCachePath(t_sr_key()), bPath, "B's file cached")
+    ' (A's task ends now: its write lands before its player sees the answer, closed)
+    late = { code: 200, cues: [{ s: 1.0, e: 2.0, t: "A whole" }], tag: aReqs[3].tag, savedTo: aReqs[3].cacheTo }
+    WriteAsciiFile(aReqs[3].cacheTo, "A whole")
+    b = { closing: m.closing, pending: m.pending }
+    m.closing = true
+    m.pending = [aTask]
+    onResponse({ d: late, n: aTask, getData: t_sr_evData, getRoSGNode: t_sr_evNode })
+    m.closing = b.closing
+    m.pending = b.pending
+    t_eq(m.drawn, "B whole", "A's late answer isn't drawn")
+    t_eq(subCachePath(t_sr_key()), bPath, "the cache keeps B's file")
+    t_eq(ReadAsciiFile(bPath), "B whole", "B's file holds B's track")
+    files = t_sr_files()
+    t_ok(not t_sr_has(files, aReqs[3].cacheTo) or aReqs[3].cacheTo = bPath, "A's late file deleted")
+    t_ok(t_sr_has(files, bPath), "B's file kept")
+end sub
+
+' A task still on its way when its player closes is told to discard: its whole track isn't saved at all
+sub t_sr_discarded_on_close()
+    t_sr_reloaded_whole_asked(false)
+    if m.reqs.count() < 4 then return
+    task = m.pending.peek()
+    before = t_sr_files().count()
+    discardPending()
+    t_ok(task.discard = true, "the whole track's task told to discard")
+    r = t_sr_task_save(task, "A whole")
+    t_eq(Util_toText(r.savedTo), "", "nothing saved")
+    t_eq(t_sr_files().count(), before, "no file left in tmp:/")
+    ' (a task its player still wants saves as before)
+    keep = { request: task.request, discard: false }
+    r = t_sr_task_save(keep, "kept")
+    t_eq(Util_toText(r.savedTo), task.request.cacheTo, "a wanted task saves its file")
+    DeleteFile(task.request.cacheTo)
+end sub
+
+' The track picked again ten times, each reload's whole track answered: every superseded file is deleted, one
+' file is left for the track and the eviction list stays within 8
+sub t_sr_repeated_reloads()
+    t_sr_player()
+    before = t_sr_files()
+    loadTextSub()
+    onSubProbe(t_sr_answer(0, "piece 0"))
+    onSubProbe(t_sr_answer(1, "whole 0"))
+    prev = subCachePath(t_sr_key())
+    t_eq(prev, m.reqs[1].cacheTo, "the first whole track cached")
+    for i = 1 to 10
+        n = m.reqs.count()
+        m.subReload = true
+        loadTextSub()
+        if m.reqs.count() <> n + 1 then exit for
+        onSubProbe(t_sr_answer(n, "piece " + i.toStr()))
+        if m.reqs.count() <> n + 2 then exit for
+        onSubProbe(t_sr_answer(n + 1, "whole " + i.toStr()))
+        cur = subCachePath(t_sr_key())
+        t_eq(cur, m.reqs[n + 1].cacheTo, "reload " + i.toStr() + ": its whole track cached")
+        t_eq(m.drawn, "whole " + i.toStr(), "reload " + i.toStr() + ": drawn")
+        files = t_sr_files()
+        t_ok(not t_sr_has(files, prev), "reload " + i.toStr() + ": the superseded file deleted")
+        t_eq(files.count() - before.count(), 1, "reload " + i.toStr() + ": one file left for the track")
+        prev = cur
+    end for
+    t_eq(m.reqs.count(), 22, "ten reloads, each a piece and a whole track")
+    t_ok(m.global.subCacheOrder.count() <= 8, "the eviction list within 8")
+    DeleteFile(prev)
 end sub
