@@ -63,11 +63,24 @@ test("shuffle: a failed search is an error, an empty answer is an empty pool", a
 test("notices: a burst over 40 is read back to the mark, ties announced once", async (t) => {
     const r = await runHarness(t, {
         component: "components/tasks/NoticesTask.brs",
-        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize"],
+        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize", "ratedFresh"],
         stub: "notices-paging.brs",
     });
     assert.equal(r.cases, 7);
     assert.ok(r.checks >= 45, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (v1.10.4 AP-8, round 3) A failed series-rating or My Shows lookup fails the check (nothing saved or announced); the
+// next healthy check announces the titles; an empty but good answer is not a failure.
+test("notices: a failed series lookup fails the check, a healthy retry announces", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/tasks/NoticesTask.brs",
+        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize", "ratedFresh", "followedSeries"],
+        stub: "notices-lookups.brs",
+    });
+    assert.equal(r.cases, 3);
+    assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

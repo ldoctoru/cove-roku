@@ -184,8 +184,18 @@ namespace Ratings
         if ids.count() = 0 then return
         r = Api.execute({ method: "GET", url: Util.toText(server.url) + seriesPath(server, ids), headers: Api.headers(server, true), timeout: 15000 })
         Log.line("Cove: series ratings for " + Util.toText(ids.count()) + " -> " + Util.toText(r.code))
-        if r.code = 200 then rememberSeries(server, ids, r.json)
+        seriesAnswered(server, ids, r)
     end sub
+
+    ' (v1.10.4 AP-8, round 3) Keeps the ratings of a series lookup's answer; false when the lookup failed (an HTTP
+    ' error or an answer without a list: nothing is kept, the series stay unknown). A 200 with an empty list is an
+    ' answer (none of them visible to this user).
+    function seriesAnswered(server as dynamic, ids as object, r as object) as boolean
+        json = Util.field(r, "json")
+        if Util.toNumber(Util.field(r, "code")) <> 200 or (type(Util.field(json, "Items")) <> "roArray" and type(json) <> "roArray") then return false
+        rememberSeries(server, ids, json)
+        return true
+    end function
 
     ' The items of a list the profile may see
     function keep(server as dynamic, list as dynamic) as object

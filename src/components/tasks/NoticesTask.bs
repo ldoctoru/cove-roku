@@ -120,10 +120,18 @@ sub checkNew(srv as object, out as object)
     d = Live.freshItems(entry, found, key, atSecs, { complete: complete, tail: tail, next: start })
     fresh = d.fresh
     ' (the profile's rating limit, unrated episodes by their series' rating)
-    if fresh.count() > 0 then fresh = Ratings.keepChecked(srv, fresh)
+    if fresh.count() > 0 then fresh = ratedFresh(srv, fresh)
     mode = Util.toText(m.top.mode)
     followed = {}
-    if mode = "shows" and fresh.count() > 0 then followed = followedSeries(srv, Live.seriesIdsOf(fresh))
+    if mode = "shows" and fresh <> invalid and fresh.count() > 0 then followed = followedSeries(srv, Live.seriesIdsOf(fresh))
+    ' (v1.10.4 AP-8, round 3) a failed rating or My Shows lookup fails the check: nothing saved, nothing
+    ' announced (else the titles it would have kept are passed by the mark for good)
+    if fresh = invalid or followed = invalid
+        Log.line("Cove: notices check " + Util.toText(out.reason) + ": a series lookup failed, nothing saved (" + Util.toText(spent.totalMilliseconds()) + " ms)")
+        out.error = "The new titles couldn't be checked."
+        m.top.result = out
+        return
+    end if
     wanted = Live.wantedItems(fresh, mode, followed)
     newIds = []
     notes = []
@@ -179,38 +187,61 @@ function noticePage(srv as object, uid as string, start as integer) as object
     return r
 end function
 
+' (v1.10.4 AP-8, round 3) The titles the profile's rating limit lets through (unrated episodes by their series'
+' rating, Ratings.keepChecked), or invalid when the series lookup they needed failed
+function ratedFresh(srv as object, fresh as object) as dynamic
+    if Ratings.limitOf(srv) = 0 then return fresh
+    ids = Ratings.missingSeries(srv, fresh)
+    if ids.count() > 0
+        r = noticeGet(srv, Util.toText(srv.url) + Ratings.seriesPath(srv, ids))
+        Log.line("Cove: series ratings for " + Util.toText(ids.count()) + " -> " + Util.toText(r.code))
+        if not Ratings.seriesAnswered(srv, ids, r) then return invalid
+    end if
+    return Ratings.keep(srv, fresh)
+end function
+
+' (round 3) One lookup request (seam for the tests)
+function noticeGet(srv as object, url as string) as object
+    return Api.execute({ method: "GET", url: url, headers: Api.headers(srv, true), timeout: 15000 })
+end function
+
 ' My Shows: the series that are favourites or have something watched / started (the series' own UserData first;
-' for the ones it doesn't settle, at most 5, one played or in-progress episode of it)
-function followedSeries(srv as object, ids as object) as object
+' for the ones it doesn't settle, at most 5, one played or in-progress episode of it). (v1.10.4 AP-8, round 3)
+' Invalid when a lookup failed (an HTTP error or an answer without its list / count): not the same as none.
+function followedSeries(srv as object, ids as object) as dynamic
     out = {}
     if ids.count() = 0 then return out
     uid = Util.toText(srv.userId)
-    h = Api.headers(srv, true)
     base = Util.toText(srv.url) + "/Users/" + uid + "/Items"
-    r = Api.execute({ method: "GET", url: base + "?Ids=" + Util.join(ids, ",") + "&Fields=UserData&EnableImages=false&EnableUserData=true", headers: h, timeout: 15000 })
+    r = noticeGet(srv, base + "?Ids=" + Util.join(ids, ",") + "&Fields=UserData&EnableImages=false&EnableUserData=true")
     unsure = []
     found = Util.field(r.json, "Items")
-    if type(found) = "roArray"
-        for each s in found
-            if Util.isAA(s)
-                if Live.followsSeries(s.UserData)
-                    out[Util.toText(s.Id)] = true
-                else
-                    unsure.push(Util.toText(s.Id))
-                end if
-            end if
-        end for
-    else
-        unsure = ids
+    if r.code <> 200 or type(found) <> "roArray"
+        Log.line("Cove: notices My Shows lookup -> " + Util.toText(r.code))
+        return invalid
     end if
+    for each s in found
+        if Util.isAA(s)
+            if Live.followsSeries(s.UserData)
+                out[Util.toText(s.Id)] = true
+            else
+                unsure.push(Util.toText(s.Id))
+            end if
+        end if
+    end for
     asked = 0
     for each sid in unsure
         if asked >= 5 or sid = "" then exit for
         asked = asked + 1
         for each filt in ["IsPlayed", "IsResumable"]
             if not out.doesExist(sid)
-                c = Api.execute({ method: "GET", url: base + "?ParentId=" + sid + "&IncludeItemTypes=Episode&Recursive=true&Filters=" + filt + "&Limit=1&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true", headers: h, timeout: 15000 })
-                if Util.toNumber(Util.field(c.json, "TotalRecordCount")) > 0 then out[sid] = true
+                c = noticeGet(srv, base + "?ParentId=" + sid + "&IncludeItemTypes=Episode&Recursive=true&Filters=" + filt + "&Limit=1&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true")
+                count = Util.field(c.json, "TotalRecordCount")
+                if c.code <> 200 or count = invalid
+                    Log.line("Cove: notices My Shows lookup of a series -> " + Util.toText(c.code))
+                    return invalid
+                end if
+                if Util.toNumber(count) > 0 then out[sid] = true
             end if
         end for
     end for
