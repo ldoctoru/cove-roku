@@ -40,6 +40,7 @@ sub init()
     m.subCacheKey = ""      ' the cache key of the subtitle load in use (startSubLoad)
     m.subLoadReplay = false ' (that load is the hidden instant-replay subtitle)
     m.subWhole = {}         ' (v1.8.1 L-3) whole-track downloads on their way, by cache key
+    m.subFresh = 0          ' (v1.10.5 CQ-01) explicit reloads so far: an answer asked before the last one is dropped
     m.subFailed = false
     m.subAutoRetried = false ' (v1.8.1 L-2) the whole track was tried a second time after a network failure
     m.stillClock = invalid  ' since "Are you still watching?" showed (R-5)
@@ -930,6 +931,7 @@ function reuseSubLoad() as boolean
     ' (v1.9.1 SL-3) the same track picked again in the Subtitles menu: loaded again, from the server
     if m.subReload = true
         m.subReload = false
+        staleSubLoads()
         forgetSubCache(key)
         Log.line("Cove: subtitle reload " + key + " (picked again)")
         return false
@@ -946,6 +948,14 @@ function reuseSubLoad() as boolean
     updateSubNote()
     return true
 end function
+
+' (v1.10.5 CQ-01) An explicit reload (the same track picked again): every subtitle download on its way is from
+' before it. Their answers are dropped, neither cached nor drawn (onSubProbe), and the next whole
+' track is asked again instead of waiting for one of them (m.subWhole); an ordinary restart keeps them (L-3)
+sub staleSubLoads()
+    m.subFresh = m.subFresh + 1
+    m.subWhole = {}
+end sub
 
 ' The session cache key of one subtitle track of the stream playing
 function subKeyFor(index as integer) as string
@@ -1174,19 +1184,25 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
         m.subWhole[m.subCacheKey] = true
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
-    t = createObject("roSGNode", "ApiTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
+    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey, fresh: m.subFresh }, timeout: 600000 }
     if part = "piece" then req.timeout = 120000
     if delayMs > 0 then req.delay = delayMs
     if readFrom <> ""
         req.readFrom = readFrom
     else
         ' (the whole track is kept for the session: a piece only when the server sent it all anyway)
+        ' (v1.10.5 CQ-01) after a reload in a file of its own: a download from before it can't write over it
         req.cacheTo = Playback.subCacheFile(m.subCacheKey)
+        if m.subFresh > 0 then req.cacheTo = Playback.subCacheFile(m.subCacheKey + "-r" + m.subFresh.toStr())
         req.cacheIfPast = -1.0
         if part = "piece" then req.cacheIfPast = endSec + 120
     end if
     Log.line("Cove: player subtitle " + Util.toText(part) + " asked (track " + Util.toText(index) + ")")
+    runSubTask(req)
+end sub
+
+sub runSubTask(req as object)
+    t = createObject("roSGNode", "ApiTask")
     t.request = req
     t.observeField("response", "onResponse")
     m.pending.push(t)
@@ -1195,9 +1211,15 @@ end sub
 
 sub onSubProbe(r as object)
     tg = r.tag
+    part = Util.toText(tg.part)
+    ' (v1.10.5 CQ-01) asked before an explicit reload: dropped, its file too (not cached, not drawn)
+    if Int(Util.toNumber(tg.fresh)) <> m.subFresh
+        if Util.toText(r.savedTo) <> "" then DeleteFile(Util.toText(r.savedTo))
+        Log.line("Cove: subtitle " + part + " from before a reload dropped")
+        return
+    end if
     ' (a whole track saved in tmp:/ is kept for the session, also when its answer is no longer wanted)
     if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
-    part = Util.toText(tg.part)
     if part = "whole" then m.subWhole.delete(Util.toText(tg.cacheKey))
     ' (v1.8.1 L-3) a whole track asked before a restart that kept the same track still counts
     if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return

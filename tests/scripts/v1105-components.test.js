@@ -22,3 +22,18 @@ test("selection: a refused save keeps the previous profile and server, nothing o
     assert.ok(r.checks >= 600, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.10.5 CQ-01) The same subtitle track picked again: a whole-track answer asked before the reload is dropped (not
+// drawn, not cached) in either order, the reload asks for its own whole track, and an ordinary restart still waits
+// for the whole track on its way.
+test("subtitles: a reload drops the whole track asked before it", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/player/PlayerScreen.brs",
+        names: ["loadTextSub", "reuseSubLoad", "staleSubLoads", "subKeyFor", "clearSubs", "startSubLoad", "startSubDownload",
+            "requestSubPart", "onSubProbe", "subCachePath", "rememberSubCache", "forgetSubCache"],
+        stub: "subtitle-reload.brs",
+    });
+    assert.equal(r.cases, 3);
+    assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
