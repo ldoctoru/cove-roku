@@ -38,6 +38,7 @@ sub init()
     m.gen = 0
     m.task = invalid
     m.keepIndex = -1
+    m.keepId = ""
     ' (v1.10.4 UX-2) the pages of a reload back to a card past the first page, held until they reach it
     m.refreshHold = invalid
     m.refreshNext = 0
@@ -83,10 +84,10 @@ sub onPreset()
     reload()
 end sub
 
+' (v1.10.4 UX-2, round 2) m.total / m.nextStart stay those of the list on screen until the new first page
+' replaces it (onPage): a reload that fails keeps the list and its paging
 sub reload()
     m.gen = m.gen + 1
-    m.nextStart = 0
-    m.total = 0
     m.refreshHold = invalid
     firstLimit = SeeAll.firstPage()
     ' (v1.10.4 UX-2) back on a card (keepIndex): the usual pages up to it (as the library's refresh, at most
@@ -181,23 +182,34 @@ sub onPage(ev as object)
         m.status.visible = false
         hidePanel()
         if r.startIndex = 0 and m.top.isInFocusChain() then m.grid.setFocus(true)
-        if r.startIndex = 0 and m.keepIndex > 0
-            k = m.keepIndex
-            if k > count - 1 then k = count - 1
-            m.grid.jumpToItem = k
-        end if
+        if r.startIndex = 0 and m.keepIndex > 0 then m.grid.jumpToItem = keptCard(count)
     end if
     m.keepIndex = -1
+    m.keepId = ""
     if count > 0 then pageMore(count)
 end sub
 
+' (v1.10.4 UX-2, round 2) The card to come back on: the one with the id that had the focus (titles added or gone
+' before it move it), else the same place (that title gone, or past the cards loaded)
+function keptCard(count as integer) as integer
+    if m.keepId <> ""
+        for i = 0 to count - 1
+            if Util.toText(m.grid.content.getChild(i).itemId) = m.keepId then return i
+        end for
+    end if
+    k = m.keepIndex
+    if k > count - 1 then k = count - 1
+    return k
+end function
+
 sub onError(ev as object)
     if ev.getRoSGNode().gen <> m.gen then return
-    ' (a reload that fails part way keeps the list on screen)
+    ' (a reload that fails part way keeps the list on screen, with its paging)
     m.refreshHold = invalid
     m.loading = false
     m.skeleton.active = false
     m.keepIndex = -1
+    m.keepId = ""
     if m.grid.content <> invalid and m.grid.content.getChildCount() > 0
         if m.top.isInFocusChain() then Toasts.notify("Couldn't load more titles. " + Util.toText(ev.getData()), "info")
         return
@@ -375,6 +387,7 @@ sub onFocusChanged()
     if m.top.stale and m.top.isInFocusChain() and m.top.preset <> invalid
         m.top.stale = false
         m.keepIndex = m.grid.itemFocused
+        m.keepId = focusedId()
         reload()
     end if
     if not m.top.hasFocus() then return
@@ -385,6 +398,14 @@ sub onFocusChanged()
         onFocused()
     end if
 end sub
+
+' (v1.10.4 UX-2, round 2) The focused card's item id ("" when none)
+function focusedId() as string
+    c = m.grid.content
+    i = m.grid.itemFocused
+    if c = invalid or i < 0 or i >= c.getChildCount() then return ""
+    return Util.toText(c.getChild(i).itemId)
+end function
 
 ' ---- v1.9.0 HOME (JA-3)
 

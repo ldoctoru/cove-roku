@@ -1,5 +1,5 @@
 ' (v1.10.4 UX-2) See All back after playback / a change, run by tests/scripts/v1104-components.test.js:
-' onFocusChanged, reload, refreshPage, onPage, onError and pageMore from
+' onFocusChanged, reload, refreshPage, onPage, keptCard, onError, pageMore and focusedId from
 ' build/staging/components/seeall/SeeAllScreen.brs; the page around them is stubbed here. loadPage records each
 ' request as "start:limit".
 sub Main()
@@ -16,6 +16,12 @@ sub Main()
     t_sr_unpaged()
     t_case("failed_page_keeps_the_list")
     t_sr_failed()
+    t_case("reorder_ahead_of_card_120")
+    t_sr_reorder()
+    t_case("focused_title_gone_same_place")
+    t_sr_gone()
+    t_case("paging_goes_on_after_a_failed_reload")
+    t_sr_failed_paging()
     t_end()
 end sub
 
@@ -190,4 +196,92 @@ sub t_sr_failed()
     t_eq(m.grid.content.getChildCount(), 700, "the list on screen kept")
     t_eq(m.grid.content.getChild(0).itemId, "old1", "old cards")
     t_ok(Util_isAA(m.scene.toast), "the usual failure toast")
+end sub
+
+' ---- (round 2) back on the same title, by id
+
+' The list on screen: ids "i1".."i<n>" (as the server's first answers), focus on card focused
+sub t_sr_pageIds(focused as integer, n as integer)
+    t_sr_page(focused, n)
+    for i = 0 to n - 1
+        m.grid.content.getChild(i).itemId = "i" + (i + 1).toStr()
+    end for
+end sub
+
+' Answers the reload's requests from the ids of the list on the server now, until it is over
+sub t_sr_serveIds(ids as object)
+    done = 0
+    while done < m.loads.count() and done < 40
+        parts = m.loads[done].split(":")
+        start = parts[0].toInt()
+        n = parts[1].toInt()
+        holder = createObject("roSGNode", "ContentNode")
+        served = 0
+        for i = start to start + n - 1
+            if i < ids.count()
+                c = holder.createChild("ContentNode")
+                c.addFields({ itemId: ids[i] })
+                served = served + 1
+            end if
+        end for
+        onPage(t_sr_ev({ nodes: holder, total: ids.count(), served: served, startIndex: start, gen: m.gen, paged: true }))
+        done = done + 1
+        if m.refreshHold = invalid then exit while
+    end while
+end sub
+
+function t_sr_ids(n as integer) as object
+    out = []
+    for i = 1 to n
+        out.push("i" + i.toStr())
+    end for
+    return out
+end function
+
+sub t_sr_reorder()
+    ' card 120 is "i121"; two titles added ahead of it meanwhile
+    t_sr_pageIds(120, 228)
+    ids = ["n1", "n2"]
+    ids.append(t_sr_ids(498))
+    onFocusChanged()
+    t_sr_serveIds(ids)
+    t_eq(m.grid.content.getChild(122).itemId, "i121", "(the title now at 122)")
+    t_eq(m.grid.jumpToItem, 122, "back on the same title, not on card 120")
+    ' and one gone ahead of it
+    t_sr_pageIds(120, 228)
+    ids = t_sr_ids(500)
+    ids.delete(3)
+    onFocusChanged()
+    t_sr_serveIds(ids)
+    t_eq(m.grid.jumpToItem, 119, "the same title, one place up")
+end sub
+
+sub t_sr_gone()
+    ' the focused title itself left the list (watched, out of Continue Watching): the same place
+    t_sr_pageIds(120, 228)
+    ids = t_sr_ids(500)
+    ids.delete(120)
+    onFocusChanged()
+    t_sr_serveIds(ids)
+    t_eq(m.grid.jumpToItem, 120, "card 120 (the next title)")
+    t_eq(m.grid.content.getChild(120).itemId, "i122", "(i122 there now)")
+end sub
+
+sub t_sr_failed_paging()
+    ' 700 of 2000 on screen; the reload's second page fails: the list and its paging stay
+    t_sr_page(600, 700)
+    m.total = 2000
+    m.nextStart = 700
+    onFocusChanged()
+    onPage(t_sr_answer(0, 2000, 420, true))
+    failed = t_sr_ev({ gen: m.gen })
+    failed.d = "Timed out."
+    onError(failed)
+    t_eq(m.grid.content.getChild(0).itemId, "old1", "the old cards")
+    t_eq(m.total, 2000, "their total")
+    t_eq(m.nextStart, 700, "and where their paging was")
+    ' (scrolling near the end of the 700: the next page of the list on screen)
+    m.grid.itemFocused = 695
+    pageMore(700)
+    t_eq(m.loads[m.loads.count() - 1], "700:" + SeeAll_nextPage().toStr(), "paging goes on")
 end sub
