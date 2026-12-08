@@ -23,6 +23,8 @@ sub Main()
     t_np8_tie_at_limit(false)
     t_case("fixed_feed_tie_at_the_page_limit_other_order")
     t_np8_tie_at_limit(true)
+    t_case("known_limit_more_than_40_tied_at_the_page_limit")
+    t_np8_oversize_tie()
     t_end()
 end sub
 
@@ -303,4 +305,43 @@ sub t_np8_tie_at_limit(otherOrder as boolean)
     c = t_np8_check()
     t_eq(c.starts, "0", "check 3: one page")
     t_eq(c.out.fresh.count(), 0, "check 3: nothing announced")
+end sub
+
+' (v1.10.5 AP-8, KNOWN LIMIT, deferred) More than Live.noticeBandTieMax (40) titles of one second read when the
+' page limit stops inside that second: 150 newer titles, then 60 at 09:30:00, then the mark. Check 1 reads 50 of
+' the 60: the band keeps ["*"] for that second and logs it. The other 10 of that second are not announced by
+' check 2. This pins the deferred behaviour; it is not a guarantee.
+sub t_np8_oversize_tie()
+    t_np8_reset()
+    m.feed = t_np8_old()
+    t_np8_check()
+    tied = []
+    for i = 59 to 0 step -1
+        tied.push(t_np8_ep("w" + Right("0" + i.toStr(), 2), "2026-12-01T09:30:00Z"))
+    end for
+    m.feed = t_np8_new("n", 150)
+    m.feed.append(tied)
+    m.feed.append(t_np8_old())
+    m.coveRing = []
+    c = t_np8_check()
+    t_eq(c.starts, "0,40,80,120,160", "check 1: 5 pages")
+    t_eq(c.out.fresh.count(), 200, "check 1: the 200 read announced (50 of the tie)")
+    e = t_np8_entry()
+    if Util_isAA(e.r)
+        t_eq(e.r.o, "2026-12-01T09:30:00", "check 1: the band ends inside the tie")
+        t_eq(FormatJson(e.r.os), "[""*""]", "check 1: more than 40 tied ids read: the wildcard, not the ids")
+    else
+        t_ok(false, "check 1: the band read noted")
+    end if
+    logged = false
+    for each line in m.coveRing
+        if Instr(1, line, "notices stopped inside more than 40 titles of one second") > 0 then logged = true
+    end for
+    t_ok(logged, "check 1: the wildcard fallback is logged")
+    m.coveRing = invalid
+    c = t_np8_check()
+    ids = t_np8_fresh(c)
+    t_eq(c.out.fresh.count(), 0, "check 2 (known limit): the 10 unread titles of that second are not announced")
+    t_ok(not ids.doesExist("w09") and not ids.doesExist("w00"), "check 2 (known limit): w00-w09 skipped")
+    t_eq(t_np8_entry().r, invalid, "check 2: no band left")
 end sub

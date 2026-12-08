@@ -66,8 +66,9 @@ test("notices: a burst over 40 is read back to the mark, ties announced once", a
         names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize", "ratedFresh"],
         stub: "notices-paging.brs",
     });
-    // (v1.10.5 AP-8: + the fixed-feed tie at the page limit, in the same and in another order)
-    assert.equal(r.cases, 9);
+    // (v1.10.5 AP-8: + the fixed-feed tie at the page limit, in the same and in another order; + the known limit
+    // of more than 40 titles of one second at the page limit: the wildcard, logged, the rest not announced)
+    assert.equal(r.cases, 10);
     assert.ok(r.checks >= 45, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
