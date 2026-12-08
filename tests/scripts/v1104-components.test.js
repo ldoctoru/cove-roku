@@ -76,11 +76,11 @@ test("notices: a burst over 40 is read back to the mark, ties announced once", a
 test("notices: a failed series lookup fails the check, a healthy retry announces", async (t) => {
     const r = await runHarness(t, {
         component: "components/tasks/NoticesTask.brs",
-        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize", "ratedFresh", "followedSeries"],
+        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize", "ratedFresh", "followedSeries", "recordCount"],
         stub: "notices-lookups.brs",
     });
-    assert.equal(r.cases, 3);
-    assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 5);
+    assert.ok(r.checks >= 70, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

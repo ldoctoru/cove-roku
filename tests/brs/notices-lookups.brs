@@ -12,6 +12,10 @@ sub Main()
     t_nl_shows()
     t_case("empty_answers_are_not_failures")
     t_nl_empty()
+    t_case("malformed_count_then_recovers")
+    t_nl_malformed_count()
+    t_case("record_count_shapes")
+    t_nl_record_count()
     t_end()
 end sub
 
@@ -52,6 +56,8 @@ function noticeGet(srv as object, url as string) as object
     if Instr(1, url, "Fields=UserData") > 0 then return m.shows
     if Instr(1, url, "ParentId=") > 0
         if m.countCode <> 200 then return { code: m.countCode, json: invalid, error: "" }
+        ' (round 4) a 200 with a malformed body
+        if m.countBody <> invalid then return { code: 200, json: m.countBody, error: "" }
         sid = t_nl_between(url, "ParentId=", "&")
         filt = t_nl_between(url, "Filters=", "&")
         n = 0
@@ -89,6 +95,7 @@ sub t_nl_reset(server as object, mode as string)
     m.ratings = t_nl_ok([])
     m.shows = t_nl_ok([])
     m.countCode = 200
+    m.countBody = invalid
     m.played = {}
     m.top = { server: server, mode: mode, reason: "test", result: invalid }
     m.feed = t_nl_old()
@@ -185,4 +192,48 @@ sub t_nl_empty()
     t_eq(Util_toText(res.error), "", "an empty My Shows answer: the check goes through")
     t_eq(res.fresh.count(), 0, "nothing followed, nothing announced")
     t_ok(t_nl_entry() <> before, "the mark moves")
+end sub
+
+' (round 4) The probe: My Shows, s2's played count answers HTTP 200 with TotalRecordCount {} (and other malformed
+' shapes): the check fails (mark unchanged, nothing announced), not "s2 has nothing played"; a healthy retry
+' announces e1 (favourite) and e2 (the played series) exactly once
+sub t_nl_malformed_count()
+    t_nl_reset({ id: "srv1", userId: "user1", url: "http://nas:8096", token: "tok" }, "shows")
+    before = t_nl_entry()
+    m.feed = t_nl_feed()
+    m.shows = t_nl_ok([{ Id: "s1", UserData: { IsFavorite: true } }, { Id: "s2", UserData: {} }, { Id: "s3", UserData: {} }])
+    m.played = { s2: true }
+    bodies = [{ Items: [], TotalRecordCount: {} }, { Items: [], TotalRecordCount: "1" }, { Items: [], TotalRecordCount: -1 }, { Items: [] }, { Items: [], TotalRecordCount: [] }, { Items: [], TotalRecordCount: 0.5 }]
+    names = ["{}", "a string", "negative", "missing", "an array", "a fraction"]
+    for i = 0 to bodies.count() - 1
+        m.countBody = bodies[i]
+        t_nl_fails(t_nl_check(), before, "count " + names[i])
+    end for
+    m.countBody = invalid
+    res = t_nl_check()
+    t_eq(Util_toText(res.error), "", "healthy: the check goes through")
+    t_eq(t_nl_ids(res), "e1,e2", "healthy: the favourite's and the played series' episodes")
+    t_ok(t_nl_entry() <> before, "healthy: the mark moves")
+    again = t_nl_check()
+    t_eq(again.fresh.count(), 0, "none announced twice")
+end sub
+
+sub t_nl_record_count()
+    t_eq(recordCount(0), 0, "0")
+    t_eq(recordCount(3), 3, "3")
+    big& = 5000000000&
+    t_eq(recordCount(big&), big&, "a LongInteger")
+    t_eq(recordCount(2.0), 2, "an integral Float")
+    t_eq(recordCount(2#), 2, "an integral Double")
+    t_eq(recordCount(ParseJson("{""n"":7}").n), 7, "a parsed JSON integer")
+    t_eq(recordCount(ParseJson("{""n"":4.0}").n), 4, "a parsed JSON 4.0")
+    t_eq(recordCount(-1), -1, "negative")
+    t_eq(recordCount(-2.0), -1, "negative Float")
+    t_eq(recordCount(0.5), -1, "a fraction")
+    t_eq(recordCount("3"), -1, "a string")
+    t_eq(recordCount({}), -1, "an object")
+    t_eq(recordCount([]), -1, "an array")
+    t_eq(recordCount(invalid), -1, "invalid")
+    t_eq(recordCount(true), -1, "a boolean")
+    t_eq(recordCount(1e12), -1, "a Float past an Integer")
 end sub

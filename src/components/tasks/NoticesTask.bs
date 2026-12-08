@@ -236,17 +236,35 @@ function followedSeries(srv as object, ids as object) as dynamic
         for each filt in ["IsPlayed", "IsResumable"]
             if not out.doesExist(sid)
                 c = noticeGet(srv, base + "?ParentId=" + sid + "&IncludeItemTypes=Episode&Recursive=true&Filters=" + filt + "&Limit=1&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true")
-                count = Util.field(c.json, "TotalRecordCount")
-                if c.code <> 200 or count = invalid
+                ' (v1.10.4 AP-8, round 4) a count that isn't a whole number >= 0 (missing, {}, "1", -1, 0.5) is a
+                ' malformed answer, a failed lookup, not zero
+                count = recordCount(Util.field(c.json, "TotalRecordCount"))
+                if c.code <> 200 or count < 0
                     Log.line("Cove: notices My Shows lookup of a series -> " + Util.toText(c.code))
                     return invalid
                 end if
-                if Util.toNumber(count) > 0 then out[sid] = true
+                if count > 0 then out[sid] = true
             end if
         end for
     end for
     Log.line("Cove: notices followed " + Util.toText(out.count()) + " of " + Util.toText(ids.count()) + " series (asked " + Util.toText(asked) + ")")
     return out
+end function
+
+' (v1.10.4 AP-8, round 4) A JSON record count: the number when it is a whole number >= 0, else -1. Integers
+' (Integer / LongInteger) as they are; a Float / Double only when it has no fraction (1.0 is the same count: a
+' proxy may re-encode numbers, and refusing it would fail every check on that server for good) and fits an
+' Integer. Strings, objects, arrays, invalid, fractions, NaN / infinity and negatives are -1.
+function recordCount(v as dynamic) as dynamic
+    t = type(v)
+    if t = "Integer" or t = "roInt" or t = "roInteger" or t = "LongInteger" or t = "roLongInteger"
+        if v >= 0 then return v
+        return -1
+    end if
+    if t = "Float" or t = "roFloat" or t = "Double" or t = "roDouble"
+        if v >= 0 and v < 2147483647 and v = Int(v) then return Int(v)
+    end if
+    return -1
 end function
 
 ' The unread ones as rows by the day they were added (newest first); started / watched / gone ones leave the list
