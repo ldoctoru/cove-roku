@@ -187,7 +187,11 @@ sub load()
                 m.pendingRows.peek().preset = { kind: "library", libId: l.id, collectionType: l.collectionType, style: lp.style }
             end if
         end if
-        if m.pendingRows.count() > queuedBefore then shownRows.push({ id: id, title: m.pendingRows.peek().title })
+        if m.pendingRows.count() > queuedBefore
+            ' (v1.10.4 AP-5) the row's stable id goes onto its row node: Home matches a refreshed row by it
+            m.pendingRows.peek().rowId = id
+            shownRows.push({ id: id, title: m.pendingRows.peek().title })
+        end if
     end for
     m.top.shownRows = shownRows
     ' (v1.2) every row's request at once, except Upcoming: on Emby it took 7 s (or never answered) while the
@@ -422,6 +426,7 @@ sub buildRows(root as object, skipLate = false as boolean)
     end if
     m.libRowsShown = 0
     for each p in m.pendingRows
+        before = root.getChildCount()
         if skipLate and p.spec <> invalid and not p.spec.done
             ' (still loading)
         else if p.upcoming
@@ -429,13 +434,20 @@ sub buildRows(root as object, skipLate = false as boolean)
         else if Util.flag(p, "myMedia")
             addMyMediaRow(root, p.list)
         else
-            before = root.getChildCount()
             addRow(root, p.title, p.list, p.landscape, p.preset)
             if Util.flag(p, "libRow") and root.getChildCount() > before then m.libRowsShown = m.libRowsShown + 1
             if Util.toText(p.sectionKind) <> "" then Log.line("Cove: home section " + Util.toText(p.sectionKind) + " " + Util.toText(p.list.count()) + " titles " + Util.toText(Util.toNumber(p.ms)) + " ms")
         end if
+        if root.getChildCount() > before then tagRowId(root.getChild(before), p)
     end for
     if not skipLate then m.pendingRows = []
+end sub
+
+' (v1.10.4 AP-5) A built row node gets its queue entry's row id (Settings → Home row id: resume, L<library id>, a
+' section's id ...); Because You Watched rows have none
+sub tagRowId(row as object, p as object)
+    if Util.toText(p.rowId) = "" then return
+    if row.hasField("rowId") then row.rowId = Util.toText(p.rowId) else row.addFields({ rowId: Util.toText(p.rowId) })
 end sub
 
 ' "New in Movies", "Top Rated in Movies", ...
@@ -618,6 +630,7 @@ sub insertLateRows(shown as object)
                 end if
                 row = one.getChild(0)
                 one.removeChild(row)
+                tagRowId(row, p)
                 shown.insertChild(row, at)
                 if firstAt < 0 then firstAt = at
                 added = added + 1
@@ -960,7 +973,7 @@ sub refetchRows(wanted as object)
             if one.getChildCount() > 0
                 row = one.getChild(0)
                 one.removeChild(row)
-                row.addFields({ rowId: p.rowId })
+                tagRowId(row, p)
                 out.appendChild(row)
             end if
         end if

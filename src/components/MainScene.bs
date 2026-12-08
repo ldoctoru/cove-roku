@@ -29,6 +29,8 @@ sub init()
     m.top.palette = pal
     ' (v0.9.1) series ratings looked up this session, for unrated episodes under a rating limit (Ratings.bs)
     m.global.addFields({ seriesRatings: {} })
+    ' (v1.10.4 SE-04) the owner of the Cove registry saves: Tasks hand theirs over (Util.storeOwner)
+    m.global.addFields({ coveStore: m.top })
     m.top.backgroundColor = look.bg.left(8)
     m.top.backgroundURI = ""
     m.top.findNode("background").color = look.bg
@@ -1996,9 +1998,8 @@ sub signOut()
         return
     end if
     ' (v1.10.3 SE-04) signed out here first: a refused registry write keeps the profile as it was (and its
-    ' session on the server). The last profile signed in there also lets the server go as the active one: that
-    ' is saved first (the easier one to undo), and put back when the profile's removal then isn't saved.
-    ' Logout and the message only once every write is saved.
+    ' session on the server). (v1.10.4) The last profile signed in there also lets the server go as the active
+    ' one, in the same save: both are saved or neither. Logout and the message only once it is saved.
     uid = Util.toText(s.userId)
     last = true
     if saved <> invalid
@@ -2006,13 +2007,7 @@ sub signOut()
             if Util.toText(u.userId) <> uid then last = false
         end for
     end if
-    wasActive = Util.readText("active")
-    if last and not Servers.setActive("")
-        showNotice("Couldn't Sign Out", Servers.saveFailedNote())
-        return
-    end if
-    if not Servers.removeUser(Util.toText(s.id), uid)
-        if last then Servers.setActive(wasActive)
+    if not Servers.removeUser(Util.toText(s.id), uid, last)
         showNotice("Couldn't Sign Out", Servers.saveFailedNote())
         return
     end if
@@ -2238,6 +2233,11 @@ sub switchProfile(srv as object, userId as string)
 end sub
 
 ' Voice / transport commands go to the player on top; elsewhere the Roku does its default
+' (v1.10.4 SE-04) a Task's Cove registry save (round 3: or read), run here between the render thread's own saves
+function coveStore(req as object) as dynamic
+    return Util.storeRun(req)
+end function
+
 function handleTransport(evt as object) as object
     t = top()
     if t <> invalid and t.screenId = "player" then return t.callFunc("handleTransport", evt)

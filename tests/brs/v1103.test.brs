@@ -64,6 +64,8 @@ sub t_v1103_clearRegistry()
     for each k in sec.getKeyList()
         sec.delete(k)
     end for
+    ' (v1.10.4 SE-04: and the keys noted for this session)
+    Util_setUndoNotes({})
 end sub
 
 sub t_v1103_twoProfiles()

@@ -32,6 +32,10 @@ sub init()
     m.cardSigs = []
     ' (v1.8 ADMIN) session ids whose poster source was logged
     m.posterLogged = {}
+    ' (v1.10.4 AP-3 / UX-9) each poll carries a generation (pollGen counts the polls sent); shownGen is the newest
+    ' list on screen. A poll answer older than it (a slow poll after a newer poll or a live push) is dropped
+    m.pollGen = 0
+    m.shownGen = 0
 end sub
 
 ' (v1.8.2 A-14) The page left the stack (also through a reset, with no focus change): no more session push, no
@@ -41,6 +45,12 @@ sub onReleased()
     m.timer.control = "stop"
     observeLive(false)
     wantLive(false)
+    ' (v1.10.4 UX-9) a poll still running answers nobody
+    if m.task <> invalid
+        m.task.unobserveField("response")
+        m.task.control = "stop"
+        m.task = invalid
+    end if
 end sub
 
 sub observeLive(isOn as boolean)
@@ -74,16 +84,29 @@ sub refresh()
         m.timer.control = "start"
         return
     end if
-    t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?ActiveWithinSeconds=960", headers: Api.headers(m.top.server, true), body: "", tag: { kind: "sessions" }, timeout: 15000 }
-    t.observeField("response", "onSessions")
-    m.task = t
-    t.control = "RUN"
+    m.pollGen = m.pollGen + 1
+    m.task = startPoll({ method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?ActiveWithinSeconds=960", headers: Api.headers(m.top.server, true), body: "", tag: { kind: "sessions", gen: m.pollGen }, timeout: 15000 })
     m.timer.control = "start"
 end sub
 
+function startPoll(req as object) as object
+    t = createObject("roSGNode", "ApiTask")
+    t.request = req
+    t.observeField("response", "onSessions")
+    t.control = "RUN"
+    return t
+end function
+
 sub onSessions(ev as object)
     r = ev.getData()
+    if not Util.isAA(r) then return
+    ' (v1.10.4 AP-3 / UX-9) an answer older than the list on screen (a newer poll or a live push came first)
+    gen = Util.toNumber(Util.field(r.tag, "gen"))
+    if gen <= m.shownGen
+        Log.line("Cove: now playing poll " + Util.toText(gen) + " dropped (older than " + Util.toText(m.shownGen) + ")")
+        return
+    end if
+    m.shownGen = gen
     if r.code <> 200 or type(r.json) <> "roArray"
         if m.grid.content.getChildCount() = 0
             m.status.text = "Couldn't load what's playing. " + Api.describeFailure(r)
@@ -257,6 +280,8 @@ sub onLiveSessions()
     if not m.top.isInFocusChain() or m.top.suspended then return
     if m.liveAt = 0 then Log.line("Cove: now playing live (pushed by the server)")
     m.liveAt = nowSecs()
+    ' (v1.10.4 AP-3) every poll sent so far is older than this push
+    m.shownGen = m.pollGen
     showSessions(d.list, srv)
 end sub
 

@@ -92,7 +92,9 @@ end sub
 sub test_v171ShortMarkIds()
     latest = [{ Id: "0123456789abcdef", Type: "Episode", Name: "Pilot", SeriesId: "s", DateCreated: "2026-11-26T10:00:00.000Z", UserData: {} }]
     d = Live_freshItems(invalid, latest, "k", 5000)
-    t_eq(d.entry.s, ["01234567"], "ids at the mark kept as 8 characters (LV-10)")
+    ' (v1.10.4 AP-8: full ids, so two ids with the same first 8 characters stay apart)
+    t_eq(d.entry.s, ["0123456789abcdef"], "ids at the mark kept whole")
+    t_eq(d.entry.v, 2, "the full-id entry")
     later = Live_freshItems(d.entry, latest, "k", 5100)
     t_eq(later.fresh.count(), 0, "the same title isn't new again")
     old = { k: "k", n: "2026-11-26T10:00:00", s: ["0123456789abcdef"], u: [], c: 5000 }

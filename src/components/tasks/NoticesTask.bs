@@ -47,47 +47,91 @@ function readStore() as object
     return v
 end function
 
-' (v1.7.1 LV-10: at most 6 profiles, 15 unread ids and 6 short ids at the mark each: ~4 KB at worst with
-' Jellyfin's 32-character ids). (v1.7.1 LV-3) The entry is put into the store as it is NOW (read again right
+' (v1.7.1 LV-10: at most 6 profiles, 15 unread ids each; v1.10.4 AP-8: and 10 full ids at the mark (or "*"):
+' ~5.7 KB at worst with Jellyfin's 32-character ids, was ~4 KB with 6 short ones; round 2: during a catch-up, 20
+' more at the band's ends). (v1.7.1 LV-3) The entry is put into the store as it is NOW (read again right
 ' before the write); (LV-16) nothing is written when the entry is unchanged, and a refused write is logged.
-sub writeEntry(entry as object)
+' (v1.10.4 AP-8, round 2) false when the changed entry wasn't saved
+function writeEntry(entry as object) as boolean
     store = readStore()
-    if not Live.entryChanged(Live.entryOf(store, Util.toText(entry.k)), entry) then return
+    if not Live.entryChanged(Live.entryOf(store, Util.toText(entry.k)), entry) then return true
     text = formatJson(Live.withEntry(store, entry, 6))
-    Util.writeText(storeKey(), text)
-    if Util.readText(storeKey()) <> text then Log.line("Cove: notices not saved (registry full?), " + Util.toText(text.len()) + " chars")
-end sub
+    if Util.writeText(storeKey(), text) and Util.readText(storeKey()) = text then return true
+    Log.line("Cove: notices not saved (registry full?), " + Util.toText(text.len()) + " chars")
+    return false
+end function
 
 function nowSecs() as integer
     return createObject("roDateTime").asSeconds()
 end function
 
-' The newest episodes and films against the mark; what is new and followed goes to the unread list
+' The newest episodes and films against the mark; what is new and followed goes to the unread list.
+' (v1.10.4 AP-8) Pages of 40, newest first, back to the mark (Live.needOlderPage, at most Live.noticePagesMax):
+' a burst of more than 40 titles between two checks is read whole. A failed page fails the check (nothing saved,
+' the next check reads it again). (round 2) A burst longer than the pages of one check: the mark stays and the
+' band read is noted (Live.noticeBandOf); the next check reads the titles added on top of it, then goes on below
+' it (Live.noticeResumeAt) down to the mark. A refused save of the entry fails the check (nothing announced).
 sub checkNew(srv as object, out as object)
     spent = createObject("roTimespan")
     uid = Util.toText(srv.userId)
-    q = "IncludeItemTypes=Episode,Movie&Recursive=true&IsMissing=false&SortBy=DateCreated&SortOrder=Descending&Limit=40&Fields=DateCreated,SeriesId,ProductionYear,OfficialRating&EnableImages=false&EnableUserData=true" + Items.noCount()
-    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Users/" + uid + "/Items?" + q, headers: Api.headers(srv, true), timeout: 20000 })
-    if r.code = 404 then r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Items?userId=" + uid + "&" + q, headers: Api.headers(srv, true), timeout: 20000 })
-    list = Util.field(r.json, "Items")
-    if type(list) <> "roArray"
-        Log.line("Cove: notices check " + Util.toText(out.reason) + " -> " + Util.toText(r.code) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
-        out.error = Api.describeFailure(r)
+    key = Live.noticeKey(out.serverId, out.userId)
+    atSecs = nowSecs()
+    entry = Live.entryOf(readStore(), key)
+    mark = Live.noticeMarkOf(entry, atSecs)
+    band = invalid
+    if mark <> "" then band = Live.noticeBandOf(entry)
+    size = noticePageSize()
+    stopAt = mark
+    if band <> invalid then stopAt = Util.toText(band.t)
+    found = []
+    tail = []
+    page = []
+    pages = 0
+    start = 0
+    while pages = 0 or (Live.needOlderPage(page, stopAt, size) and pages < Live.noticePagesMax())
+        page = noticeItems(srv, uid, start, pages + 1, out, spent)
+        if page = invalid then return
+        found.append(page)
+        pages = pages + 1
+        start = start + size
+    end while
+    complete = not Live.needOlderPage(page, stopAt, size)
+    if band <> invalid
+        if not complete
+            ' (more titles added on top than one check reads, while an earlier burst is still read: the rest of
+            ' that one is given up, as before)
+            Log.line("Cove: notices stopped after " + Util.toText(pages) + " pages above an unfinished catch-up, older new titles not announced")
+            complete = true
+        else if page.count() = size
+            start = Live.noticeResumeAt(band, found, start, size)
+            complete = false
+            while pages < Live.noticePagesMax() and not complete
+                page = noticeItems(srv, uid, start, pages + 1, out, spent)
+                if page = invalid then return
+                found.append(page)
+                tail.append(page)
+                pages = pages + 1
+                start = start + size
+                complete = not Live.needOlderPage(page, mark, size)
+            end while
+        end if
+    end if
+    if not complete then Log.line("Cove: notices read " + Util.toText(pages) + " pages, the older new titles next check (from " + Util.toText(start) + ")")
+    d = Live.freshItems(entry, found, key, atSecs, { complete: complete, tail: tail, next: start })
+    fresh = d.fresh
+    ' (the profile's rating limit, unrated episodes by their series' rating)
+    if fresh.count() > 0 then fresh = ratedFresh(srv, fresh)
+    mode = Util.toText(m.top.mode)
+    followed = {}
+    if mode = "shows" and fresh <> invalid and fresh.count() > 0 then followed = followedSeries(srv, Live.seriesIdsOf(fresh))
+    ' (v1.10.4 AP-8, round 3) a failed rating or My Shows lookup fails the check: nothing saved, nothing
+    ' announced (else the titles it would have kept are passed by the mark for good)
+    if fresh = invalid or followed = invalid
+        Log.line("Cove: notices check " + Util.toText(out.reason) + ": a series lookup failed, nothing saved (" + Util.toText(spent.totalMilliseconds()) + " ms)")
+        out.error = "The new titles couldn't be checked."
         m.top.result = out
         return
     end if
-    found = []
-    for each it in list
-        if Util.isAA(it) then found.push(it)
-    end for
-    key = Live.noticeKey(out.serverId, out.userId)
-    d = Live.freshItems(Live.entryOf(readStore(), key), found, key, nowSecs())
-    fresh = d.fresh
-    ' (the profile's rating limit, unrated episodes by their series' rating)
-    if fresh.count() > 0 then fresh = Ratings.keepChecked(srv, fresh)
-    mode = Util.toText(m.top.mode)
-    followed = {}
-    if mode = "shows" and fresh.count() > 0 then followed = followedSeries(srv, Live.seriesIdsOf(fresh))
     wanted = Live.wantedItems(fresh, mode, followed)
     newIds = []
     notes = []
@@ -99,51 +143,128 @@ sub checkNew(srv as object, out as object)
     now = Live.entryOf(readStore(), key)
     if Util.isAA(now) then d.entry.u = Live.listOrEmpty(now.u)
     d.entry.u = Live.mergeUnread(d.entry.u, newIds, 15)
-    writeEntry(d.entry)
+    if not writeEntry(d.entry)
+        ' (not announced: the mark didn't move, so the next check finds them again)
+        out.error = "The notices couldn't be saved."
+        m.top.result = out
+        return
+    end if
     out.unread = d.entry.u.count()
     out.fresh = notes
     out.baseline = d.baseline
-    Log.line("Cove: notices check " + Util.toText(out.reason) + " " + Util.toText(r.code) + " " + Util.toText(found.count()) + " items, " + Util.toText(fresh.count()) + " new, " + Util.toText(notes.count()) + " announced, " + Util.toText(out.unread) + " unread, baseline " + Util.toText(d.baseline) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
+    Log.line("Cove: notices check " + Util.toText(out.reason) + " " + Util.toText(pages) + " pages " + Util.toText(found.count()) + " items, " + Util.toText(fresh.count()) + " new, " + Util.toText(notes.count()) + " announced, " + Util.toText(out.unread) + " unread, baseline " + Util.toText(d.baseline) + ", complete " + Util.toText(complete) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
     m.top.result = out
 end sub
 
+' (v1.10.4 AP-8, round 2) The titles of page n (from start), or invalid when the request failed: an HTTP error or
+' an answer without a list is not a page; the check fails then (out.error published, nothing saved)
+function noticeItems(srv as object, uid as string, start as integer, n as integer, out as object, spent as object) as dynamic
+    r = noticePage(srv, uid, start)
+    list = Util.field(r.json, "Items")
+    if r.code <> 200 or type(list) <> "roArray"
+        Log.line("Cove: notices check " + Util.toText(out.reason) + " page " + Util.toText(n) + " -> " + Util.toText(r.code) + " (" + Util.toText(spent.totalMilliseconds()) + " ms)")
+        out.error = Api.describeFailure(r)
+        m.top.result = out
+        return invalid
+    end if
+    page = []
+    for each it in list
+        if Util.isAA(it) then page.push(it)
+    end for
+    return page
+end function
+
+function noticePageSize() as integer
+    return 40
+end function
+
+' One page of the newest episodes and films (newest first) from start; (v1.10.4 AP-8, round 2) titles added in
+' the same second in one order on every page (SortName after DateCreated), so paging neither skips nor repeats them
+function noticePage(srv as object, uid as string, start as integer) as object
+    q = "IncludeItemTypes=Episode,Movie&Recursive=true&IsMissing=false&SortBy=DateCreated,SortName&SortOrder=Descending&StartIndex=" + start.toStr() + "&Limit=" + noticePageSize().toStr() + "&Fields=DateCreated,SeriesId,ProductionYear,OfficialRating&EnableImages=false&EnableUserData=true" + Items.noCount()
+    r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Users/" + uid + "/Items?" + q, headers: Api.headers(srv, true), timeout: 20000 })
+    if r.code = 404 then r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Items?userId=" + uid + "&" + q, headers: Api.headers(srv, true), timeout: 20000 })
+    return r
+end function
+
+' (v1.10.4 AP-8, round 3) The titles the profile's rating limit lets through (unrated episodes by their series'
+' rating, Ratings.keepChecked), or invalid when the series lookup they needed failed
+function ratedFresh(srv as object, fresh as object) as dynamic
+    if Ratings.limitOf(srv) = 0 then return fresh
+    ids = Ratings.missingSeries(srv, fresh)
+    if ids.count() > 0
+        r = noticeGet(srv, Util.toText(srv.url) + Ratings.seriesPath(srv, ids))
+        Log.line("Cove: series ratings for " + Util.toText(ids.count()) + " -> " + Util.toText(r.code))
+        if not Ratings.seriesAnswered(srv, ids, r) then return invalid
+    end if
+    return Ratings.keep(srv, fresh)
+end function
+
+' (round 3) One lookup request (seam for the tests)
+function noticeGet(srv as object, url as string) as object
+    return Api.execute({ method: "GET", url: url, headers: Api.headers(srv, true), timeout: 15000 })
+end function
+
 ' My Shows: the series that are favourites or have something watched / started (the series' own UserData first;
-' for the ones it doesn't settle, at most 5, one played or in-progress episode of it)
-function followedSeries(srv as object, ids as object) as object
+' for the ones it doesn't settle, at most 5, one played or in-progress episode of it). (v1.10.4 AP-8, round 3)
+' Invalid when a lookup failed (an HTTP error or an answer without its list / count): not the same as none.
+function followedSeries(srv as object, ids as object) as dynamic
     out = {}
     if ids.count() = 0 then return out
     uid = Util.toText(srv.userId)
-    h = Api.headers(srv, true)
     base = Util.toText(srv.url) + "/Users/" + uid + "/Items"
-    r = Api.execute({ method: "GET", url: base + "?Ids=" + Util.join(ids, ",") + "&Fields=UserData&EnableImages=false&EnableUserData=true", headers: h, timeout: 15000 })
+    r = noticeGet(srv, base + "?Ids=" + Util.join(ids, ",") + "&Fields=UserData&EnableImages=false&EnableUserData=true")
     unsure = []
     found = Util.field(r.json, "Items")
-    if type(found) = "roArray"
-        for each s in found
-            if Util.isAA(s)
-                if Live.followsSeries(s.UserData)
-                    out[Util.toText(s.Id)] = true
-                else
-                    unsure.push(Util.toText(s.Id))
-                end if
-            end if
-        end for
-    else
-        unsure = ids
+    if r.code <> 200 or type(found) <> "roArray"
+        Log.line("Cove: notices My Shows lookup -> " + Util.toText(r.code))
+        return invalid
     end if
+    for each s in found
+        if Util.isAA(s)
+            if Live.followsSeries(s.UserData)
+                out[Util.toText(s.Id)] = true
+            else
+                unsure.push(Util.toText(s.Id))
+            end if
+        end if
+    end for
     asked = 0
     for each sid in unsure
         if asked >= 5 or sid = "" then exit for
         asked = asked + 1
         for each filt in ["IsPlayed", "IsResumable"]
             if not out.doesExist(sid)
-                c = Api.execute({ method: "GET", url: base + "?ParentId=" + sid + "&IncludeItemTypes=Episode&Recursive=true&Filters=" + filt + "&Limit=1&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true", headers: h, timeout: 15000 })
-                if Util.toNumber(Util.field(c.json, "TotalRecordCount")) > 0 then out[sid] = true
+                c = noticeGet(srv, base + "?ParentId=" + sid + "&IncludeItemTypes=Episode&Recursive=true&Filters=" + filt + "&Limit=1&EnableImages=false&EnableUserData=false&EnableTotalRecordCount=true")
+                ' (v1.10.4 AP-8, round 4) a count that isn't a whole number >= 0 (missing, {}, "1", -1, 0.5) is a
+                ' malformed answer, a failed lookup, not zero
+                count = recordCount(Util.field(c.json, "TotalRecordCount"))
+                if c.code <> 200 or count < 0
+                    Log.line("Cove: notices My Shows lookup of a series -> " + Util.toText(c.code))
+                    return invalid
+                end if
+                if count > 0 then out[sid] = true
             end if
         end for
     end for
     Log.line("Cove: notices followed " + Util.toText(out.count()) + " of " + Util.toText(ids.count()) + " series (asked " + Util.toText(asked) + ")")
     return out
+end function
+
+' (v1.10.4 AP-8, round 4) A JSON record count: the number when it is a whole number >= 0, else -1. Integers
+' (Integer / LongInteger) as they are; a Float / Double only when it has no fraction (1.0 is the same count: a
+' proxy may re-encode numbers, and refusing it would fail every check on that server for good) and fits an
+' Integer. Strings, objects, arrays, invalid, fractions, NaN / infinity and negatives are -1.
+function recordCount(v as dynamic) as dynamic
+    t = type(v)
+    if t = "Integer" or t = "roInt" or t = "roInteger" or t = "LongInteger" or t = "roLongInteger"
+        if v >= 0 then return v
+        return -1
+    end if
+    if t = "Float" or t = "roFloat" or t = "Double" or t = "roDouble"
+        if v >= 0 and v < 2147483647 and v = Int(v) then return Int(v)
+    end if
+    return -1
 end function
 
 ' The unread ones as rows by the day they were added (newest first); started / watched / gone ones leave the list

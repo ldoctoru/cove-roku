@@ -120,10 +120,9 @@ namespace PrefScope
     ' Keeps "pscope" equal to the active profile (written only when it changes). Returns p.
     function sync() as string
         sec = createObject("roRegistrySection", "Cove")
-        activeId = ""
-        if sec.exists("active") then activeId = sec.read("active")
-        js = ""
-        if sec.exists("servers") then js = sec.read("servers")
+        ' (v1.10.4 SE-04) from the account as last saved, not a change a refused undo left in memory
+        activeId = Util.toText(Util.savedText(sec, "active"))
+        js = Util.toText(Util.savedText(sec, "servers"))
         p = PrefScope.activeOf(activeId, js)
         old = ""
         if sec.exists("pscope") then old = sec.read("pscope")
@@ -133,7 +132,7 @@ namespace PrefScope
         else
             sec.write("pscope", p)
         end if
-        if not sec.flush() then Log.line("Cove: registry flush failed after switching profile settings")
+        if not Util.flushSection(sec) then Log.line("Cove: registry flush failed after switching profile settings")
         Log.line("Cove: settings now for profile " + Util.toText(p.len()) + " (personal keys " + Util.toText(PrefScope.countOf(p)) + ")")
         return p
     end function
@@ -162,7 +161,7 @@ namespace PrefScope
             end if
         end for
         if gone > 0
-            if not sec.flush() then Log.line("Cove: registry flush failed after forgetting a profile's settings")
+            if not Util.flushSection(sec) then Log.line("Cove: registry flush failed after forgetting a profile's settings")
             Log.line("Cove: forgot " + Util.toText(gone) + " settings of a profile")
         end if
         return gone
