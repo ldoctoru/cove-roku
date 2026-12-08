@@ -553,6 +553,10 @@ namespace Live
 
     ' (v1.10.4 AP-8, round 2) The band after an incomplete check: from the newest title read (or the band's top) down
     ' to the oldest read (the first time: of everything read; then of what was read below the band)
+    ' (v1.10.5 AP-8) The check stopped inside the oldest second it read (the page limit, more titles of that second
+    ' below): os keeps exactly the ids read there, up to noticeBandTieMax, so the next check announces the rest of
+    ' that second (["*"] said "all of it seen" after reading only some). Matched by id, not by place: the server's
+    ' order within one second (SortName after DateCreated, unverified on Emby / Jellyfin) doesn't matter here
     function noticeBandAfter(band as dynamic, latest as object, scan as object) as object
         hi = ""
         for each it in latest
@@ -589,16 +593,16 @@ namespace Live
             id = Util.toText(Util.field(it, "Id"))
             if id <> "" and Live.dateKeyOf(Util.field(it, "DateCreated")) = low then lows[id] = true
         end for
-        return { t: hi, ts: Live.tieIds(tops), o: low, os: Live.tieIds(lows), i: Util.toNumber(scan.next) }
+        return { t: hi, ts: Live.tieIds(tops, Live.noticeTieMax()), o: low, os: Live.tieIds(lows, Live.noticeBandTieMax()), i: Util.toNumber(scan.next) }
     end function
 
-    ' The ids of a tie, sorted; ["*"] when more than noticeTieMax (all of that second)
-    function tieIds(byId as object) as object
+    ' The ids of a tie, sorted; ["*"] when more than most (all of that second)
+    function tieIds(byId as object, most as integer) as object
         ids = []
         for each id in byId
             ids.push(id)
         end for
-        if byId.doesExist("*") or ids.count() > Live.noticeTieMax() then return ["*"]
+        if byId.doesExist("*") or ids.count() > most then return ["*"]
         ids.sort()
         return ids
     end function
@@ -606,6 +610,14 @@ namespace Live
     ' (v1.10.4 AP-8) The ids kept at the mark (full ids: 10 x 32 characters per profile at most, 6 profiles)
     function noticeTieMax() as integer
         return 10
+    end function
+
+    ' (v1.10.5 AP-8) The ids kept at the oldest second of an unfinished catch-up's band (one page of titles: up to
+    ' ~1.3 KB more per profile with 32-character ids, only until the catch-up ends). One page because the next check
+    ' starts one page above where this one stopped (noticeResumeAt), so it reads that whole second again. More read
+    ' at that second than this: ["*"] as before (the rest of that second is not announced; logged)
+    function noticeBandTieMax() as integer
+        return 40
     end function
 
     ' (v1.10.4 AP-8) An item at exactly the mark's second was seen: its full id (v 2), its first 8 characters (an

@@ -40,6 +40,7 @@ sub init()
     m.subCacheKey = ""      ' the cache key of the subtitle load in use (startSubLoad)
     m.subLoadReplay = false ' (that load is the hidden instant-replay subtitle)
     m.subWhole = {}         ' (v1.8.1 L-3) whole-track downloads on their way, by cache key
+    m.subFresh = 0          ' (v1.10.5 CQ-01) explicit reloads so far: an answer asked before the last one is dropped
     m.subFailed = false
     m.subAutoRetried = false ' (v1.8.1 L-2) the whole track was tried a second time after a network failure
     m.stillClock = invalid  ' since "Are you still watching?" showed (R-5)
@@ -930,6 +931,7 @@ function reuseSubLoad() as boolean
     ' (v1.9.1 SL-3) the same track picked again in the Subtitles menu: loaded again, from the server
     if m.subReload = true
         m.subReload = false
+        staleSubLoads()
         forgetSubCache(key)
         Log.line("Cove: subtitle reload " + key + " (picked again)")
         return false
@@ -946,6 +948,14 @@ function reuseSubLoad() as boolean
     updateSubNote()
     return true
 end function
+
+' (v1.10.5 CQ-01) An explicit reload (the same track picked again): every subtitle download on its way is from
+' before it. Their answers are dropped, neither cached nor drawn (onSubProbe), and the next whole
+' track is asked again instead of waiting for one of them (m.subWhole); an ordinary restart keeps them (L-3)
+sub staleSubLoads()
+    m.subFresh = m.subFresh + 1
+    m.subWhole = {}
+end sub
 
 ' The session cache key of one subtitle track of the stream playing
 function subKeyFor(index as integer) as string
@@ -1174,19 +1184,33 @@ sub requestSubPart(part as string, index as integer, forReplay as boolean, endSe
         m.subWhole[m.subCacheKey] = true
     end if
     sourceId = Util.toText(m.session.mediaSourceId)
-    t = createObject("roSGNode", "ApiTask")
-    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey }, timeout: 600000 }
+    req = { method: "GET", url: Playback.subtitleUrl(m.top.server, m.top.item.id, sourceId, index, endSec), headers: Playback.subtitleHeaders(m.top.server), body: "", keepText: true, parse: "srt", tag: { kind: "subProbe", itemId: m.top.item.id, index: index, replay: forReplay, gen: m.subGen, part: part, endSec: endSec, cacheKey: m.subCacheKey, fresh: m.subFresh }, timeout: 600000 }
     if part = "piece" then req.timeout = 120000
     if delayMs > 0 then req.delay = delayMs
     if readFrom <> ""
         req.readFrom = readFrom
     else
         ' (the whole track is kept for the session: a piece only when the server sent it all anyway)
-        req.cacheTo = Playback.subCacheFile(m.subCacheKey)
+        req.cacheTo = subOutputPath()
         req.cacheIfPast = -1.0
         if part = "piece" then req.cacheIfPast = endSec + 120
     end if
     Log.line("Cove: player subtitle " + Util.toText(part) + " asked (track " + Util.toText(index) + ")")
+    runSubTask(req)
+end sub
+
+' (v1.10.5 CQ-01) A file of its own for each subtitle download, numbered for the session on m.global: a task of
+' a closed player that ends late can't write into the file of the player after it, nor one from before a reload
+' into the reload's (tmp:/ is emptied when Cove exits, the count starts again with it)
+function subOutputPath() as string
+    if not m.global.hasField("subFileSeq") then m.global.addFields({ subFileSeq: 0 })
+    n = Int(Util.toNumber(m.global.subFileSeq)) + 1
+    m.global.subFileSeq = n
+    return Playback.subCacheFile(m.subCacheKey + "-" + n.toStr())
+end function
+
+sub runSubTask(req as object)
+    t = createObject("roSGNode", "ApiTask")
     t.request = req
     t.observeField("response", "onResponse")
     m.pending.push(t)
@@ -1195,9 +1219,15 @@ end sub
 
 sub onSubProbe(r as object)
     tg = r.tag
+    part = Util.toText(tg.part)
+    ' (v1.10.5 CQ-01) asked before an explicit reload: dropped, its file too (not cached, not drawn)
+    if Int(Util.toNumber(tg.fresh)) <> m.subFresh
+        if Util.toText(r.savedTo) <> "" then DeleteFile(Util.toText(r.savedTo))
+        Log.line("Cove: subtitle " + part + " from before a reload dropped")
+        return
+    end if
     ' (a whole track saved in tmp:/ is kept for the session, also when its answer is no longer wanted)
     if Util.toText(r.savedTo) <> "" then rememberSubCache(Util.toText(tg.cacheKey), Util.toText(r.savedTo))
-    part = Util.toText(tg.part)
     if part = "whole" then m.subWhole.delete(Util.toText(tg.cacheKey))
     ' (v1.8.1 L-3) a whole track asked before a restart that kept the same track still counts
     if not Playback.subAnswerWanted(Int(Util.toNumber(tg.gen)), m.subGen, part, Util.toText(tg.cacheKey), Util.toText(m.subCacheKey)) or tg.itemId <> m.top.item.id or m.closing then return
@@ -1315,7 +1345,11 @@ sub rememberSubCache(key as string, path as string)
     order = m.global.subCacheOrder
     if not Util.isAA(c) then c = {}
     if type(order) <> "roArray" then order = []
-    if c.doesExist(key) then return
+    if c.doesExist(key)
+        ' (v1.10.5 CQ-01) the copy cached first stays; another file of the same track isn't kept
+        if Util.toText(c[key]) <> path then DeleteFile(path)
+        return
+    end if
     c[key] = path
     order.push(key)
     while order.count() > 8
@@ -1334,16 +1368,19 @@ sub forgetItemSubCache(itemId as string)
     if not Util.isAA(c) then return
     gone = Playback.subKeysOfItem(c.keys(), itemId)
     for each k in gone
-        DeleteFile(Util.toText(c[k]))
         forgetSubCache(k)
     end for
     if gone.count() > 0 then Log.line("Cove: subtitle copies dropped after a download (" + gone.count().toStr() + ")")
 end sub
 
+' (v1.10.5 CQ-01) its file too: a reload (the same track picked again) leaves none behind outside the 8 kept. The
+' Video node never reads these files (cues are drawn by the SubtitleLayer); a session-copy read of one deleted
+' meanwhile answers "gone" and the track is downloaded again (onSubProbe)
 sub forgetSubCache(key as string)
     if key = "" or m.global = invalid or not m.global.hasField("subCache") then return
     c = m.global.subCache
     if Util.isAA(c) and c.doesExist(key)
+        DeleteFile(Util.toText(c[key]))
         c.delete(key)
         m.global.subCache = c
     end if
@@ -3483,6 +3520,7 @@ end sub
 sub close(atSec = -1.0 as float)
     if m.closing then return
     m.closing = true
+    discardPending()
     m.subTimer.control = "stop"
     m.startDiagTimer.control = "stop"     ' (v1.7.1 SP6-1)
     m.progressTimer.control = "stop"
@@ -3622,6 +3660,13 @@ sub get(path as string, tag as object)
     t.control = "RUN"
 end sub
 
+' (v1.10.5 CQ-01) The player closes: its downloads still running keep no file (ApiTask discard)
+sub discardPending()
+    for each t in m.pending
+        t.discard = true
+    end for
+end sub
+
 sub onResponse(ev as object)
     t = ev.getRoSGNode()
     for i = 0 to m.pending.count() - 1
@@ -3636,6 +3681,8 @@ sub onResponse(ev as object)
     ' (v1.8.2 P-3) a thumbnail file that arrives after Back is deleted, not kept in tmp:
     if m.closing
         if k = "bif" then DeleteFile(Util.toText(r.tag.path))
+        ' (v1.10.5 CQ-01) a subtitle file saved before the task saw discard: not kept either
+        if k = "subProbe" and Util.toText(r.savedTo) <> "" then DeleteFile(Util.toText(r.savedTo))
         return
     end if
     if k = "user"
