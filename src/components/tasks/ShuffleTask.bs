@@ -81,8 +81,8 @@ function fetchItems(params as string) as object
     out = []
     if r.code <> 200 or not Util.isAA(r.json) or type(r.json.Items) <> "roArray" then return { ok: false, items: out, code: r.code, why: Api.describeFailure(r) }
     ' (v0.9.1: the series ratings of unrated episodes, one request)
-    Ratings.prefetchSeries(srv, r.json.Items)
-    keep = ["Id", "Name", "Type", "SeriesName", "SeriesId", "ParentIndexNumber", "IndexNumber", "ImageTags", "BackdropImageTags", "ParentBackdropItemId", "ParentBackdropImageTags", "ParentThumbItemId", "ParentThumbImageTag", "SeriesPrimaryImageTag"]
+    lookupFailed = seriesFailure(srv, r.json.Items)
+    keep =["Id", "Name", "Type", "SeriesName", "SeriesId", "ParentIndexNumber", "IndexNumber", "ImageTags", "BackdropImageTags", "ParentBackdropItemId", "ParentBackdropImageTags", "ParentThumbItemId", "ParentThumbImageTag", "SeriesPrimaryImageTag"]
     for each it in r.json.Items
         if Util.isAA(it) and Util.toText(it.Id) <> "" and Ratings.allowed(srv, it)
             o = {}
@@ -92,7 +92,27 @@ function fetchItems(params as string) as object
             out.push(o)
         end if
     end for
+    ' (v1.10.4 AP-7, round 4) nothing usable while a needed series-rating lookup failed: the failure, not an empty
+    ' pool (which Show All would widen to watched titles). Titles that passed are still played.
+    if out.count() = 0 and lookupFailed <> invalid then return { ok: false, items: out, code: lookupFailed.code, why: Api.describeFailure(lookupFailed) }
     return { ok: true, items: out, code: r.code, why: "" }
+end function
+
+' (v1.10.4 AP-7, round 4) Looks up the series ratings a list's unrated episodes need (as Ratings.prefetchSeries):
+' invalid when there was nothing to look up or the lookup answered, else the failed answer (an HTTP error or an
+' answer without a list; the series stay unknown, so their episodes stay hidden)
+function seriesFailure(srv as object, list as object) as dynamic
+    ids = Ratings.missingSeries(srv, list)
+    if ids.count() = 0 then return invalid
+    r = seriesGet(srv, Util.toText(srv.url) + Ratings.seriesPath(srv, ids))
+    Log.line("Cove: shuffle series ratings for " + Util.toText(ids.count()) + " -> " + Util.toText(r.code))
+    if Ratings.seriesAnswered(srv, ids, r) then return invalid
+    return r
+end function
+
+' (round 4) The series-rating request (seam for the tests)
+function seriesGet(srv as object, url as string) as object
+    return Api.execute({ method: "GET", url: url, headers: Api.headers(srv, true), timeout: 15000 })
 end function
 
 ' One request of the user's items (the profile's rating limit, v0.9.0)

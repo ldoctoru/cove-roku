@@ -48,13 +48,13 @@ test("library: a fully hidden first page keeps paging, bounded", async (t) => {
 test("shuffle: a failed search is an error, an empty answer is an empty pool", async (t) => {
     const r = await runHarness(t, {
         parts: [
-            { component: "components/tasks/ShuffleTask.brs", names: ["work", "pick", "filterPart", "fetchItems", "mix"] },
+            { component: "components/tasks/ShuffleTask.brs", names: ["work", "pick", "filterPart", "fetchItems", "seriesFailure", "mix"] },
             { component: "components/library/LibraryScreen.brs", names: ["onShuffle", "onShuffleError"] },
         ],
         stub: "shuffle-failure.brs",
     });
-    assert.equal(r.cases, 12);
-    assert.ok(r.checks >= 37, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 17);
+    assert.ok(r.checks >= 69, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
