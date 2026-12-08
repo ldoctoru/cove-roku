@@ -791,9 +791,16 @@ sub useButton()
     ' (SC5-11) no banner titles (left behind by a reload): nothing to act on
     if m.heroIndex < 0 or m.heroIndex >= m.heroes.count() then return
     it = m.heroes[m.heroIndex]
-    if m.btn = 1
+    use = QuickPlay.heroUse(m.btn, Util.toText(it.itemType))
+    ' (v1.10.4 UX-3) Play on a series plays it (next up / first unwatched) as the Play key does; its page only
+    ' when there is nothing to play
+    a = invalid
+    if use = "quick" then a = quickAction(it)
+    if use = "favorite"
         toggleFavourite(it)
-    else if m.btn = 2 or it.itemType = "Series"
+    else if a <> invalid
+        m.top.action = a
+    else if use <> "play"
         m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title }
     else
         start = 0.0
@@ -801,6 +808,11 @@ sub useButton()
         m.top.action = { id: "play", itemId: it.itemId, itemType: Util.toText(it.itemType), title: it.title, subtitle: it.episode, start: start }
     end if
 end sub
+
+' (v1.10.4 UX-3) What the Play key does on a card (also a seam for the harness test)
+function quickAction(card as dynamic) as dynamic
+    return QuickPlay.cardAction(card)
+end function
 
 ' ---------------------------------------------------------------- backdrop crossfade
 
@@ -920,7 +932,7 @@ sub speakHero(withTitle as boolean)
     if not Speak.isOn() or m.heroes.count() = 0 or not m.top.isInFocusChain() then return
     it = m.heroes[m.heroIndex]
     names = ["Play", "Add to Favorites", "More Information"]
-    if it.itemType = "Series" then names[0] = "Open"
+    if QuickPlay.heroUse(0, Util.toText(it.itemType)) = "open" then names[0] = "Open"
     if it.favorite then names[1] = "Remove from Favorites"
     text = Speak.button(names[m.btn]) + Speak.position(m.btn, 3)
     if withTitle then text = Speak.clean(it.title + ", " + it.heroMeta) + ". " + text
@@ -1900,7 +1912,7 @@ sub startLiveRows(rows as object)
     t.control = "RUN"
 end sub
 
-' The refetched rows: each one replaces its row on screen (by title), an answered row with no titles left goes,
+' The refetched rows: each one replaces its row on screen (by row id), an answered row with no titles left goes,
 ' a row that wasn't there goes in at its place; the focused card keeps the focus
 sub onLiveRows(ev as object)
     t = ev.getRoSGNode()
@@ -1928,11 +1940,9 @@ sub onLiveRows(ev as object)
     added = 0
     removed = 0
     for each id in okIds
-        title = liveRowTitle(Util.toText(id))
-        at = -1
-        for i = 0 to content.getChildCount() - 1
-            if Util.toText(content.getChild(i).title) = title and not isBecauseRowNode(content.getChild(i)) then at = i
-        end for
+        ' (v1.10.4 AP-5) by the row id HomeTask put on each row, not its title: two libraries with the same name
+        ' have two "New in ..." rows of the same title
+        at = rowIndexById(content, Util.toText(id))
         nr = byId[Util.toText(id)]
         if at >= 0 and nr <> invalid
             fresh.removeChild(nr)
@@ -1943,7 +1953,7 @@ sub onLiveRows(ev as object)
             removed = removed + 1
             if focusRow > at then focusRow = focusRow - 1
         else if nr <> invalid
-            putAt = HomeLive.insertAt(m.shownRows, Util.toText(id), rowTitlesOf(content))
+            putAt = HomeLive.insertAt(m.shownRows, Util.toText(id), rowIdsOf(content))
             fresh.removeChild(nr)
             content.insertChild(nr, putAt)
             added = added + 1
@@ -1974,19 +1984,23 @@ sub onLiveRows(ev as object)
     if now = invalid or now.count() < 2 or now[0] <> focusRow or now[1] <> col then m.rows.jumpToRowItem = [focusRow, col]
 end sub
 
-' The row title of a refetched row id (the last load's, else the built-in name)
-function liveRowTitle(id as string) as string
-    for each r in m.shownRows
-        if Util.isAA(r) and Util.toText(r.id) = id then return Util.toText(r.title)
+' (v1.10.4 AP-5) The index of the row on screen with this row id (-1: none)
+function rowIndexById(content as object, id as string) as integer
+    for i = 0 to content.getChildCount() - 1
+        r = content.getChild(i)
+        if r.hasField("rowId") and Util.toText(r.rowId) = id then return i
     end for
-    if id = "resume" then return "Continue Watching"
-    if id = "nextup" then return "Next Up"
-    if id = "favorites" then return "Favorites"
-    return id
+    return -1
 end function
 
-function isBecauseRowNode(row as dynamic) as boolean
-    return row <> invalid and row.hasField("because") and row.because = true
+' The row ids of the rows on screen, in order ("" for a row without one: Because You Watched)
+function rowIdsOf(content as object) as object
+    out = []
+    for i = 0 to content.getChildCount() - 1
+        r = content.getChild(i)
+        if r.hasField("rowId") then out.push(Util.toText(r.rowId)) else out.push("")
+    end for
+    return out
 end function
 
 ' ---- v1.9.0 HOME (JA-12)

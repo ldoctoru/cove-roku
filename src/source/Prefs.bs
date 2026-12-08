@@ -205,7 +205,7 @@ namespace Prefs
             end for
             sec = createObject("roRegistrySection", "Cove")
             sec.delete("startQuality")
-            sec.flush()
+            Util.flushSection(sec)
         end if
         Util.writeText(key, value)
     end sub
@@ -469,7 +469,7 @@ namespace Prefs
             end if
         end for
         if moved > 0
-            if not sec.flush() then Log.line("Cove: registry flush failed after moving library settings")
+            if not Util.flushSection(sec) then Log.line("Cove: registry flush failed after moving library settings")
             Log.line("Cove: moved " + Util.toText(moved) + " library settings to the active server")
         end if
         return moved
@@ -538,7 +538,7 @@ namespace Prefs
             old = sec.read("libOrder")
             if old <> "" and not sec.exists(key) then sec.write(key, old)
             sec.delete("libOrder")
-            sec.flush()
+            Util.flushSection(sec)
         end if
         return key
     end function
@@ -676,7 +676,7 @@ namespace Prefs
             if v <> "" and not known then kept.push({ id: sid, lang: v })
             sec.delete(k)
         end for
-        sec.flush()
+        Util.flushSection(sec)
         cap = Prefs.seriesLangsCap()
         while kept.count() > cap
             kept.shift()
@@ -700,9 +700,8 @@ namespace Prefs
 
     ' Profiles saved on this Roku (each user of each server; at least 1)
     function profileCount() as integer
-        sec = createObject("roRegistrySection", "Cove")
-        sj = ""
-        if sec.exists("servers") then sj = sec.read("servers")
+        ' (v1.10.4 SE-04) the list as last saved
+        sj = Util.readText("servers")
         n = PrefScope.otherProfiles(sj, "").count()
         if n < 1 then n = 1
         return n
@@ -733,8 +732,8 @@ namespace Prefs
         p = PrefScope.current()
         ' (v1.8.6 S-1) the shared copies of personal settings (from before v1.6, which other profiles still read
         ' while they have no copy of their own) are copied to those profiles before they go
-        sj = ""
-        if sec.exists("servers") then sj = sec.read("servers")
+        ' (v1.10.4 SE-04) the profiles as last saved
+        sj = Util.toText(Util.savedText(sec, "servers"))
         plan = PrefScope.resetPlan(sec.getKeyList(), keep, p, PrefScope.otherProfiles(sj, p))
         values = {}
         fromKeys = []
@@ -772,7 +771,7 @@ namespace Prefs
                 sec.write("newMedia", formatJson(rest))
             end if
         end if
-        sec.flush()
+        Util.flushSection(sec)
     end sub
 
     ' (v1.8.3 A-6) The New list's entries without this profile's (key "" or unknown: all kept; a list that

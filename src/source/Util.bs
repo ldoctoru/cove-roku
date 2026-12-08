@@ -362,44 +362,187 @@ namespace Util
     ' (v1.6 ST-9) a personal setting (PrefScope) is written to the active profile's own key
     ' (v1.8.2 A-7) false when the value wasn't saved; every failure goes through Log.line (Diagnostics)
     ' (v1.10.3 SE-04) a failed flush puts the previous value back (or deletes a new key), so a change reported
-    ' as not saved isn't read back as if it were; when the registry refuses that too, nothing more is flushed
-    ' and the log says the stored value is uncertain
+    ' as not saved isn't read back as if it were; (v1.10.4) when the registry refuses that too, the key's last
+    ' saved value is noted: reads give it, and nothing is flushed until the change is undone (writeAll)
     function writeText(key as string, value as string) as boolean
+        return Util.writeAll([{ k: key, v: value }])
+    end function
+
+    ' (v1.10.4 SE-04) Several keys saved together ([{ k, v }], written in that order): one flush, so they are
+    ' saved all or none. False when any wasn't saved; nothing of it then reads back (see savedText).
+    function writeAll(pairs as object) as boolean
+        owner = Util.storeOwner()
+        if owner <> invalid then return owner.callFunc("coveStore", { op: "write", pairs: pairs }) = true
         sec = createObject("roRegistrySection", "Cove")
-        pk = PrefScope.personalOf(key)
-        if pk <> "" then key = pk
-        keepsLogin = key = "servers" or key = "active" or key = "pinWait"
-        if not hasRoomFor(sec, key, value, keepsLogin)
-            Log.line("Cove: registry nearly full, setting not saved: " + key + " (" + value.len().toStr() + " chars)")
-            Util.storageFull()
-            return false
-        end if
-        existed = sec.exists(key)
-        before = ""
-        if existed then before = sec.read(key)
-        if not sec.write(key, value)
-            Log.line("Cove: registry write failed for " + key + " (" + value.len().toStr() + " chars)")
-            Util.storageFull()
-            return false
-        end if
-        if not sec.flush()
-            if existed
-                undone = sec.write(key, before)
-            else
-                undone = sec.delete(key)
+        if not Util.settle(sec) then return false
+        todo = []
+        for each p in pairs
+            key = p.k
+            value = p.v
+            pk = PrefScope.personalOf(key)
+            if pk <> "" then key = pk
+            keepsLogin = key = "servers" or key = "active" or key = "pinWait"
+            if not hasRoomFor(sec, key, value, keepsLogin)
+                Log.line("Cove: registry nearly full, setting not saved: " + key + " (" + value.len().toStr() + " chars)")
+                Util.storageFull()
+                return false
             end if
-            ' (an undo the registry refused isn't flushed: that would save the very change reported as not saved;
-            ' what the key holds is then uncertain, and screens read it back rather than assume the old value)
-            if not undone
-                Log.line("Cove: registry flush failed after writing " + key + " and the previous value couldn't be put back: the stored value is uncertain")
+            existed = sec.exists(key)
+            before = ""
+            if existed then before = sec.read(key)
+            todo.push({ k: key, v: value, e: existed, b: before })
+        end for
+        done = []
+        for each t in todo
+            if not sec.write(t.k, t.v)
+                Log.line("Cove: registry write failed for " + t.k + " (" + t.v.len().toStr() + " chars)")
+                Util.storageFull()
+                ' (the keys written before it aren't flushed; put back in memory, or noted when refused)
+                Util.undoWrites(sec, done)
+                return false
+            end if
+            done.push(t)
+        end for
+        if not sec.flush()
+            what = Util.toText(done.count()) + " key(s), first " + done[0].k
+            ' (an undo the registry refused isn't flushed: that would save the very change reported as not
+            ' saved; the key's last saved value is noted instead, see savedText)
+            if not Util.undoWrites(sec, done)
+                Log.line("Cove: registry flush failed after writing " + what + " and the previous value couldn't be put back: noted, nothing more is saved until it can be")
             else if sec.flush()
-                Log.line("Cove: registry flush failed after writing " + key + ", the previous value restored")
+                Log.line("Cove: registry flush failed after writing " + what + ", the previous value restored")
             else
-                Log.line("Cove: registry flush failed after writing " + key + ", the previous value put back but not saved: the stored value is uncertain")
+                Log.line("Cove: registry flush failed after writing " + what + ", the previous value put back but not saved")
             end if
             return false
         end if
         return true
+    end function
+
+    ' (v1.10.4 SE-04) Puts written keys ({ k, e: existed, b: before }) back in memory; a key whose undo the
+    ' registry refuses is noted with its last saved value. False when any was refused.
+    function undoWrites(sec as object, done as object) as boolean
+        notes = Util.undoNotes()
+        allBack = true
+        for each t in done
+            if t.e
+                back = sec.write(t.k, t.b)
+            else
+                back = sec.delete(t.k)
+            end if
+            if not back
+                notes[t.k] = { e: t.e, v: t.b }
+                allBack = false
+            end if
+        end for
+        if not allBack then Util.setUndoNotes(notes)
+        return allBack
+    end function
+
+    ' (v1.10.4 SE-04) A failed save whose undo the registry refused leaves the change in the registry's memory,
+    ' where any later flush of the section would save it. Such keys are noted with their last saved value
+    ' ({ key: { e: existed, v: value } }) for this session, on m.global so every screen and task sees them (else
+    ' in m: tests, main()). Reads give the noted value (savedText); every flush first puts the noted keys back
+    ' (flushSection), and nothing is flushed while the registry still refuses that.
+    function undoNotes() as object
+        g = m.global
+        if type(g) = "roSGNode"
+            ' (one field read: from a task each is a rendezvous with the render thread; invalid until noted)
+            notes = g.coveUndo
+            if Util.isAA(notes) then return notes
+            return {}
+        end if
+        if Util.isAA(m.coveUndo) then return m.coveUndo
+        return {}
+    end function
+
+    sub setUndoNotes(notes as object)
+        g = m.global
+        if type(g) = "roSGNode"
+            if g.hasField("coveUndo")
+                g.coveUndo = notes
+            else
+                g.addFields({ coveUndo: notes })
+            end if
+            return
+        end if
+        m.coveUndo = notes
+    end sub
+
+    ' (v1.10.4 SE-04) A key's last saved value (invalid: not saved), not a change a refused undo left in memory
+    function savedText(sec as object, key as string) as dynamic
+        notes = Util.undoNotes()
+        if notes.doesExist(key)
+            rec = notes[key]
+            if Util.flag(rec, "e") then return Util.toText(rec.v)
+            return invalid
+        end if
+        if sec.exists(key) then return sec.read(key)
+        return invalid
+    end function
+
+    ' (v1.10.4 SE-04) Puts every noted key back to its last saved value (in memory); false when the registry
+    ' still refuses one (then nothing may be flushed)
+    function settle(sec as object) as boolean
+        notes = Util.undoNotes()
+        if notes.count() = 0 then return true
+        for each k in notes.keys()
+            rec = notes[k]
+            if Util.flag(rec, "e")
+                back = sec.write(k, Util.toText(rec.v))
+            else
+                back = not sec.exists(k) or sec.delete(k)
+            end if
+            if not back
+                Util.setUndoNotes(notes)
+                Log.line("Cove: an earlier change to " + k + " that wasn't saved still can't be undone: nothing is saved")
+                return false
+            end if
+            notes.delete(k)
+            Log.line("Cove: an earlier change to " + k + " that wasn't saved is undone")
+        end for
+        Util.setUndoNotes(notes)
+        return true
+    end function
+
+    ' (v1.10.4 SE-04) Every flush of "Cove" goes through here: the noted keys put back first, else nothing is
+    ' flushed (false)
+    function flushSection(sec as object) as boolean
+        owner = Util.storeOwner()
+        if owner <> invalid then return owner.callFunc("coveStore", { op: "flush" }) = true
+        if not Util.settle(sec) then return false
+        return sec.flush()
+    end function
+
+    ' (v1.10.4 SE-04, round 2) A flush saves every key of the section written so far, so a Task flushing while
+    ' the render thread is between the writes of one save (the active key and the list) would save half of it.
+    ' The render thread owns the Cove saves: a Task hands each save and flush to it (MainScene's coveStore,
+    ' m.global.coveStore) and waits for the answer; the render thread runs it between its own callbacks, never
+    ' inside one of its saves. Invalid on the owner's own thread (and in main(), before the scene); a thread
+    ' without m.top (tests) uses m.coveStore.
+    function storeOwner() as dynamic
+        t = m.top
+        if type(t) = "roSGNode"
+            if not t.isSubtype("Task") then return invalid
+            g = m.global
+            if type(g) = "roSGNode" and g.hasField("coveStore") then return g.coveStore
+            return invalid
+        end if
+        return m.coveStore
+    end function
+
+    ' (v1.10.4 SE-04, round 2) A save or flush a Task handed over ({ op: "write", pairs } | { op: "flush" }), run
+    ' on the owner's thread
+    ' (round 3) { op: "read", keys }: the keys as one snapshot (readTexts)
+    function storeRun(req as object) as dynamic
+        if not Util.isAA(req) then return false
+        if Util.toText(req.op) = "flush" then return Util.flushSection(createObject("roRegistrySection", "Cove"))
+        if Util.toText(req.op) = "read"
+            if type(req.keys) <> "roArray" then return {}
+            return Util.readTexts(req.keys)
+        end if
+        if type(req.pairs) <> "roArray" then return false
+        return Util.writeAll(req.pairs)
     end function
 
     ' (v1.8.6 R-1) A setting that wasn't saved: "Settings storage is full" once per session (a switch that flips
@@ -448,18 +591,38 @@ namespace Util
                 end if
             end if
         end for
-        sec.flush()
+        Util.flushSection(sec)
         Log.line("Cove: registry nearly full, trimmed the series languages and library filters")
     end sub
 
     ' (v1.6 ST-9) a personal setting (PrefScope): the active profile's own value when it has one (also "", a
     ' setting put back to its default), else the shared value of v1.5 and before
     function readText(key as string) as string
+        return Util.toText(Util.readTexts([key])[key])
+    end function
+
+    ' (v1.10.4 SE-04, round 3) Several keys as one snapshot ({ key: text, "" when not saved }), as last saved.
+    ' A Task's read is one operation on the owner's thread (storeOwner), the profile's keys resolved there
+    ' too, so it never sees half of a save the render thread is in the middle of (the active key written, the
+    ' list not yet). Related keys (the active server and the list) are read together for the same reason.
+    function readTexts(keys as object) as object
+        owner = Util.storeOwner()
+        if owner <> invalid
+            got = owner.callFunc("coveStore", { op: "read", keys: keys })
+            if Util.isAA(got) then return got
+        end if
         sec = createObject("roRegistrySection", "Cove")
-        pk = PrefScope.personalOf(key)
-        if pk <> "" and sec.exists(pk) then return sec.read(pk)
-        if not sec.exists(key) then return ""
-        return sec.read(key)
+        out = {}
+        for each key in keys
+            pk = PrefScope.personalOf(key)
+            v = invalid
+            ' (v1.10.4 SE-04) as last saved
+            if pk <> "" then v = Util.savedText(sec, pk)
+            if v = invalid then v = Util.savedText(sec, key)
+            if v = invalid then v = ""
+            out[key] = v
+        end for
+        return out
     end function
 
     ' ---------------------------------------------------------------- v1.6 CORE
@@ -479,7 +642,7 @@ namespace Util
             if not sec.exists(pk) then return
             sec.delete(pk)
         end if
-        if not sec.flush() then Log.line("Cove: registry flush failed after resetting " + key)
+        if not Util.flushSection(sec) then Log.line("Cove: registry flush failed after resetting " + key)
     end sub
 
 end namespace
