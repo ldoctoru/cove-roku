@@ -2247,6 +2247,19 @@ sub switchProfile(srv as object, userId as string)
         backToHome()
         return
     end if
+    ' (v1.10.5 SE-04 round 3) a profile whose sign-in has gone stays pending: nothing is saved for it here (not
+    ' the profile, not its server). saveSignIn saves both together once its sign-in is answered; Back, or a save
+    ' the registry refuses, leaves the profile and server saved before (and Home's owner) as they are
+    saved = Servers.find(Util.toText(srv.id))
+    if saved = invalid then return
+    pending = Servers.asUser(saved, userId)
+    if pending = invalid then return
+    if Util.toText(pending.token) = ""
+        Log.line("Cove: profile needs a sign-in on " + Util.toText(pending.name) + " (kept pending)")
+        m.toastOnHome = { text: "Switched to " + Util.toText(pending.userName), owner: homeOwnerKey(pending) }
+        openSignIn(pending, "Sign in again as " + Util.toText(pending.userName) + ".")
+        return
+    end if
     ' (v1.10.5 SE-04) the profile (and its server, when another one) saved first: when the registry refuses it,
     ' the previous profile stays selected, nothing opens and the page it was picked on stays with the note
     s = Servers.useUser(Util.toText(srv.id), userId)
@@ -2256,11 +2269,7 @@ sub switchProfile(srv as object, userId as string)
     end if
     Log.line("Cove: switching profile on " + Util.toText(s.name))
     m.toastOnHome = { text: "Switched to " + Util.toText(s.userName), owner: homeOwnerKey(s) }
-    if Util.toText(s.token) <> ""
-        validate(s)
-    else
-        openSignIn(s, "Sign in again as " + Util.toText(s.userName) + ".")
-    end if
+    validate(s)
 end sub
 
 ' Voice / transport commands go to the player on top; elsewhere the Roku does its default

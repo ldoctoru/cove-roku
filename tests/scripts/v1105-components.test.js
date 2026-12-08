@@ -10,7 +10,9 @@ const staging = path.resolve(__dirname, "../../build/staging");
 // refused write, flush or rollback keeps the previous profile and server (at once, after a later flush, after a
 // restart) and shows the "Couldn't save" note; profile and active server change in one save. A pending sign-in
 // doesn't take Home's server: refused, then Back, Home's actions (and the Home Settings rebuilds) stay with the
-// profile saved before; tried again, it opens.
+// profile saved before; tried again, it opens. A saved profile whose sign-in has gone stays pending (same server or
+// another): nothing is saved for it until its sign-in save, which saves the profile and its server together; Back or a
+// refused save leave the previous profile and server selected and on Home (Codex's review_tokenless_profile probe).
 test("selection: a refused save keeps the previous profile and server, nothing opens", async (t) => {
     const scene = fs.readFileSync(path.join(staging, "components/MainScene.brs"), "utf8");
     // (the harness's showHome stands for the deployed one's first statement: the gate)
@@ -21,7 +23,7 @@ test("selection: a refused save keeps the previous profile and server, nothing o
             "signInCurrent", "onSignIn", "signedIn", "pop", "onHomeAction"],
         stub: "selection-gate.brs",
     });
-    assert.equal(r.cases, 9);
+    assert.equal(r.cases, 13);
     assert.ok(r.checks >= 600, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

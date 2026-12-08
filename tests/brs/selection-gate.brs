@@ -26,6 +26,14 @@ sub Main()
     t_sg_each_back("settings")
     t_case("sign_in_refused_then_retry_saves")
     t_sg_retry()
+    t_case("review_tokenless_profile")
+    t_sg_review_tokenless()
+    t_case("tokenless_profile_same_server_stays_pending")
+    t_sg_each_tokenless("same")
+    t_case("tokenless_profile_other_server_stays_pending")
+    t_sg_each_tokenless("other")
+    t_case("tokenless_profile_signed_in_saves_profile_and_server_together")
+    t_sg_tokenless_saved()
     t_end()
 end sub
 
@@ -202,8 +210,12 @@ sub t_sg_fresh()
     ' planned faults land on the selection's own save)
     Account_remember({ id: "xyz", userId: "v1" }, { Id: "v1", Name: "Cara" })
     Account_remember({ id: "xyz", userId: "v3" }, { Id: "v3", Name: "Eve" })
+    Account_remember({ id: "abc", userId: "u2" }, { Id: "u2", Name: "Bob" })
+    Account_remember({ id: "xyz", userId: "v2" }, { Id: "v2", Name: "Dan" })
     t_sg_mock("log", "")
     t_sg_scene()
+    ' (the saved list the previous selection is checked against)
+    m.sgJson = t_sg_origJson()
 end sub
 
 ' ---- the operations, as the user makes them
@@ -271,7 +283,7 @@ sub t_sg_previous(what as string)
     x = Servers_find("xyz")
     t_eq(Util_toText(x.userId), "v1", what + ": xyz's last profile still Cara")
     t_eq(Servers_profiles(x).count(), 2, what + ": no profile added on xyz")
-    t_eq(t_sg_saved("servers"), t_sg_origJson(), what + ": saved servers unchanged")
+    t_eq(t_sg_saved("servers"), m.sgJson, what + ": saved servers unchanged")
     t_eq(t_sg_saved("active"), "abc", what + ": saved active server unchanged")
 end sub
 
@@ -331,6 +343,7 @@ sub t_sg_controls()
     t_sg_run("switchSame")
     t_eq(m.notices.count(), 0, "same server: no note")
     t_eq(m.validated.count(), 1, "same server: Bob's sign-in checked")
+    t_eq(m.signIns.count(), 0, "same server: signed in, so no sign-in page")
     if m.validated.count() = 1 then t_eq(homeOwnerKey(m.validated[0]), "abc|u2", "same server: as Bob")
     t_ok(m.toastOnHome <> invalid, "same server: the Switched-to toast waits for Home")
     t_sg_restart()
@@ -341,6 +354,7 @@ sub t_sg_controls()
     t_sg_run("switchOther")
     t_eq(m.notices.count(), 0, "other server: no note")
     t_eq(m.validated.count(), 1, "other server: Dan's sign-in checked")
+    t_eq(m.signIns.count(), 0, "other server: signed in, so no sign-in page")
     if m.validated.count() = 1 then t_eq(homeOwnerKey(m.validated[0]), "xyz|v2", "other server: as Dan")
     t_sg_restart()
     t_eq(homeOwnerKey(Servers_active()), "xyz|v2", "other server: xyz and Dan after a restart")
@@ -391,13 +405,13 @@ end sub
 
 ' The sign-in sent as the user, then its answer (200 with a token): the deployed signIn → onSignIn → signedIn →
 ' saveSignIn, with the attempt the request was tagged with
-sub t_sg_signInAs(name as string, uid as string, token as string)
+sub t_sg_signInAs(name as string, uid as string, token as string, sid = "xyz" as string)
     signIn(name, "pw")
     t_ok(m.requests.count() > 0, "the sign-in was sent")
     if m.requests.count() = 0 then return
     rq = m.requests.peek()
     t_eq(Util_toText(rq.tag.kind), "signin", "the last request is the sign-in")
-    t_eq(Util_toText(rq.server.id), "xyz", "the sign-in goes to the sign-in page's server")
+    t_eq(Util_toText(rq.server.id), sid, "the sign-in goes to the sign-in page's server")
     onSignIn({ code: 200, json: { AccessToken: token, User: { Id: uid, Name: name } }, tag: rq.tag })
 end sub
 
@@ -432,7 +446,12 @@ sub t_sg_back_refused(via as string, fault as object)
         return
     end if
     t_ok(topIs("home") and home.focused, what + ": back on the previous Home")
-    ' (the real Home action dispatch: Switch Server, Sign Out and the profile entry name their server)
+    t_sg_homeDispatch(home, what)
+    t_sg_previous(what + ", after Back")
+end sub
+
+' The real Home action dispatch: Switch Server, Sign Out and the profile entry name their server, Ann's on abc
+sub t_sg_homeDispatch(home as object, what as string)
     for each id in ["switch", "signout", "profile"]
         onHomeAction({ data: { id: id }, node: home, getData: t_sg_evData, getRoSGNode: t_sg_evNode })
     end for
@@ -443,7 +462,6 @@ sub t_sg_back_refused(via as string, fault as object)
     end for
     t_eq(m.whoFor.count(), 1, what + ": Who's watching? opened")
     if m.whoFor.count() = 1 then t_eq(Util_toText(m.whoFor[0].id), "abc", what + ": for abc")
-    t_sg_previous(what + ", after Back")
 end sub
 
 function t_sg_evData() as object
@@ -478,5 +496,146 @@ sub t_sg_retry()
     t_eq(homeOwnerKey(m.server), "xyz|v3", "retry: MainScene on Eve's profile")
     t_sg_restart()
     t_eq(homeOwnerKey(Servers_active()), "xyz|v3", "retry: xyz and Eve after a restart")
+    t_sg_fresh()
+end sub
+
+' ---- (v1.10.5 SE-04 round 3) a saved profile whose sign-in has gone, picked on Who's watching? over Ann's Home:
+' it stays pending (nothing saved for it, Home stays Ann's) until its sign-in is saved; Back or a refused save
+' leave Ann on abc selected, also after a later save and a restart
+
+' Codex's round 2 probe (.tmp/reviewer-r2/a1-probe.brs), kept as it was found: Dan on xyz without a token, a
+' refused flush, Back, Sign Out, a later save, a restart
+sub t_sg_review_tokenless()
+    t_sg_fresh()
+    raw = t_sg_origJson().replace("tokv2", "")
+    Util_writeText("servers", raw)
+    home = t_sg_screen("home")
+    m.stack = [home, t_sg_screen("profiles")]
+    switchProfile(Servers_find("xyz"), "v2")
+    t_ok(topIs("signin"), "tokenless profile opens sign-in")
+    t_eq(homeOwnerKey(Servers_active()), "abc|u1", "active selection before reauthentication")
+    Account_remember({ id: "xyz", userId: "v2" }, { Id: "v2", Name: "Dan" })
+    t_sg_mock("flushPlan", "fail")
+    t_sg_signInAs("Dan", "v2", "fresh")
+    t_sg_noPlans()
+    t_eq(m.notices.count(), 1, "refused reauthentication displays note")
+    pop()
+    pop()
+    t_ok(topIs("home"), "Back returns to existing Home")
+    onHomeAction({ data: { id: "signout" }, node: home, getData: t_sg_evData, getRoSGNode: t_sg_evNode })
+    t_eq(homeOwnerKey(m.acts[0].server), homeOwnerKey(Servers_active()), "Home dispatch must agree with committed selection")
+    t_eq(homeOwnerKey(m.acts[0].server), "abc|u1", "Home dispatch stays with the old profile")
+    t_ok(Util_writeText("probe", "1"), "later unrelated flush")
+    t_eq(homeOwnerKey(Servers_active()), "abc|u1", "old selection after a later flush")
+    t_sg_restart()
+    t_eq(homeOwnerKey(Servers_active()), "abc|u1", "old selection after restart")
+    t_sg_fresh()
+end sub
+
+' same: Bob (u2) on abc, the server on Home; other: Dan (v2) on xyz
+function t_sg_target(where as string) as object
+    if where = "same" then return { sid: "abc", uid: "u2", name: "Bob", tok: "tok2", writes: 1 }
+    return { sid: "xyz", uid: "v2", name: "Dan", tok: "tokv2", writes: 2 }
+end function
+
+' Ann on abc on Home with Who's watching? over it; the target's token is gone from the saved list
+sub t_sg_tokenlessFresh(tg as object)
+    t_sg_fresh()
+    q = Chr(34)
+    m.sgJson = t_sg_origJson().replace(q + tg.tok + q, q + q)
+    t_ok(m.sgJson <> t_sg_origJson(), "the target's token removed")
+    t_ok(Util_writeText("servers", m.sgJson), "the list without the target's token saved")
+    t_sg_mock("log", "")
+    m.sgHome = t_sg_screen("home")
+    m.stack = [m.sgHome, t_sg_screen("profiles")]
+end sub
+
+' Picked: its sign-in page opens, nothing is saved, Home and the selection stay Ann's on abc
+sub t_sg_pickPending(tg as object, what as string)
+    switchProfile(Servers_find(tg.sid), tg.uid)
+    key = tg.sid + "|" + tg.uid
+    t_ok(topIs("signin"), what + ": its sign-in page opens")
+    t_eq(m.validated.count(), 0, what + ": nothing validated")
+    t_eq(m.home.count(), 0, what + ": no Home")
+    t_eq(m.notices.count(), 0, what + ": no note")
+    t_eq(homeOwnerKey(m.signinServer), key, what + ": the sign-in page is for the picked profile")
+    t_eq(homeOwnerKey(m.server), "abc|u1", what + ": Home is still Ann's on abc")
+    t_eq(t_sg_log().instr("write:"), -1, what + ": nothing saved for the pending profile")
+    t_sg_previous(what + ", while its sign-in is open")
+end sub
+
+' fault invalid: Back without signing in; otherwise the sign-in answered and its save refused (fault), then Back
+sub t_sg_tokenless(where as string, fault as dynamic)
+    tg = t_sg_target(where)
+    t_sg_tokenlessFresh(tg)
+    what = "tokenless " + where + " (cancelled)"
+    if fault <> invalid then what = "tokenless " + where + " (" + fault.name + ")"
+    t_sg_pickPending(tg, what)
+    if fault <> invalid
+        t_sg_mock("writePlan", fault.w)
+        t_sg_mock("flushPlan", fault.f)
+        t_sg_mock("deletePlan", fault.d)
+        t_sg_signInAs(tg.name, tg.uid, "new" + tg.tok, tg.sid)
+        t_sg_noPlans()
+        t_eq(m.notices.count(), 1, what + ": the Couldn't save note")
+        if m.notices.count() = 1 then t_ok(m.notices[0].instr(Servers_saveFailedNote()) > 0, what + ": the Couldn't save note: " + m.notices[0])
+        t_eq(m.home.count(), 0, what + ": no Home for the refused sign-in")
+        t_ok(topIs("signin"), what + ": still on the sign-in page")
+        t_eq(homeOwnerKey(m.server), "abc|u1", what + ": Home is still Ann's on abc")
+        t_sg_previous(what + ", after the refused save")
+    end if
+    ' (Back from the sign-in page, then from Who's watching?: the deployed pop)
+    pop()
+    t_ok(topIs("profiles"), what + ": Back to Who's watching?")
+    pop()
+    t_ok(topIs("home") and m.sgHome.focused, what + ": Back to Ann's Home")
+    t_eq(homeOwnerKey(m.server), "abc|u1", what + ": MainScene's server is Ann's on abc")
+    t_sg_homeDispatch(m.sgHome, what)
+    t_sg_previous(what + ", after Back")
+    t_ok(Util_writeText("probe", "1"), what + ": a later save goes through")
+    t_sg_previous(what + ", after a later save")
+    t_sg_restart()
+    t_sg_previous(what + ", after a restart")
+end sub
+
+sub t_sg_each_tokenless(where as string)
+    t_sg_tokenless(where, invalid)
+    for each fault in t_sg_faults(t_sg_target(where).writes)
+        t_sg_tokenless(where, fault)
+    end for
+    t_sg_fresh()
+end sub
+
+' Signed in: the profile and its server saved together (one save), its Home opens, and stays after a restart
+sub t_sg_tokenless_saved()
+    for each where in ["same", "other"]
+        tg = t_sg_target(where)
+        t_sg_tokenlessFresh(tg)
+        what = "tokenless " + where + " signed in"
+        key = tg.sid + "|" + tg.uid
+        t_sg_pickPending(tg, what)
+        ' (only the sign-in's own save logged)
+        t_sg_mock("log", "")
+        t_sg_signInAs(tg.name, tg.uid, "new" + tg.tok, tg.sid)
+        lg = t_sg_log()
+        if where = "other"
+            t_eq(lg.left(39), "write:active:ok write:servers:ok flush:", what + ": profile and active server, then one flush")
+        else
+            t_eq(lg.left(23), "write:servers:ok flush:", what + ": the profile in one save")
+            t_eq(lg.instr("write:active"), -1, what + ": the active key isn't written")
+        end if
+        t_eq(m.notices.count(), 0, what + ": no note")
+        t_eq(m.home.count(), 1, what + ": its Home opens")
+        if m.home.count() = 1 then t_eq(homeOwnerKey(m.home[0]), key, what + ": the Home is the new profile's")
+        t_eq(homeOwnerKey(m.server), key, what + ": MainScene on the new profile")
+        t_eq(Util_toText(m.server.token), "new" + tg.tok, what + ": with its new token")
+        t_ok(Util_isAA(m.toastOnHome) and m.toastOnHome.owner = key, what + ": the Switched-to toast waits for its Home")
+        t_eq(Util_readText("active"), tg.sid, what + ": its server is the active one")
+        t_sg_restart()
+        a = Servers_active()
+        t_eq(homeOwnerKey(a), key, what + ": after a restart")
+        if a <> invalid then t_eq(Util_toText(a.token), "new" + tg.tok, what + ": its token saved")
+        t_eq(PrefScope_current(), tg.uid, what + ": its settings")
+    end for
     t_sg_fresh()
 end sub
