@@ -133,7 +133,8 @@ namespace Servers
     ' Adds the server or updates the saved one with the same id. The users list is the stored one (profile
     ' settings change only through the functions below, so an older copy of the server can't undo them); the
     ' passed userId / userName / token / avatar update that user and make them the active one.
-    function upsert(server as object) as boolean
+    ' (v1.10.5 SE-04) makeActive (a sign-in that opens Home): the server becomes the active one in the same save
+    function upsert(server as object, makeActive = false as boolean) as boolean
         list = all()
         idx = -1
         for i = 0 to list.count() - 1
@@ -178,6 +179,7 @@ namespace Servers
         else
             list.push(rec)
         end if
+        if makeActive and Util.readText("active") <> rec.id then return saveWithActive(list, rec.id)
         return saveAll(list)
     end function
 
@@ -201,12 +203,23 @@ namespace Servers
     end function
 
     ' Makes a saved user the active one on that server (the server's record with them on top, or invalid)
+    ' (v1.10.5 SE-04) and that server the active one, in the same save when it isn't yet. invalid also when the
+    ' registry refused the save: the profile and server saved before stay the selected ones (a caller that gets
+    ' invalid for a saved profile shows saveFailedNote and stays where it is)
     function useUser(serverId as string, userId as string) as dynamic
         list = all()
         for each s in list
             if Util.toText(s.id) = serverId and userOf(s, userId) <> invalid
                 s.cur = userId
-                saveAll(list)
+                if Util.readText("active") = serverId
+                    saved = saveAll(list)
+                else
+                    saved = saveWithActive(list, serverId)
+                end if
+                if not saved
+                    Log.line("Cove: profile switch not saved (registry)")
+                    return invalid
+                end if
                 return withActive(s)
             end if
         end for

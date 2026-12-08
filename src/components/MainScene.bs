@@ -502,9 +502,10 @@ function profileNames(s as object) as string
 end function
 
 sub showHome(server as object)
+    ' (v1.10.5 SE-04) Home opens only for the server saved as the active one
+    if not homeSaved(server) then return
     ' (v1.7.1 NV6-11) another profile or server: Diagnostics doesn't show the previous one's last title
     if m.global.hasField("lastPlay") and homeOwnerKey(m.server) <> homeOwnerKey(server) then m.global.lastPlay = {}
-    Servers.setActive(Util.toText(server.id))
     m.global.backdropStyle = Prefs.backdropStyle()
     Clock.startupMark("active server saved")
     m.server = server
@@ -564,6 +565,19 @@ sub showHome(server as object)
         end if
     end if
 end sub
+
+' (v1.10.5 SE-04) Saves the server as the active one before its Home opens. When the registry refuses it, the
+' selection saved before stays (MainScene's server goes back to it too), no Home opens for the new one, and the
+' server list shows the "Couldn't save" note (the stack was already replaced on the way, e.g. "Connecting...")
+function homeSaved(server as object) as boolean
+    if Servers.setActive(Util.toText(server.id)) then return true
+    Log.line("Cove: Home not opened: the active server wasn't saved")
+    m.server = Servers.active()
+    m.toastOnHome = invalid
+    showServers("")
+    showNotice("Couldn't Open the Server", Servers.saveFailedNote())
+    return false
+end function
 
 ' (C2-16) Keeps a deep link until Home is ready, with when and for which server it came
 sub holdLink(link as object)
@@ -1828,7 +1842,9 @@ function heldSignInDue(act as object) as boolean
 end function
 
 sub saveSignIn(auth as object)
-    s = m.server
+    ' (v1.10.5 SE-04) a copy: the sign-in becomes MainScene's server only once it is saved
+    s = {}
+    s.append(m.server)
     s.token = Util.toText(Util.field(auth, "AccessToken"))
     if Util.isAA(Util.field(auth, "User"))
         s.userId = Util.toText(auth.User.Id)
@@ -1839,10 +1855,16 @@ sub saveSignIn(auth as object)
         ' preference, so the first play skips that request
         Account.remember(s, auth.User)
     end if
-    ' (v1.8.2 A-7) a full registry loses the sign-in: say so instead of asking again at the next launch
-    saved = Servers.upsert(s)
+    ' (v1.10.5 SE-04) the profile and the active server saved together; when the registry refuses that, the
+    ' selection saved before stays and no Home opens for this sign-in (it stays on the sign-in page with the note:
+    ' v1.8.2 A-7 opened Home anyway, which left Home on a profile the registry didn't have)
+    if not Servers.upsert(s, true)
+        Log.line("Cove: sign-in not saved (registry)")
+        showNotice("Couldn't Save the Sign-In", Servers.saveFailedNote())
+        return
+    end if
+    m.server = s
     showHome(s)
-    if not saved then m.top.toast = { text: "Couldn't save the sign-in (storage full)", icon: "info" }
 end sub
 
 ' ---------------------------------------------------------------- Quick Connect (Jellyfin)
@@ -2221,8 +2243,13 @@ sub switchProfile(srv as object, userId as string)
         backToHome()
         return
     end if
+    ' (v1.10.5 SE-04) the profile (and its server, when another one) saved first: when the registry refuses it,
+    ' the previous profile stays selected, nothing opens and the page it was picked on stays with the note
     s = Servers.useUser(Util.toText(srv.id), userId)
-    if s = invalid then return
+    if s = invalid
+        if Servers.userOf(srv, userId) <> invalid then showNotice("Couldn't Switch Profile", Servers.saveFailedNote())
+        return
+    end if
     Log.line("Cove: switching profile on " + Util.toText(s.name))
     m.toastOnHome = { text: "Switched to " + Util.toText(s.userName), owner: homeOwnerKey(s) }
     if Util.toText(s.token) <> ""
