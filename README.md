@@ -139,8 +139,9 @@ are hidden from the log.
   in-memory `roRegistrySection` and an `roEVPDigest` based on Node's crypto, and gives `roRegex.replaceAll` Roku's `\1`
   back-references. Each `sub test_*()` in a test file runs in order, with the `t_eq` / `t_ok` asserts from
   `tests/brs/assert.brs`. `node tests/run.js util` runs one file. A file fails when it has no `sub test_<name>()`
-  case, a `test*` sub or function of another form, or no assertion at all.
-- **Node tests** (`node --test tests/scripts/*.test.js`: 11 files, 49 tests): the scripts (set-version,
+  case, a `test*` sub or function of another form (at a line start or after a `:` separator), or no assertion at
+  all.
+- **Node tests** (`node --test tests/scripts/*.test.js`: 11 files, 58 tests): the scripts (set-version,
   check-shadowing, check-firmware-syntax, convert-cove-prints), the test runner itself, the channel-icon test and the
   **component harnesses**. A harness takes named subs from the deployed component code in `build/staging/components`
   and runs them in the interpreter with a stub file from `tests/brs/` (Main, fakes for the rest of the screen, the
