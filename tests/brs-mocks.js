@@ -13,6 +13,8 @@
 //   flush also saves the other keys' unflushed changes): key "saved:<section>:<key>" of "__mockFail" reads the
 //   saved value ("<none>" when not saved); writing "1" at "restart" puts every section back to what was saved
 //   (a restart loses the unflushed changes); writing "1" at "wipe" empties memory and saved alike;
+//   (v1.10.4 round 2) "<key>:<function>" at "interleave" calls that BrightScript function (no arguments) once,
+//   right after the next successful write of <key>: another thread acting between two writes of a save;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -25,6 +27,7 @@ let failFlushes = false;
 let plans = { write: [], flush: [], delete: [] };
 let opLog = [];
 let saved = new Map(); // section name → Map(key → value) as last flushed
+let interleave = null; // { key, fn } (see above)
 const FAIL_SECTION = "__mockFail";
 
 function reset() {
@@ -34,6 +37,7 @@ function reset() {
     plans = { write: [], flush: [], delete: [] };
     opLog = [];
     saved = new Map();
+    interleave = null;
 }
 
 // (true: this operation fails) the next planned outcome for it, else the switch
@@ -66,13 +70,17 @@ class RoRegistrySection extends T.BrsComponent {
                     }
                     return new T.BrsString(sec().get(k.value) ?? "");
                 }),
-                method("write", [str("key"), str("value")], T.ValueKind.Boolean, (_, k, v) => {
+                method("write", [str("key"), str("value")], T.ValueKind.Boolean, (interp, k, v) => {
                     if (name.value === FAIL_SECTION) {
                         if (k.value === "writes") failWrites = v.value === "1";
                         if (k.value === "flushes") failFlushes = v.value === "1";
                         const op = { writePlan: "write", flushPlan: "flush", deletePlan: "delete" }[k.value];
                         if (op) plans[op] = v.value ? v.value.split(",") : [];
                         if (k.value === "log") opLog = [];
+                        if (k.value === "interleave") {
+                            const at = v.value.indexOf(":");
+                            interleave = at > 0 ? { key: v.value.slice(0, at), fn: v.value.slice(at + 1) } : null;
+                        }
                         if (k.value === "restart" && v.value === "1") {
                             registry = new Map([...saved].map(([n, m]) => [n, new Map(m)]));
                         }
@@ -86,6 +94,12 @@ class RoRegistrySection extends T.BrsComponent {
                     opLog.push(`write:${k.value}:${fail ? "fail" : "ok"}`);
                     if (fail) return T.BrsBoolean.False;
                     sec().set(k.value, v.value);
+                    if (interleave && interleave.key === k.value) {
+                        const name = interleave.fn, fn = interp.getCallableFunction(name);
+                        interleave = null;
+                        if (!fn) throw new Error("brs-mocks interleave: no function " + name);
+                        fn.call(interp);
+                    }
                     return T.BrsBoolean.True;
                 }),
                 method("delete", [str("key")], T.ValueKind.Boolean, (_, k) => {

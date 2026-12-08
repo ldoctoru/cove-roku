@@ -371,6 +371,8 @@ namespace Util
     ' (v1.10.4 SE-04) Several keys saved together ([{ k, v }], written in that order): one flush, so they are
     ' saved all or none. False when any wasn't saved; nothing of it then reads back (see savedText).
     function writeAll(pairs as object) as boolean
+        owner = Util.storeOwner()
+        if owner <> invalid then return owner.callFunc("coveStore", { op: "write", pairs: pairs }) = true
         sec = createObject("roRegistrySection", "Cove")
         if not Util.settle(sec) then return false
         todo = []
@@ -506,8 +508,36 @@ namespace Util
     ' (v1.10.4 SE-04) Every flush of "Cove" goes through here: the noted keys put back first, else nothing is
     ' flushed (false)
     function flushSection(sec as object) as boolean
+        owner = Util.storeOwner()
+        if owner <> invalid then return owner.callFunc("coveStore", { op: "flush" }) = true
         if not Util.settle(sec) then return false
         return sec.flush()
+    end function
+
+    ' (v1.10.4 SE-04, round 2) A flush saves every key of the section written so far, so a Task flushing while
+    ' the render thread is between the writes of one save (the active key and the list) would save half of it.
+    ' The render thread owns the Cove saves: a Task hands each save and flush to it (MainScene's coveStore,
+    ' m.global.coveStore) and waits for the answer; the render thread runs it between its own callbacks, never
+    ' inside one of its saves. Invalid on the owner's own thread (and in main(), before the scene); a thread
+    ' without m.top (tests) uses m.coveStore.
+    function storeOwner() as dynamic
+        t = m.top
+        if type(t) = "roSGNode"
+            if not t.isSubtype("Task") then return invalid
+            g = m.global
+            if type(g) = "roSGNode" and g.hasField("coveStore") then return g.coveStore
+            return invalid
+        end if
+        return m.coveStore
+    end function
+
+    ' (v1.10.4 SE-04, round 2) A save or flush a Task handed over ({ op: "write", pairs } | { op: "flush" }), run
+    ' on the owner's thread
+    function storeRun(req as object) as boolean
+        if not Util.isAA(req) then return false
+        if Util.toText(req.op) = "flush" then return Util.flushSection(createObject("roRegistrySection", "Cove"))
+        if type(req.pairs) <> "roArray" then return false
+        return Util.writeAll(req.pairs)
     end function
 
     ' (v1.8.6 R-1) A setting that wasn't saved: "Settings storage is full" once per session (a switch that flips

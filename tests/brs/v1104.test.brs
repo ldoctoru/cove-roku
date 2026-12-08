@@ -237,6 +237,107 @@ sub test_v1104_se04_new_key_refused_delete_not_shown()
     t_v1104_fresh()
 end sub
 
+' ---- (SE-04, round 2) a Task saving while the render thread is between the two writes of an account save
+
+' A Task's view of the owner (MainScene.coveStore): the call waits until the render thread is free, so it is
+' only recorded here and run by the test once the save on the render thread is over
+function t_v1104_taskOwner() as object
+    return {
+        calls: []
+        callFunc: function(name as string, req as object) as dynamic
+            m.calls.push({ name: name, req: req })
+            return invalid
+        end function
+    }
+end function
+
+' (called by brs-mocks right after the active key is written) NoticesTask saving its checkpoint, then the list's
+' write planned as m.t_v1104_after
+sub t_v1104_taskSaves()
+    m.coveStore = m.t_v1104_owner
+    Util_writeText("newMedia", "[" + Chr(34) + "task" + Chr(34) + "]")
+    Util_flushSection(CreateObject("roRegistrySection", "Cove"))
+    m.coveStore = invalid
+    t_v1104_mock("writePlan", m.t_v1104_after)
+end sub
+
+sub test_v1104_se04_task_flush_inside_account_save()
+    task = "[" + Chr(34) + "task" + Chr(34) + "]"
+    for each refused in [true, false]
+        what = "list refused"
+        if not refused then what = "control"
+        t_v1104_fresh()
+        m.t_v1104_owner = t_v1104_taskOwner()
+        m.t_v1104_after = ""
+        if refused then m.t_v1104_after = "fail"
+        t_v1104_mock("interleave", "active:t_v1104_taskSaves")
+        ok = Servers_remove("abc")
+        t_v1104_noPlans()
+        calls = m.t_v1104_owner.calls
+        t_eq(calls.count(), 2, what + ": the Task's save and flush went to the owner")
+        t_eq(t_v1104_saved("newMedia"), "<none>", what + ": nothing of the Task saved inside the account save")
+        if refused
+            t_ok(not ok, what + ": reported not saved")
+            t_v1104_shown(what + ", at once")
+            t_v1104_savedAsBefore(what + ", at once")
+        else
+            t_ok(ok, what + ": saved")
+            t_eq(t_v1104_saved("active"), "", what + ": saved with no active server")
+        end if
+        ' (the render thread is free: the Task's calls run now, in order)
+        for each c in calls
+            t_eq(c.name, "coveStore", what + ": the owner's function")
+            t_ok(Util_storeRun(c.req), what + ": the Task's " + Util_toText(c.req.op) + " goes through")
+        end for
+        t_eq(t_v1104_saved("newMedia"), task, what + ": the Task's checkpoint saved")
+        if refused
+            t_v1104_shown(what + ", after the Task's save")
+            t_v1104_savedAsBefore(what + ", after the Task's save")
+            t_ok(Util_writeText("probe", "1"), what + ": a later save goes through")
+            t_v1104_savedAsBefore(what + ", after a later save")
+        end if
+        t_v1104_mock("restart", "1")
+        Util_setUndoNotes({})
+        if refused
+            t_v1104_shown(what + ", after a restart")
+        else
+            t_eq(Servers_active(), invalid, what + ": no active server after a restart")
+            t_eq(Servers_find("abc"), invalid, what + ": the server gone after a restart")
+        end if
+        t_eq(Util_readText("newMedia"), task, what + ": the checkpoint kept after a restart")
+    end for
+    m.t_v1104_owner = invalid
+    t_v1104_fresh()
+end sub
+
+' The owner's side: a handed-over save or flush runs as on the render thread; anything else is refused
+sub test_v1104_se04_store_run()
+    t_v1104_fresh()
+    t_eq(Util_storeOwner(), invalid, "no owner on the owner's own thread")
+    t_ok(Util_storeRun({ op: "write", pairs: [{ k: "probe", v: "2" }] }), "a save")
+    t_eq(t_v1104_saved("probe"), "2", "saved")
+    CreateObject("roRegistrySection", "Cove").write("probe", "3")
+    t_ok(Util_storeRun({ op: "flush" }), "a flush")
+    t_eq(t_v1104_saved("probe"), "3", "flushed")
+    t_ok(not Util_storeRun(invalid), "no request")
+    t_ok(not Util_storeRun({ op: "write" }), "no pairs")
+    t_v1104_fresh()
+end sub
+
+' Account-derived reads use the list as last saved, not a refused change still in memory
+sub test_v1104_se04_profile_count_as_saved()
+    t_v1104_fresh()
+    t_eq(Prefs_profileCount(), 2, "two profiles")
+    t_v1104_mock("writePlan", "ok,fail")
+    t_v1104_mock("flushPlan", "fail")
+    t_ok(not Servers_removeUser("abc", "u2"), "Bob's sign-out: not saved, its undo refused")
+    t_v1104_noPlans()
+    t_ok(CreateObject("roRegistrySection", "Cove").read("servers") <> t_v1104_origJson(), "(the refused change is in memory)")
+    t_eq(Prefs_profileCount(), 2, "still two profiles counted")
+    t_eq(Prefs_seriesLangsCap(), 20, "the list caps for two profiles")
+    t_v1104_fresh()
+end sub
+
 ' (AP-6) the next page while nothing is shown, the server has more and the cap isn't reached
 sub test_v1104_ap6_keep_looking()
     t_eq(LibGrid_autoPageMax(), 3, "3 pages in a row")
