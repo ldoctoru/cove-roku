@@ -198,6 +198,7 @@ namespace Live
         if Util.toText(old.n) <> Util.toText(entry.n) then return true
         if formatJson(Live.listOrEmpty(old.s)) <> formatJson(Live.listOrEmpty(entry.s)) then return true
         if formatJson(Live.listOrEmpty(old.u)) <> formatJson(Live.listOrEmpty(entry.u)) then return true
+        if formatJson(Live.noticeBandOf(old)) <> formatJson(Live.noticeBandOf(entry)) then return true
         return Util.toNumber(entry.c) - Util.toNumber(old.c) >= 3600
     end function
 
@@ -433,7 +434,10 @@ namespace Live
     ' entry = { k, n (newest DateCreated, to the second), s (ids added at exactly n), u (unread ids), c (seconds),
     ' v }. (v1.10.4 AP-8) v 2: s holds full ids, at most noticeTieMax; more items at n than that: s = ["*"] (all
     ' of n seen). Without v (v1.7.1 - v1.10.3): s holds 8-character prefixes (LV-10), still matched as such.
-    function freshItems(entry as dynamic, latest as object, key as string, atSecs as integer) as object
+    ' (v1.10.4 AP-8, round 2) scan (NoticesTask): { complete, tail (the titles read past the band), next (the
+    ' StartIndex after the last page) }; invalid = a complete read. An incomplete one (the page limit reached before
+    ' the mark) keeps the mark and notes the band read (entry.r, noticeBandAfter); the next check goes on below it.
+    function freshItems(entry as dynamic, latest as object, key as string, atSecs as integer, scan = invalid as dynamic) as object
         newest = ""
         for each it in latest
             d = Live.dateKeyOf(Util.field(it, "DateCreated"))
@@ -443,6 +447,8 @@ namespace Live
         if Util.isAA(entry) and type(entry.u) = "roArray" then unread = entry.u
         mark = Live.noticeMarkOf(entry, atSecs)
         base = mark = ""
+        band = invalid
+        if not base then band = Live.noticeBandOf(entry)
         fresh = []
         seenAt = {}
         full = false
@@ -458,7 +464,7 @@ namespace Live
                 id = Util.toText(Util.field(it, "Id"))
                 d = Live.dateKeyOf(Util.field(it, "DateCreated"))
                 t = Util.toText(Util.field(it, "Type"))
-                isNew = d > mark or (d = mark and not Live.seenAtMark(seenAt, id, full))
+                isNew = (d > mark or (d = mark and not Live.seenAtMark(seenAt, id, full))) and not Live.inNoticeBand(band, d, id)
                 ' (v1.7.2) the same title under a second id (two libraries over one folder) is announced once
                 tk = Live.titleKeyOf(it)
                 if tk <> "" and taken.doesExist(tk) then isNew = false
@@ -469,13 +475,23 @@ namespace Live
                 end if
             end for
         end if
+        if not base and Util.isAA(scan) and not Util.flag(scan, "complete")
+            ' (the mark stays until a check reads down to it)
+            return { fresh: fresh, baseline: false, entry: { k: key, n: mark, s: Live.listOrEmpty(entry.s), u: unread, c: atSecs, v: entry.v, r: Live.noticeBandAfter(band, latest, scan) } }
+        end if
         ' the new mark: the newest date seen (never older than the last one) and every id at exactly that date
         peak = newest
         if mark > peak then peak = mark
+        if band <> invalid and Util.toText(band.t) > peak then peak = Util.toText(band.t)
         atTop = {}
         if peak = mark and full
             for each id in seenAt
                 atTop[id] = true
+            end for
+        end if
+        if band <> invalid and peak = Util.toText(band.t)
+            for each id in Live.listOrEmpty(band.ts)
+                atTop[Util.toText(id)] = true
             end for
         end if
         for each it in latest
@@ -491,6 +507,100 @@ namespace Live
         if atTop.doesExist("*") or ids.count() > Live.noticeTieMax() then ids = ["*"]
         ids.sort()
         return { fresh: fresh, baseline: base, entry: { k: key, n: peak, s: ids, u: unread, c: atSecs, v: 2 } }
+    end function
+
+    ' (v1.10.4 AP-8, round 2) The band an unfinished catch-up already announced (entry.r), or invalid:
+    ' { t (its newest date), ts (ids at t), o (its oldest date), os (ids at o), i (the StartIndex it stopped at) };
+    ' everything between o and t was read, so announced (or not to be)
+    function noticeBandOf(entry as dynamic) as dynamic
+        if not Util.isAA(entry) then return invalid
+        r = entry.r
+        if not Util.isAA(r) or Util.toText(r.t) = "" or Util.toText(r.o) = "" then return invalid
+        return r
+    end function
+
+    ' (v1.10.4 AP-8, round 2) The title (its date d, id) is in the band already read
+    function inNoticeBand(band as dynamic, d as string, id as string) as boolean
+        if band = invalid or d = "" then return false
+        t = Util.toText(band.t)
+        o = Util.toText(band.o)
+        if d > o and d < t then return true
+        if d = t and Live.tieHas(band.ts, id) then return true
+        return d = o and Live.tieHas(band.os, id)
+    end function
+
+    function tieHas(ids as dynamic, id as string) as boolean
+        for each x in Live.listOrEmpty(ids)
+            if Util.toText(x) = "*" or Util.toText(x) = id then return true
+        end for
+        return false
+    end function
+
+    ' (v1.10.4 AP-8, round 2) Where the next check goes on below the band: its StartIndex moved down by the titles
+    ' added on top since (read above it this time), one page back (titles deleted meanwhile), never above from
+    ' (what this check has read already)
+    function noticeResumeAt(band as object, read as object, from as integer, pageSize as integer) as integer
+        shift = 0
+        t = Util.toText(band.t)
+        for each it in read
+            d = Live.dateKeyOf(Util.field(it, "DateCreated"))
+            if d > t or (d = t and not Live.tieHas(band.ts, Util.toText(Util.field(it, "Id")))) then shift = shift + 1
+        end for
+        at = Util.toNumber(band.i) + shift - pageSize
+        if at < from then at = from
+        return at
+    end function
+
+    ' (v1.10.4 AP-8, round 2) The band after an incomplete check: from the newest title read (or the band's top) down
+    ' to the oldest read (the first time: of everything read; then of what was read below the band)
+    function noticeBandAfter(band as dynamic, latest as object, scan as object) as object
+        hi = ""
+        for each it in latest
+            d = Live.dateKeyOf(Util.field(it, "DateCreated"))
+            if d > hi then hi = d
+        end for
+        tops = {}
+        if band <> invalid and Util.toText(band.t) >= hi
+            hi = Util.toText(band.t)
+            for each id in Live.listOrEmpty(band.ts)
+                tops[Util.toText(id)] = true
+            end for
+        end if
+        src = latest
+        if band <> invalid then src = Live.listOrEmpty(scan.tail)
+        low = ""
+        for each it in src
+            d = Live.dateKeyOf(Util.field(it, "DateCreated"))
+            if d <> "" and (low = "" or d < low) then low = d
+        end for
+        lows = {}
+        if band <> invalid and (low = "" or Util.toText(band.o) <= low)
+            low = Util.toText(band.o)
+            for each id in Live.listOrEmpty(band.os)
+                lows[Util.toText(id)] = true
+            end for
+        end if
+        for each it in latest
+            id = Util.toText(Util.field(it, "Id"))
+            d = Live.dateKeyOf(Util.field(it, "DateCreated"))
+            if id <> "" and d = hi then tops[id] = true
+        end for
+        for each it in src
+            id = Util.toText(Util.field(it, "Id"))
+            if id <> "" and Live.dateKeyOf(Util.field(it, "DateCreated")) = low then lows[id] = true
+        end for
+        return { t: hi, ts: Live.tieIds(tops), o: low, os: Live.tieIds(lows), i: Util.toNumber(scan.next) }
+    end function
+
+    ' The ids of a tie, sorted; ["*"] when more than noticeTieMax (all of that second)
+    function tieIds(byId as object) as object
+        ids = []
+        for each id in byId
+            ids.push(id)
+        end for
+        if byId.doesExist("*") or ids.count() > Live.noticeTieMax() then return ["*"]
+        ids.sort()
+        return ids
     end function
 
     ' (v1.10.4 AP-8) The ids kept at the mark (full ids: 10 x 32 characters per profile at most, 6 profiles)
@@ -525,7 +635,8 @@ namespace Live
         return oldest >= mark
     end function
 
-    ' (v1.10.4 AP-8) The most pages one check reads (5 x 40 titles); older unseen ones are then not announced
+    ' (v1.10.4 AP-8) The most pages one check reads (5 x 40 titles); (round 2) older unseen ones wait for the next
+    ' check, which goes on below what this one read (noticeBandOf)
     function noticePagesMax() as integer
         return 5
     end function

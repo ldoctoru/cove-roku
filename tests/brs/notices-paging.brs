@@ -1,7 +1,8 @@
 ' (v1.10.4 AP-8) Notices reading back to the mark, run by tests/scripts/v1104-components.test.js: checkNew,
 ' storeKey, readStore, writeEntry and noticePageSize from build/staging/components/tasks/NoticesTask.brs; the
 ' server is stubbed here: noticePage answers a page of m.feed (newest first) from start, or fails when start is
-' in m.failAt. The saved entry lives in the mocked registry (Util.readJson / writeText).
+' in m.failAt (500, no list) or m.badAt (503 with an empty list). The saved entry lives in the mocked registry
+' (Util.readJson / writeText).
 sub Main()
     t_begin("notices-paging")
     t_case("burst_over_40_read_whole")
@@ -14,6 +15,10 @@ sub Main()
     t_np8_ties()
     t_case("baseline_reads_one_page")
     t_np8_baseline()
+    t_case("six_page_catch_up_with_a_late_tie")
+    t_np8_catch_up()
+    t_case("catch_up_http_and_storage_refusal")
+    t_np8_catch_up_failures()
     t_end()
 end sub
 
@@ -21,6 +26,7 @@ end sub
 function noticePage(srv as object, uid as string, start as integer) as object
     m.starts.push(start.toStr())
     if m.failAt.doesExist(start.toStr()) then return { code: 500, json: invalid, error: "" }
+    if m.badAt.doesExist(start.toStr()) then return { code: 503, json: { Items: [] }, error: "" }
     out = []
     for i = start to start + 39
         if i < m.feed.count() then out.push(m.feed[i])
@@ -57,6 +63,7 @@ sub t_np8_reset()
     Util_writeText("newMedia", "")
     m.clockNow = 100000
     m.failAt = {}
+    m.badAt = {}
     m.top = { server: { id: "srv1", userId: "user1", url: "http://nas:8096", token: "tok" }, mode: "all", reason: "test", result: invalid }
 end sub
 
@@ -147,4 +154,86 @@ sub t_np8_baseline()
     t_eq(c.starts, "0", "a first look: one page")
     t_ok(c.out.baseline, "a baseline")
     t_eq(c.out.fresh.count(), 0, "nothing announced")
+end sub
+
+' (round 2) The ids announced, sorted
+function t_np8_fresh(c as object) as object
+    ids = {}
+    for each f in c.out.fresh
+        ids[Util_toText(f.id)] = true
+    end for
+    return ids
+end function
+
+' 230 titles between two checks: 5 pages (200) announced, the mark kept; the next check reads what was added on
+' top (one at the very second of the band's top), then goes on below the band from where it stopped: page six
+' isn't lost, nothing is announced twice
+sub t_np8_catch_up()
+    t_np8_reset()
+    m.feed = t_np8_old()
+    t_np8_check()
+    burst = t_np8_new("c", 230)
+    m.feed = []
+    m.feed.append(burst)
+    m.feed.append(t_np8_old())
+    c = t_np8_check()
+    t_eq(c.starts, "0,40,80,120,160", "5 pages")
+    t_eq(c.out.fresh.count(), 200, "the 200 read announced")
+    e = t_np8_entry()
+    t_eq(e.n, "2026-12-01T09:00:00", "the mark kept (the scan didn't reach it)")
+    t_ok(Util_isAA(e.r), "the band read noted")
+    if Util_isAA(e.r) then t_eq(e.r.i, 200, "stopped at 200")
+    ' 3 newer titles and one at the band's top second (10:03:49, c229's)
+    m.feed = [t_np8_ep("a1", "2026-12-01T12:00:00Z"), t_np8_ep("a2", "2026-12-01T12:00:00Z"), t_np8_ep("a3", "2026-12-01T11:59:00Z"), t_np8_ep("late", "2026-12-01T10:03:49Z")]
+    m.feed.append(burst)
+    m.feed.append(t_np8_old())
+    c = t_np8_check()
+    t_eq(c.starts, "0,164,204", "the new ones on top, then below the band (one page back)")
+    ids = t_np8_fresh(c)
+    t_eq(c.out.fresh.count(), 34, "34 announced: 4 added + the 30 of page six on")
+    t_ok(ids.doesExist("a1") and ids.doesExist("a3"), "the newer ones")
+    t_ok(ids.doesExist("late"), "the late one at the band's top second")
+    t_ok(ids.doesExist("c29") and ids.doesExist("c0"), "page six down to the mark")
+    t_ok(not ids.doesExist("c30") and not ids.doesExist("c229"), "none of the 200 again")
+    e = t_np8_entry()
+    t_eq(e.n, "2026-12-01T12:00:00", "the mark moves once the scan reached it")
+    t_eq(e.r, invalid, "no band left")
+    again = t_np8_check()
+    t_eq(again.starts, "0", "then one page")
+    t_eq(again.out.fresh.count(), 0, "none announced twice")
+end sub
+
+' During a catch-up: a failed page (500, or an HTTP error with a list) fails the check and saves nothing; a
+' refused save of the entry fails the check (nothing announced); then the check goes through
+sub t_np8_catch_up_failures()
+    t_np8_reset()
+    m.feed = t_np8_old()
+    t_np8_check()
+    m.feed = t_np8_new("c", 230)
+    m.feed.append(t_np8_old())
+    t_np8_check()
+    before = FormatJson(t_np8_entry())
+    m.failAt = { "200": true }
+    c = t_np8_check()
+    t_eq(c.starts, "0,160,200", "the page below the band failed")
+    t_ok(Util_toText(c.out.error) <> "", "the check failed")
+    t_eq(c.out.fresh.count(), 0, "nothing announced")
+    t_eq(FormatJson(t_np8_entry()), before, "nothing saved")
+    m.failAt = {}
+    m.badAt = { "0": true }
+    c = t_np8_check()
+    t_eq(c.starts, "0", "an HTTP error with an empty list")
+    t_ok(Util_toText(c.out.error) <> "", "is a failure, not an empty page")
+    t_eq(FormatJson(t_np8_entry()), before, "nothing saved")
+    m.badAt = {}
+    CreateObject("roRegistrySection", "__mockFail").write("writes", "1")
+    c = t_np8_check()
+    CreateObject("roRegistrySection", "__mockFail").write("writes", "0")
+    t_ok(Util_toText(c.out.error) <> "", "a refused save fails the check")
+    t_eq(c.out.fresh.count(), 0, "nothing announced")
+    t_eq(FormatJson(t_np8_entry()), before, "the entry as before")
+    c = t_np8_check()
+    t_eq(Util_toText(c.out.error), "", "then the check goes through")
+    t_eq(c.out.fresh.count(), 30, "the 30 below the band announced")
+    t_eq(t_np8_entry().n, "2026-12-01T10:03:49", "the mark at the newest")
 end sub

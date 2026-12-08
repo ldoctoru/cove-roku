@@ -63,11 +63,11 @@ test("shuffle: a failed search is an error, an empty answer is an empty pool", a
 test("notices: a burst over 40 is read back to the mark, ties announced once", async (t) => {
     const r = await runHarness(t, {
         component: "components/tasks/NoticesTask.brs",
-        names: ["checkNew", "storeKey", "readStore", "writeEntry", "noticePageSize"],
+        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize"],
         stub: "notices-paging.brs",
     });
-    assert.equal(r.cases, 5);
-    assert.ok(r.checks >= 20, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 7);
+    assert.ok(r.checks >= 45, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
