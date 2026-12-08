@@ -15,7 +15,7 @@ const staging = path.join(root, "build/staging");
 // and (the real markIfWatched) which stops mark the title watched; and (PL-2) the chapter pick, Previous / Next
 // Chapter and the delayed jump before and after the first frame.
 const SUBS = ["report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
-    "onVideoError", "onEarlyEnd", "errorFallback", "close", "markIfWatched",
+    "onVideoError", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
     "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
 

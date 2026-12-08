@@ -78,6 +78,9 @@ sub t_scene()
     m.moveSeq = 0
     m.topId = "address"
     m.server = invalid
+    ' (v1.10.5 SE-04) the sign-in page's server (openSignIn), apart from the one on Home; no Home in these cases
+    m.signinServer = invalid
+    m.homeReady = false
     m.moveAsk = invalid
     m.moveCheck = invalid
     m.signinStatus = []
@@ -393,6 +396,8 @@ end function
 ' A password sign-in from the sign-in screen of the open server: the tag of the request sent
 function t_si_send() as object
     m.topId = "signin"
+    ' (the sign-in page is the open server's, as openSignIn leaves it)
+    m.signinServer = m.server
     n = m.sent.count()
     signIn("Ann", "pw")
     t_eq(m.sent.count(), n + 1, "the sign-in request sent")
@@ -410,6 +415,7 @@ sub t_si_move()
     if rq = invalid then return
     onMoveCheck({ code: 200, json: { Id: "abc" }, tag: rq.task.tag })
     m.server = Servers_find("abc")
+    m.signinServer = m.server
     t_eq(m.server.url, "https://nas.example.com", "moved meanwhile")
     m.topId = "signin"
 end sub
@@ -500,6 +506,7 @@ sub t_signin_quick_connect_after_move()
     t_scene()
     t_mv_saved(true)
     m.server = Servers_find("abc")
+    m.signinServer = m.server
     m.topId = "signin"
     startQuickConnect()
     t_ok(m.qcTask <> invalid, "Quick Connect started")

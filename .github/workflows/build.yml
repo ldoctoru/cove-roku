@@ -36,7 +36,9 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      # No dependency lifecycle scripts: none of the locked packages needs one on Linux (only the macOS-only optional
+      # fsevents declares an install script), so a new dependency's script can't run here implicitly
+      - run: npm ci --ignore-scripts
       # Fails when the tag isn't the package.json version (the version PR was forgotten), then stamps the build
       - name: Set version
         if: startsWith(github.ref, 'refs/tags/v')
@@ -90,6 +92,10 @@ jobs:
           git status --porcelain -- src/images/ui
           git diff --exit-code --stat -- src/images/ui
           if [ -n "$(git status --porcelain -- src/images/ui)" ]; then echo "::error::src/images/ui differs from scripts/make-ui-assets.py output: run it and commit the images"; exit 1; fi
+      # The channel icons (src/images/icon_focus_*) must be the scripts/make-channel-icons.py output, centred in
+      # the safe area
+      - name: Channel icon test
+        run: python -B -m unittest discover -s tests/scripts -p test_channel_icons.py -v
 
   release:
     needs: [build, ui-assets]

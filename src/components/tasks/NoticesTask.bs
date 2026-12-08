@@ -118,6 +118,8 @@ sub checkNew(srv as object, out as object)
     end if
     if not complete then Log.line("Cove: notices read " + Util.toText(pages) + " pages, the older new titles next check (from " + Util.toText(start) + ")")
     d = Live.freshItems(entry, found, key, atSecs, { complete: complete, tail: tail, next: start })
+    ' (v1.10.5 AP-8) the band's oldest second keeps its ids up to Live.noticeBandTieMax; beyond that it is ["*"]
+    if Util.isAA(d.entry.r) and Live.listOrEmpty(d.entry.r.os).count() = 1 and Util.toText(d.entry.r.os[0]) = "*" then Log.line("Cove: notices stopped inside more than " + Util.toText(Live.noticeBandTieMax()) + " titles of one second: the rest of that second is not announced")
     fresh = d.fresh
     ' (the profile's rating limit, unrated episodes by their series' rating)
     if fresh.count() > 0 then fresh = ratedFresh(srv, fresh)
@@ -178,8 +180,10 @@ function noticePageSize() as integer
     return 40
 end function
 
-' One page of the newest episodes and films (newest first) from start; (v1.10.4 AP-8, round 2) titles added in
-' the same second in one order on every page (SortName after DateCreated), so paging neither skips nor repeats them
+' One page of the newest episodes and films (newest first) from start; (v1.10.4 AP-8, round 2) SortName after
+' DateCreated asks for one order within a second. (v1.10.5 AP-8, known limit) Titles equal in both keys have no
+' order the server is known to keep between two requests (unverified on Emby / Jellyfin): such a tie split by a
+' page edge can be read twice or skipped. Matched by id where kept (Live.noticeBandAfter, up to noticeBandTieMax)
 function noticePage(srv as object, uid as string, start as integer) as object
     q = "IncludeItemTypes=Episode,Movie&Recursive=true&IsMissing=false&SortBy=DateCreated,SortName&SortOrder=Descending&StartIndex=" + start.toStr() + "&Limit=" + noticePageSize().toStr() + "&Fields=DateCreated,SeriesId,ProductionYear,OfficialRating&EnableImages=false&EnableUserData=true" + Items.noCount()
     r = Api.execute({ method: "GET", url: Util.toText(srv.url) + "/Users/" + uid + "/Items?" + q, headers: Api.headers(srv, true), timeout: 20000 })
