@@ -61,3 +61,37 @@ test("cases that make no assertion fail the file", () => {
     assert.equal(r.status, 1, r.out);
     assert.match(r.out, /FAIL silent\.test\.brs: 1 cases ran but made no assertion/);
 });
+
+// (v1.10.5 CQ-04 round 2) BrightScript also starts a statement after a ":" separator: a declaration there is
+// found like one at a line start, but not a ":" inside a string (with "" escapes) or a comment (' or REM)
+for (const [shape, tail] of [
+    ["a function after end sub", "end sub : function test_hidden() as boolean\n    t_ok(false, \"hidden\")\n    return true\nend function\n"],
+    ["a case with a parameter after a statement", "end sub\nx = 1 : sub test_param(a as integer)\n    t_ok(false, \"param\")\nend sub\n"],
+    ["no underscore, after two separators", "end sub\nx = 1 : y = \"a\" : SUB testCamel()\n    t_ok(false, \"camel\")\nend sub\n"],
+]) {
+    test(`a test declaration after a statement separator is checked: ${shape}`, () => {
+        const r = run({ "mixed.test.brs": "sub test_one()\n    t_ok(true, \"one\")\n" + tail });
+        assert.equal(r.status, 1, r.out);
+        assert.match(r.out, /FAIL mixed\.test\.brs: line \d+: ".*test.*" is not a test case; write sub test_<name>\(\)/i);
+    });
+}
+
+test("a case declared after a statement separator runs", () => {
+    const r = run({ "colon.test.brs": "sub test_one()\n    t_ok(true, \"one\")\nend sub : sub test_two()\n    t_ok(true, \"two\")\nend sub\n" });
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.out, /ok\s+colon\.test\.brs: 2 cases, 2 checks passed/);
+});
+
+for (const [shape, line] of [
+    ["a colon inside a string", "    print \"note: sub test_x(1)\" : t_ok(true, \"s\")"],
+    ["a doubled quote before the colon in a string", "    print \"say \"\"hi\"\": function test_q()\" : t_ok(true, \"q\")"],
+    ["a colon inside a ' comment", "    t_ok(true, \"c\") ' later: sub test_x(1)"],
+    ["a colon inside a REM comment", "    t_ok(true, \"r\")\n    REM later: function test_y()"],
+    ["a REM comment after a separator", "    t_ok(true, \"r2\") : rem: sub test_z(1)"],
+]) {
+    test(`not a declaration: ${shape}`, () => {
+        const r = run({ "control.test.brs": `sub test_one()\n${line}\nend sub\n` });
+        assert.equal(r.status, 0, r.out);
+        assert.match(r.out, /ok\s+control\.test\.brs: 1 cases, 1 checks passed/);
+    });
+}

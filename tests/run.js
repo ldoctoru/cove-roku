@@ -6,8 +6,9 @@
 // The runner loads every source file except main.brs, the asserts and one test file, and generates a Main that
 // runs each test_ sub in order. Each test file gets a fresh interpreter and an empty registry (brs-mocks.js).
 // A runtime error stops that file and counts as a failure. So does a file with no `sub test_<name>()` case, a
-// declaration that looks like a test but isn't that form (`function test_x()`, `sub test_x(arg)`, `sub testX()`),
-// or a run that made no assertion: none of them may pass silently.
+// declaration that looks like a test but isn't that form (`function test_x()`, `sub test_x(arg)`, `sub testX()`,
+// at a line start or after a ":" statement separator), or a run that made no assertion: none of them may pass
+// silently.
 const fs = require("fs"), path = require("path"), os = require("os");
 const { Writable } = require("stream");
 const brs = require("@rokucommunity/brs");
@@ -74,16 +75,53 @@ async function runFile(file) {
     return { file, pass: Number(result[1]), fail: Number(result[2]), cases: cases.length, report: fails };
 }
 
+// The statements of one line, as BrightScript splits them: at each ":" separator, up to a comment (' or the word
+// REM, as the brs lexer reads it: not after a "."). A ":" or comment mark inside a string ("" is a quote in it) is
+// text, not a separator.
+function statementsOf(line) {
+    const out = [];
+    let start = 0, end = line.length, inString = false;
+    for (let i = 0; i < line.length; i++) {
+        const c = line[i];
+        if (inString) {
+            if (c === '"') {
+                if (line[i + 1] === '"') i++;
+                else inString = false;
+            }
+        } else if (c === '"') {
+            inString = true;
+        } else if (c === "'") {
+            end = i;
+            break;
+        } else if (c === ":") {
+            out.push(line.slice(start, i));
+            start = i + 1;
+        } else if (/[A-Za-z_]/.test(c) && !/[A-Za-z0-9_]/.test(line[i - 1] || "")) {
+            const word = /^[A-Za-z_][A-Za-z0-9_]*[$%!#&]?/.exec(line.slice(i))[0];
+            if (word.toLowerCase() === "rem" && line.slice(0, i).trimEnd().slice(-1) !== ".") {
+                end = i;
+                break;
+            }
+            i += word.length - 1;
+        }
+    }
+    out.push(line.slice(start, end));
+    return out;
+}
+
 // The test cases of a file, in order, and every declaration that looks like a test but isn't a case: a sub or
-// function whose name starts with "test" (any case) that isn't `sub test_<name>()`
+// function whose name starts with "test" (any case) that isn't `sub test_<name>()`, at the start of any statement
+// (a line start or after a ":" separator)
 function discover(src) {
     const cases = [], problems = [];
     src.split(/\r?\n/).forEach((line, i) => {
-        const decl = /^\s*(sub|function)\s+(test\w*)/i.exec(line);
-        if (!decl) return;
-        const ok = /^\s*sub\s+(test_[A-Za-z0-9_]+)\s*\(\s*\)/i.exec(line);
-        if (ok) cases.push(ok[1]);
-        else problems.push(`line ${i + 1}: "${line.trim()}" is not a test case; write ${CASE_FORM}`);
+        for (const stmt of statementsOf(line)) {
+            const decl = /^\s*(sub|function)\s+(test\w*)/i.exec(stmt);
+            if (!decl) continue;
+            const ok = /^\s*sub\s+(test_[A-Za-z0-9_]+)\s*\(\s*\)/i.exec(stmt);
+            if (ok) cases.push(ok[1]);
+            else problems.push(`line ${i + 1}: "${stmt.trim()}" is not a test case; write ${CASE_FORM}`);
+        }
     });
     return { cases, problems };
 }
