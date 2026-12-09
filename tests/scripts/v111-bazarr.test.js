@@ -29,3 +29,38 @@ test("bazarr: the Subtitles (Bazarr) steps (search, download, translate) and Bac
     assert.ok(r.checks >= 40, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+// (v1.11) Entry points: the player's Subtitles menu row (only when Bazarr is set up), the flow opened in the
+// panel's place (paused like every player panel), and on close: the player focused and playing again when the
+// panel paused it, the item's streams read again after a change. The details page's ⋯ More opens it and
+// focuses Play when it closes.
+test("bazarr: the player's and the details page's entry points", async (t) => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const staging = path.resolve(__dirname, "../../build/staging");
+    const r = await runHarness(t, {
+        parts: [
+            { component: "components/player/PlayerScreen.brs", names: ["onBazarrClosed", "resumeAfterPicker"] },
+            { component: "components/player/SubtitlePanel.brs", names: ["onReady"] },
+        ],
+        stub: "bazarr-player.brs",
+    });
+    assert.equal(r.cases, 4);
+    assert.ok(r.checks >= 18, `checks run: ${r.checks}`);
+    const player = fs.readFileSync(path.join(staging, "components/player/PlayerScreen.brs"), "utf8");
+    const open = player.match(/^sub openBazarr\(\)\n[\s\S]*?^end sub/m);
+    assert.ok(open, "the deployed openBazarr");
+    assert.match(open[0], /if m\.picker = invalid then\n\s+m\.pausedByPicker = m\.video\.state = "playing"/);
+    assert.match(open[0], /m\.picker = f\n/);
+    assert.match(open[0], /f\.setFocus\(true\)/);
+    assert.match(player, /if c\.purpose = "subs" and c\.id = "bazarr"\n\s+openBazarr\(\)/);
+    assert.match(player, /p\.bazarr = Bazarr_isConfigured\(\) and Bazarr_lookupOf\(m\.info\) <> invalid/);
+    const details = fs.readFileSync(path.join(staging, "components/details/DetailsScreen.brs"), "utf8");
+    assert.match(details, /else if id = "bazarr"\n\s+'[^\n]*\n\s+closeMenu\(\)\n\s+openBazarr\(\)/);
+    const closed = details.match(/^sub onBazarrClosed\(ev as object\)\n[\s\S]*?^end sub/m);
+    assert.ok(closed, "the deployed details onBazarrClosed");
+    assert.match(closed[0], /closePicker\(\)\n\s+focusPlayButton\(\)/);
+    assert.match(details, /bazarr: Bazarr_isConfigured\(\)/);
+    assert.match(details, /bzFor <> "" and \(m\.item = invalid or bzFor <> Util_toText\(m\.item\.Id\)\)/);
+    t.diagnostic(`${r.checks} checks passed`);
+});
