@@ -142,3 +142,76 @@ sub test_v1106_se04_other_noted_key_still_put_back_first()
     t_v1106_annOnAbc("the switch away never saved", 2)
     t_v1106_fresh()
 end sub
+
+' ---- (v1.10.6 AP-8) more than 10 titles at the mark's second: kept by their tails (last 8 characters), so one
+' added later at that very second is announced; more than 30 there: ["*"] as before (known limit)
+
+function t_v1106_long(tag as string, i as integer) as string
+    return String(24, "f") + tag + Right("0000000" + i.toStr(), 7)
+end function
+
+function t_v1106_ep(id as string, created as string) as object
+    return { Id: id, Type: "Episode", Name: "Ep " + id, SeriesId: "s" + id, SeriesName: "Show " + id, ParentIndexNumber: 1, IndexNumber: 1, DateCreated: created, UserData: {} }
+end function
+
+' n titles at 10:00:00 tagged tag (0 .. n-1), then the old one at 09:00:00
+function t_v1106_tied(tag as string, n as integer) as object
+    out = []
+    for i = n - 1 to 0 step -1
+        out.push(t_v1106_ep(t_v1106_long(tag, i), "2026-12-01T10:00:00Z"))
+    end for
+    out.push(t_v1106_ep("old1", "2026-12-01T09:00:00Z"))
+    return out
+end function
+
+function t_v1106_markEntry() as object
+    return Live_freshItems(invalid, [t_v1106_ep("old1", "2026-12-01T09:00:00Z")], "k", 1000).entry
+end function
+
+sub test_v1106_ap8_mark_second_over_10_kept_by_tail()
+    e0 = t_v1106_markEntry()
+    d = Live_freshItems(e0, t_v1106_tied("m", 25), "k", 1060)
+    t_eq(d.fresh.count(), 25, "the 25 at one second announced")
+    e1 = d.entry
+    t_eq(e1.n, "2026-12-01T10:00:00", "the mark at that second")
+    t_eq(FormatJson(e1.s), "[""*""]", "an older Cove reads all of that second as seen")
+    t_eq(Live_listOrEmpty(e1.st).count(), 25, "their 25 tails kept")
+    full10 = []
+    for i = 0 to 9
+        full10.push(t_v1106_long("m", i))
+    end for
+    t_ok(FormatJson(e1.st).len() <= FormatJson(full10).len(), "no more room than 10 full ids")
+    ' (one more title added later at that very second)
+    later = t_v1106_tied("m", 26)
+    d = Live_freshItems(e1, later, "k", 1120)
+    t_eq(d.fresh.count(), 1, "the title added later at the mark's second is announced")
+    if d.fresh.count() = 1 then t_eq(Util_toText(d.fresh[0].Id), t_v1106_long("m", 25), "it is the new one")
+    t_eq(Live_listOrEmpty(d.entry.st).count(), 26, "26 tails kept")
+    d = Live_freshItems(d.entry, later, "k", 1180)
+    t_eq(d.fresh.count(), 0, "the next check: nothing again")
+    ' (an unfinished catch-up keeps the mark's tails)
+    inc = Live_freshItems(e1, later, "k", 1240, { complete: false, tail: [], next: 200 })
+    t_eq(FormatJson(inc.entry.st), FormatJson(e1.st), "an unfinished check keeps the mark's tails")
+    t_ok(Live_entryChanged(e1, { k: "k", n: e1.n, s: e1.s, u: e1.u, c: e1.c, v: 2 }), "dropping the tails is a change to save")
+end sub
+
+sub test_v1106_ap8_mark_second_over_30_known_limit()
+    e0 = t_v1106_markEntry()
+    d = Live_freshItems(e0, t_v1106_tied("x", 31), "k", 1060)
+    t_eq(d.fresh.count(), 31, "the 31 announced")
+    t_eq(FormatJson(d.entry.s), "[""*""]", "more than 30: the wildcard")
+    t_eq(Live_listOrEmpty(d.entry.st).count(), 0, "no tails")
+    d = Live_freshItems(d.entry, t_v1106_tied("x", 32), "k", 1120)
+    t_eq(d.fresh.count(), 0, "(known limit) a later title at that second is not announced")
+end sub
+
+' 10 or fewer at the mark's second: full ids as before, no tails
+sub test_v1106_ap8_mark_second_up_to_10_full_ids()
+    d = Live_freshItems(t_v1106_markEntry(), t_v1106_tied("f", 10), "k", 1060)
+    t_eq(Live_listOrEmpty(d.entry.s).count(), 10, "10 full ids")
+    t_eq(d.entry.st, invalid, "no tails")
+    d = Live_freshItems(d.entry, t_v1106_tied("f", 11), "k", 1120)
+    t_eq(d.fresh.count(), 1, "the 11th announced")
+    t_eq(FormatJson(d.entry.s), "[""*""]", "11: the wildcard")
+    t_eq(Live_listOrEmpty(d.entry.st).count(), 11, "with 11 tails")
+end sub

@@ -47,7 +47,8 @@ function readStore() as object
     return v
 end function
 
-' (v1.7.1 LV-10: at most 6 profiles, 15 unread ids each; v1.10.4 AP-8: and 10 full ids at the mark (or "*"):
+' (v1.7.1 LV-10: at most 6 profiles, 15 unread ids each; v1.10.4 AP-8: and 10 full ids at the mark (or "*";
+' v1.10.6: or up to 30 tails of 8 characters, no more room):
 ' ~5.7 KB at worst with Jellyfin's 32-character ids, was ~4 KB with 6 short ones; round 2: during a catch-up, 20
 ' more at the band's ends). (v1.7.1 LV-3) The entry is put into the store as it is NOW (read again right
 ' before the write); (LV-16) nothing is written when the entry is unchanged, and a refused write is logged.
@@ -118,8 +119,17 @@ sub checkNew(srv as object, out as object)
     end if
     if not complete then Log.line("Cove: notices read " + Util.toText(pages) + " pages, the older new titles next check (from " + Util.toText(start) + ")")
     d = Live.freshItems(entry, found, key, atSecs, { complete: complete, tail: tail, next: start })
-    ' (v1.10.5 AP-8) the band's oldest second keeps its ids up to Live.noticeBandTieMax; beyond that it is ["*"]
-    if Util.isAA(d.entry.r) and Live.listOrEmpty(d.entry.r.os).count() = 1 and Util.toText(d.entry.r.os[0]) = "*" then Log.line("Cove: notices stopped inside more than " + Util.toText(Live.noticeBandTieMax()) + " titles of one second: the rest of that second is not announced")
+    ' (v1.10.5 AP-8) the band's oldest second keeps its ids up to Live.noticeBandTieMax; (v1.10.6) then their tails
+    ' up to Live.noticeBandTieTailMax; beyond that it is ["*"]
+    if Util.isAA(d.entry.r) and Live.listOrEmpty(d.entry.r.os).count() = 1 and Util.toText(d.entry.r.os[0]) = "*"
+        if Live.listOrEmpty(d.entry.r.ost).count() > 0
+            Log.line("Cove: notices stopped inside " + Util.toText(d.entry.r.ost.count()) + " titles of one second: kept by their last 8 characters")
+        else
+            Log.line("Cove: notices stopped inside more than " + Util.toText(Live.noticeBandTieTailMax()) + " titles of one second: the rest of that second is not announced")
+        end if
+    end if
+    ' (v1.10.6 AP-8) more than Live.noticeTieTailMax titles at the new mark's second: a later one there is not announced
+    if Live.listOrEmpty(d.entry.s).count() = 1 and Util.toText(d.entry.s[0]) = "*" and Live.listOrEmpty(d.entry.st).count() = 0 then Log.line("Cove: notices mark at a second with more than " + Util.toText(Live.noticeTieTailMax()) + " titles: a later one at that second is not announced")
     fresh = d.fresh
     ' (the profile's rating limit, unrated episodes by their series' rating)
     if fresh.count() > 0 then fresh = ratedFresh(srv, fresh)
@@ -193,15 +203,28 @@ end function
 
 ' (v1.10.4 AP-8, round 3) The titles the profile's rating limit lets through (unrated episodes by their series'
 ' rating, Ratings.keepChecked), or invalid when the series lookup they needed failed
+' (v1.10.6 AP-8) Every unrated series is looked up, 60 a request (Ratings.missingSeries), not only the first 60
+' (the rest were hidden and passed by the mark for good). Asked again while any is still unknown (the session's
+' rating cache starts over past 400), at most noticeSeriesRounds requests; any left after that stay hidden (logged)
 function ratedFresh(srv as object, fresh as object) as dynamic
     if Ratings.limitOf(srv) = 0 then return fresh
+    rounds = 0
     ids = Ratings.missingSeries(srv, fresh)
-    if ids.count() > 0
+    while ids.count() > 0 and rounds < noticeSeriesRounds()
         r = noticeGet(srv, Util.toText(srv.url) + Ratings.seriesPath(srv, ids))
         Log.line("Cove: series ratings for " + Util.toText(ids.count()) + " -> " + Util.toText(r.code))
         if not Ratings.seriesAnswered(srv, ids, r) then return invalid
-    end if
+        rounds = rounds + 1
+        ids = Ratings.missingSeries(srv, fresh)
+    end while
+    if ids.count() > 0 then Log.line("Cove: notices series ratings still unknown after " + Util.toText(rounds) + " lookups: their titles not announced")
     return Ratings.keep(srv, fresh)
+end function
+
+' (v1.10.6 AP-8) The most series-rating requests one check makes: 200 titles a check (5 pages) are at most 4 of 60,
+' with room for the cache starting over once
+function noticeSeriesRounds() as integer
+    return 8
 end function
 
 ' (round 3) One lookup request (seam for the tests)
