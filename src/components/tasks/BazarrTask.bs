@@ -11,6 +11,8 @@ import "pkg:/source/BazarrAuth.bs"
 '   op "langs": the language profiles and the enabled languages → { ok, langs: [{ code2, name }] }
 '   op "search", match, lang (code2): GET /api/providers/... → { ok, rows (Bazarr.providerRows) }
 '   op "download", match, row: POST /api/providers/... → { ok }
+'   op "translate", match, sub (one of match.subtitles), lang (code2): PATCH /api/subtitles?action=translate
+'     → { ok }
 ' Every answer has op, tag, ok, code and, when not ok, error (a short message for a dialog).
 ' httpSend is the only network call (the tests replace it with fixtures).
 
@@ -47,6 +49,7 @@ function runOp(req as dynamic) as object
     if not Util.isAA(req.match) or Util.toNumber(req.match.id) <= 0 then return { ok: false, code: -1, error: Bazarr.notFoundText() }
     if op = "search" then return opSearch(cfg, req.match, Util.toText(req.lang))
     if op = "download" and Util.isAA(req.row) then return opDownload(cfg, req.match, req.row)
+    if op = "translate" and Util.isAA(req.sub) then return opTranslate(cfg, req.match, req.sub, Util.toText(req.lang))
     return { ok: false, code: -1, error: "Unknown Bazarr request." }
 end function
 
@@ -104,6 +107,14 @@ end function
 function opDownload(cfg as object, match as object, row as object) as object
     rq = Bazarr.downloadRequest(match, row)
     res = apiCall(cfg, "POST", rq.path, rq.body, Bazarr.timeoutOf("download"))
+    if not res.ok then return failed(res)
+    return { ok: true, code: res.code }
+end function
+
+' One of the title's subtitle files translated by Bazarr into another language (saved next to the video)
+function opTranslate(cfg as object, match as object, sb as object, lang as string) as object
+    rq = Bazarr.translateRequest(match, sb, lang)
+    res = apiCall(cfg, "PATCH", rq.path, rq.body, Bazarr.timeoutOf("translate"))
     if not res.ok then return failed(res)
     return { ok: true, code: res.code }
 end function

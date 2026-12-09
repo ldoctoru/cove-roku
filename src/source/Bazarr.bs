@@ -259,6 +259,8 @@ namespace Bazarr
     ' How long a request may take (ms): a provider search asks every provider Bazarr has, so it gets longer
     function timeoutOf(op as string) as integer
         if op = "search" or op = "download" then return 60000
+        ' (a translation runs line by line through the translator Bazarr is set up with)
+        if op = "translate" then return 300000
         return 20000
     end function
 
@@ -390,6 +392,51 @@ namespace Bazarr
             parts.push(Util.toText(p[0]).encodeUriComponent() + "=" + Util.toText(p[1]).encodeUriComponent())
         end for
         return Util.join(parts, "&")
+    end function
+
+    ' ---------------------------------------------------------------- translate (v1.11)
+
+    ' An existing subtitle of the title as listed: "English  ·  HI  ·  Arrival.en.hi.srt"
+    function subtitleLabel(sb as object) as string
+        parts = []
+        name = Util.toText(sb.name)
+        if name = "" then name = UCase(Util.toText(sb.code2))
+        parts.push(name)
+        if Util.flag(sb, "hi") then parts.push("HI")
+        if Util.flag(sb, "forced") then parts.push("Forced")
+        file = Util.toText(sb.path)
+        for each sep in ["/", "\"]
+            at = -1
+            hit = file.instr(sep)
+            while hit >= 0
+                at = hit
+                hit = file.instr(hit + 1, sep)
+            end while
+            if at >= 0 then file = file.mid(at + 1)
+        end for
+        if file.len() > 60 then file = "..." + file.right(57)
+        if file <> "" then parts.push(file)
+        return Util.join(parts, "  ·  ")
+    end function
+
+    ' The languages a subtitle can be translated to: every choice but its own language
+    function translateTargets(langs as object, sb as object) as object
+        out = []
+        own = LCase(Util.toText(sb.code2))
+        for each l in langs
+            if LCase(Util.toText(l.code2)) <> own then out.push(l)
+        end for
+        return out
+    end function
+
+    ' PATCH /api/subtitles?action=translate with the swagger's fields for it: language (the target, code2),
+    ' path (the subtitle file), type (movie / episode), id (radarrId / sonarrEpisodeId), forced and hi (the
+    ' source's, as Bazarr reads them: "true" / "false"). original_format is only for downloads: not sent.
+    function translateRequest(match as object, sb as object, target as string) as object
+        kind = "episode"
+        if Util.toText(match.kind) = "movie" then kind = "movie"
+        pairs = [["language", target], ["path", Util.toText(sb.path)], ["type", kind], ["id", Int(Util.toNumber(match.id)).toStr()], ["forced", LCase(Bazarr.flagText(sb.forced))], ["hi", LCase(Bazarr.flagText(sb.hi))]]
+        return { path: "/api/subtitles?action=translate", body: Bazarr.formOf(pairs) }
     end function
 
 end namespace

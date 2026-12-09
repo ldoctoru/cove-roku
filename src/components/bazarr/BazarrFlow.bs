@@ -6,7 +6,8 @@ import "pkg:/source/DetailsHead.bs"
 import "pkg:/source/Bazarr.bs"
 
 ' (v1.11) Subtitles (Bazarr), see BazarrFlow.xml. Steps (m.step, each one Picker): "busy" (a request running,
-' a line saying what), "menu", "langs", "results", "note" (a message; OK or Back goes on to m.back).
+' a line saying what), "menu", "langs", "results" (Search and Download), "source", "target" (Translate), "note"
+' (a message; OK or Back goes on to m.back).
 
 sub init()
     m.picker = invalid
@@ -18,6 +19,8 @@ sub init()
     m.langList = invalid
     m.lang = invalid
     m.rows = []
+    m.source = invalid      ' the subtitle file to translate (one of m.match.subtitles)
+    m.next = ""             ' after the languages came: "langs" (search) or "target" (translate)
     m.changed = false
     m.tasksHolder = invalid
     Bazarr.ensureKeyField()
@@ -79,7 +82,11 @@ sub onAnswer(ev as object)
         showMenu()
     else if op = "langs"
         m.langList = r.langs
-        showLangs()
+        if m.next = "target"
+            showTargets()
+        else
+            showLangs()
+        end if
     else if op = "search"
         m.rows = r.rows
         if m.rows.count() = 0
@@ -91,6 +98,10 @@ sub onAnswer(ev as object)
         m.changed = true
         nudgeServer()
         showNote("Downloaded. The " + chosenLangName() + " subtitle will be in the Subtitles list in a moment.", "close")
+    else if op = "translate"
+        m.changed = true
+        nudgeServer()
+        showNote("Translated to " + chosenLangName() + ". It will be in the Subtitles list in a moment.", "close")
     end if
 end sub
 
@@ -99,6 +110,7 @@ function failBack(op as string) as string
     if m.match = invalid then return "close"
     if op = "search" then return "langs"
     if op = "download" then return "results"
+    if op = "translate" then return "target"
     return "menu"
 end function
 
@@ -190,8 +202,30 @@ sub showNote(text as string, back as string)
 end sub
 
 sub showMenu()
-    o = [{ id: "search", label: "Search and Download..." }]
+    o = [{ id: "search", label: "Search and Download..." }, { id: "translate", label: "Translate..." }]
     showPanel("menu", "Subtitles (Bazarr)", o)
+end sub
+
+' Translate: the title's subtitle files Bazarr knows (an embedded one can't be translated)
+sub showSources()
+    o = []
+    subs = m.match.subtitles
+    for i = 0 to subs.count() - 1
+        o.push({ id: "s" + i.toStr(), label: Bazarr.subtitleLabel(subs[i]) })
+    end for
+    showPanel("source", "Translate", o)
+end sub
+
+sub showTargets()
+    o = []
+    for each l in Bazarr.translateTargets(m.langList, m.source)
+        o.push({ id: Util.toText(l.code2), label: Util.toText(l.name) })
+    end for
+    if o.count() = 0
+        showNote("Bazarr has no other language to translate this subtitle to.", "source")
+        return
+    end if
+    showPanel("target", "Translate to", o)
 end sub
 
 sub showLangs()
@@ -218,7 +252,26 @@ sub onChosen(ev as object)
     if m.step = "note"
         goBack(m.back)
     else if m.step = "menu"
-        if id = "search" then askLangs()
+        if id = "search"
+            m.next = "langs"
+            askLangs()
+        else if id = "translate"
+            if m.match.subtitles.count() = 0
+                showNote("Bazarr has no subtitle file of this title to translate. Search and Download one first.", "menu")
+            else
+                showSources()
+            end if
+        end if
+    else if m.step = "source"
+        m.source = m.match.subtitles[id.mid(1).toInt()]
+        m.next = "target"
+        askLangs()
+    else if m.step = "target"
+        for each l in m.langList
+            if Util.toText(l.code2) = id then m.lang = l
+        end for
+        showBusy("Translating to " + chosenLangName() + ". This can take a few minutes; Back closes this and Bazarr goes on.", "target")
+        startRequest({ op: "translate", match: m.match, sub: m.source, lang: id })
     else if m.step = "langs"
         for each l in m.langList
             if Util.toText(l.code2) = id then m.lang = l
@@ -237,10 +290,16 @@ end sub
 
 sub askLangs()
     if m.langList <> invalid
-        showLangs()
+        if m.next = "target"
+            showTargets()
+        else
+            showLangs()
+        end if
         return
     end if
-    showBusy("Getting Bazarr's languages...", "menu")
+    back = "menu"
+    if m.next = "target" then back = "source"
+    showBusy("Getting Bazarr's languages...", back)
     startRequest({ op: "langs" })
 end sub
 
@@ -255,6 +314,10 @@ sub onCancelled()
         showMenu()
     else if m.step = "results"
         showLangs()
+    else if m.step = "source"
+        showMenu()
+    else if m.step = "target"
+        showSources()
     else
         finish()
     end if
@@ -267,6 +330,10 @@ sub goBack(where as string)
         showLangs()
     else if where = "results" and m.rows.count() > 0
         showResults()
+    else if where = "source" and m.match <> invalid
+        showSources()
+    else if where = "target" and m.langList <> invalid and m.source <> invalid
+        showTargets()
     else
         finish()
     end if

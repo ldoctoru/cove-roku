@@ -31,6 +31,8 @@ sub Main()
     t_bz_langs()
     t_case("search_and_download")
     t_bz_search_download()
+    t_case("translate")
+    t_bz_translate()
     t_end()
 end sub
 
@@ -261,4 +263,21 @@ sub t_bz_search_download()
     t_ok(r3.ok = false, "a failed download")
     r4 = runOp({ op: "search", cfg: bzt_cfg(), match: { kind: "movie", id: 0 }, lang: "en" })
     t_eq(r4.error, "Not found in Bazarr", "no id: nothing sent")
+end sub
+
+sub t_bz_translate()
+    bzt_signed_in([{ code: 204, json: invalid }])
+    match = { kind: "movie", id: 12, seriesId: 0, title: "Arrival", subtitles: [{ name: "English", code2: "en", path: "/m/a.en.srt", forced: false, hi: false }] }
+    r = runOp({ op: "translate", cfg: bzt_cfg(), match: match, sub: match.subtitles[0], lang: "ro" })
+    t_ok(r.ok = true, "translated")
+    t_eq(m.sent[0].method, "PATCH", "PATCH")
+    t_eq(m.sent[0].url, "https://bz.example.com/bazarr/api/subtitles?action=translate", "the translate action")
+    t_eq(m.sent[0].body, "language=ro&path=%2Fm%2Fa.en.srt&type=movie&id=12&forced=false&hi=false", "its fields")
+    t_eq(m.sent[0].timeout, 300000, "a longer wait")
+    bzt_signed_in([{ code: 502, json: invalid, text: "Translation failed" }])
+    r = runOp({ op: "translate", cfg: bzt_cfg(), match: match, sub: match.subtitles[0], lang: "ro" })
+    t_ok(r.ok = false, "a failed translation")
+    bzt_signed_in([])
+    r = runOp({ op: "translate", cfg: bzt_cfg(), match: match, lang: "ro" })
+    t_ok(r.ok = false and m.sent.count() = 0, "no subtitle: nothing sent")
 end sub
