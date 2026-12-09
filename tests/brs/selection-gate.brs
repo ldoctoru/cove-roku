@@ -45,6 +45,7 @@ sub t_sg_scene()
     m.validating = invalid
     m.toastOnHome = invalid
     m.lock = invalid
+    m.lockPass = false
     m.topId = "profiles"
     m.home = []
     m.validated = []

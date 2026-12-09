@@ -88,6 +88,7 @@ sub t_scene()
     m.home = []
     m.guarded = []
     m.lock = invalid
+    m.lockPass = false
     m.lockSrv = invalid
     m.heldAuth = invalid
     m.signinAttempt = 0
@@ -132,6 +133,8 @@ end function
 
 sub showHome(server as object)
     m.home.push(server)
+    ' (v1.10.6 the deployed showHome's lock statement: the lock follows the new Home)
+    lockCommitted(server)
 end sub
 
 function lockServer() as dynamic
@@ -771,6 +774,7 @@ sub t_signin_matching_pin()
     if act = invalid then return
     onPinResult(t_pin_event(true, act))
     t_ok(m.lock = invalid, "the PIN for the held sign-in lifts the lock")
+    t_ok(m.lockPass = false, "the PIN's pass ends with the new Home")
     t_ok(m.heldAuth = invalid, "the hold consumed")
     t_eq(m.home.count(), 1, "the PIN for the held sign-in: Home opened")
     s = Servers_find("abc")

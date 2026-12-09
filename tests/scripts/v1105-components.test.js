@@ -20,7 +20,7 @@ test("selection: a refused save keeps the previous profile and server, nothing o
     const r = await runHarness(t, {
         component: "components/MainScene.brs",
         names: ["switchProfile", "saveSignIn", "onValidate", "homeSaved", "openSignIn", "signIn", "newSignInAttempt",
-            "signInCurrent", "onSignIn", "signedIn", "pop", "onHomeAction"],
+            "signInCurrent", "onSignIn", "signedIn", "pop", "endLockPass", "onHomeAction"],
         stub: "selection-gate.brs",
     });
     assert.equal(r.cases, 13);

@@ -82,6 +82,9 @@ sub init()
     ' or a profile without a limit takes over, the server list asks for a parent PIN before it adds, removes or
     ' opens another server, and a sign-in as someone else waits for one too
     m.lock = invalid
+    ' (v1.10.6) a parent PIN given for one action (unlock): the lock above stays, and only lets that action's pages
+    ' through (lockServer) until Home is back on top (Back, the action cancelled) or a new Home commits (lockCommitted)
+    m.lockPass = false
     m.heldAuth = invalid
     m.signinAttempt = 0         ' (v1.10.3 SE-01) the latest sign-in attempt: answers of an earlier one are dropped
     m.signinScreen = invalid    ' (v1.10.3 SE-01) the sign-in screen the latest attempt was sent from
@@ -193,7 +196,11 @@ end sub
 sub onSettingsAction(ev as object)
     a = ev.getData()
     ' (C2-1: Settings asked for the parent PIN before these while a limited profile was on Home)
-    if a.id = "connect" or a.id = "signout" or a.id = "switch" or a.id = "addProfile" then m.lock = invalid
+    ' (v1.10.6) a pass for this action only: the lock stays until a new Home commits
+    if a.id = "connect" or a.id = "signout" or a.id = "switch" or a.id = "addProfile"
+        m.lockPass = true
+        Log.line("Cove: parent PIN given in Settings for " + Util.toText(a.id) + ": the server list is open until Home is back or a new one opens")
+    end if
     ' (v1.5.2 ST-4) themeDirty stays set for connect / use profile: only reset() (the stack really replaced)
     ' clears it, so a sign-in or PIN cancelled there still rebuilds Home when Settings closes
     if a.id = "connect"
@@ -266,6 +273,8 @@ sub pop()
     t = m.stack.peek()
     t.visible = true
     t.setFocus(true)
+    ' (v1.10.6) back on Home without a new one committed: a parent PIN's pass ends, the lock is as before
+    if Util.toText(t.screenId) = "home" then endLockPass("back on Home")
     ' Continue Watching / Next Up changed while something was played
     if m.homeStale and t.screenId = "home"
         m.homeStale = false
@@ -510,9 +519,7 @@ sub showHome(server as object)
     m.global.backdropStyle = Prefs.backdropStyle()
     Clock.startupMark("active server saved")
     m.server = server
-    ' (C2-1: a limited profile locks the server list; any other profile on Home unlocks it)
-    m.lock = invalid
-    noteLock(server)
+    lockCommitted(server)
     ' (v1.7.1 CR-1) the Home being replaced lets go of the New count first (it would rebuild its old menu and
     ' hand it to the scene sidebar for a moment)
     for each old in m.stack
@@ -897,6 +904,8 @@ sub backTo(index as integer)
     t = m.stack.peek()
     t.visible = true
     t.setFocus(true)
+    ' (v1.10.6) back on Home without a new one committed: a parent PIN's pass ends, the lock is as before
+    if Util.toText(t.screenId) = "home" then endLockPass("back on Home")
 end sub
 
 ' (SC-11) At most maxScreens screens: the oldest page above Home goes first (it only costs a Back step)
@@ -2172,6 +2181,21 @@ sub pickerGuard(srv as object, act as object)
     end if
 end sub
 
+' (C2-1) A new Home committed: a limited profile locks the server list; any other profile on Home unlocks it
+' (v1.10.6) only here does a parent PIN's unlock take effect: the pass it gave ends, the lock follows the new Home
+sub lockCommitted(server as dynamic)
+    m.lock = invalid
+    m.lockPass = false
+    noteLock(server)
+end sub
+
+' (v1.10.6) A parent PIN's pass ends without a new Home: the lock is the one before it
+sub endLockPass(why as string)
+    if m.lockPass <> true then return
+    m.lockPass = false
+    if m.lock <> invalid then Log.line("Cove: parent PIN pass ended (" + why + "): the server list is locked again by " + Util.toText(m.lock.userId))
+end sub
+
 ' (C2-1) Remembers a profile with a rating limit as the lock of the server list
 sub noteLock(s as dynamic)
     if s <> invalid and Ratings.limitOf(s) > 0 then m.lock = { serverId: Util.toText(s.id), userId: Util.toText(s.userId) }
@@ -2179,8 +2203,9 @@ end sub
 
 ' The server whose parent PIN unlocks the server list, or invalid when it isn't locked (no lock, the server is
 ' gone, or the locking profile no longer has a limit)
+' (v1.10.6) and not while a parent PIN's pass is on (the pages of the action it was given for)
 function lockServer() as dynamic
-    if m.lock = invalid then return invalid
+    if m.lock = invalid or m.lockPass = true then return invalid
     ls = Servers.find(Util.toText(m.lock.serverId))
     if ls = invalid or not profileLimited(ls, Util.toText(m.lock.userId)) then return invalid
     ' (no parent PIN on it: there is nobody to ask, and the profiles without a limit can be picked anyway)
@@ -2218,8 +2243,13 @@ sub runAct(act as object)
         Log.line("Cove: ignored a parent PIN for an earlier or closed held sign-in")
         return
     end if
-    ' (C2-1: a parent PIN was given: the server list is open until a limited profile is on Home again)
-    if Util.flag(act, "unlock") then m.lock = invalid
+    ' (C2-1: a parent PIN was given: the server list is open for this action)
+    ' (v1.10.6) a pass, not the lock lifted: cancelled (Back to Home, or the action left Home on top) the lock is
+    ' as before; it changes only when a new Home commits (lockCommitted)
+    if Util.flag(act, "unlock")
+        m.lockPass = true
+        Log.line("Cove: parent PIN given for " + what + ": the server list is open until Home is back or a new one opens")
+    end if
     if what = "listPick"
         if topIs("servers") or topIs("address") then listPick(Util.toText(act.id))
     else if what = "askRemove"
@@ -2238,6 +2268,7 @@ sub runAct(act as object)
         srv = Servers.find(Util.toText(act.serverId))
         if srv <> invalid then openSignIn(srv, "")
     end if
+    if topIs("home") then endLockPass("the action left Home on top")
 end sub
 
 ' Makes the profile the active one and rebuilds Home for it (sign in again when its sign-in has gone)

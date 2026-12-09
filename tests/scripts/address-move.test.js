@@ -65,7 +65,9 @@ const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressM
     // (round 5, SE-04) the last profile's sign-out (runs as t_realSignOut: runAct's acts keep the harness stub)
     "signOut",
     // (round 4) the sign-in screen opened again, and the parent PIN of a held sign-in
-    "openSignIn", "heldSignInDue", "onPinResult", "runAct"];
+    "openSignIn", "heldSignInDue", "onPinResult", "runAct",
+    // (v1.10.6) the lock moves only when a new Home commits: showHome's lockCommitted
+    "lockCommitted", "endLockPass", "noteLock"];
 
 test("address move: token-free identity check, logouts only to the old origin, nothing moves on a refused save; stale sign-in answers and PIN results dropped", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/address-move-test-"));
