@@ -36,8 +36,12 @@ sub onStart()
     m.changed = false
     m.match = invalid
     m.langList = invalid
+    if not Bazarr.isConfigured()
+        showNote("Bazarr isn't set up: Settings → Connect → Bazarr.", "close")
+        return
+    end if
     look = Bazarr.lookupOf(m.top.item)
-    if look = invalid or not Bazarr.isConfigured()
+    if look = invalid
         showNote(Bazarr.notFoundText(), "close")
         return
     end if
@@ -71,6 +75,8 @@ sub onAnswer(ev as object)
     r = ev.getData()
     if m.task = invalid or not Util.isAA(r) or Util.toNumber(Util.field(r.tag, "gen")) <> m.gen then return
     m.task = invalid
+    ' (v1.11 errors) the host took the menu away (the player failed, the page closed): nothing more shows
+    if not isAttached() then return
     op = Util.toText(r.op)
     Log.line("Cove: bazarr " + op + " -> " + Util.toText(r.code) + " ok " + Util.toText(Util.flag(r, "ok")))
     if not Util.flag(r, "ok")
@@ -154,7 +160,9 @@ end function
 
 ' ---------------------------------------------------------------- the panel
 
+' (a step's panel takes the focus the previous one had: a late answer never takes it from another screen)
 sub showPanel(stepName as string, title as string, options as object)
+    focused = m.picker = invalid or pickerHasFocus()
     closePanel()
     m.step = stepName
     p = createObject("roSGNode", "Picker")
@@ -167,8 +175,20 @@ sub showPanel(stepName as string, title as string, options as object)
     p.observeField("cancelled", "onCancelled")
     m.top.appendChild(p)
     m.picker = p
-    p.setFocus(true)
+    if focused then p.setFocus(true)
 end sub
+
+' Whether this menu is still on screen (a host may remove it without Back: a player error, the page closing)
+' (a plain AA stands for the node in the tests)
+function isAttached() as boolean
+    if type(m.top) = "roAssociativeArray" then return true
+    return m.top.getParent() <> invalid
+end function
+
+function pickerHasFocus() as boolean
+    if type(m.picker) = "roAssociativeArray" then return true
+    return m.picker.isInFocusChain()
+end function
 
 sub closePanel()
     if m.picker <> invalid

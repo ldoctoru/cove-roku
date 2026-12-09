@@ -33,6 +33,8 @@ sub Main()
     t_bz_search_download()
     t_case("translate")
     t_bz_translate()
+    t_case("errors_per_op")
+    t_bz_errors()
     t_end()
 end sub
 
@@ -280,4 +282,23 @@ sub t_bz_translate()
     bzt_signed_in([])
     r = runOp({ op: "translate", cfg: bzt_cfg(), match: match, lang: "ro" })
     t_ok(r.ok = false and m.sent.count() = 0, "no subtitle: nothing sent")
+end sub
+
+sub t_bz_errors()
+    match = { kind: "movie", id: 12, seriesId: 0, title: "Arrival", subtitles: [{ name: "English", code2: "en", path: "/m/a.en.srt", forced: false, hi: false }] }
+    bzt_signed_in([{ code: 503, json: invalid, text: "" }])
+    r = runOp({ op: "search", cfg: bzt_cfg(), match: match, lang: "en" })
+    t_eq(r.error, "Bazarr is busy or not reachable right now (503). Try again in a moment.", "busy")
+    bzt_signed_in([{ code: -1, json: invalid, timedOut: true }])
+    r = runOp({ op: "translate", cfg: bzt_cfg(), match: match, sub: match.subtitles[0], lang: "ro" })
+    t_ok(r.error.startsWith("Bazarr didn't finish the translation in 5 minutes."), "translate timeout: " + r.error)
+    t_ok(r.timedOut = true, "said as a timeout")
+    q = chr(34)
+    bzt_signed_in([{ code: 500, json: invalid, text: q + "Movie file not found. Path mapping issue?" + q }])
+    r = runOp({ op: "download", cfg: bzt_cfg(), match: match, row: { provider: "p", subtitle: "s", language: "en", hi: "False", forced: "False", original_format: "False" } })
+    t_eq(r.error, "Bazarr had an error (500): Movie file not found. Path mapping issue?", "Bazarr's message")
+    bzt_signed_in([{ code: 401, json: invalid }, { code: 401, json: invalid }])
+    r = runOp({ op: "langs", cfg: bzt_cfg() })
+    t_eq(r.error, "Bazarr login failed: check the user name and password.", "the password changed: the page refuses it")
+    t_eq(m.sent.count(), 2, "the call, then one sign-in")
 end sub

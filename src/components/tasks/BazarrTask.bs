@@ -55,8 +55,8 @@ end function
 
 ' Settings → Bazarr → Test Connection: the sign-in, then the languages (an /api call with the key)
 function opTest(cfg as object) as object
-    res = apiCall(cfg, "GET", "/api/system/languages", "", 20000)
-    if not res.ok then return failed(res)
+    res = apiCall(cfg, "GET", "/api/system/languages", "", Bazarr.timeoutOf("test"))
+    if not res.ok then return failed(res, "test")
     if type(res.json) <> "roArray" then return { ok: false, code: res.code, error: "That address answered, but not as Bazarr." }
     return { ok: true, code: res.code, text: "Connected" }
 end function
@@ -66,18 +66,18 @@ function opMatch(cfg as object, look as dynamic) as object
     if not Util.isAA(look) then return notFound()
     if Util.toText(look.kind) = "movie"
         got = pagedCandidates(cfg, "/api/movies", [Util.toText(look.title), Util.toText(look.alt)], look.year)
-        if not got.ok then return failed(got)
+        if not got.ok then return failed(got, "match")
         rec = Bazarr.matchMovie(got.pool, look)
         if rec = invalid then return notFound()
         return { ok: true, code: 200, match: Bazarr.matchOf("movie", rec, 0) }
     end if
     got = pagedCandidates(cfg, "/api/series", [Util.toText(look.series)], look.year)
-    if not got.ok then return failed(got)
+    if not got.ok then return failed(got, "match")
     series = Bazarr.matchSeries(got.pool, look)
     if series = invalid then return notFound()
     sid = Int(Util.toNumber(series.sonarrSeriesId))
-    res = apiCall(cfg, "GET", "/api/episodes?seriesid%5B%5D=" + sid.toStr(), "", 20000)
-    if not res.ok then return failed(res)
+    res = apiCall(cfg, "GET", "/api/episodes?seriesid%5B%5D=" + sid.toStr(), "", Bazarr.timeoutOf("match"))
+    if not res.ok then return failed(res, "match")
     ep = Bazarr.matchEpisode(Bazarr.dataOf(res.json), look.season, look.episode)
     if ep = invalid then return notFound()
     return { ok: true, code: 200, match: Bazarr.matchOf("episode", ep, sid) }
@@ -86,9 +86,9 @@ end function
 ' The languages to choose from (Bazarr's language profiles, then the other enabled languages)
 function opLangs(cfg as object) as object
     profiles = apiCall(cfg, "GET", "/api/system/languages/profiles", "", Bazarr.timeoutOf("langs"))
-    if not profiles.ok then return failed(profiles)
+    if not profiles.ok then return failed(profiles, "langs")
     langs = apiCall(cfg, "GET", "/api/system/languages", "", Bazarr.timeoutOf("langs"))
-    if not langs.ok then return failed(langs)
+    if not langs.ok then return failed(langs, "langs")
     list = Bazarr.languageChoices(profiles.json, langs.json)
     if list.count() = 0 then return { ok: false, code: 200, error: "Bazarr has no languages set up." }
     return { ok: true, code: 200, langs: list }
@@ -97,7 +97,7 @@ end function
 ' Bazarr's providers searched for the title; the results in the chosen language
 function opSearch(cfg as object, match as object, lang as string) as object
     res = apiCall(cfg, "GET", Bazarr.searchPath(match), "", Bazarr.timeoutOf("search"))
-    if not res.ok then return failed(res)
+    if not res.ok then return failed(res, "search")
     rows = Bazarr.providerRows(res.json, lang)
     Log.line("Cove: bazarr search -> " + Bazarr.dataOf(res.json).count().toStr() + " results, " + rows.count().toStr() + " in " + lang)
     return { ok: true, code: res.code, rows: rows }
@@ -107,7 +107,7 @@ end function
 function opDownload(cfg as object, match as object, row as object) as object
     rq = Bazarr.downloadRequest(match, row)
     res = apiCall(cfg, "POST", rq.path, rq.body, Bazarr.timeoutOf("download"))
-    if not res.ok then return failed(res)
+    if not res.ok then return failed(res, "download")
     return { ok: true, code: res.code }
 end function
 
@@ -115,7 +115,7 @@ end function
 function opTranslate(cfg as object, match as object, sb as object, lang as string) as object
     rq = Bazarr.translateRequest(match, sb, lang)
     res = apiCall(cfg, "PATCH", rq.path, rq.body, Bazarr.timeoutOf("translate"))
-    if not res.ok then return failed(res)
+    if not res.ok then return failed(res, "translate")
     return { ok: true, code: res.code }
 end function
 
@@ -130,7 +130,7 @@ function pagedCandidates(cfg as object, path as string, names as object, year as
     start = 0
     size = Bazarr.pageSize()
     for page = 1 to Bazarr.maxPages()
-        res = apiCall(cfg, "GET", path + "?start=" + start.toStr() + "&length=" + size.toStr(), "", 20000)
+        res = apiCall(cfg, "GET", path + "?start=" + start.toStr() + "&length=" + size.toStr(), "", Bazarr.timeoutOf("match"))
         if not res.ok then return res
         list = Bazarr.dataOf(res.json)
         pool.append(Bazarr.candidates(list, names, year))
@@ -142,16 +142,16 @@ function pagedCandidates(cfg as object, path as string, names as object, year as
     return { ok: true, pool: pool }
 end function
 
-' A failed answer for the screen: ok false and the message
-function failed(res as object) as object
-    return { ok: false, code: res.code, error: Bazarr.failureText(res), loginFailed: Util.flag(res, "loginFailed") }
+' A failed answer for the screen: ok false and the message for this op (Bazarr.failureText)
+function failed(res as object, op as string) as object
+    return { ok: false, code: res.code, error: Bazarr.failureText(res, op), loginFailed: Util.flag(res, "loginFailed"), timedOut: Util.flag(res, "timedOut") }
 end function
 
 ' The sign-in: GET <baseUrl>/ with Basic → the apiKey in the page → held in memory for this setup.
 ' { ok, key } or { ok: false, code, loginFailed, timedOut }
 function bazarrAuthViaBasicPage(cfg as object) as object
     Bazarr.holdKey(cfg, "")
-    res = httpSend({ method: "GET", url: Util.toText(cfg.url) + "/", headers: BazarrAuth.pageHeaders(cfg.user, cfg.pass), body: "", timeout: 20000, keepText: true })
+    res = httpSend({ method: "GET", url: Util.toText(cfg.url) + "/", headers: BazarrAuth.pageHeaders(cfg.user, cfg.pass), body: "", timeout: Bazarr.timeoutOf("signIn"), keepText: true })
     logCall(cfg, "GET", "/", res)
     code = Util.toNumber(res.code)
     if code = 401 or code = 403 then return { ok: false, code: code, loginFailed: true }
@@ -201,6 +201,8 @@ sub logCall(cfg as object, method as string, path as string, res as object)
     if q >= 0 then shown = path.left(q)
     extra = ""
     if Util.flag(res, "timedOut") then extra = " (timed out)"
+    ' (v1.11 errors) a 5xx answer's message, for Diagnostics
+    if Util.toNumber(res.code) >= 500 and Bazarr.errorDetail(res.text) <> "" then extra = ": " + Bazarr.errorDetail(res.text)
     Log.line(BazarrAuth.masked("Cove: bazarr " + method + " " + shown + " -> " + Util.toText(res.code) + extra, secretsOf({ cfg: cfg })))
 end sub
 

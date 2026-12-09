@@ -87,15 +87,47 @@ namespace Bazarr
         return "••••••••"
     end function
 
-    ' A short message for a failed request: { code, timedOut, error } → text
-    function failureText(res as dynamic) as string
-        if not Util.isAA(res) then return "Bazarr didn't answer."
-        if Util.flag(res, "timedOut") then return "Bazarr didn't answer in time."
-        if res.code = invalid then return "Can't reach Bazarr. Check the address and the network."
-        code = Util.toNumber(res.code)
+    ' (v1.11) A short message for a failed request ({ code, timedOut, loginFailed, text }) of an op ("test",
+    ' "match", "langs", "search", "download", "translate"): what happened and what to do, one or two lines
+    function failureText(res as dynamic, op = "" as string) as string
+        if not Util.isAA(res) or res.code = invalid then return "Can't reach Bazarr. Check the address and the network."
+        code = Int(Util.toNumber(res.code))
         if Util.flag(res, "loginFailed") or code = 401 or code = 403 then return BazarrAuth.loginFailedText() + ": check the user name and password."
+        if Util.flag(res, "timedOut")
+            if op = "translate" then return "Bazarr didn't finish the translation in 5 minutes. It may still be working: look in the Subtitles list later."
+            if op = "search" or op = "download" then return "Bazarr's subtitle providers didn't answer within a minute. Try again later."
+            return "Bazarr didn't answer in time."
+        end if
         if code < 0 then return "Can't reach Bazarr. Check the address and the network."
-        return "Bazarr answered with an error (" + Int(code).toStr() + ")."
+        c = code.toStr()
+        if op = "translate"
+            if code = 502 then return "Bazarr couldn't translate it (502). Check the translator in Bazarr's settings."
+            if code = 415 then return "That subtitle can't be translated (415)."
+            if code = 409 then return "Bazarr couldn't write the translated file (409). Its log says why."
+        end if
+        if code = 404 and (op = "search" or op = "download" or op = "translate") then return "Bazarr can't find this title's file (404). Refresh the title in Bazarr and try again."
+        if code = 429 or code = 502 or code = 503 or code = 504 then return "Bazarr is busy or not reachable right now (" + c + "). Try again in a moment."
+        if code >= 500
+            detail = Bazarr.errorDetail(res.text)
+            if detail <> "" then return "Bazarr had an error (" + c + "): " + detail
+            return "Bazarr had an error (" + c + "). Its log says why."
+        end if
+        return "Bazarr answered with an error (" + c + ")."
+    end function
+
+    ' The message of an error answer (Bazarr sends a JSON string: "Movie file not found. Path mapping
+    ' issue?"), up to 90 characters; "" for a page (HTML) or nothing
+    function errorDetail(text as dynamic) as string
+        t = Util.toText(text).trim()
+        if t = "" or t.left(1) = "<" or t.left(1) = "{" or t.left(1) = "[" then return ""
+        if t.left(1) = chr(34)
+            v = parseJson(t)
+            if v = invalid or GetInterface(v, "ifString") = invalid then return ""
+            t = v.trim()
+        end if
+        t = t.replace(chr(10), " ").replace(chr(13), " ")
+        if t.len() > 90 then t = t.left(87) + "..."
+        return t
     end function
 
     ' ---------------------------------------------------------------- finding the title in Bazarr (v1.11 match)
