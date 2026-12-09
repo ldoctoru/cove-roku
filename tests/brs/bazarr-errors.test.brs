@@ -40,6 +40,12 @@ sub test_translate_errors()
     t_eq(Bazarr_failureText({ code: 502 }, "translate"), "Bazarr couldn't translate it (502). Check the translator in Bazarr's settings.", "translation failed")
     t_eq(Bazarr_failureText({ code: 415 }, "translate"), "That subtitle can't be translated (415).", "415")
     t_eq(Bazarr_failureText({ code: 409 }, "translate"), "Bazarr couldn't write the translated file (409). Its log says why.", "409")
+    ' (v1.11.1) 404: the subtitle not indexed (Bazarr's message or none) or the title not found, each actionable
+    qq = chr(34)
+    t_eq(Bazarr_failureText({ code: 404, text: qq + "Subtitles file is not indexed by Bazarr" + qq }, "translate"), "Bazarr hasn't indexed this subtitle (404): Refresh the title in Bazarr, then try again.", "404 not indexed")
+    t_eq(Bazarr_failureText({ code: 404, text: "" }, "translate"), "Bazarr hasn't indexed this subtitle (404): Refresh the title in Bazarr, then try again.", "404 without a message")
+    t_eq(Bazarr_failureText({ code: 404, text: qq + "Episode not found" + qq }, "translate"), "Bazarr can't find this title (404). Refresh the title in Bazarr and try again.", "404 episode not found")
+    t_eq(Bazarr_failureText({ code: 404 }, "search"), "Bazarr can't find this title's file (404). Refresh the title in Bazarr and try again.", "a search's 404 unchanged")
     q = chr(34)
     t_eq(Bazarr_failureText({ code: 500, text: q + "Subtitles file not found. Path mapping issue?" + q }, "translate"), "Bazarr had an error (500): Subtitles file not found. Path mapping issue?", "500 with the message")
 end sub

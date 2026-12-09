@@ -104,6 +104,11 @@ namespace Bazarr
             if code = 502 then return "Bazarr couldn't translate it (502). Check the translator in Bazarr's settings."
             if code = 415 then return "That subtitle can't be translated (415)."
             if code = 409 then return "Bazarr couldn't write the translated file (409). Its log says why."
+            ' (v1.11.1) 404: Bazarr's "Episode/movie not found or subtitles file not indexed"
+            if code = 404
+                if LCase(Util.toText(res.text)).instr("not found") >= 0 and LCase(Util.toText(res.text)).instr("indexed") < 0 then return "Bazarr can't find this title (404). Refresh the title in Bazarr and try again."
+                return "Bazarr hasn't indexed this subtitle (404): Refresh the title in Bazarr, then try again."
+            end if
         end if
         if code = 404 and (op = "search" or op = "download" or op = "translate") then return "Bazarr can't find this title's file (404). Refresh the title in Bazarr and try again."
         if code = 429 or code = 502 or code = 503 or code = 504 then return "Bazarr is busy or not reachable right now (" + c + "). Try again in a moment."
@@ -254,19 +259,25 @@ namespace Bazarr
     end function
 
     ' What the flow keeps of a matched record: { kind, id (radarrId / sonarrEpisodeId), seriesId, title,
-    ' subtitles: [{ name, code2, path, forced, hi }] (external files only: those with a path) }
+    ' subtitles: [{ name, code2, path, forced, hi }], embedded: how many it left out }. (v1.11.1) Only the external
+    ' files Bazarr indexed: a path and no embedded_track_id (an embedded track has no file to translate; its
+    ' path is null, or a video's on a Bazarr that sends one). The path is kept exactly as Bazarr sent it.
     function matchOf(kind as string, rec as object, seriesId as dynamic) as object
-        out = { kind: kind, title: Util.toText(rec.title), subtitles: [] }
+        out = { kind: kind, title: Util.toText(rec.title), subtitles: [], embedded: 0 }
         if kind = "movie"
-            out.id = Int(Util.toNumber(rec.radarrId))
-            out.seriesId = 0
+            out.id = Bazarr.idText(rec.radarrId)
+            out.seriesId = "0"
         else
-            out.id = Int(Util.toNumber(rec.sonarrEpisodeId))
-            out.seriesId = Int(Util.toNumber(seriesId))
+            out.id = Bazarr.idText(rec.sonarrEpisodeId)
+            out.seriesId = Bazarr.idText(seriesId)
         end if
         if type(rec.subtitles) = "roArray"
             for each sb in rec.subtitles
-                if Util.isAA(sb) and Util.toText(sb.path) <> ""
+                if not Util.isAA(sb)
+                    ' (not a subtitle)
+                else if Util.toText(sb.path) = "" or sb.embedded_track_id <> invalid
+                    out.embedded = out.embedded + 1
+                else
                     out.subtitles.push({ name: Util.toText(sb.name), code2: Util.toText(sb.code2), path: Util.toText(sb.path), forced: Bazarr.isTrue(sb.forced), hi: Bazarr.isTrue(sb.hi) })
                 end if
             end for
@@ -394,22 +405,49 @@ namespace Bazarr
         return Util.join(parts, "  ·  ")
     end function
 
+    ' (v1.11.2) A Bazarr id as its exact digits. Sonarr/Radarr ids can pass 2^31 (101500006457): parseJson
+    ' gives a LongInteger and Int() would clamp it to 2147483647. Never Int() an id: a LongInteger or Integer
+    ' keeps its digits, a Float/Double is truncated through a LongInteger (no exponent, no ".0"), a text of
+    ' digits is kept (an "N.0" text loses the ".0"). Anything else is "0".
+    function idText(v as dynamic) as string
+        if v = invalid then return "0"
+        if GetInterface(v, "ifString") <> invalid
+            hit = CreateObject("roRegex", "^([0-9]+)(\.0*)?$", "").match(v.trim())
+            if hit.count() > 1 then return Bazarr.stripZeros(hit[1])
+            return "0"
+        end if
+        if GetInterface(v, "ifLongInt") <> invalid or GetInterface(v, "ifInt") <> invalid then return v.toStr()
+        if GetInterface(v, "ifFloat") <> invalid or GetInterface(v, "ifDouble") <> invalid then return Bazarr.longOf(v).toStr()
+        return "0"
+    end function
+
+    function longOf(d as double) as longinteger
+        return d
+    end function
+
+    function stripZeros(t as string) as string
+        while t.len() > 1 and t.left(1) = "0"
+            t = t.mid(1)
+        end while
+        return t
+    end function
+
     ' The search of a match: GET /api/providers/movies?radarrid= or /api/providers/episodes?episodeid=
     function searchPath(match as object) as string
-        if Util.toText(match.kind) = "movie" then return "/api/providers/movies?radarrid=" + Int(Util.toNumber(match.id)).toStr()
-        return "/api/providers/episodes?episodeid=" + Int(Util.toNumber(match.id)).toStr()
+        if Util.toText(match.kind) = "movie" then return "/api/providers/movies?radarrid=" + Bazarr.idText(match.id)
+        return "/api/providers/episodes?episodeid=" + Bazarr.idText(match.id)
     end function
 
     ' The download of a result: POST the same endpoint, the ids in the query (radarrid, or seriesid and
     ' episodeid) and the swagger's required fields (hi, forced, original_format, provider, subtitle) plus the
     ' language as a form (the subtitle is a long pickled value: a body, not a URL) → { path, body }
     function downloadRequest(match as object, row as object) as object
-        id = Int(Util.toNumber(match.id)).toStr()
+        id = Bazarr.idText(match.id)
         if Util.toText(match.kind) = "movie"
             path = "/api/providers/movies?radarrid=" + id
             pairs = [["radarrid", id]]
         else
-            sid = Int(Util.toNumber(match.seriesId)).toStr()
+            sid = Bazarr.idText(match.seriesId)
             path = "/api/providers/episodes?seriesid=" + sid + "&episodeid=" + id
             pairs = [["seriesid", sid], ["episodeid", id]]
         end if
@@ -461,14 +499,40 @@ namespace Bazarr
         return out
     end function
 
-    ' PATCH /api/subtitles?action=translate with the swagger's fields for it: language (the target, code2),
-    ' path (the subtitle file), type (movie / episode), id (radarrId / sonarrEpisodeId), forced and hi (the
+    ' PATCH /api/subtitles?action=translate with the swagger's fields for it, every one "in": "query" (v1.11.1: in
+    ' the URL, no body): language (the target, code2), path (the subtitle file exactly as Bazarr lists it in the
+    ' movie's / episode's subtitles), type (movie / episode), id (radarrId / sonarrEpisodeId), forced and hi (the
     ' source's, Bazarr only treats the exact text "True" as true). original_format is only for downloads: not sent.
     function translateRequest(match as object, sb as object, target as string) as object
         kind = "episode"
         if Util.toText(match.kind) = "movie" then kind = "movie"
-        pairs = [["language", target], ["path", Util.toText(sb.path)], ["type", kind], ["id", Int(Util.toNumber(match.id)).toStr()], ["forced", Bazarr.flagText(sb.forced)], ["hi", Bazarr.flagText(sb.hi)]]
-        return { path: "/api/subtitles?action=translate", body: Bazarr.formOf(pairs) }
+        pairs = [["action", "translate"], ["language", target], ["path", Util.toText(sb.path)], ["type", kind], ["id", Bazarr.idText(match.id)], ["forced", Bazarr.flagText(sb.forced)], ["hi", Bazarr.flagText(sb.hi)]]
+        return { path: "/api/subtitles?" + Bazarr.formOf(pairs), body: "" }
+    end function
+
+    ' (v1.11.1) The debug line of a translation: "Cove: bazarr translate type=episode id=71 language=ro
+    ' path=yes (.../S01E02.en.srt) -> 404". Only the file name's last 24 characters of the path; no credentials.
+    function translateLogLine(match as object, sb as dynamic, target as string, code as dynamic) as string
+        kind = "episode"
+        if Util.toText(match.kind) = "movie" then kind = "movie"
+        p = ""
+        if Util.isAA(sb) then p = Util.toText(sb.path)
+        shown = "no"
+        if p <> ""
+            file = p
+            for each sep in ["/", "\"]
+                at = -1
+                hit = file.instr(sep)
+                while hit >= 0
+                    at = hit
+                    hit = file.instr(hit + 1, sep)
+                end while
+                if at >= 0 then file = file.mid(at + 1)
+            end for
+            if file.len() > 24 then file = file.right(24)
+            shown = "yes (.../" + file + ")"
+        end if
+        return "Cove: bazarr translate type=" + kind + " id=" + Bazarr.idText(match.id) + " language=" + target + " path=" + shown + " -> " + Util.toText(code)
     end function
 
 end namespace

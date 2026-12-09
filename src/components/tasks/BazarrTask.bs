@@ -75,8 +75,8 @@ function opMatch(cfg as object, look as dynamic) as object
     if not got.ok then return failed(got, "match")
     series = Bazarr.matchSeries(got.pool, look)
     if series = invalid then return notFound()
-    sid = Int(Util.toNumber(series.sonarrSeriesId))
-    res = apiCall(cfg, "GET", "/api/episodes?seriesid%5B%5D=" + sid.toStr(), "", Bazarr.timeoutOf("match"))
+    sid = Bazarr.idText(series.sonarrSeriesId)
+    res = apiCall(cfg, "GET", "/api/episodes?seriesid%5B%5D=" + sid, "", Bazarr.timeoutOf("match"))
     if not res.ok then return failed(res, "match")
     ep = Bazarr.matchEpisode(Bazarr.dataOf(res.json), look.season, look.episode)
     if ep = invalid then return notFound()
@@ -115,6 +115,7 @@ end function
 function opTranslate(cfg as object, match as object, sb as object, lang as string) as object
     rq = Bazarr.translateRequest(match, sb, lang)
     res = apiCall(cfg, "PATCH", rq.path, rq.body, Bazarr.timeoutOf("translate"))
+    Log.line(BazarrAuth.masked(Bazarr.translateLogLine(match, sb, lang, res.code), secretsOf({ cfg: cfg })))
     if not res.ok then return failed(res, "translate")
     return { ok: true, code: res.code }
 end function
@@ -202,7 +203,8 @@ sub logCall(cfg as object, method as string, path as string, res as object)
     extra = ""
     if Util.flag(res, "timedOut") then extra = " (timed out)"
     ' (v1.11 errors) a 5xx answer's message, for Diagnostics
-    if Util.toNumber(res.code) >= 500 and Bazarr.errorDetail(res.text) <> "" then extra = ": " + Bazarr.errorDetail(res.text)
+    ' (v1.11.1) and a 404's: "Episode not found" or "Subtitles file is not indexed by Bazarr"
+    if (Util.toNumber(res.code) >= 500 or Util.toNumber(res.code) = 404) and Bazarr.errorDetail(res.text) <> "" then extra = ": " + Bazarr.errorDetail(res.text)
     Log.line(BazarrAuth.masked("Cove: bazarr " + method + " " + shown + " -> " + Util.toText(res.code) + extra, secretsOf({ cfg: cfg })))
 end sub
 
