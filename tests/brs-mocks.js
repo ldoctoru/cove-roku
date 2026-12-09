@@ -15,6 +15,9 @@
 //   (a restart loses the unflushed changes); writing "1" at "wipe" empties memory and saved alike;
 //   (v1.10.4 round 2) "<key>:<function>" at "interleave" calls that BrightScript function (no arguments) once,
 //   right after the next successful write of <key>: another thread acting between two writes of a save;
+//   (v1.10.6 SE-04) a number n at "writeMax" refuses every later write of a value longer than n characters (a
+//   full registry refuses what would grow it, yet takes a smaller value), "" turns it off; a plan or switch
+//   that says "fail" still wins;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -28,6 +31,7 @@ let plans = { write: [], flush: [], delete: [] };
 let opLog = [];
 let saved = new Map(); // section name → Map(key → value) as last flushed
 let interleave = null; // { key, fn } (see above)
+let writeMax = -1; // (see above: -1 off)
 const FAIL_SECTION = "__mockFail";
 
 function reset() {
@@ -38,6 +42,7 @@ function reset() {
     opLog = [];
     saved = new Map();
     interleave = null;
+    writeMax = -1;
 }
 
 // (true: this operation fails) the next planned outcome for it, else the switch
@@ -77,6 +82,7 @@ class RoRegistrySection extends T.BrsComponent {
                         const op = { writePlan: "write", flushPlan: "flush", deletePlan: "delete" }[k.value];
                         if (op) plans[op] = v.value ? v.value.split(",") : [];
                         if (k.value === "log") opLog = [];
+                        if (k.value === "writeMax") writeMax = v.value === "" ? -1 : Number(v.value);
                         if (k.value === "interleave") {
                             const at = v.value.indexOf(":");
                             interleave = at > 0 ? { key: v.value.slice(0, at), fn: v.value.slice(at + 1) } : null;
@@ -90,7 +96,7 @@ class RoRegistrySection extends T.BrsComponent {
                         }
                         return T.BrsBoolean.True;
                     }
-                    const fail = fails("write", failWrites);
+                    const fail = fails("write", failWrites) || (writeMax >= 0 && v.value.length > writeMax);
                     opLog.push(`write:${k.value}:${fail ? "fail" : "ok"}`);
                     if (fail) return T.BrsBoolean.False;
                     sec().set(k.value, v.value);

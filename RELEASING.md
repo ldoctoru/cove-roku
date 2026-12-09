@@ -63,12 +63,18 @@ next patch version (X.Y.Z+1) with a new version PR (step 1), run steps 2–3 aga
 ## 4. Verify the draft
 
 ```sh
+git fetch origin --tags
+commit=$(git rev-parse "vX.Y.Z^{commit}")                    # the commit the tag names (peeled, not the tag object)
 mkdir -p /tmp/vX.Y.Z && cd /tmp/vX.Y.Z
 gh release download vX.Y.Z -R ldoctoru/cove-roku
 sha256sum -c SHA256SUMS.txt                                   # cove-roku.zip: OK
-gh attestation verify cove-roku.zip -R ldoctoru/cove-roku     # provenance: built by this repo's workflow
+gh attestation verify cove-roku.zip -R ldoctoru/cove-roku \
+  --source-ref refs/tags/vX.Y.Z --source-digest "$commit"     # provenance: built by this repo's workflow from that commit
 python3 -c "import zipfile; print(zipfile.ZipFile('cove-roku.zip').read('manifest').decode())" | grep _version
 ```
+
+`$commit` must be the `main` commit the owner approved for this release (the one checked before tagging in step 3).
+The attestation check fails when the zip's provenance names another source commit or ref: then don't publish.
 
 `major_version` and `minor_version` must be X and Y, and `build_version` must be in the patch's range: 0–999 for
 X.Y.0, 1000–1999 for X.Y.1, and so on. If possible, sideload this exact zip once and check Settings → About.

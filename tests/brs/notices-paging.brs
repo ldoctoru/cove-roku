@@ -23,8 +23,10 @@ sub Main()
     t_np8_tie_at_limit(false)
     t_case("fixed_feed_tie_at_the_page_limit_other_order")
     t_np8_tie_at_limit(true)
-    t_case("known_limit_more_than_40_tied_at_the_page_limit")
+    t_case("more_than_40_tied_at_the_page_limit_kept_by_tail")
     t_np8_oversize_tie()
+    t_case("known_limit_more_than_120_tied_at_the_page_limit")
+    t_np8_huge_tie()
     t_end()
 end sub
 
@@ -307,41 +309,102 @@ sub t_np8_tie_at_limit(otherOrder as boolean)
     t_eq(c.out.fresh.count(), 0, "check 3: nothing announced")
 end sub
 
-' (v1.10.5 AP-8, KNOWN LIMIT, deferred) More than Live.noticeBandTieMax (40) titles of one second read when the
-' page limit stops inside that second: 150 newer titles, then 60 at 09:30:00, then the mark. Check 1 reads 50 of
-' the 60: the band keeps ["*"] for that second and logs it. The other 10 of that second are not announced by
-' check 2. This pins the deferred behaviour; it is not a guarantee.
+' (v1.10.6 AP-8) A Jellyfin-like id: 24 equal characters, then 8 that differ (a prefix can't tell them apart)
+function t_np8_longId(tag as string, i as integer) as string
+    return String(24, "f") + tag + Right("0000000" + i.toStr(), 7)
+end function
+
+' (v1.10.6 AP-8; was the v1.10.5 known limit) More than Live.noticeBandTieMax (40) titles of one second read when the
+' page limit stops inside that second: 150 newer titles, then 60 at 09:30:00 (32-character ids), then the mark.
+' Check 1 reads 50 of the 60: the band keeps their tails (["*"] for an older Cove), no "not announced" line. Check 2
+' announces exactly the other 10 of that second, each once; check 3 nothing.
 sub t_np8_oversize_tie()
     t_np8_reset()
     m.feed = t_np8_old()
     t_np8_check()
     tied = []
     for i = 59 to 0 step -1
-        tied.push(t_np8_ep("w" + Right("0" + i.toStr(), 2), "2026-12-01T09:30:00Z"))
+        tied.push(t_np8_ep(t_np8_longId("w", i), "2026-12-01T09:30:00Z"))
     end for
     m.feed = t_np8_new("n", 150)
     m.feed.append(tied)
     m.feed.append(t_np8_old())
     m.coveRing = []
+    seen = {}
     c = t_np8_check()
     t_eq(c.starts, "0,40,80,120,160", "check 1: 5 pages")
     t_eq(c.out.fresh.count(), 200, "check 1: the 200 read announced (50 of the tie)")
+    for each f in c.out.fresh
+        seen[Util_toText(f.id)] = 1
+    end for
     e = t_np8_entry()
     if Util_isAA(e.r)
         t_eq(e.r.o, "2026-12-01T09:30:00", "check 1: the band ends inside the tie")
-        t_eq(FormatJson(e.r.os), "[""*""]", "check 1: more than 40 tied ids read: the wildcard, not the ids")
+        t_eq(FormatJson(e.r.os), "[""*""]", "check 1: an older Cove reads the wildcard")
+        t_eq(Live_listOrEmpty(e.r.ost).count(), 50, "check 1: the 50 tied ids read kept by their tails")
+        t_ok(not Live_tieMatch(e.r.os, e.r.ost, t_np8_longId("w", 9)), "check 1: an unread tied id is not in the band")
+        t_ok(Live_tieMatch(e.r.os, e.r.ost, t_np8_longId("w", 10)), "check 1: a read tied id is")
+        t_ok(FormatJson(e.r.ost).len() <= 40 * 35, "check 1: no more room than 40 full ids")
+    else
+        t_ok(false, "check 1: the band read noted")
+    end if
+    lostLine = false
+    keptLine = false
+    for each line in m.coveRing
+        if Instr(1, line, "the rest of that second is not announced") > 0 then lostLine = true
+        if Instr(1, line, "notices stopped inside 50 titles of one second: kept by their last 8 characters") > 0 then keptLine = true
+    end for
+    t_ok(not lostLine, "check 1: nothing given up")
+    t_ok(keptLine, "check 1: the tails logged")
+    m.coveRing = invalid
+    c = t_np8_check()
+    t_eq(c.starts, "0,160,200", "check 2: the top, then one page back from where it stopped, then on")
+    ids = t_np8_fresh(c)
+    t_eq(c.out.fresh.count(), 10, "check 2: exactly the 10 unread titles of that second")
+    dupes = 0
+    for each id in ids
+        if seen.doesExist(id) then dupes = dupes + 1
+        seen[id] = 1
+    end for
+    t_eq(dupes, 0, "check 2: none announced twice")
+    t_ok(ids.doesExist(t_np8_longId("w", 9)) and ids.doesExist(t_np8_longId("w", 0)), "check 2: w00-w09 announced")
+    t_eq(seen.count(), 210, "after check 2: all 210 announced, each once")
+    t_eq(t_np8_entry().r, invalid, "check 2: no band left")
+    c = t_np8_check()
+    t_eq(c.out.fresh.count(), 0, "check 3: nothing announced")
+end sub
+
+' (v1.10.6 AP-8, KNOWN LIMIT) More than Live.noticeBandTieTailMax (120) titles of one second read when the page limit
+' stops inside it: 30 newer titles, then 180 at 09:30:00, then the mark. Check 1 reads 170 of the tie: the band keeps
+' ["*"] alone and logs it; check 2 doesn't announce the other 10. This pins the remaining limit; not a guarantee.
+sub t_np8_huge_tie()
+    t_np8_reset()
+    m.feed = t_np8_old()
+    t_np8_check()
+    tied = []
+    for i = 179 to 0 step -1
+        tied.push(t_np8_ep(t_np8_longId("h", i), "2026-12-01T09:30:00Z"))
+    end for
+    m.feed = t_np8_new("n", 30)
+    m.feed.append(tied)
+    m.feed.append(t_np8_old())
+    m.coveRing = []
+    c = t_np8_check()
+    t_eq(c.out.fresh.count(), 200, "check 1: the 200 read announced (170 of the tie)")
+    e = t_np8_entry()
+    if Util_isAA(e.r)
+        t_eq(FormatJson(e.r.os), "[""*""]", "check 1: more than 120 tied ids read: the wildcard")
+        t_eq(Live_listOrEmpty(e.r.ost).count(), 0, "check 1: no tails")
     else
         t_ok(false, "check 1: the band read noted")
     end if
     logged = false
     for each line in m.coveRing
-        if Instr(1, line, "notices stopped inside more than 40 titles of one second") > 0 then logged = true
+        if Instr(1, line, "notices stopped inside more than 120 titles of one second") > 0 then logged = true
     end for
     t_ok(logged, "check 1: the wildcard fallback is logged")
     m.coveRing = invalid
     c = t_np8_check()
-    ids = t_np8_fresh(c)
     t_eq(c.out.fresh.count(), 0, "check 2 (known limit): the 10 unread titles of that second are not announced")
-    t_ok(not ids.doesExist("w09") and not ids.doesExist("w00"), "check 2 (known limit): w00-w09 skipped")
     t_eq(t_np8_entry().r, invalid, "check 2: no band left")
 end sub

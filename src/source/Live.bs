@@ -197,6 +197,7 @@ namespace Live
         if not Util.isAA(old) then return true
         if Util.toText(old.n) <> Util.toText(entry.n) then return true
         if formatJson(Live.listOrEmpty(old.s)) <> formatJson(Live.listOrEmpty(entry.s)) then return true
+        if formatJson(Live.listOrEmpty(old.st)) <> formatJson(Live.listOrEmpty(entry.st)) then return true
         if formatJson(Live.listOrEmpty(old.u)) <> formatJson(Live.listOrEmpty(entry.u)) then return true
         if formatJson(Live.noticeBandOf(old)) <> formatJson(Live.noticeBandOf(entry)) then return true
         return Util.toNumber(entry.c) - Util.toNumber(old.c) >= 3600
@@ -434,6 +435,9 @@ namespace Live
     ' entry = { k, n (newest DateCreated, to the second), s (ids added at exactly n), u (unread ids), c (seconds),
     ' v }. (v1.10.4 AP-8) v 2: s holds full ids, at most noticeTieMax; more items at n than that: s = ["*"] (all
     ' of n seen). Without v (v1.7.1 - v1.10.3): s holds 8-character prefixes (LV-10), still matched as such.
+    ' (v1.10.6 AP-8) more than noticeTieMax at n, up to noticeTieTailMax: s = ["*"] (what an older Cove reads) and
+    ' st holds their tails (tieTail); a title at n is seen when its tail is there (tieMatch), so one added later
+    ' at that same second is announced. More than that: ["*"] alone, as before.
     ' (v1.10.4 AP-8, round 2) scan (NoticesTask): { complete, tail (the titles read past the band), next (the
     ' StartIndex after the last page) }; invalid = a complete read. An incomplete one (the page limit reached before
     ' the mark) keeps the mark and notes the band read (entry.r, noticeBandAfter); the next check goes on below it.
@@ -452,8 +456,10 @@ namespace Live
         fresh = []
         seenAt = {}
         full = false
+        markTails = []
         if not base
             full = Util.toNumber(entry.v) >= 2
+            if full then markTails = Live.listOrEmpty(entry.st)
             if type(entry.s) = "roArray"
                 for each id in entry.s
                     if full then seenAt[Util.toText(id)] = true else seenAt[Util.toText(id).left(8)] = true
@@ -464,7 +470,11 @@ namespace Live
                 id = Util.toText(Util.field(it, "Id"))
                 d = Live.dateKeyOf(Util.field(it, "DateCreated"))
                 t = Util.toText(Util.field(it, "Type"))
-                isNew = (d > mark or (d = mark and not Live.seenAtMark(seenAt, id, full))) and not Live.inNoticeBand(band, d, id)
+                seenHere = false
+                if d = mark
+                    if markTails.count() > 0 then seenHere = Live.tieMatch(entry.s, markTails, id) else seenHere = Live.seenAtMark(seenAt, id, full)
+                end if
+                isNew = (d > mark or (d = mark and not seenHere)) and not Live.inNoticeBand(band, d, id)
                 ' (v1.7.2) the same title under a second id (two libraries over one folder) is announced once
                 tk = Live.titleKeyOf(it)
                 if tk <> "" and taken.doesExist(tk) then isNew = false
@@ -477,36 +487,101 @@ namespace Live
         end if
         if not base and Util.isAA(scan) and not Util.flag(scan, "complete")
             ' (the mark stays until a check reads down to it)
-            return { fresh: fresh, baseline: false, entry: { k: key, n: mark, s: Live.listOrEmpty(entry.s), u: unread, c: atSecs, v: entry.v, r: Live.noticeBandAfter(band, latest, scan) } }
+            kept = { k: key, n: mark, s: Live.listOrEmpty(entry.s), u: unread, c: atSecs, v: entry.v, r: Live.noticeBandAfter(band, latest, scan) }
+            if markTails.count() > 0 then kept.st = markTails
+            return { fresh: fresh, baseline: false, entry: kept }
         end if
         ' the new mark: the newest date seen (never older than the last one) and every id at exactly that date
         peak = newest
         if mark > peak then peak = mark
         if band <> invalid and Util.toText(band.t) > peak then peak = Util.toText(band.t)
         atTop = {}
+        atTopTails = {}
         if peak = mark and full
-            for each id in seenAt
-                atTop[id] = true
-            end for
+            if markTails.count() > 0
+                for each t in markTails
+                    atTopTails[Util.toText(t)] = true
+                end for
+            else
+                for each id in seenAt
+                    atTop[id] = true
+                end for
+            end if
         end if
         if band <> invalid and peak = Util.toText(band.t)
-            for each id in Live.listOrEmpty(band.ts)
-                atTop[Util.toText(id)] = true
-            end for
+            Live.addTie(atTop, atTopTails, band.ts, band.tst)
         end if
         for each it in latest
             id = Util.toText(Util.field(it, "Id"))
             if id <> "" and Live.dateKeyOf(Util.field(it, "DateCreated")) = peak then atTop[id] = true
         end for
+        ' (more items at that second than fit even as tails: all of it counts as seen; a later one at the very same
+        ' second is then not announced, rather than any of them twice)
+        tie = Live.tieSetOf(atTop, atTopTails, Live.noticeTieMax(), Live.noticeTieTailMax())
+        out = { k: key, n: peak, s: tie.ids, u: unread, c: atSecs, v: 2 }
+        if tie.tails.count() > 0 then out.st = tie.tails
+        return { fresh: fresh, baseline: base, entry: out }
+    end function
+
+    ' (v1.10.6 AP-8) A tie as kept: { ids, tails }. Full ids up to fullMax; more: every id's tail (tieTail) up to
+    ' tailMax, with ids ["*"] (so an older Cove reads it as all of that second seen, as before); more still, or "*"
+    ' among them: ["*"] alone. full and tails: { id: true } / { tail: true }
+    function tieSetOf(full as object, tails as object, fullMax as integer, tailMax as integer) as object
+        if full.doesExist("*") then return { ids: ["*"], tails: [] }
         ids = []
-        for each id in atTop
+        for each id in full
             ids.push(id)
         end for
-        ' (more items at that second than fit: all of it counts as seen; a later one at the very same second is
-        ' then not announced, rather than any of them twice)
-        if atTop.doesExist("*") or ids.count() > Live.noticeTieMax() then ids = ["*"]
-        ids.sort()
-        return { fresh: fresh, baseline: base, entry: { k: key, n: peak, s: ids, u: unread, c: atSecs, v: 2 } }
+        if tails.count() = 0 and ids.count() <= fullMax
+            ids.sort()
+            return { ids: ids, tails: [] }
+        end if
+        all = {}
+        for each id in ids
+            all[Live.tieTail(id)] = true
+        end for
+        for each t in tails
+            all[t] = true
+        end for
+        out = []
+        for each t in all
+            out.push(t)
+        end for
+        if out.count() > tailMax then return { ids: ["*"], tails: [] }
+        out.sort()
+        return { ids: ["*"], tails: out }
+    end function
+
+    ' (v1.10.6 AP-8) The part of an id kept for a large tie: its last 8 characters (a Jellyfin id is 32 random hex
+    ' characters; an Emby id is a number, whole up to 8 digits, and ids added together differ at the end). Two ids
+    ' of one second with the same tail: the second is taken as seen (not announced), never announced twice
+    function tieTail(id as string) as string
+        return id.right(8)
+    end function
+
+    ' (v1.10.6 AP-8) A kept tie (ids, tails) into full / tails ({ x: true }): tails when it has them, else its ids
+    sub addTie(full as object, tails as object, ids as dynamic, tieTails as dynamic)
+        tl = Live.listOrEmpty(tieTails)
+        if tl.count() > 0
+            for each t in tl
+                tails[Util.toText(t)] = true
+            end for
+            return
+        end if
+        for each id in Live.listOrEmpty(ids)
+            full[Util.toText(id)] = true
+        end for
+    end sub
+
+    ' (v1.10.6 AP-8) The title id is in the tie (ids, tails): by its tail when tails are kept, else by id or "*"
+    function tieMatch(ids as dynamic, tails as dynamic, id as string) as boolean
+        tl = Live.listOrEmpty(tails)
+        if tl.count() = 0 then return Live.tieHas(ids, id)
+        t = Live.tieTail(id)
+        for each x in tl
+            if Util.toText(x) = t then return true
+        end for
+        return false
     end function
 
     ' (v1.10.4 AP-8, round 2) The band an unfinished catch-up already announced (entry.r), or invalid:
@@ -525,8 +600,8 @@ namespace Live
         t = Util.toText(band.t)
         o = Util.toText(band.o)
         if d > o and d < t then return true
-        if d = t and Live.tieHas(band.ts, id) then return true
-        return d = o and Live.tieHas(band.os, id)
+        if d = t and Live.tieMatch(band.ts, band.tst, id) then return true
+        return d = o and Live.tieMatch(band.os, band.ost, id)
     end function
 
     function tieHas(ids as dynamic, id as string) as boolean
@@ -544,7 +619,7 @@ namespace Live
         t = Util.toText(band.t)
         for each it in read
             d = Live.dateKeyOf(Util.field(it, "DateCreated"))
-            if d > t or (d = t and not Live.tieHas(band.ts, Util.toText(Util.field(it, "Id")))) then shift = shift + 1
+            if d > t or (d = t and not Live.tieMatch(band.ts, band.tst, Util.toText(Util.field(it, "Id")))) then shift = shift + 1
         end for
         at = Util.toNumber(band.i) + shift - pageSize
         if at < from then at = from
@@ -564,11 +639,10 @@ namespace Live
             if d > hi then hi = d
         end for
         tops = {}
+        topTails = {}
         if band <> invalid and Util.toText(band.t) >= hi
             hi = Util.toText(band.t)
-            for each id in Live.listOrEmpty(band.ts)
-                tops[Util.toText(id)] = true
-            end for
+            Live.addTie(tops, topTails, band.ts, band.tst)
         end if
         src = latest
         if band <> invalid then src = Live.listOrEmpty(scan.tail)
@@ -578,11 +652,10 @@ namespace Live
             if d <> "" and (low = "" or d < low) then low = d
         end for
         lows = {}
+        lowTails = {}
         if band <> invalid and (low = "" or Util.toText(band.o) <= low)
             low = Util.toText(band.o)
-            for each id in Live.listOrEmpty(band.os)
-                lows[Util.toText(id)] = true
-            end for
+            Live.addTie(lows, lowTails, band.os, band.ost)
         end if
         for each it in latest
             id = Util.toText(Util.field(it, "Id"))
@@ -593,23 +666,29 @@ namespace Live
             id = Util.toText(Util.field(it, "Id"))
             if id <> "" and Live.dateKeyOf(Util.field(it, "DateCreated")) = low then lows[id] = true
         end for
-        return { t: hi, ts: Live.tieIds(tops, Live.noticeTieMax()), o: low, os: Live.tieIds(lows, Live.noticeBandTieMax()), i: Util.toNumber(scan.next) }
-    end function
-
-    ' The ids of a tie, sorted; ["*"] when more than most (all of that second)
-    function tieIds(byId as object, most as integer) as object
-        ids = []
-        for each id in byId
-            ids.push(id)
-        end for
-        if byId.doesExist("*") or ids.count() > most then return ["*"]
-        ids.sort()
-        return ids
+        ts = Live.tieSetOf(tops, topTails, Live.noticeTieMax(), Live.noticeTieTailMax())
+        os = Live.tieSetOf(lows, lowTails, Live.noticeBandTieMax(), Live.noticeBandTieTailMax())
+        out = { t: hi, ts: ts.ids, o: low, os: os.ids, i: Util.toNumber(scan.next) }
+        if ts.tails.count() > 0 then out.tst = ts.tails
+        if os.tails.count() > 0 then out.ost = os.tails
+        return out
     end function
 
     ' (v1.10.4 AP-8) The ids kept at the mark (full ids: 10 x 32 characters per profile at most, 6 profiles)
     function noticeTieMax() as integer
         return 10
+    end function
+
+    ' (v1.10.6 AP-8) The tails kept at the mark (or a band's top) when more than noticeTieMax titles share it: 30 x
+    ' 8 characters, no more room than 10 full ids
+    function noticeTieTailMax() as integer
+        return 30
+    end function
+
+    ' (v1.10.6 AP-8) The tails kept at the oldest second of an unfinished catch-up's band when more than
+    ' noticeBandTieMax titles were read there: 120 x 8 characters, no more room than 40 full ids
+    function noticeBandTieTailMax() as integer
+        return 120
     end function
 
     ' (v1.10.5 AP-8) The ids kept at the oldest second of an unfinished catch-up's band (one page of titles: up to

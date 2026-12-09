@@ -16,6 +16,8 @@ sub Main()
     t_nl_malformed_count()
     t_case("record_count_shapes")
     t_nl_record_count()
+    t_case("over_60_unrated_series_all_looked_up")
+    t_nl_many_series()
     t_end()
 end sub
 
@@ -52,7 +54,17 @@ end sub
 
 function noticeGet(srv as object, url as string) as object
     m.asked.push(url)
-    if Instr(1, url, "Fields=OfficialRating") > 0 then return m.ratings
+    if Instr(1, url, "Fields=OfficialRating") > 0
+        ' (v1.10.6) m.rateAll: each series asked has that rating; m.rateFailAt: that rating request (1, 2...) fails
+        if m.rateAll = invalid then return m.ratings
+        m.rateAsked = m.rateAsked + 1
+        if m.rateAsked = m.rateFailAt then return { code: 500, json: invalid, error: "" }
+        items = []
+        for each sid in t_nl_between(url, "Ids=", "&").split(",")
+            items.push({ Id: sid, OfficialRating: m.rateAll })
+        end for
+        return t_nl_ok(items)
+    end if
     if Instr(1, url, "Fields=UserData") > 0 then return m.shows
     if Instr(1, url, "ParentId=") > 0
         if m.countCode <> 200 then return { code: m.countCode, json: invalid, error: "" }
@@ -97,6 +109,9 @@ sub t_nl_reset(server as object, mode as string)
     m.countCode = 200
     m.countBody = invalid
     m.played = {}
+    m.rateAll = invalid
+    m.rateAsked = 0
+    m.rateFailAt = 0
     m.top = { server: server, mode: mode, reason: "test", result: invalid }
     m.feed = t_nl_old()
     t_nl_check()
@@ -236,4 +251,52 @@ sub t_nl_record_count()
     t_eq(recordCount(invalid), -1, "invalid")
     t_eq(recordCount(true), -1, "a boolean")
     t_eq(recordCount(1e12), -1, "a Float past an Integer")
+end sub
+
+' (v1.10.6 AP-8) 70 new unrated episodes of 70 series on a limited profile: every series' rating is looked up (60,
+' then 10), all 70 within the limit are announced (was: the first 60 asked, the other 10 hidden and passed for
+' good). The second request failing fails the whole check (nothing saved), and the next healthy check announces all.
+function t_nl_many() as object
+    out = []
+    for i = 69 to 0 step -1
+        out.push(t_nl_ep("m" + i.toStr(), "2026-12-01T10:0" + (i \ 60).toStr() + ":" + Right("0" + (i mod 60).toStr(), 2) + "Z", "z" + i.toStr()))
+    end for
+    out.append(t_nl_old())
+    return out
+end function
+
+function t_nl_rateRequests() as integer
+    n = 0
+    for each u in m.asked
+        if Instr(1, u, "Fields=OfficialRating") > 0 then n = n + 1
+    end for
+    return n
+end function
+
+sub t_nl_many_series()
+    t_nl_reset(t_nl_limited(), "all")
+    before = t_nl_entry()
+    m.feed = t_nl_many()
+    m.rateAll = "TV-PG"
+    m.rateFailAt = 2
+    res = t_nl_check()
+    t_eq(t_nl_rateRequests(), 2, "the second ratings request asked")
+    t_nl_fails(res, before, "the second ratings request fails")
+    ' (a new session: nothing cached)
+    m.global.seriesRatings = {}
+    m.seriesMemo = invalid
+    m.rateAsked = 0
+    m.rateFailAt = 0
+    res = t_nl_check()
+    t_eq(Util_toText(res.error), "", "healthy: the check goes through")
+    t_eq(t_nl_rateRequests(), 2, "two ratings requests")
+    if m.asked.count() >= 2
+        t_eq(t_nl_between(m.asked[0], "Ids=", "&").split(",").count(), 60, "the first asks 60 series")
+        t_eq(t_nl_between(m.asked[1], "Ids=", "&").split(",").count(), 10, "the second the other 10")
+    end if
+    t_eq(res.fresh.count(), 70, "all 70 announced")
+    ids = "," + t_nl_ids(res) + ","
+    t_ok(Instr(1, ids, ",m0,") > 0 and Instr(1, ids, ",m69,") > 0, "the newest and the oldest of them")
+    again = t_nl_check()
+    t_eq(again.fresh.count(), 0, "none announced twice")
 end sub
