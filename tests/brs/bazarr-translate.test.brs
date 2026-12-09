@@ -18,9 +18,9 @@ sub test_translate_request()
     sb = { name: "English", code2: "en", path: "/movies/Arrival (2016)/Arrival.en.srt", forced: false, hi: true }
     mv = Bazarr_translateRequest({ kind: "movie", id: 12, seriesId: 0 }, sb, "ro")
     t_eq(mv.path, "/api/subtitles?action=translate", "the endpoint and action")
-    t_eq(mv.body, "language=ro&path=%2Fmovies%2FArrival%20(2016)%2FArrival.en.srt&type=movie&id=12&forced=false&hi=true", "language, path, type, id, forced, hi")
+    t_eq(mv.body, "language=ro&path=%2Fmovies%2FArrival%20(2016)%2FArrival.en.srt&type=movie&id=12&forced=False&hi=True", "language, path, type, id, forced, hi")
     ep = Bazarr_translateRequest({ kind: "episode", id: 71, seriesId: 7 }, { code2: "en", path: "/tv/a.srt", forced: "True", hi: "False" }, "fr")
-    t_eq(ep.body, "language=fr&path=%2Ftv%2Fa.srt&type=episode&id=71&forced=true&hi=false", "an episode: its sonarrEpisodeId")
+    t_eq(ep.body, "language=fr&path=%2Ftv%2Fa.srt&type=episode&id=71&forced=True&hi=False", "an episode: its sonarrEpisodeId")
     t_ok(ep.body.instr("original_format") < 0, "original_format is for downloads")
     t_eq(Bazarr_timeoutOf("translate"), 300000, "five minutes for a translation")
 end sub
