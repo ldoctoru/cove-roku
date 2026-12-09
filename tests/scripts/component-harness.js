@@ -56,7 +56,7 @@ async function runHarness(t, { component, names, stub, parts, nodes }) {
     const result = /^RESULT (\d+) (\d+)$/m.exec(stdout);
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
-    return { checks: Number(result[1]), cases: (stdout.match(/^CASE /gm) || []).length };
+    return { checks: Number(result[1]), cases: (stdout.match(/^CASE /gm) || []).length, stdout };
 }
 
 module.exports = { runHarness };
