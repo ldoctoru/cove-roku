@@ -1,0 +1,102 @@
+import "pkg:/source/Util.bs"
+
+' (v1.11) Signing in to Bazarr (subtitles for Radarr / Sonarr libraries) with its "basic" authentication.
+' Bazarr's /api/* takes only the API key (header X-API-KEY); Basic on /api, or the session cookie of
+' POST /api/system/account, is refused. With auth type "basic", GET <baseUrl>/ with
+' "Authorization: Basic base64(user:pass)" answers 200 with the web page, which holds
+'   window.Bazarr = JSON.parse(`{"apiKey": "...", "baseUrl": "...", ...}`);
+' (Jinja's tojson: the quotes may come as \u0022). The flow (BazarrTask.bazarrAuthViaBasicPage): that page with
+' Basic → the apiKey out of it → X-API-KEY on every /api call, Basic too (for a reverse proxy that asks for it).
+' The key stays in memory only (m.global.bazarrKey), never in the registry, and is fetched again once when a
+' call is refused (401). Nothing here logs: the password, the Authorization header and the key never go into a
+' log line (see logHeaders).
+namespace BazarrAuth
+
+    ' The message when the page answered without a key (or refused the user name and password)
+    function loginFailedText() as string
+        return "Bazarr login failed"
+    end function
+
+    ' A typed address as Bazarr's base URL: { url, error }. HTTPS only (the password goes in every request);
+    ' "https://" is added when no scheme is typed; a path prefix ("/bazarr") is kept, the trailing "/" goes.
+    function normalizeUrl(typed as dynamic) as object
+        u = Util.toText(typed).trim()
+        if u = "" then return { url: "", error: "Type the Bazarr address." }
+        low = LCase(u)
+        if low.startsWith("http://") then return { url: "", error: "Bazarr needs an https:// address: plain http would send your password unencrypted." }
+        if low.instr("://") < 0
+            u = "https://" + u
+            low = LCase(u)
+        end if
+        if not low.startsWith("https://") then return { url: "", error: "Bazarr needs an https:// address." }
+        while u.len() > 8 and u.right(1) = "/"
+            u = u.left(u.len() - 1)
+        end while
+        if u.instr(" ") >= 0 or u.instr("?") >= 0 or u.instr("#") >= 0 or u.instr("@") >= 0 then return { url: "", error: "That isn't a valid address." }
+        if Util.hostOf(u) = "" then return { url: "", error: "That isn't a valid address." }
+        return { url: u, error: "" }
+    end function
+
+    ' "Basic " + base64(user:pass) (UTF-8)
+    function basicHeader(user as dynamic, pass as dynamic) as string
+        ba = createObject("roByteArray")
+        ba.fromAsciiString(Util.toText(user) + ":" + Util.toText(pass))
+        return "Basic " + ba.toBase64String()
+    end function
+
+    ' The apiKey of window.Bazarr in the web page ("" when there is none). The JSON may be escaped (\u0022,
+    ' \", &quot;): the quotes are put back first. A key is letters and digits only (Bazarr: 32 hex).
+    function extractApiKey(html as dynamic) as string
+        page = Util.toText(html)
+        if page = "" then return ""
+        q = chr(34)
+        page = CreateObject("roRegex", "\\u0022", "i").replaceAll(page, q)
+        page = CreateObject("roRegex", "\\" + q, "").replaceAll(page, q)
+        page = CreateObject("roRegex", "&quot;|&#34;|&#x22;", "i").replaceAll(page, q)
+        rx = CreateObject("roRegex", q + "apiKey" + q + "\s*:\s*" + q + "([A-Za-z0-9]{8,128})" + q, "")
+        got = rx.match(page)
+        if got.count() < 2 then return ""
+        return got[1]
+    end function
+
+    ' The headers of an /api call: the key, Basic (harmless for Bazarr, needed behind a proxy that asks)
+    function apiHeaders(user as dynamic, pass as dynamic, key as string) as object
+        return { "Accept": "application/json", "X-API-KEY": key, "Authorization": BazarrAuth.basicHeader(user, pass) }
+    end function
+
+    ' The headers of the page request (Basic only)
+    function pageHeaders(user as dynamic, pass as dynamic) as object
+        return { "Accept": "text/html", "Authorization": BazarrAuth.basicHeader(user, pass) }
+    end function
+
+    ' The headers as a log can show them: the names, every secret value masked
+    function logHeaders(h as dynamic) as string
+        if not Util.isAA(h) then return ""
+        parts = []
+        for each k in h
+            lk = LCase(k)
+            v = Util.toText(h[k])
+            if lk = "x-api-key" or lk = "authorization" or lk = "cookie" then v = "***"
+            parts.push(k + ": " + v)
+        end for
+        parts.sort()
+        return Util.join(parts, ", ")
+    end function
+
+    ' A log line with every secret given (the key, the password, the Basic value) masked as ***
+    function masked(text as dynamic, secrets as object) as string
+        out = Util.toText(text)
+        for each s in secrets
+            sv = Util.toText(s)
+            if sv.len() >= 3 then out = out.replace(sv, "***")
+        end for
+        return out
+    end function
+
+    ' Whose key it is (the address and user): a key fetched for another setup is never sent
+    function ownerOf(cfg as dynamic) as string
+        if not Util.isAA(cfg) then return ""
+        return Util.toText(cfg.url) + "|" + Util.toText(cfg.user)
+    end function
+
+end namespace

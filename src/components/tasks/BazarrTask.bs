@@ -1,0 +1,175 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Log.bs"
+import "pkg:/source/Bazarr.bs"
+import "pkg:/source/BazarrAuth.bs"
+
+' (v1.11) Bazarr requests (see BazarrTask.xml). request: { op, cfg: { url, user, pass }, tag, ... }
+'   op "test": sign in and GET /api/system/languages → { ok, text } ("Connected") or { ok: false, error }
+' Every answer has op, tag, ok, code and, when not ok, error (a short message for a dialog).
+' httpSend is the only network call (the tests replace it with fixtures).
+
+sub init()
+    m.top.functionName = "work"
+end sub
+
+sub work()
+    req = m.top.request
+    r = invalid
+    try
+        r = runOp(req)
+    catch e
+        Log.line("Cove: bazarr task failed: " + BazarrAuth.masked(Util.toText(e.message), secretsOf(req)))
+        r = invalid
+    end try
+    if not Util.isAA(r) then r = { ok: false, code: -1, error: "Something went wrong talking to Bazarr." }
+    if Util.isAA(req)
+        r.op = Util.toText(req.op)
+        r.tag = req.tag
+    end if
+    m.top.response = r
+    Log.flush()
+end sub
+
+function runOp(req as dynamic) as object
+    if not Util.isAA(req) or not Util.isAA(req.cfg) then return { ok: false, code: -1, error: "Bazarr isn't set up." }
+    cfg = req.cfg
+    if not Bazarr.isConfigured(cfg) then return { ok: false, code: -1, error: "Bazarr isn't set up." }
+    op = Util.toText(req.op)
+    if op = "test" then return opTest(cfg)
+    return { ok: false, code: -1, error: "Unknown Bazarr request." }
+end function
+
+' Settings → Bazarr → Test Connection: the sign-in, then the languages (an /api call with the key)
+function opTest(cfg as object) as object
+    res = apiCall(cfg, "GET", "/api/system/languages", "", 20000)
+    if not res.ok then return failed(res)
+    if type(res.json) <> "roArray" then return { ok: false, code: res.code, error: "That address answered, but not as Bazarr." }
+    return { ok: true, code: res.code, text: "Connected" }
+end function
+
+' A failed answer for the screen: ok false and the message
+function failed(res as object) as object
+    return { ok: false, code: res.code, error: Bazarr.failureText(res), loginFailed: Util.flag(res, "loginFailed") }
+end function
+
+' The sign-in: GET <baseUrl>/ with Basic → the apiKey in the page → held in memory for this setup.
+' { ok, key } or { ok: false, code, loginFailed, timedOut }
+function bazarrAuthViaBasicPage(cfg as object) as object
+    Bazarr.holdKey(cfg, "")
+    res = httpSend({ method: "GET", url: Util.toText(cfg.url) + "/", headers: BazarrAuth.pageHeaders(cfg.user, cfg.pass), body: "", timeout: 20000, keepText: true })
+    logCall(cfg, "GET", "/", res)
+    code = Util.toNumber(res.code)
+    if code = 401 or code = 403 then return { ok: false, code: code, loginFailed: true }
+    if code <> 200 then return { ok: false, code: code, timedOut: Util.flag(res, "timedOut") }
+    key = BazarrAuth.extractApiKey(res.text)
+    if key = ""
+        Log.line("Cove: bazarr page has no API key (is Bazarr's authentication set to Basic?)")
+        return { ok: false, code: code, loginFailed: true }
+    end if
+    Bazarr.holdKey(cfg, key)
+    return { ok: true, code: code, key: key }
+end function
+
+' One /api call with the key held (signed in first when there is none). A 401 with a held key signs in again
+' once (Bazarr's key was changed). → the answer with ok (2xx) and loginFailed (401 / 403)
+function apiCall(cfg as object, method as string, path as string, body as string, timeout as integer) as object
+    key = Bazarr.heldKey(cfg)
+    fresh = false
+    if key = ""
+        a = bazarrAuthViaBasicPage(cfg)
+        if not a.ok then return a
+        key = a.key
+        fresh = true
+    end if
+    res = sendApi(cfg, key, method, path, body, timeout)
+    if Util.toNumber(res.code) = 401 and not fresh
+        a = bazarrAuthViaBasicPage(cfg)
+        if not a.ok then return a
+        res = sendApi(cfg, a.key, method, path, body, timeout)
+    end if
+    code = Util.toNumber(res.code)
+    res.ok = code >= 200 and code < 300
+    res.loginFailed = code = 401 or code = 403
+    return res
+end function
+
+function sendApi(cfg as object, key as string, method as string, path as string, body as string, timeout as integer) as object
+    res = httpSend({ method: method, url: Util.toText(cfg.url) + path, headers: BazarrAuth.apiHeaders(cfg.user, cfg.pass, key), body: body, timeout: timeout })
+    logCall(cfg, method, path, res)
+    return res
+end function
+
+' "Cove: bazarr GET /api/system/languages -> 200": the path only, every secret masked
+sub logCall(cfg as object, method as string, path as string, res as object)
+    q = path.instr("?")
+    shown = path
+    if q >= 0 then shown = path.left(q)
+    extra = ""
+    if Util.flag(res, "timedOut") then extra = " (timed out)"
+    Log.line(BazarrAuth.masked("Cove: bazarr " + method + " " + shown + " -> " + Util.toText(res.code) + extra, secretsOf({ cfg: cfg })))
+end sub
+
+' The values no log line may show: the password, its Basic header and the key held
+function secretsOf(req as dynamic) as object
+    out = []
+    if not Util.isAA(req) or not Util.isAA(req.cfg) then return out
+    cfg = req.cfg
+    if Util.toText(cfg.pass) <> "" then out.push(Util.toText(cfg.pass))
+    out.push(BazarrAuth.basicHeader(cfg.user, cfg.pass).mid(6))
+    k = Bazarr.heldKey(cfg)
+    if k <> "" then out.push(k)
+    return out
+end function
+
+' One HTTP request: { method, url, headers, body (form text or ""), timeout (ms), keepText }
+' → { code (< 0: network error), text, json, timedOut, error }
+function httpSend(req as object) as object
+    res = { code: -1, json: invalid, text: "", error: "", timedOut: false }
+    xfer = createObject("roUrlTransfer")
+    port = createObject("roMessagePort")
+    xfer.setPort(port)
+    xfer.setUrl(Util.toText(req.url))
+    xfer.setCertificatesFile("common:/certs/ca-bundle.crt")
+    xfer.enableEncodings(true)
+    xfer.retainBodyOnError(true)
+    if Util.isAA(req.headers)
+        for each k in req.headers
+            xfer.addHeader(k, req.headers[k])
+        end for
+    end if
+    method = UCase(Util.toText(req.method))
+    if method = "" then method = "GET"
+    body = Util.toText(req.body)
+    started = false
+    if method = "GET"
+        started = xfer.asyncGetToString()
+    else
+        xfer.setRequest(method)
+        if body <> "" then xfer.addHeader("Content-Type", "application/x-www-form-urlencoded")
+        started = xfer.asyncPostFromString(body)
+    end if
+    if not started
+        res.error = "The request couldn't be started."
+        return res
+    end if
+    msg = wait(req.timeout, port)
+    if type(msg) = "roUrlEvent"
+        res.code = msg.getResponseCode()
+        text = msg.getString()
+        if text = invalid then text = ""
+        if Util.flag(req, "keepText")
+            res.text = text
+        else if text <> ""
+            j = parseJson(text)
+            if type(j) = "roArray" or Util.isAA(j) then res.json = j
+            ' (an error answer's message, e.g. "Translation failed", for the log)
+            if res.json = invalid then res.text = text.left(200)
+        end if
+        if res.code < 0 then res.error = Util.toText(msg.getFailureReason())
+    else
+        xfer.asyncCancel()
+        res.timedOut = true
+        res.error = "Bazarr didn't answer in time."
+    end if
+    return res
+end function

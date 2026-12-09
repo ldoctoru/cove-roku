@@ -15,6 +15,8 @@ import "pkg:/source/SetRows.bs"
 import "pkg:/source/Live.bs"
 import "pkg:/source/ThemeMusic.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/Bazarr.bs"
+import "pkg:/source/BazarrAuth.bs"
 
 ' (v1.5) Settings in the Cove for Mac format (SettingsPages.bs builds each tab's rows), drawn here, flat.
 ' Layout (1920 x 1080): 9 tabs of 150 x 108 across the top (y 36), a line at y 162, then the tab's rows in a
@@ -70,6 +72,9 @@ sub init()
     m.menuServer = ""
     m.menuProfile = ""
     m.tasksHolder = invalid     ' (SC-13) the scene's "tasks" group, for sign-out requests
+    m.bzStatus = ""             ' (v1.11) Bazarr → Test Connection: "Testing...", "Connected" or the error
+    m.bzTask = invalid
+    Bazarr.ensureKeyField()
     info = createObject("roAppInfo")
     m.version = info.getVersion()
     m.device = ""
@@ -1045,7 +1050,101 @@ sub useButton(r as object)
     else if id.startsWith("prof:")
         ' a profile page's action: use, pinSet, pinChange, pinRemove, rating, signout
         profileAction(id.mid(5), m.menuProfile)
+    else if id = "bzUrl" or id = "bzUser" or id = "bzPass"
+        askBazarr(id)
+    else if id = "bzTest"
+        testBazarr()
+    else if id = "bzRemove"
+        if not Bazarr.saveConfig({ url: "", user: "", pass: "" })
+            notice(Servers.saveFailedNote())
+            return
+        end if
+        m.bzStatus = ""
+        m.stack.peek().key = ""
+        m.stack.peek().focus = 0
+        draw()
+        Toasts.notify("Bazarr removed", "check")
     end if
+end sub
+
+' ---------------------------------------------------------------- v1.11 Bazarr
+
+' The Roku keyboard for one Bazarr field (the password typed masked, never shown back)
+sub askBazarr(id as string)
+    cfg = Bazarr.config()
+    m.renameFor = id
+    d = createObject("roSGNode", "StandardKeyboardDialog")
+    if id = "bzUrl"
+        d.title = "Bazarr Address"
+        d.message = ["Its https:// address, with the path when Bazarr has one, e.g. https://bazarr.example.com or https://nas.example.com/bazarr"]
+        d.text = cfg.url
+    else if id = "bzUser"
+        d.title = "Bazarr User Name"
+        d.message = ["The user name of Bazarr's Basic authentication."]
+        d.text = cfg.user
+    else
+        d.title = "Bazarr Password"
+        d.message = ["The password of Bazarr's Basic authentication."]
+        d.text = ""
+        if d.hasField("keyboardDomain") then d.keyboardDomain = "password"
+        if d.hasField("textEditBox") and d.textEditBox <> invalid then d.textEditBox.secureMode = true
+    end if
+    d.buttons = ["OK", "Cancel"]
+    d.observeField("buttonSelected", "onNameButton")
+    d.observeField("wasClosed", "onNameClosed")
+    m.top.getScene().dialog = d
+    m.kbTimer.control = "start"
+end sub
+
+' A typed Bazarr field: checked (the address), saved, or the reason it wasn't
+sub saveBazarrField(id as string, text as string)
+    field = "pass"
+    value = text
+    if id = "bzUrl"
+        field = "url"
+        n = BazarrAuth.normalizeUrl(text)
+        if n.error <> ""
+            notice(n.error)
+            return
+        end if
+        value = n.url
+    else if id = "bzUser"
+        field = "user"
+        value = text.trim()
+    end if
+    ' (v1.10.4 SE-04) a refused save keeps the last saved setup, and says so
+    if not Bazarr.saveField(field, value)
+        notice(Servers.saveFailedNote())
+        return
+    end if
+    m.bzStatus = ""
+end sub
+
+' Test Connection: the sign-in and one /api call in a BazarrTask; the row shows the answer
+sub testBazarr()
+    cfg = Bazarr.config()
+    if not Bazarr.isConfigured(cfg) then return
+    if m.bzTask <> invalid then m.bzTask.unobserveField("response")
+    m.bzStatus = "Testing..."
+    t = createObject("roSGNode", "BazarrTask")
+    t.request = { op: "test", cfg: cfg }
+    t.observeField("response", "onBazarrTest")
+    m.bzTask = t
+    t.control = "RUN"
+    draw()
+end sub
+
+sub onBazarrTest(ev as object)
+    r = ev.getData()
+    m.bzTask = invalid
+    if Util.flag(r, "ok")
+        m.bzStatus = "Connected"
+    else
+        m.bzStatus = "Failed"
+        notice(Util.toText(r.error))
+    end if
+    Log.line("Cove: bazarr test -> " + m.bzStatus)
+    if m.stack.peek().id = "bazarr" then draw()
 end sub
 
 ' ---------------------------------------------------------------- libraries and servers
@@ -1437,12 +1536,17 @@ sub onNameButton()
     d = m.top.getScene().dialog
     if d = invalid then return
     ok = d.buttonSelected = 0
-    text = Util.toText(d.text).trim()
+    raw = Util.toText(d.text)
+    text = raw.trim()
     d.unobserveField("buttonSelected")
     d.unobserveField("wasClosed")
     d.close = true
     m.keys.setFocus(true)
-    if ok
+    if ok and m.renameFor.startsWith("bz")
+        ' (a password keeps its spaces)
+        if m.renameFor = "bzPass" then text = raw
+        saveBazarrField(m.renameFor, text)
+    else if ok
         if m.renameFor = "lib"
             Prefs.setLibrary(m.menuLib, "name", text)
             m.top.themeChanged = true

@@ -18,6 +18,7 @@ Cove keeps the following in the Roku's app storage (the "registry"), only on you
 - for each server, its **profiles** (each user who signed in on this Roku): the user name, user ID, the **access token** the server issued (your **password is not stored**) and the image tag of the user's picture;
 - for each profile, if set: a **salted hash of its 4-digit PIN** (the PIN itself is not stored), its **rating limit** and whether it hides unrated titles; and, per server, whether Cove asks "Who's watching?" at start;
 - counters of **wrong PIN entries** and the time until a PIN can be tried again;
+- if you set up **Bazarr** (Settings → Connect → Bazarr): its address, the user name and the **password** of its Basic authentication, as you typed them (Bazarr has no token to store instead). Bazarr's API key is fetched with them when needed and kept in memory only, never stored;
 - your Cove settings (colours, layout, libraries, subtitle and playback preferences), the order and visibility of the Home rows for each server, the sort and filters you last used in each library, and the subtitle language chosen for each series.
 
 You can remove a server, or sign out, in **Settings → Servers**, and sign out a profile in **Settings → Profiles**. **Settings → About → Reset All Settings** puts the settings back to their defaults; it keeps your servers, profiles, PINs, rating limits and the wrong-PIN counters. Removing Cove from your Roku deletes all of this.
@@ -40,6 +41,10 @@ If your server address starts with `https://`, the connection is encrypted and t
 When you type a server address without `https://` or `http://`, Cove tries `https://` first and uses plain `http://` only if the server doesn't answer over https. A server on plain http is marked "Not encrypted" in the server list and in **Settings → Servers**. If such a server is not on your home network, Cove warns you ("This connection isn't encrypted") before you sign in, because your password and sign-in could then be read on the networks in between.
 
 Cove sends the access token in its own requests only to the address it was issued for: if the same server is added again under a different address, you sign in again there. Two limits apply: the token is also part of some stream and image addresses Cove gives the Roku's player (as `api_key=`), so it can appear in your server's or reverse proxy's access logs; and if your server answers a request with a redirect to another address, the Roku follows it and Cove doesn't filter where it goes. Signing out or removing a server also ends the session on the server when it can be reached.
+
+## Information sent to Bazarr
+
+If you set up Bazarr, Cove sends requests to that address only, and only over `https://` (the certificate is checked): the user name and password (as HTTP Basic authentication, on every request) and Bazarr's API key; requests for Bazarr's lists of films, series and episodes (Cove finds the title you opened Subtitles (Bazarr) on in them, on the Roku); and what you choose there (a language, a subtitle to download, a subtitle file to translate). Cove never writes the password, the API key or the Authorization header to its log.
 
 ## Roku
 

@@ -1,0 +1,101 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Log.bs"
+import "pkg:/source/BazarrAuth.bs"
+
+' (v1.11) Bazarr: Settings → Connect → Bazarr keeps its address, user name and password in the registry key
+' "bazarr" ({ url, user, pass }, one JSON value, shared by every profile like the servers), saved with
+' Util.writeText: saved whole or not at all, and a refused save keeps the last saved setup (SE-04).
+' BazarrAuth signs in; BazarrTask runs every request off the render thread.
+namespace Bazarr
+
+    ' The saved setup { url, user, pass } (url "" when none)
+    function config() as object
+        cfg = { url: "", user: "", pass: "" }
+        v = Util.readJson("bazarr")
+        if Util.isAA(v)
+            cfg.url = Util.toText(v.url)
+            cfg.user = Util.toText(v.user)
+            cfg.pass = Util.toText(v.pass)
+        end if
+        return cfg
+    end function
+
+    ' Set up enough to use: an address and a user name (a password may be empty)
+    function isConfigured(cfg = invalid as dynamic) as boolean
+        if cfg = invalid then cfg = Bazarr.config()
+        return Util.isAA(cfg) and Util.toText(cfg.url) <> "" and Util.toText(cfg.user) <> ""
+    end function
+
+    ' One field changed ("url" | "user" | "pass") and the setup saved: false when the registry refused it (the
+    ' last saved setup stays). A new address or user forgets the key held in memory.
+    function saveField(field as string, value as string) as boolean
+        cfg = Bazarr.config()
+        cfg[field] = value
+        return Bazarr.saveConfig(cfg)
+    end function
+
+    function saveConfig(cfg as object) as boolean
+        js = formatJson({ url: Util.toText(cfg.url), user: Util.toText(cfg.user), pass: Util.toText(cfg.pass) })
+        if Util.toText(cfg.url) = "" and Util.toText(cfg.user) = "" and Util.toText(cfg.pass) = "" then js = ""
+        if not Util.writeText("bazarr", js)
+            Log.line("Cove: bazarr setup not saved (the registry refused it)")
+            return false
+        end if
+        Bazarr.forgetKey()
+        return true
+    end function
+
+    ' The key held in memory for this setup ("" when none)
+    function heldKey(cfg as object) as string
+        held = Bazarr.keyStore()
+        if Util.isAA(held) and Util.toText(held.owner) = BazarrAuth.ownerOf(cfg) then return Util.toText(held.key)
+        return ""
+    end function
+
+    sub holdKey(cfg as object, key as string)
+        rec = { owner: BazarrAuth.ownerOf(cfg), key: key }
+        if key = "" then rec = {}
+        g = m.global
+        if type(g) = "roSGNode" and g.hasField("bazarrKey")
+            g.bazarrKey = rec
+        else
+            m.bazarrKey = rec
+        end if
+    end sub
+
+    sub forgetKey()
+        g = m.global
+        if type(g) = "roSGNode" and g.hasField("bazarrKey") then g.bazarrKey = {}
+        m.bazarrKey = {}
+    end sub
+
+    function keyStore() as dynamic
+        g = m.global
+        if type(g) = "roSGNode" and g.hasField("bazarrKey") then return g.bazarrKey
+        return m.bazarrKey
+    end function
+
+    ' (render thread) the field the tasks keep the key in, so every screen's task shares one sign-in
+    sub ensureKeyField()
+        g = m.global
+        if type(g) = "roSGNode" and not g.hasField("bazarrKey") then g.addFields({ bazarrKey: {} })
+    end sub
+
+    ' What the Settings row shows for the password
+    function maskedPass(pass as dynamic) as string
+        if Util.toText(pass) = "" then return "Not set"
+        return "••••••••"
+    end function
+
+    ' A short message for a failed request: { code, timedOut, error } → text
+    function failureText(res as dynamic) as string
+        if not Util.isAA(res) then return "Bazarr didn't answer."
+        if Util.flag(res, "timedOut") then return "Bazarr didn't answer in time."
+        code = Util.toNumber(res.code)
+        if code = invalid then code = -1
+        if Util.flag(res, "loginFailed") or code = 401 or code = 403 then return BazarrAuth.loginFailedText() + ": check the user name and password."
+        if code < 0 then return "Can't reach Bazarr. Check the address and the network."
+        return "Bazarr answered with an error (" + Int(code).toStr() + ")."
+    end function
+
+end namespace
