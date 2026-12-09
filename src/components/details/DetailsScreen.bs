@@ -18,6 +18,7 @@ import "pkg:/source/DetailsHead.bs"
 import "pkg:/source/ThemeMusic.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/PicMem.bs"
+import "pkg:/source/Bazarr.bs"
 
 sub init()
     ' (v1.2) "Cove: details <ms> header / item answered / rows ready": from the screen's creation (MainScene
@@ -414,6 +415,9 @@ sub onResponse(ev as object)
     end for
     r = ev.getData()
     k = r.tag.kind
+    ' (v1.11) a reload after Bazarr added a subtitle, for a title no longer shown: dropped
+    bzFor = Util.toText(Util.field(r.tag, "bazarrFor"))
+    if bzFor <> "" and (m.item = invalid or bzFor <> Util.toText(m.item.Id)) then return
     if k = "item" and not m.itemTimed
         m.itemTimed = true
         detailsMark("item answered (" + Util.toText(r.code) + ")")
@@ -1991,7 +1995,7 @@ sub openMoreMenu()
     t = Util.toText(it.Type)
     seasonTitle = Util.toText(it.SeasonName)
     if seasonTitle = "" and it.ParentIndexNumber <> invalid then seasonTitle = "Season " + Util.toText(it.ParentIndexNumber)
-    entries = DetailsHead.moreEntries({ itemType: t, isFav: m.isFav, played: Util.flag(it.UserData, "Played"), isAdmin: m.isAdmin, collections: m.includedList.count(), versions: versionCount(), hasSeries: Util.toText(it.SeriesId) <> "", hasSeason: Util.toText(it.SeasonId) <> "" and seasonTitle <> "", seasonLabel: NavUtil.seasonButtonText(seasonTitle, it.ParentIndexNumber).replace("Go to ", "") })
+    entries = DetailsHead.moreEntries({ itemType: t, isFav: m.isFav, played: Util.flag(it.UserData, "Played"), isAdmin: m.isAdmin, collections: m.includedList.count(), versions: versionCount(), bazarr: Bazarr.isConfigured(), hasSeries: Util.toText(it.SeriesId) <> "", hasSeason: Util.toText(it.SeasonId) <> "" and seasonTitle <> "", seasonLabel: NavUtil.seasonButtonText(seasonTitle, it.ParentIndexNumber).replace("Go to ", "") })
     o = []
     for each e in entries
         label = e.label
@@ -2077,6 +2081,10 @@ sub useMore(id as string)
     else if id = "refresh"
         leaveMenu()
         send("POST", DetailsHead.refreshPath(Util.toText(it.Id)), { kind: "refreshMeta", name: Util.toText(it.Name) })
+    else if id = "bazarr"
+        ' (v1.11) ⋯ More → Subtitles (Bazarr): the Bazarr menu over the page; Back focuses Play again
+        closeMenu()
+        openBazarr()
     else if id = "activity"
         ' (v1.8 admin) ⋯ More → Watch Activity: MainScene opens the list; Back focuses Play again
         leaveMenu()
@@ -3840,4 +3848,37 @@ end function
 sub onDetailsPicStatus(ev as object)
     p = ev.getRoSGNode()
     if m.top.visible and m.global.backdropStyle <> "off" and p.uri <> "" and ev.getData() = "failed" then PicMem.reportFail(p, "backdrop")
+end sub
+
+' ---------------------------------------------------------------- v1.11 Bazarr
+
+' The BazarrFlow menu, kept as m.picker so the page's keys and focus treat it as the open panel
+sub openBazarr()
+    if m.item = invalid then return
+    closePicker()
+    f = createObject("roSGNode", "BazarrFlow")
+    f.server = m.top.server
+    f.item = m.item
+    f.observeField("closed", "onBazarrClosed")
+    m.top.appendChild(f)
+    m.picker = f
+    f.start = true
+    f.setFocus(true)
+end sub
+
+' Closed: Play focused again; when a subtitle was added, the title read again (3 s and 12 s later: the media
+' server lists the new file once it has found it) so the Subtitles pill shows it
+sub onBazarrClosed(ev as object)
+    r = ev.getData()
+    if m.picker <> invalid then m.picker.unobserveField("closed")
+    closePicker()
+    focusPlayButton()
+    if m.item = invalid or not Util.flag(r, "changed") or Util.toText(r.itemId) <> Util.toText(m.item.Id) then return
+    for each delayMs in [3000, 12000]
+        t = createObject("roSGNode", "ApiTask")
+        t.request = { method: "GET", url: Util.toText(m.top.server.url) + itemPath(), headers: Api.headers(m.top.server, true), body: "", tag: { kind: "item", bazarrFor: Util.toText(m.item.Id) }, timeout: 20000, delay: delayMs }
+        t.observeField("response", "onResponse")
+        m.pending.push(t)
+        t.control = "RUN"
+    end for
 end sub

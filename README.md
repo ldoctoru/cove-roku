@@ -8,7 +8,7 @@ Licence: GPL-3.0.
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-**Latest release: [v1.10.6](https://github.com/ldoctoru/cove-roku/releases/latest)**
+**Latest release: [v1.11.0](https://github.com/ldoctoru/cove-roku/releases/latest)**
 
 ## Features
 
@@ -53,6 +53,7 @@ In v1.10.1, profiles that saved Blur for Backdrop style use Dim.
 - Subtitles drawn by Cove in your style (or the Roku's caption style), with subtitle delay and always load my language. External subtitle files come first and load in pieces, so they start quickly; subtitles added on the server appear without reopening. A series' subtitle language is used from every start (details page, Home card, next episode), and subtitles stay in sync after pause, seek or buffering.
 - **Up Next** card during the credits, skip intro / recap / credits per segment (Ask, Skip automatically or Don't show), also found from **chapter names** (Intro, Recap, Credits...) when the server has no markers, Are you still watching? (episodes only), sleep timer, Cinema Mode, and search and download subtitles from the player.
 - Switching the audio track during Direct Play changes it in place where the Roku can, instead of restarting. Start quality for home network and internet, maximum audio channels, preferred audio, DTS passthrough, and rewind on resume. A failed play offers **Try Again** and **Play Without Subtitles**.
+- **Subtitles (Bazarr)**: with your Bazarr server set up in Settings → Connect → Bazarr (https address, Bazarr's Basic authentication user name and password, Test Connection), the player's Subtitles menu and a film's or episode's ⋯ More find the title in Bazarr, search its providers in a language and download a subtitle, or translate one of the title's subtitle files to another language. The new subtitle joins the Subtitles list once the server has added it.
 - **Theme music** (off by default): the server's theme song plays while a show's (or movie's) page is open.
 
 **Settings**
@@ -132,16 +133,16 @@ are hidden from the log.
 ### Tests
 
 `npm test` runs two sets of tests (CI runs it on every PR):
-- **BrightScript unit tests** (`tests/run.js`: 66 files `tests/brs/*.test.brs`, about 5,400 checks) on the compiled
+- **BrightScript unit tests** (`tests/run.js`: 72 files `tests/brs/*.test.brs`, about 5,600 checks) on the compiled
   output in `build/staging/source`, in the Node
   BrightScript interpreter [`@rokucommunity/brs`](https://github.com/rokucommunity/brs). They cover the pure helpers
-  (Ratings, HomeLayout, NavPrefs, Subs, Util, Pins, DetailsHead, MissingArt and more). `tests/brs-mocks.js` adds an
+  (Ratings, HomeLayout, NavPrefs, Subs, Util, Pins, DetailsHead, MissingArt, Bazarr and more). `tests/brs-mocks.js` adds an
   in-memory `roRegistrySection` and an `roEVPDigest` based on Node's crypto, and gives `roRegex.replaceAll` Roku's `\1`
   back-references. Each `sub test_*()` in a test file runs in order, with the `t_eq` / `t_ok` asserts from
   `tests/brs/assert.brs`. `node tests/run.js util` runs one file. A file fails when it has no `sub test_<name>()`
   case, a `test*` sub or function of another form (at a line start or after a `:` separator), or no assertion at
   all.
-- **Node tests** (`node --test tests/scripts/*.test.js`: 13 files, 61 tests): the scripts (set-version,
+- **Node tests** (`node --test tests/scripts/*.test.js`: 14 files, 64 tests): the scripts (set-version,
   check-shadowing, check-firmware-syntax, convert-cove-prints), the test runner itself, the channel-icon test, the
   RELEASING.md provenance step (the attestation's source commit is the peeled release tag) and the
   **component harnesses**. A harness takes named subs from the deployed component code in `build/staging/components`
@@ -149,7 +150,9 @@ are hidden from the log.
   cases): MainScene (profile and server selection, address moves, the parent-PIN lock), PlayerScreen (failed stop,
   subtitle reload, the subtitle answer → clock → drawing path with Video state/position callbacks), the real
   SubtitleLayer node, and
-  Home, Library, See All, Search, Now Playing, the Home/Notices/Shuffle Tasks (paging, refresh, stale answers).
+  Home, Library, See All, Search, Now Playing, the Home/Notices/Shuffle Tasks (paging, refresh, stale answers), and
+  Bazarr (the BazarrTask sign-in and requests with fixture answers, the Subtitles (Bazarr) steps, the player's
+  entry point).
 - **Channel icon test** (`tests/scripts/test_channel_icons.py`): the committed `src/images/icon_focus_*` must be what
   `scripts/make-channel-icons.py` draws, centred in the safe area. It needs the pinned Pillow
   (`python3 -m unittest discover -s tests/scripts -p test_channel_icons.py`); `npm test` runs it when that Pillow is

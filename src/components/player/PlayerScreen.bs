@@ -13,6 +13,7 @@ import "pkg:/source/Toasts.bs"
 import "pkg:/source/PlayerNav.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/SubSync.bs"
+import "pkg:/source/Bazarr.bs"
 
 sub init()
     m.video = m.top.findNode("video")
@@ -2415,6 +2416,10 @@ sub onPicked(ev as object)
         openSubSearchLangs()
         return
     end if
+    if c.purpose = "subs" and c.id = "bazarr"
+        openBazarr()
+        return
+    end if
     if c.purpose = "subsearchlang"
         searchSubtitles(c.id)
         return
@@ -4355,6 +4360,8 @@ sub openSubsMenu()
     p.tracks = langRows
     p.selectedId = m.opts.sub.toStr()
     p.styles = styles
+    ' (v1.11) Subtitles (Bazarr)... for a film or episode, when Bazarr is set up
+    p.bazarr = Bazarr.isConfigured() and Bazarr.lookupOf(m.info) <> invalid
     p.ready = true
     p.observeField("chosen", "onPicked")
     p.observeField("cancelled", "onPickerCancelled")
@@ -4998,4 +5005,41 @@ sub releasePreview()
     img = m.top.findNode("previewImg")
     if img <> invalid and img.uri <> "" then img.uri = ""
     m.thumbShown = -1
+end sub
+
+' ---------------------------------------------------------------- v1.11 Bazarr
+
+' Subtitles → Subtitles (Bazarr)...: the BazarrFlow menu takes the Subtitles panel's place (m.picker, so the keys,
+' the focus and the pause work as for every player panel: the video stays paused while it is open and plays on
+' when it closes, if the panel paused it)
+sub openBazarr()
+    if m.info = invalid then return
+    if m.picker = invalid then m.pausedByPicker = m.video.state = "playing"
+    closePicker()
+    if m.video.state = "playing" then m.video.control = "pause"
+    f = createObject("roSGNode", "BazarrFlow")
+    f.server = m.top.server
+    f.item = m.info
+    f.observeField("closed", "onBazarrClosed")
+    m.top.appendChild(f)
+    m.picker = f
+    f.start = true
+    f.setFocus(true)
+end sub
+
+' The Bazarr menu closed (Back, or after a download / translation): the player as before, and when a subtitle
+' was added, the item's streams read again until it is there (the subRefresh steps of the player's own search:
+' the new subtitle is then chosen)
+sub onBazarrClosed(ev as object)
+    r = ev.getData()
+    if m.picker <> invalid then m.picker.unobserveField("closed")
+    closePicker()
+    focusPlayer()
+    resumeAfterPicker()
+    if m.closing or m.top.item = invalid or not Util.flag(r, "changed") then return
+    if Util.toText(r.itemId) <> Util.toText(m.info.Id) then return
+    m.subsBefore = m.tracks.subs
+    m.subTries = 0
+    Log.line("Cove: bazarr added a subtitle, reading the tracks again")
+    subSearchRequest("GET", "/Users/" + Util.toText(m.top.server.userId) + "/Items/" + m.top.item.id + "?Fields=MediaSources,MediaStreams", { kind: "subRefresh", itemId: m.top.item.id }, 3000)
 end sub

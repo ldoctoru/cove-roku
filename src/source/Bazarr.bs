@@ -1,0 +1,474 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Log.bs"
+import "pkg:/source/BazarrAuth.bs"
+
+' (v1.11) Bazarr: Settings → Connect → Bazarr keeps its address, user name and password in the registry key
+' "bazarr" ({ url, user, pass }, one JSON value, shared by every profile like the servers), saved with
+' Util.writeText: saved whole or not at all, and a refused save keeps the last saved setup (SE-04).
+' BazarrAuth signs in; BazarrTask runs every request off the render thread.
+namespace Bazarr
+
+    ' The saved setup { url, user, pass } (url "" when none)
+    function config() as object
+        cfg = { url: "", user: "", pass: "" }
+        v = Util.readJson("bazarr")
+        if Util.isAA(v)
+            cfg.url = Util.toText(v.url)
+            cfg.user = Util.toText(v.user)
+            cfg.pass = Util.toText(v.pass)
+        end if
+        return cfg
+    end function
+
+    ' Set up enough to use: an address and a user name (a password may be empty)
+    function isConfigured(cfg = invalid as dynamic) as boolean
+        if cfg = invalid then cfg = Bazarr.config()
+        return Util.isAA(cfg) and Util.toText(cfg.url) <> "" and Util.toText(cfg.user) <> ""
+    end function
+
+    ' One field changed ("url" | "user" | "pass") and the setup saved: false when the registry refused it (the
+    ' last saved setup stays). A new address or user forgets the key held in memory.
+    function saveField(field as string, value as string) as boolean
+        cfg = Bazarr.config()
+        cfg[field] = value
+        return Bazarr.saveConfig(cfg)
+    end function
+
+    function saveConfig(cfg as object) as boolean
+        js = formatJson({ url: Util.toText(cfg.url), user: Util.toText(cfg.user), pass: Util.toText(cfg.pass) })
+        if Util.toText(cfg.url) = "" and Util.toText(cfg.user) = "" and Util.toText(cfg.pass) = "" then js = ""
+        if not Util.writeText("bazarr", js)
+            Log.line("Cove: bazarr setup not saved (the registry refused it)")
+            return false
+        end if
+        Bazarr.forgetKey()
+        return true
+    end function
+
+    ' The key held in memory for this setup ("" when none)
+    function heldKey(cfg as object) as string
+        held = Bazarr.keyStore()
+        if Util.isAA(held) and Util.toText(held.owner) = BazarrAuth.ownerOf(cfg) then return Util.toText(held.key)
+        return ""
+    end function
+
+    sub holdKey(cfg as object, key as string)
+        rec = { owner: BazarrAuth.ownerOf(cfg), key: key }
+        if key = "" then rec = {}
+        g = m.global
+        if type(g) = "roSGNode" and g.hasField("bazarrKey")
+            g.bazarrKey = rec
+        else
+            m.bazarrKey = rec
+        end if
+    end sub
+
+    sub forgetKey()
+        g = m.global
+        if type(g) = "roSGNode" and g.hasField("bazarrKey") then g.bazarrKey = {}
+        m.bazarrKey = {}
+    end sub
+
+    function keyStore() as dynamic
+        g = m.global
+        if type(g) = "roSGNode" and g.hasField("bazarrKey") then return g.bazarrKey
+        return m.bazarrKey
+    end function
+
+    ' (render thread) the field the tasks keep the key in, so every screen's task shares one sign-in
+    sub ensureKeyField()
+        g = m.global
+        if type(g) = "roSGNode" and not g.hasField("bazarrKey") then g.addFields({ bazarrKey: {} })
+    end sub
+
+    ' What the Settings row shows for the password
+    function maskedPass(pass as dynamic) as string
+        if Util.toText(pass) = "" then return "Not set"
+        return "••••••••"
+    end function
+
+    ' (v1.11) A short message for a failed request ({ code, timedOut, loginFailed, text }) of an op ("test",
+    ' "match", "langs", "search", "download", "translate"): what happened and what to do, one or two lines
+    function failureText(res as dynamic, op = "" as string) as string
+        if not Util.isAA(res) or res.code = invalid then return "Can't reach Bazarr. Check the address and the network."
+        code = Int(Util.toNumber(res.code))
+        if Util.flag(res, "loginFailed") or code = 401 or code = 403 then return BazarrAuth.loginFailedText() + ": check the user name and password."
+        if Util.flag(res, "timedOut")
+            if op = "translate" then return "Bazarr didn't finish the translation in 5 minutes. It may still be working: look in the Subtitles list later."
+            if op = "search" or op = "download" then return "Bazarr's subtitle providers didn't answer within a minute. Try again later."
+            return "Bazarr didn't answer in time."
+        end if
+        if code < 0 then return "Can't reach Bazarr. Check the address and the network."
+        c = code.toStr()
+        if op = "translate"
+            if code = 502 then return "Bazarr couldn't translate it (502). Check the translator in Bazarr's settings."
+            if code = 415 then return "That subtitle can't be translated (415)."
+            if code = 409 then return "Bazarr couldn't write the translated file (409). Its log says why."
+        end if
+        if code = 404 and (op = "search" or op = "download" or op = "translate") then return "Bazarr can't find this title's file (404). Refresh the title in Bazarr and try again."
+        if code = 429 or code = 502 or code = 503 or code = 504 then return "Bazarr is busy or not reachable right now (" + c + "). Try again in a moment."
+        if code >= 500
+            detail = Bazarr.errorDetail(res.text)
+            if detail <> "" then return "Bazarr had an error (" + c + "): " + detail
+            return "Bazarr had an error (" + c + "). Its log says why."
+        end if
+        return "Bazarr answered with an error (" + c + ")."
+    end function
+
+    ' The message of an error answer (Bazarr sends a JSON string: "Movie file not found. Path mapping
+    ' issue?"), up to 90 characters; "" for a page (HTML) or nothing
+    function errorDetail(text as dynamic) as string
+        t = Util.toText(text).trim()
+        if t = "" or t.left(1) = "<" or t.left(1) = "{" or t.left(1) = "[" then return ""
+        if t.left(1) = chr(34)
+            v = parseJson(t)
+            if v = invalid or GetInterface(v, "ifString") = invalid then return ""
+            t = v.trim()
+        end if
+        t = t.replace(chr(10), " ").replace(chr(13), " ")
+        if t.len() > 90 then t = t.left(87) + "..."
+        return t
+    end function
+
+    ' ---------------------------------------------------------------- finding the title in Bazarr (v1.11 match)
+
+    ' The page size of /api/movies and /api/series (start / length), and the most pages read (10 000 titles)
+    function pageSize() as integer
+        return 250
+    end function
+
+    function maxPages() as integer
+        return 40
+    end function
+
+    ' What to look for, from the media server's item: { kind: "movie", title, alt, year } or { kind: "episode",
+    ' series, year (0: unknown), season, episode }; invalid for anything else (or an episode without numbers)
+    function lookupOf(item as dynamic) as dynamic
+        if not Util.isAA(item) then return invalid
+        t = Util.toText(item.Type)
+        if t = "Movie"
+            return { kind: "movie", title: Util.toText(item.Name), alt: Util.toText(item.OriginalTitle), year: Int(Util.toNumber(item.ProductionYear)) }
+        end if
+        if t = "Episode"
+            if item.ParentIndexNumber = invalid or item.IndexNumber = invalid or Util.toText(item.SeriesName) = "" then return invalid
+            return { kind: "episode", series: Util.toText(item.SeriesName), year: Int(Util.toNumber(item.SeriesProductionYear)), season: Int(Util.toNumber(item.ParentIndexNumber)), episode: Int(Util.toNumber(item.IndexNumber)) }
+        end if
+        return invalid
+    end function
+
+    ' A title as compared: lower case, "&" as "and", apostrophes dropped, every other mark a space, one space
+    ' between words ("Marvel's The Avengers!" → "marvels the avengers"). Letters beyond ASCII are kept.
+    function normTitle(title as dynamic) as string
+        s = LCase(Util.toText(title))
+        out = ""
+        gap = false
+        for i = 0 to s.len() - 1
+            ch = s.mid(i, 1)
+            c = Asc(ch)
+            if c = 39 or c = 8217 or c = 8216
+                ' (dropped)
+            else if (c >= 48 and c <= 57) or (c >= 97 and c <= 122) or c >= 192
+                if gap and out <> "" then out = out + " "
+                gap = false
+                out = out + ch
+            else if c = 38
+                if out <> "" then out = out + " "
+                out = out + "and"
+                gap = true
+            else
+                gap = true
+            end if
+        end for
+        return out
+    end function
+
+    ' The list in an answer: { data: [...] } (movies, series, episodes, providers) or a bare list
+    function dataOf(json as dynamic) as object
+        if type(json) = "roArray" then return json
+        if Util.isAA(json) and type(json.data) = "roArray" then return json.data
+        return []
+    end function
+
+    ' The total of a paged answer (-1 when it has none)
+    function totalOf(json as dynamic) as integer
+        if Util.isAA(json) and json.total <> invalid then return Int(Util.toNumber(json.total))
+        return -1
+    end function
+
+    ' The records of a list whose title is the same (and year, when year > 0)
+    function sameTitle(list as object, title as string, year as integer) as object
+        want = Bazarr.normTitle(title)
+        out = []
+        if want = "" then return out
+        for each r in list
+            if Util.isAA(r) and Bazarr.normTitle(r.title) = want
+                if year <= 0 or Int(Util.toNumber(r.year)) = year then out.push(r)
+            end if
+        end for
+        return out
+    end function
+
+    ' The records of one page whose title is one of names (and year, when year > 0), each once: what a paged
+    ' search keeps until the last page, for matchMovie / matchSeries
+    function candidates(list as object, names as object, year as integer) as object
+        want = {}
+        for each n in names
+            k = Bazarr.normTitle(n)
+            if k <> "" then want[k] = true
+        end for
+        out = []
+        for each r in list
+            if Util.isAA(r) and want.doesExist(Bazarr.normTitle(r.title))
+                if year <= 0 or Int(Util.toNumber(r.year)) = year then out.push(r)
+            end if
+        end for
+        return out
+    end function
+
+    ' The one film of Bazarr's list for the lookup: same title and year (the original title when the title
+    ' finds none); invalid when none or several
+    function matchMovie(list as object, look as object) as dynamic
+        found = Bazarr.sameTitle(list, Util.toText(look.title), look.year)
+        if found.count() = 0 and Util.toText(look.alt) <> "" then found = Bazarr.sameTitle(list, Util.toText(look.alt), look.year)
+        if found.count() <> 1 or Util.toNumber(found[0].radarrId) <= 0 then return invalid
+        return found[0]
+    end function
+
+    ' The one series for the lookup: same title (and year when known); invalid when none or several
+    function matchSeries(list as object, look as object) as dynamic
+        found = Bazarr.sameTitle(list, Util.toText(look.series), look.year)
+        if found.count() <> 1 or Util.toNumber(found[0].sonarrSeriesId) <= 0 then return invalid
+        return found[0]
+    end function
+
+    ' The one episode of a series' episodes with this season and episode number; invalid when none or several
+    function matchEpisode(list as object, season as integer, episode as integer) as dynamic
+        found = []
+        for each e in list
+            if Util.isAA(e) and e.season <> invalid and e.episode <> invalid
+                if Int(Util.toNumber(e.season)) = season and Int(Util.toNumber(e.episode)) = episode then found.push(e)
+            end if
+        end for
+        if found.count() <> 1 or Util.toNumber(found[0].sonarrEpisodeId) <= 0 then return invalid
+        return found[0]
+    end function
+
+    ' What the flow keeps of a matched record: { kind, id (radarrId / sonarrEpisodeId), seriesId, title,
+    ' subtitles: [{ name, code2, path, forced, hi }] (external files only: those with a path) }
+    function matchOf(kind as string, rec as object, seriesId as dynamic) as object
+        out = { kind: kind, title: Util.toText(rec.title), subtitles: [] }
+        if kind = "movie"
+            out.id = Int(Util.toNumber(rec.radarrId))
+            out.seriesId = 0
+        else
+            out.id = Int(Util.toNumber(rec.sonarrEpisodeId))
+            out.seriesId = Int(Util.toNumber(seriesId))
+        end if
+        if type(rec.subtitles) = "roArray"
+            for each sb in rec.subtitles
+                if Util.isAA(sb) and Util.toText(sb.path) <> ""
+                    out.subtitles.push({ name: Util.toText(sb.name), code2: Util.toText(sb.code2), path: Util.toText(sb.path), forced: Bazarr.isTrue(sb.forced), hi: Bazarr.isTrue(sb.hi) })
+                end if
+            end for
+        end if
+        return out
+    end function
+
+    ' A Bazarr flag: true / "True" / "true" / 1
+    function isTrue(v as dynamic) as boolean
+        if v = invalid then return false
+        if GetInterface(v, "ifBoolean") <> invalid then return v
+        if GetInterface(v, "ifString") <> invalid then return LCase(v) = "true" or v = "1"
+        return Util.toNumber(v) <> 0
+    end function
+
+    function notFoundText() as string
+        return "Not found in Bazarr"
+    end function
+
+    ' ---------------------------------------------------------------- search and download (v1.11)
+
+    ' How long a request may take (ms): a provider search asks every provider Bazarr has, so it gets longer
+    function timeoutOf(op as string) as integer
+        if op = "search" or op = "download" then return 60000
+        ' (a translation runs line by line through the translator Bazarr is set up with)
+        if op = "translate" then return 300000
+        return 20000
+    end function
+
+    ' The languages to search in: those of Bazarr's language profiles first (in their order), then every other
+    ' language enabled in Bazarr → [{ code2, name }]. profiles: /api/system/languages/profiles, langs:
+    ' /api/system/languages ([{ name, code2, code3, enabled }])
+    function languageChoices(profiles as dynamic, langs as dynamic) as object
+        names = {}
+        enabled = []
+        if type(langs) = "roArray"
+            for each l in langs
+                if Util.isAA(l) and Util.toText(l.code2) <> ""
+                    names[LCase(Util.toText(l.code2))] = Util.toText(l.name)
+                    if Bazarr.isTrue(l.enabled) then enabled.push(LCase(Util.toText(l.code2)))
+                end if
+            end for
+        end if
+        out = []
+        seen = {}
+        if type(profiles) = "roArray"
+            for each p in profiles
+                if Util.isAA(p) and type(p.items) = "roArray"
+                    for each it in p.items
+                        if Util.isAA(it) then Bazarr.addLanguage(out, seen, names, LCase(Util.toText(it.language)))
+                    end for
+                end if
+            end for
+        end if
+        for each c in enabled
+            Bazarr.addLanguage(out, seen, names, c)
+        end for
+        return out
+    end function
+
+    sub addLanguage(out as object, seen as object, names as object, code as string)
+        if code = "" or seen.doesExist(code) then return
+        seen[code] = true
+        name = Util.toText(names[code])
+        if name = "" then name = UCase(code)
+        out.push({ code2: code, name: name })
+    end sub
+
+    ' Whether a search result's language ("en", "pt-BR", "eng", "en:hi") is the chosen one (code2)
+    function sameLanguage(resultLang as dynamic, code2 as string) as boolean
+        r = LCase(Util.toText(resultLang))
+        c = LCase(code2)
+        if r = "" or c = "" then return false
+        if r = c then return true
+        for each sep in [":", "-", "_"]
+            at = r.instr(sep)
+            if at > 0 then r = r.left(at)
+        end for
+        if r = c then return true
+        ' (Bazarr's own codes: "pb" Portuguese (Brazil), "zt" Chinese Traditional)
+        if c = "pb" and LCase(Util.toText(resultLang)).startsWith("pt-br") then return true
+        if c = "zt" and LCase(Util.toText(resultLang)).startsWith("zh-t") then return true
+        return false
+    end function
+
+    ' The results of /api/providers/* in the chosen language, best score first, at most 50 → [{ id, label,
+    ' provider, subtitle, language, hi, forced, original_format }] (hi / forced / original_format as Bazarr
+    ' wants them back: "True" / "False")
+    function providerRows(json as dynamic, code2 as string) as object
+        out = []
+        for each x in Bazarr.dataOf(json)
+            if Util.isAA(x) and Util.toText(x.subtitle) <> "" and Util.toText(x.provider) <> "" and Bazarr.sameLanguage(x.language, code2)
+                out.push({ provider: Util.toText(x.provider), subtitle: Util.toText(x.subtitle), language: Util.toText(x.language), hi: Bazarr.flagText(x.hearing_impaired), forced: Bazarr.flagText(x.forced), original_format: Bazarr.flagText(x.original_format), score: Util.toNumber(x.score), label: Bazarr.resultLabel(x) })
+            end if
+        end for
+        out.sortBy("score", "r")
+        kept = []
+        for i = 0 to out.count() - 1
+            if i >= 50 then exit for
+            r = out[i]
+            r.id = "r" + i.toStr()
+            r.delete("score")
+            kept.push(r)
+        end for
+        return kept
+    end function
+
+    ' "True" / "False" for a Bazarr flag
+    function flagText(v as dynamic) as string
+        if Bazarr.isTrue(v) then return "True"
+        return "False"
+    end function
+
+    ' "opensubtitlescom  ·  92%  ·  HI  ·  Arrival.2016.1080p.BluRay.x264" (the first release name)
+    function resultLabel(x as object) as string
+        parts = [Util.toText(x.provider)]
+        if x.score <> invalid then parts.push(Int(Util.toNumber(x.score)).toStr() + "%")
+        if Bazarr.isTrue(x.hearing_impaired) then parts.push("HI")
+        if Bazarr.isTrue(x.forced) then parts.push("Forced")
+        rel = ""
+        if type(x.release_info) = "roArray" and x.release_info.count() > 0 then rel = Util.toText(x.release_info[0])
+        if rel = "" and GetInterface(x.release_info, "ifString") <> invalid then rel = x.release_info
+        if rel.len() > 70 then rel = rel.left(68) + "..."
+        if rel <> "" then parts.push(rel)
+        return Util.join(parts, "  ·  ")
+    end function
+
+    ' The search of a match: GET /api/providers/movies?radarrid= or /api/providers/episodes?episodeid=
+    function searchPath(match as object) as string
+        if Util.toText(match.kind) = "movie" then return "/api/providers/movies?radarrid=" + Int(Util.toNumber(match.id)).toStr()
+        return "/api/providers/episodes?episodeid=" + Int(Util.toNumber(match.id)).toStr()
+    end function
+
+    ' The download of a result: POST the same endpoint, the ids in the query (radarrid, or seriesid and
+    ' episodeid) and the swagger's required fields (hi, forced, original_format, provider, subtitle) plus the
+    ' language as a form (the subtitle is a long pickled value: a body, not a URL) → { path, body }
+    function downloadRequest(match as object, row as object) as object
+        id = Int(Util.toNumber(match.id)).toStr()
+        if Util.toText(match.kind) = "movie"
+            path = "/api/providers/movies?radarrid=" + id
+            pairs = [["radarrid", id]]
+        else
+            sid = Int(Util.toNumber(match.seriesId)).toStr()
+            path = "/api/providers/episodes?seriesid=" + sid + "&episodeid=" + id
+            pairs = [["seriesid", sid], ["episodeid", id]]
+        end if
+        pairs.append([["hi", Util.toText(row.hi)], ["forced", Util.toText(row.forced)], ["original_format", Util.toText(row.original_format)], ["provider", Util.toText(row.provider)], ["subtitle", Util.toText(row.subtitle)], ["language", Util.toText(row.language)]])
+        return { path: path, body: Bazarr.formOf(pairs) }
+    end function
+
+    ' A form body ([[name, value]]): name=value pairs, percent-encoded (UTF-8), joined by "&"
+    function formOf(pairs as object) as string
+        parts = []
+        for each p in pairs
+            parts.push(Util.toText(p[0]).encodeUriComponent() + "=" + Util.toText(p[1]).encodeUriComponent())
+        end for
+        return Util.join(parts, "&")
+    end function
+
+    ' ---------------------------------------------------------------- translate (v1.11)
+
+    ' An existing subtitle of the title as listed: "English  ·  HI  ·  Arrival.en.hi.srt"
+    function subtitleLabel(sb as object) as string
+        parts = []
+        name = Util.toText(sb.name)
+        if name = "" then name = UCase(Util.toText(sb.code2))
+        parts.push(name)
+        if Util.flag(sb, "hi") then parts.push("HI")
+        if Util.flag(sb, "forced") then parts.push("Forced")
+        file = Util.toText(sb.path)
+        for each sep in ["/", "\"]
+            at = -1
+            hit = file.instr(sep)
+            while hit >= 0
+                at = hit
+                hit = file.instr(hit + 1, sep)
+            end while
+            if at >= 0 then file = file.mid(at + 1)
+        end for
+        if file.len() > 60 then file = "..." + file.right(57)
+        if file <> "" then parts.push(file)
+        return Util.join(parts, "  ·  ")
+    end function
+
+    ' The languages a subtitle can be translated to: every choice but its own language
+    function translateTargets(langs as object, sb as object) as object
+        out = []
+        own = LCase(Util.toText(sb.code2))
+        for each l in langs
+            if LCase(Util.toText(l.code2)) <> own then out.push(l)
+        end for
+        return out
+    end function
+
+    ' PATCH /api/subtitles?action=translate with the swagger's fields for it: language (the target, code2),
+    ' path (the subtitle file), type (movie / episode), id (radarrId / sonarrEpisodeId), forced and hi (the
+    ' source's, Bazarr only treats the exact text "True" as true). original_format is only for downloads: not sent.
+    function translateRequest(match as object, sb as object, target as string) as object
+        kind = "episode"
+        if Util.toText(match.kind) = "movie" then kind = "movie"
+        pairs = [["language", target], ["path", Util.toText(sb.path)], ["type", kind], ["id", Int(Util.toNumber(match.id)).toStr()], ["forced", Bazarr.flagText(sb.forced)], ["hi", Bazarr.flagText(sb.hi)]]
+        return { path: "/api/subtitles?action=translate", body: Bazarr.formOf(pairs) }
+    end function
+
+end namespace
