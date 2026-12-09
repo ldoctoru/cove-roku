@@ -370,26 +370,44 @@ namespace Util
 
     ' (v1.10.4 SE-04) Several keys saved together ([{ k, v }], written in that order): one flush, so they are
     ' saved all or none. False when any wasn't saved; nothing of it then reads back (see savedText).
+    ' (v1.10.6 SE-04) A noted key (an earlier unsaved change whose undo the registry refused) that this save
+    ' writes needn't be put back first: the new value replaces the unsaved change, and once it is saved the note
+    ' goes. So a save the full registry can take (a smaller value) recovers, instead of every later save being
+    ' refused for the session. Every other noted key is still put back first (settle), so no flush saves an
+    ' unsaved change; and the written key's undo uses the noted saved value, not the unsaved change in memory.
     function writeAll(pairs as object) as boolean
         owner = Util.storeOwner()
         if owner <> invalid then return owner.callFunc("coveStore", { op: "write", pairs: pairs }) = true
         sec = createObject("roRegistrySection", "Cove")
-        if not Util.settle(sec) then return false
-        todo = []
+        keys = []
+        mine = {}
         for each p in pairs
             key = p.k
-            value = p.v
             pk = PrefScope.personalOf(key)
             if pk <> "" then key = pk
+            keys.push(key)
+            mine[key] = true
+        end for
+        if not Util.settle(sec, mine) then return false
+        notes = Util.undoNotes()
+        todo = []
+        for i = 0 to pairs.count() - 1
+            key = keys[i]
+            value = pairs[i].v
             keepsLogin = key = "servers" or key = "active" or key = "pinWait"
             if not hasRoomFor(sec, key, value, keepsLogin)
                 Log.line("Cove: registry nearly full, setting not saved: " + key + " (" + value.len().toStr() + " chars)")
                 Util.storageFull()
                 return false
             end if
-            existed = sec.exists(key)
-            before = ""
-            if existed then before = sec.read(key)
+            if notes.doesExist(key)
+                existed = Util.flag(notes[key], "e")
+                before = Util.toText(notes[key].v)
+            else
+                existed = sec.exists(key)
+                before = ""
+                if existed then before = sec.read(key)
+            end if
             todo.push({ k: key, v: value, e: existed, b: before })
         end for
         done = []
@@ -416,26 +434,49 @@ namespace Util
             end if
             return false
         end if
+        Util.forgetNotes(todo)
         return true
     end function
 
+    ' (v1.10.6 SE-04) The keys a save just flushed are saved: a note for one of them (its earlier unsaved change,
+    ' now replaced) goes
+    sub forgetNotes(todo as object)
+        notes = Util.undoNotes()
+        if notes.count() = 0 then return
+        gone = false
+        for each t in todo
+            if notes.doesExist(t.k)
+                notes.delete(t.k)
+                gone = true
+                Log.line("Cove: an earlier change to " + t.k + " that wasn't saved is replaced by a saved one")
+            end if
+        end for
+        if gone then Util.setUndoNotes(notes)
+    end sub
+
     ' (v1.10.4 SE-04) Puts written keys ({ k, e: existed, b: before }) back in memory; a key whose undo the
     ' registry refuses is noted with its last saved value. False when any was refused.
+    ' (v1.10.6) a noted key put back is its saved value again in memory: its note goes
     function undoWrites(sec as object, done as object) as boolean
         notes = Util.undoNotes()
         allBack = true
+        changed = false
         for each t in done
             if t.e
                 back = sec.write(t.k, t.b)
             else
-                back = sec.delete(t.k)
+                back = not sec.exists(t.k) or sec.delete(t.k)
             end if
             if not back
                 notes[t.k] = { e: t.e, v: t.b }
                 allBack = false
+                changed = true
+            else if notes.doesExist(t.k)
+                notes.delete(t.k)
+                changed = true
             end if
         end for
-        if not allBack then Util.setUndoNotes(notes)
+        if changed then Util.setUndoNotes(notes)
         return allBack
     end function
 
@@ -483,23 +524,26 @@ namespace Util
 
     ' (v1.10.4 SE-04) Puts every noted key back to its last saved value (in memory); false when the registry
     ' still refuses one (then nothing may be flushed)
-    function settle(sec as object) as boolean
+    ' (v1.10.6) except the keys in skip ({ key: true }): a save about to write them replaces the change
+    function settle(sec as object, skip = {} as object) as boolean
         notes = Util.undoNotes()
         if notes.count() = 0 then return true
         for each k in notes.keys()
-            rec = notes[k]
-            if Util.flag(rec, "e")
-                back = sec.write(k, Util.toText(rec.v))
-            else
-                back = not sec.exists(k) or sec.delete(k)
+            if not skip.doesExist(k)
+                rec = notes[k]
+                if Util.flag(rec, "e")
+                    back = sec.write(k, Util.toText(rec.v))
+                else
+                    back = not sec.exists(k) or sec.delete(k)
+                end if
+                if not back
+                    Util.setUndoNotes(notes)
+                    Log.line("Cove: an earlier change to " + k + " that wasn't saved still can't be undone: nothing is saved")
+                    return false
+                end if
+                notes.delete(k)
+                Log.line("Cove: an earlier change to " + k + " that wasn't saved is undone")
             end if
-            if not back
-                Util.setUndoNotes(notes)
-                Log.line("Cove: an earlier change to " + k + " that wasn't saved still can't be undone: nothing is saved")
-                return false
-            end if
-            notes.delete(k)
-            Log.line("Cove: an earlier change to " + k + " that wasn't saved is undone")
         end for
         Util.setUndoNotes(notes)
         return true
