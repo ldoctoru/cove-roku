@@ -91,11 +91,167 @@ namespace Bazarr
     function failureText(res as dynamic) as string
         if not Util.isAA(res) then return "Bazarr didn't answer."
         if Util.flag(res, "timedOut") then return "Bazarr didn't answer in time."
+        if res.code = invalid then return "Can't reach Bazarr. Check the address and the network."
         code = Util.toNumber(res.code)
-        if code = invalid then code = -1
         if Util.flag(res, "loginFailed") or code = 401 or code = 403 then return BazarrAuth.loginFailedText() + ": check the user name and password."
         if code < 0 then return "Can't reach Bazarr. Check the address and the network."
         return "Bazarr answered with an error (" + Int(code).toStr() + ")."
+    end function
+
+    ' ---------------------------------------------------------------- finding the title in Bazarr (v1.11 match)
+
+    ' The page size of /api/movies and /api/series (start / length), and the most pages read (10 000 titles)
+    function pageSize() as integer
+        return 250
+    end function
+
+    function maxPages() as integer
+        return 40
+    end function
+
+    ' What to look for, from the media server's item: { kind: "movie", title, alt, year } or { kind: "episode",
+    ' series, year (0: unknown), season, episode }; invalid for anything else (or an episode without numbers)
+    function lookupOf(item as dynamic) as dynamic
+        if not Util.isAA(item) then return invalid
+        t = Util.toText(item.Type)
+        if t = "Movie"
+            return { kind: "movie", title: Util.toText(item.Name), alt: Util.toText(item.OriginalTitle), year: Int(Util.toNumber(item.ProductionYear)) }
+        end if
+        if t = "Episode"
+            if item.ParentIndexNumber = invalid or item.IndexNumber = invalid or Util.toText(item.SeriesName) = "" then return invalid
+            return { kind: "episode", series: Util.toText(item.SeriesName), year: Int(Util.toNumber(item.SeriesProductionYear)), season: Int(Util.toNumber(item.ParentIndexNumber)), episode: Int(Util.toNumber(item.IndexNumber)) }
+        end if
+        return invalid
+    end function
+
+    ' A title as compared: lower case, "&" as "and", apostrophes dropped, every other mark a space, one space
+    ' between words ("Marvel's The Avengers!" → "marvels the avengers"). Letters beyond ASCII are kept.
+    function normTitle(title as dynamic) as string
+        s = LCase(Util.toText(title))
+        out = ""
+        gap = false
+        for i = 0 to s.len() - 1
+            ch = s.mid(i, 1)
+            c = Asc(ch)
+            if c = 39 or c = 8217 or c = 8216
+                ' (dropped)
+            else if (c >= 48 and c <= 57) or (c >= 97 and c <= 122) or c >= 192
+                if gap and out <> "" then out = out + " "
+                gap = false
+                out = out + ch
+            else if c = 38
+                if out <> "" then out = out + " "
+                out = out + "and"
+                gap = true
+            else
+                gap = true
+            end if
+        end for
+        return out
+    end function
+
+    ' The list in an answer: { data: [...] } (movies, series, episodes, providers) or a bare list
+    function dataOf(json as dynamic) as object
+        if type(json) = "roArray" then return json
+        if Util.isAA(json) and type(json.data) = "roArray" then return json.data
+        return []
+    end function
+
+    ' The total of a paged answer (-1 when it has none)
+    function totalOf(json as dynamic) as integer
+        if Util.isAA(json) and json.total <> invalid then return Int(Util.toNumber(json.total))
+        return -1
+    end function
+
+    ' The records of a list whose title is the same (and year, when year > 0)
+    function sameTitle(list as object, title as string, year as integer) as object
+        want = Bazarr.normTitle(title)
+        out = []
+        if want = "" then return out
+        for each r in list
+            if Util.isAA(r) and Bazarr.normTitle(r.title) = want
+                if year <= 0 or Int(Util.toNumber(r.year)) = year then out.push(r)
+            end if
+        end for
+        return out
+    end function
+
+    ' The records of one page whose title is one of names (and year, when year > 0), each once: what a paged
+    ' search keeps until the last page, for matchMovie / matchSeries
+    function candidates(list as object, names as object, year as integer) as object
+        want = {}
+        for each n in names
+            k = Bazarr.normTitle(n)
+            if k <> "" then want[k] = true
+        end for
+        out = []
+        for each r in list
+            if Util.isAA(r) and want.doesExist(Bazarr.normTitle(r.title))
+                if year <= 0 or Int(Util.toNumber(r.year)) = year then out.push(r)
+            end if
+        end for
+        return out
+    end function
+
+    ' The one film of Bazarr's list for the lookup: same title and year (the original title when the title
+    ' finds none); invalid when none or several
+    function matchMovie(list as object, look as object) as dynamic
+        found = Bazarr.sameTitle(list, Util.toText(look.title), look.year)
+        if found.count() = 0 and Util.toText(look.alt) <> "" then found = Bazarr.sameTitle(list, Util.toText(look.alt), look.year)
+        if found.count() <> 1 or Util.toNumber(found[0].radarrId) <= 0 then return invalid
+        return found[0]
+    end function
+
+    ' The one series for the lookup: same title (and year when known); invalid when none or several
+    function matchSeries(list as object, look as object) as dynamic
+        found = Bazarr.sameTitle(list, Util.toText(look.series), look.year)
+        if found.count() <> 1 or Util.toNumber(found[0].sonarrSeriesId) <= 0 then return invalid
+        return found[0]
+    end function
+
+    ' The one episode of a series' episodes with this season and episode number; invalid when none or several
+    function matchEpisode(list as object, season as integer, episode as integer) as dynamic
+        found = []
+        for each e in list
+            if Util.isAA(e) and e.season <> invalid and e.episode <> invalid
+                if Int(Util.toNumber(e.season)) = season and Int(Util.toNumber(e.episode)) = episode then found.push(e)
+            end if
+        end for
+        if found.count() <> 1 or Util.toNumber(found[0].sonarrEpisodeId) <= 0 then return invalid
+        return found[0]
+    end function
+
+    ' What the flow keeps of a matched record: { kind, id (radarrId / sonarrEpisodeId), seriesId, title,
+    ' subtitles: [{ name, code2, path, forced, hi }] (external files only: those with a path) }
+    function matchOf(kind as string, rec as object, seriesId as dynamic) as object
+        out = { kind: kind, title: Util.toText(rec.title), subtitles: [] }
+        if kind = "movie"
+            out.id = Int(Util.toNumber(rec.radarrId))
+            out.seriesId = 0
+        else
+            out.id = Int(Util.toNumber(rec.sonarrEpisodeId))
+            out.seriesId = Int(Util.toNumber(seriesId))
+        end if
+        if type(rec.subtitles) = "roArray"
+            for each sb in rec.subtitles
+                if Util.isAA(sb) and Util.toText(sb.path) <> ""
+                    out.subtitles.push({ name: Util.toText(sb.name), code2: Util.toText(sb.code2), path: Util.toText(sb.path), forced: Bazarr.isTrue(sb.forced), hi: Bazarr.isTrue(sb.hi) })
+                end if
+            end for
+        end if
+        return out
+    end function
+
+    ' A Bazarr flag: true / "True" / "true" / 1
+    function isTrue(v as dynamic) as boolean
+        if v = invalid then return false
+        if GetInterface(v, "ifBoolean") <> invalid then return v
+        if GetInterface(v, "ifString") <> invalid then return LCase(v) = "true" or v = "1"
+        return Util.toNumber(v) <> 0
+    end function
+
+    function notFoundText() as string
+        return "Not found in Bazarr"
     end function
 
 end namespace

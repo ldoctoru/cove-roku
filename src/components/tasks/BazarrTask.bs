@@ -5,6 +5,9 @@ import "pkg:/source/BazarrAuth.bs"
 
 ' (v1.11) Bazarr requests (see BazarrTask.xml). request: { op, cfg: { url, user, pass }, tag, ... }
 '   op "test": sign in and GET /api/system/languages → { ok, text } ("Connected") or { ok: false, error }
+'   op "match", look (Bazarr.lookupOf): the film in /api/movies (paged), or the series in /api/series (paged)
+'     and its episode in /api/episodes?seriesid[]= → { ok, match (Bazarr.matchOf) } or { ok: false, notFound,
+'     error "Not found in Bazarr" } when not exactly one
 ' Every answer has op, tag, ok, code and, when not ok, error (a short message for a dialog).
 ' httpSend is the only network call (the tests replace it with fixtures).
 
@@ -36,6 +39,7 @@ function runOp(req as dynamic) as object
     if not Bazarr.isConfigured(cfg) then return { ok: false, code: -1, error: "Bazarr isn't set up." }
     op = Util.toText(req.op)
     if op = "test" then return opTest(cfg)
+    if op = "match" then return opMatch(cfg, req.look)
     return { ok: false, code: -1, error: "Unknown Bazarr request." }
 end function
 
@@ -45,6 +49,51 @@ function opTest(cfg as object) as object
     if not res.ok then return failed(res)
     if type(res.json) <> "roArray" then return { ok: false, code: res.code, error: "That address answered, but not as Bazarr." }
     return { ok: true, code: res.code, text: "Connected" }
+end function
+
+' The film or episode of the lookup in Bazarr: exactly one, else "Not found in Bazarr"
+function opMatch(cfg as object, look as dynamic) as object
+    if not Util.isAA(look) then return notFound()
+    if Util.toText(look.kind) = "movie"
+        got = pagedCandidates(cfg, "/api/movies", [Util.toText(look.title), Util.toText(look.alt)], look.year)
+        if not got.ok then return failed(got)
+        rec = Bazarr.matchMovie(got.pool, look)
+        if rec = invalid then return notFound()
+        return { ok: true, code: 200, match: Bazarr.matchOf("movie", rec, 0) }
+    end if
+    got = pagedCandidates(cfg, "/api/series", [Util.toText(look.series)], look.year)
+    if not got.ok then return failed(got)
+    series = Bazarr.matchSeries(got.pool, look)
+    if series = invalid then return notFound()
+    sid = Int(Util.toNumber(series.sonarrSeriesId))
+    res = apiCall(cfg, "GET", "/api/episodes?seriesid%5B%5D=" + sid.toStr(), "", 20000)
+    if not res.ok then return failed(res)
+    ep = Bazarr.matchEpisode(Bazarr.dataOf(res.json), look.season, look.episode)
+    if ep = invalid then return notFound()
+    return { ok: true, code: 200, match: Bazarr.matchOf("episode", ep, sid) }
+end function
+
+function notFound() as object
+    return { ok: false, code: 200, notFound: true, error: Bazarr.notFoundText() }
+end function
+
+' Every page of a list (start / length) read; the records with one of the names kept → { ok, pool } or the
+' failed answer
+function pagedCandidates(cfg as object, path as string, names as object, year as integer) as object
+    pool = []
+    start = 0
+    size = Bazarr.pageSize()
+    for page = 1 to Bazarr.maxPages()
+        res = apiCall(cfg, "GET", path + "?start=" + start.toStr() + "&length=" + size.toStr(), "", 20000)
+        if not res.ok then return res
+        list = Bazarr.dataOf(res.json)
+        pool.append(Bazarr.candidates(list, names, year))
+        start = start + list.count()
+        total = Bazarr.totalOf(res.json)
+        if list.count() < size or (total >= 0 and start >= total) then exit for
+        if page = Bazarr.maxPages() then Log.line("Cove: bazarr " + path + " has more than " + start.toStr() + " titles: the rest isn't searched")
+    end for
+    return { ok: true, pool: pool }
 end function
 
 ' A failed answer for the screen: ok false and the message

@@ -19,6 +19,14 @@ sub Main()
     t_bz_timeout()
     t_case("not_set_up")
     t_bz_not_set_up()
+    t_case("match_movie_paged")
+    t_bz_match_movie()
+    t_case("match_movie_not_exactly_one")
+    t_bz_match_none()
+    t_case("match_episode")
+    t_bz_match_episode()
+    t_case("match_failure_is_not_not_found")
+    t_bz_match_failure()
     t_end()
 end sub
 
@@ -143,4 +151,75 @@ sub t_bz_not_set_up()
     r = runOp(invalid)
     t_eq(r.error, "Bazarr isn't set up.", "no request")
     t_eq(m.sent.count(), 0, "nothing sent")
+end sub
+
+sub bzt_signed_in(answers as object)
+    bzt_reset(answers)
+    m.bazarrKey = { owner: "https://bz.example.com/bazarr|liviu", key: bzt_key() }
+end sub
+
+function bzt_movies(first as integer, count as integer, total as integer) as object
+    list = []
+    for i = first to first + count - 1
+        list.push({ radarrId: i, title: "Film " + i.toStr(), year: "2000", subtitles: [] })
+    end for
+    return { code: 200, json: { data: list, total: total } }
+end function
+
+sub t_bz_match_movie()
+    p1 = bzt_movies(1, 250, 300)
+    p2 = bzt_movies(251, 50, 300)
+    p2.json.data.push({ radarrId: 999, title: "Arrival", year: "2016", subtitles: [{ name: "English", code2: "en", path: "/m/a.en.srt", forced: false, hi: false }] })
+    bzt_signed_in([p1, p2])
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "movie", title: "Arrival", alt: "", year: 2016 } })
+    t_ok(r.ok = true, "found")
+    t_eq(m.sent.count(), 2, "two pages")
+    t_eq(m.sent[0].url, "https://bz.example.com/bazarr/api/movies?start=0&length=250", "page 1")
+    t_eq(m.sent[1].url, "https://bz.example.com/bazarr/api/movies?start=250&length=250", "page 2")
+    t_eq(r.match.id, 999, "radarrId")
+    t_eq(r.match.subtitles.count(), 1, "its subtitles")
+    bzt_signed_in([bzt_movies(1, 250, 250)])
+    runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "movie", title: "Film 3", alt: "", year: 2000 } })
+    t_eq(m.sent.count(), 1, "the total reached: no empty page asked")
+end sub
+
+sub t_bz_match_none()
+    twice = { code: 200, json: { data: [{ radarrId: 1, title: "Solaris", year: "2002" }, { radarrId: 2, title: "Solaris", year: "2002" }], total: 2 } }
+    bzt_signed_in([twice])
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "movie", title: "Solaris", alt: "", year: 2002 } })
+    t_ok(r.ok = false and r.notFound = true, "two: not found")
+    t_eq(r.error, "Not found in Bazarr", "the message")
+    t_ok(r.match = invalid, "nothing else")
+    bzt_signed_in([{ code: 200, json: { data: [], total: 0 } }])
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "movie", title: "Solaris", alt: "", year: 2002 } })
+    t_eq(r.error, "Not found in Bazarr", "none")
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: invalid })
+    t_eq(r.error, "Not found in Bazarr", "nothing to look for")
+end sub
+
+sub t_bz_match_episode()
+    series = { code: 200, json: { data: [{ sonarrSeriesId: 7, title: "Fargo", year: "2014" }, { sonarrSeriesId: 8, title: "Lost", year: "2004" }], total: 2 } }
+    eps = { code: 200, json: { data: [{ sonarrSeriesId: 7, sonarrEpisodeId: 70, season: 1, episode: 1, subtitles: [] }, { sonarrSeriesId: 7, sonarrEpisodeId: 71, season: 1, episode: 2, subtitles: [] }] } }
+    bzt_signed_in([series, eps])
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "episode", series: "Fargo", year: 0, season: 1, episode: 2 } })
+    t_ok(r.ok = true, "found")
+    t_eq(m.sent[0].url, "https://bz.example.com/bazarr/api/series?start=0&length=250", "series paged")
+    t_eq(m.sent[1].url, "https://bz.example.com/bazarr/api/episodes?seriesid%5B%5D=7", "its episodes")
+    t_eq(r.match.id, 71, "sonarrEpisodeId")
+    t_eq(r.match.seriesId, 7, "sonarrSeriesId")
+    bzt_signed_in([series, eps])
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "episode", series: "Fargo", year: 0, season: 2, episode: 1 } })
+    t_eq(r.error, "Not found in Bazarr", "no such episode")
+    bzt_signed_in([series])
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "episode", series: "Dark", year: 0, season: 1, episode: 1 } })
+    t_eq(r.error, "Not found in Bazarr", "no such series")
+    t_eq(m.sent.count(), 1, "no episodes asked")
+end sub
+
+sub t_bz_match_failure()
+    bzt_signed_in([bzt_movies(1, 250, 600), { code: -1, json: invalid, timedOut: true }])
+    r = runOp({ op: "match", cfg: bzt_cfg(), look: { kind: "movie", title: "Arrival", alt: "", year: 2016 } })
+    t_ok(r.ok = false, "failed")
+    t_ok(r.notFound <> true, "not 'not found'")
+    t_eq(r.error, "Bazarr didn't answer in time.", "the failure")
 end sub
