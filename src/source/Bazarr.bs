@@ -254,9 +254,11 @@ namespace Bazarr
     end function
 
     ' What the flow keeps of a matched record: { kind, id (radarrId / sonarrEpisodeId), seriesId, title,
-    ' subtitles: [{ name, code2, path, forced, hi }] (external files only: those with a path) }
+    ' subtitles: [{ name, code2, path, forced, hi }], embedded: how many it left out }. (v1.11.1) Only the external
+    ' files Bazarr indexed: a path and no embedded_track_id (an embedded track has no file to translate; its
+    ' path is null, or a video's on a Bazarr that sends one). The path is kept exactly as Bazarr sent it.
     function matchOf(kind as string, rec as object, seriesId as dynamic) as object
-        out = { kind: kind, title: Util.toText(rec.title), subtitles: [] }
+        out = { kind: kind, title: Util.toText(rec.title), subtitles: [], embedded: 0 }
         if kind = "movie"
             out.id = Int(Util.toNumber(rec.radarrId))
             out.seriesId = 0
@@ -266,7 +268,11 @@ namespace Bazarr
         end if
         if type(rec.subtitles) = "roArray"
             for each sb in rec.subtitles
-                if Util.isAA(sb) and Util.toText(sb.path) <> ""
+                if not Util.isAA(sb)
+                    ' (not a subtitle)
+                else if Util.toText(sb.path) = "" or sb.embedded_track_id <> invalid
+                    out.embedded = out.embedded + 1
+                else
                     out.subtitles.push({ name: Util.toText(sb.name), code2: Util.toText(sb.code2), path: Util.toText(sb.path), forced: Bazarr.isTrue(sb.forced), hi: Bazarr.isTrue(sb.hi) })
                 end if
             end for

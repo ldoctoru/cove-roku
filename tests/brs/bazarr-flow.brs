@@ -281,6 +281,15 @@ sub t_bf_translate_none()
     bf_choose("ok")
     t_eq(m.step, "menu", "OK: the menu")
     t_eq(m.requests.count(), 1, "nothing sent")
+    ' (v1.11.1) embedded subtitles only: said so, no source offered, nothing sent
+    match.embedded = 2
+    bf_reset(bf_movie())
+    onStart()
+    bf_answer({ ok: true, code: 200, match: match })
+    bf_choose("translate")
+    t_eq(m.step, "note", "embedded only: a note, not the sources")
+    t_ok(bf_panel().options[0].label.startsWith("This title only has embedded subtitles."), "says why: " + bf_panel().options[0].label)
+    t_eq(m.requests.count(), 1, "embedded only: nothing sent")
 end sub
 
 sub t_bf_detached()
