@@ -132,7 +132,7 @@ are hidden from the log.
 ### Tests
 
 `npm test` runs two sets of tests (CI runs it on every PR):
-- **BrightScript unit tests** (`tests/run.js`: 65 files `tests/brs/*.test.brs`, about 5,200 checks) on the compiled
+- **BrightScript unit tests** (`tests/run.js`: 66 files `tests/brs/*.test.brs`, about 5,400 checks) on the compiled
   output in `build/staging/source`, in the Node
   BrightScript interpreter [`@rokucommunity/brs`](https://github.com/rokucommunity/brs). They cover the pure helpers
   (Ratings, HomeLayout, NavPrefs, Subs, Util, Pins, DetailsHead, MissingArt and more). `tests/brs-mocks.js` adds an
@@ -141,12 +141,14 @@ are hidden from the log.
   `tests/brs/assert.brs`. `node tests/run.js util` runs one file. A file fails when it has no `sub test_<name>()`
   case, a `test*` sub or function of another form (at a line start or after a `:` separator), or no assertion at
   all.
-- **Node tests** (`node --test tests/scripts/*.test.js`: 11 files, 58 tests): the scripts (set-version,
-  check-shadowing, check-firmware-syntax, convert-cove-prints), the test runner itself, the channel-icon test and the
+- **Node tests** (`node --test tests/scripts/*.test.js`: 13 files, 61 tests): the scripts (set-version,
+  check-shadowing, check-firmware-syntax, convert-cove-prints), the test runner itself, the channel-icon test, the
+  RELEASING.md provenance step (the attestation's source commit is the peeled release tag) and the
   **component harnesses**. A harness takes named subs from the deployed component code in `build/staging/components`
   and runs them in the interpreter with a stub file from `tests/brs/` (Main, fakes for the rest of the screen, the
-  cases): MainScene (profile and server selection, address moves), PlayerScreen (failed stop, subtitle reload, the
-  subtitle answer → clock → drawing path with Video state/position callbacks), the real SubtitleLayer node, and
+  cases): MainScene (profile and server selection, address moves, the parent-PIN lock), PlayerScreen (failed stop,
+  subtitle reload, the subtitle answer → clock → drawing path with Video state/position callbacks), the real
+  SubtitleLayer node, and
   Home, Library, See All, Search, Now Playing, the Home/Notices/Shuffle Tasks (paging, refresh, stale answers).
 - **Channel icon test** (`tests/scripts/test_channel_icons.py`): the committed `src/images/icon_focus_*` must be what
   `scripts/make-channel-icons.py` draws, centred in the safe area. It needs the pinned Pillow
