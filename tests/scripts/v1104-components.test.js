@@ -68,7 +68,9 @@ test("notices: a burst over 40 is read back to the mark, ties announced once", a
     });
     // (v1.10.5 AP-8: + the fixed-feed tie at the page limit, in the same and in another order; + the known limit
     // of more than 40 titles of one second at the page limit: the wildcard, logged, the rest not announced)
-    assert.equal(r.cases, 10);
+    // (v1.10.6 AP-8: more than 40 there are kept by their tails and the rest announced; the known limit moves to
+    // more than 120: the wildcard, logged, the rest not announced)
+    assert.equal(r.cases, 11);
     assert.ok(r.checks >= 45, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -78,10 +80,12 @@ test("notices: a burst over 40 is read back to the mark, ties announced once", a
 test("notices: a failed series lookup fails the check, a healthy retry announces", async (t) => {
     const r = await runHarness(t, {
         component: "components/tasks/NoticesTask.brs",
-        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize", "ratedFresh", "followedSeries", "recordCount"],
+        names: ["checkNew", "noticeItems", "storeKey", "readStore", "writeEntry", "noticePageSize", "ratedFresh", "followedSeries", "recordCount",
+            "noticeSeriesRounds"],
         stub: "notices-lookups.brs",
     });
-    assert.equal(r.cases, 5);
+    // (v1.10.6 AP-8: + more than 60 unrated series, all looked up)
+    assert.equal(r.cases, 6);
     assert.ok(r.checks >= 70, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

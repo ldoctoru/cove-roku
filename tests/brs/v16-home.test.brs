@@ -104,7 +104,8 @@ end sub
 
 sub test_whatsNew_decide()
     t_eq(WhatsNew_notes().version, "1.10", "notes version")
-    t_eq(WhatsNew_notes().lines.count(), 3, "notes lines")
+    ' (v1.10.6 CQ-07) the note's structure, not an exact bullet count (see test_whatsNew_notes)
+    t_ok(WhatsNew_notes().lines.count() > 0, "notes lines")
     t_eq(WhatsNew_decide("", "1.10.2000", false), "store", "fresh install: remember only")
     t_eq(WhatsNew_decide("", "1.10.2000", true), "show", "update from a version without the key")
     t_eq(WhatsNew_decide("", "1.9.2000", true), "show", "a dev build still numbered 1.9 shows the 1.10 notes")
@@ -113,6 +114,31 @@ sub test_whatsNew_decide()
     t_eq(WhatsNew_decide("1.11", "1.11.0", true), "none", "seen a newer version")
     t_eq(WhatsNew_decide("", "1.11.0", true), "store", "an app newer than its notes: nothing old shown")
     t_eq(WhatsNew_decide("1.5", "1.12.0", true), "store", "1.12 is newer than 1.10")
+end sub
+
+' (v1.10.6 CQ-07) The notes reopened from About summarize the whole 1.10 series: the minor release's lines and the
+' patch highlights; each line fits the panel's two rows, the panel holds them all, and the Audio Guide reads them
+sub test_whatsNew_notes()
+    n = WhatsNew_notes()
+    t_eq(WhatsNew_versionOf(n.version + ".0"), n.version, "the notes are for a major.minor version")
+    t_eq(n.title, "New in Cove " + n.version, "the title names it")
+    t_ok(n.lines.count() >= 1 and n.lines.count() <= 6, "between 1 and 6 lines (the panel's room)")
+    seen = {}
+    for each line in n.lines
+        t_ok(line.trim() <> "" and line.right(1) = ".", "a sentence: " + line)
+        t_ok(Util_wrapLines(line, 58, 3).count() <= 2, "fits the panel's two rows: " + line)
+        t_ok(not seen.doesExist(line), "not repeated: " + line)
+        seen[line] = true
+        t_ok(Instr(1, WhatsNew_spoken(), line) > 0, "read by the Audio Guide: " + line)
+    end for
+    blur = false
+    icon = false
+    for each line in n.lines
+        if Instr(1, line, "1.10.1") > 0 and Instr(1, line, "Blur") > 0 and Instr(1, line, "Dim") > 0 then blur = true
+        if Instr(1, line, "1.10.2") > 0 and Instr(1, line, "channel icon") > 0 then icon = true
+    end for
+    t_ok(blur, "the 1.10.1 highlight: a saved Blur backdrop uses Dim")
+    t_ok(icon, "the 1.10.2 highlight: the channel icon fix")
 end sub
 
 sub test_whatsNew_helpers()
