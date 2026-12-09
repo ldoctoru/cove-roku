@@ -27,6 +27,10 @@ sub Main()
     t_bz_match_episode()
     t_case("match_failure_is_not_not_found")
     t_bz_match_failure()
+    t_case("langs")
+    t_bz_langs()
+    t_case("search_and_download")
+    t_bz_search_download()
     t_end()
 end sub
 
@@ -222,4 +226,39 @@ sub t_bz_match_failure()
     t_ok(r.ok = false, "failed")
     t_ok(r.notFound <> true, "not 'not found'")
     t_eq(r.error, "Bazarr didn't answer in time.", "the failure")
+end sub
+
+sub t_bz_langs()
+    profiles = { code: 200, json: [{ profileId: 1, name: "Main", items: [{ id: 1, language: "ro" }] }] }
+    langs = { code: 200, json: [{ name: "English", code2: "en", enabled: true }, { name: "Romanian", code2: "ro", enabled: true }] }
+    bzt_signed_in([profiles, langs])
+    r = runOp({ op: "langs", cfg: bzt_cfg() })
+    t_eq(m.sent[0].url, "https://bz.example.com/bazarr/api/system/languages/profiles", "profiles")
+    t_eq(m.sent[1].url, "https://bz.example.com/bazarr/api/system/languages", "languages")
+    t_eq(r.langs, [{ code2: "ro", name: "Romanian" }, { code2: "en", name: "English" }], "the choices")
+    bzt_signed_in([{ code: 200, json: [] }, { code: 200, json: [] }])
+    r = runOp({ op: "langs", cfg: bzt_cfg() })
+    t_eq(r.error, "Bazarr has no languages set up.", "none")
+end sub
+
+sub t_bz_search_download()
+    found = { code: 200, json: { data: [{ provider: "subdl", score: 90, language: "en", hearing_impaired: "False", forced: "False", original_format: "False", subtitle: "abc=", release_info: ["Rel"] }, { provider: "x", score: 99, language: "fr", subtitle: "def", release_info: [] }] } }
+    bzt_signed_in([found])
+    match = { kind: "episode", id: 71, seriesId: 7, title: "Ep", subtitles: [] }
+    r = runOp({ op: "search", cfg: bzt_cfg(), match: match, lang: "en" })
+    t_eq(m.sent[0].url, "https://bz.example.com/bazarr/api/providers/episodes?episodeid=71", "searched")
+    t_eq(m.sent[0].timeout, 60000, "a minute")
+    t_eq(r.rows.count(), 1, "English only")
+    bzt_signed_in([{ code: 204, json: invalid }])
+    r2 = runOp({ op: "download", cfg: bzt_cfg(), match: match, row: r.rows[0] })
+    t_ok(r2.ok = true, "downloaded (204)")
+    t_eq(m.sent[0].method, "POST", "POST")
+    t_eq(m.sent[0].url, "https://bz.example.com/bazarr/api/providers/episodes?seriesid=7&episodeid=71", "the same endpoint")
+    t_eq(m.sent[0].headers["X-API-KEY"], bzt_key(), "with the key")
+    t_ok(m.sent[0].body.instr("provider=subdl") > 0 and m.sent[0].body.instr("subtitle=abc%3D") > 0, "the result's fields")
+    bzt_signed_in([{ code: 500, json: invalid, text: "Provider error" }])
+    r3 = runOp({ op: "download", cfg: bzt_cfg(), match: match, row: r.rows[0] })
+    t_ok(r3.ok = false, "a failed download")
+    r4 = runOp({ op: "search", cfg: bzt_cfg(), match: { kind: "movie", id: 0 }, lang: "en" })
+    t_eq(r4.error, "Not found in Bazarr", "no id: nothing sent")
 end sub

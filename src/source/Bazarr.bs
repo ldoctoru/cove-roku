@@ -254,4 +254,142 @@ namespace Bazarr
         return "Not found in Bazarr"
     end function
 
+    ' ---------------------------------------------------------------- search and download (v1.11)
+
+    ' How long a request may take (ms): a provider search asks every provider Bazarr has, so it gets longer
+    function timeoutOf(op as string) as integer
+        if op = "search" or op = "download" then return 60000
+        return 20000
+    end function
+
+    ' The languages to search in: those of Bazarr's language profiles first (in their order), then every other
+    ' language enabled in Bazarr → [{ code2, name }]. profiles: /api/system/languages/profiles, langs:
+    ' /api/system/languages ([{ name, code2, code3, enabled }])
+    function languageChoices(profiles as dynamic, langs as dynamic) as object
+        names = {}
+        enabled = []
+        if type(langs) = "roArray"
+            for each l in langs
+                if Util.isAA(l) and Util.toText(l.code2) <> ""
+                    names[LCase(Util.toText(l.code2))] = Util.toText(l.name)
+                    if Bazarr.isTrue(l.enabled) then enabled.push(LCase(Util.toText(l.code2)))
+                end if
+            end for
+        end if
+        out = []
+        seen = {}
+        if type(profiles) = "roArray"
+            for each p in profiles
+                if Util.isAA(p) and type(p.items) = "roArray"
+                    for each it in p.items
+                        if Util.isAA(it) then Bazarr.addLanguage(out, seen, names, LCase(Util.toText(it.language)))
+                    end for
+                end if
+            end for
+        end if
+        for each c in enabled
+            Bazarr.addLanguage(out, seen, names, c)
+        end for
+        return out
+    end function
+
+    sub addLanguage(out as object, seen as object, names as object, code as string)
+        if code = "" or seen.doesExist(code) then return
+        seen[code] = true
+        name = Util.toText(names[code])
+        if name = "" then name = UCase(code)
+        out.push({ code2: code, name: name })
+    end sub
+
+    ' Whether a search result's language ("en", "pt-BR", "eng", "en:hi") is the chosen one (code2)
+    function sameLanguage(resultLang as dynamic, code2 as string) as boolean
+        r = LCase(Util.toText(resultLang))
+        c = LCase(code2)
+        if r = "" or c = "" then return false
+        if r = c then return true
+        for each sep in [":", "-", "_"]
+            at = r.instr(sep)
+            if at > 0 then r = r.left(at)
+        end for
+        if r = c then return true
+        ' (Bazarr's own codes: "pb" Portuguese (Brazil), "zt" Chinese Traditional)
+        if c = "pb" and LCase(Util.toText(resultLang)).startsWith("pt-br") then return true
+        if c = "zt" and LCase(Util.toText(resultLang)).startsWith("zh-t") then return true
+        return false
+    end function
+
+    ' The results of /api/providers/* in the chosen language, best score first, at most 50 → [{ id, label,
+    ' provider, subtitle, language, hi, forced, original_format }] (hi / forced / original_format as Bazarr
+    ' wants them back: "True" / "False")
+    function providerRows(json as dynamic, code2 as string) as object
+        out = []
+        for each x in Bazarr.dataOf(json)
+            if Util.isAA(x) and Util.toText(x.subtitle) <> "" and Util.toText(x.provider) <> "" and Bazarr.sameLanguage(x.language, code2)
+                out.push({ provider: Util.toText(x.provider), subtitle: Util.toText(x.subtitle), language: Util.toText(x.language), hi: Bazarr.flagText(x.hearing_impaired), forced: Bazarr.flagText(x.forced), original_format: Bazarr.flagText(x.original_format), score: Util.toNumber(x.score), label: Bazarr.resultLabel(x) })
+            end if
+        end for
+        out.sortBy("score", "r")
+        kept = []
+        for i = 0 to out.count() - 1
+            if i >= 50 then exit for
+            r = out[i]
+            r.id = "r" + i.toStr()
+            r.delete("score")
+            kept.push(r)
+        end for
+        return kept
+    end function
+
+    ' "True" / "False" for a Bazarr flag
+    function flagText(v as dynamic) as string
+        if Bazarr.isTrue(v) then return "True"
+        return "False"
+    end function
+
+    ' "opensubtitlescom  ·  92%  ·  HI  ·  Arrival.2016.1080p.BluRay.x264" (the first release name)
+    function resultLabel(x as object) as string
+        parts = [Util.toText(x.provider)]
+        if x.score <> invalid then parts.push(Int(Util.toNumber(x.score)).toStr() + "%")
+        if Bazarr.isTrue(x.hearing_impaired) then parts.push("HI")
+        if Bazarr.isTrue(x.forced) then parts.push("Forced")
+        rel = ""
+        if type(x.release_info) = "roArray" and x.release_info.count() > 0 then rel = Util.toText(x.release_info[0])
+        if rel = "" and GetInterface(x.release_info, "ifString") <> invalid then rel = x.release_info
+        if rel.len() > 70 then rel = rel.left(68) + "..."
+        if rel <> "" then parts.push(rel)
+        return Util.join(parts, "  ·  ")
+    end function
+
+    ' The search of a match: GET /api/providers/movies?radarrid= or /api/providers/episodes?episodeid=
+    function searchPath(match as object) as string
+        if Util.toText(match.kind) = "movie" then return "/api/providers/movies?radarrid=" + Int(Util.toNumber(match.id)).toStr()
+        return "/api/providers/episodes?episodeid=" + Int(Util.toNumber(match.id)).toStr()
+    end function
+
+    ' The download of a result: POST the same endpoint, the ids in the query (radarrid, or seriesid and
+    ' episodeid) and the swagger's required fields (hi, forced, original_format, provider, subtitle) plus the
+    ' language as a form (the subtitle is a long pickled value: a body, not a URL) → { path, body }
+    function downloadRequest(match as object, row as object) as object
+        id = Int(Util.toNumber(match.id)).toStr()
+        if Util.toText(match.kind) = "movie"
+            path = "/api/providers/movies?radarrid=" + id
+            pairs = [["radarrid", id]]
+        else
+            sid = Int(Util.toNumber(match.seriesId)).toStr()
+            path = "/api/providers/episodes?seriesid=" + sid + "&episodeid=" + id
+            pairs = [["seriesid", sid], ["episodeid", id]]
+        end if
+        pairs.append([["hi", Util.toText(row.hi)], ["forced", Util.toText(row.forced)], ["original_format", Util.toText(row.original_format)], ["provider", Util.toText(row.provider)], ["subtitle", Util.toText(row.subtitle)], ["language", Util.toText(row.language)]])
+        return { path: path, body: Bazarr.formOf(pairs) }
+    end function
+
+    ' A form body ([[name, value]]): name=value pairs, percent-encoded (UTF-8), joined by "&"
+    function formOf(pairs as object) as string
+        parts = []
+        for each p in pairs
+            parts.push(Util.toText(p[0]).encodeUriComponent() + "=" + Util.toText(p[1]).encodeUriComponent())
+        end for
+        return Util.join(parts, "&")
+    end function
+
 end namespace

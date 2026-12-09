@@ -8,6 +8,9 @@ import "pkg:/source/BazarrAuth.bs"
 '   op "match", look (Bazarr.lookupOf): the film in /api/movies (paged), or the series in /api/series (paged)
 '     and its episode in /api/episodes?seriesid[]= → { ok, match (Bazarr.matchOf) } or { ok: false, notFound,
 '     error "Not found in Bazarr" } when not exactly one
+'   op "langs": the language profiles and the enabled languages → { ok, langs: [{ code2, name }] }
+'   op "search", match, lang (code2): GET /api/providers/... → { ok, rows (Bazarr.providerRows) }
+'   op "download", match, row: POST /api/providers/... → { ok }
 ' Every answer has op, tag, ok, code and, when not ok, error (a short message for a dialog).
 ' httpSend is the only network call (the tests replace it with fixtures).
 
@@ -40,6 +43,10 @@ function runOp(req as dynamic) as object
     op = Util.toText(req.op)
     if op = "test" then return opTest(cfg)
     if op = "match" then return opMatch(cfg, req.look)
+    if op = "langs" then return opLangs(cfg)
+    if not Util.isAA(req.match) or Util.toNumber(req.match.id) <= 0 then return { ok: false, code: -1, error: Bazarr.notFoundText() }
+    if op = "search" then return opSearch(cfg, req.match, Util.toText(req.lang))
+    if op = "download" and Util.isAA(req.row) then return opDownload(cfg, req.match, req.row)
     return { ok: false, code: -1, error: "Unknown Bazarr request." }
 end function
 
@@ -71,6 +78,34 @@ function opMatch(cfg as object, look as dynamic) as object
     ep = Bazarr.matchEpisode(Bazarr.dataOf(res.json), look.season, look.episode)
     if ep = invalid then return notFound()
     return { ok: true, code: 200, match: Bazarr.matchOf("episode", ep, sid) }
+end function
+
+' The languages to choose from (Bazarr's language profiles, then the other enabled languages)
+function opLangs(cfg as object) as object
+    profiles = apiCall(cfg, "GET", "/api/system/languages/profiles", "", Bazarr.timeoutOf("langs"))
+    if not profiles.ok then return failed(profiles)
+    langs = apiCall(cfg, "GET", "/api/system/languages", "", Bazarr.timeoutOf("langs"))
+    if not langs.ok then return failed(langs)
+    list = Bazarr.languageChoices(profiles.json, langs.json)
+    if list.count() = 0 then return { ok: false, code: 200, error: "Bazarr has no languages set up." }
+    return { ok: true, code: 200, langs: list }
+end function
+
+' Bazarr's providers searched for the title; the results in the chosen language
+function opSearch(cfg as object, match as object, lang as string) as object
+    res = apiCall(cfg, "GET", Bazarr.searchPath(match), "", Bazarr.timeoutOf("search"))
+    if not res.ok then return failed(res)
+    rows = Bazarr.providerRows(res.json, lang)
+    Log.line("Cove: bazarr search -> " + Bazarr.dataOf(res.json).count().toStr() + " results, " + rows.count().toStr() + " in " + lang)
+    return { ok: true, code: res.code, rows: rows }
+end function
+
+' One result downloaded by Bazarr (it saves the file next to the video)
+function opDownload(cfg as object, match as object, row as object) as object
+    rq = Bazarr.downloadRequest(match, row)
+    res = apiCall(cfg, "POST", rq.path, rq.body, Bazarr.timeoutOf("download"))
+    if not res.ok then return failed(res)
+    return { ok: true, code: res.code }
 end function
 
 function notFound() as object

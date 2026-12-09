@@ -1,0 +1,282 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Log.bs"
+import "pkg:/source/Api.bs"
+import "pkg:/source/Ratings.bs"
+import "pkg:/source/DetailsHead.bs"
+import "pkg:/source/Bazarr.bs"
+
+' (v1.11) Subtitles (Bazarr), see BazarrFlow.xml. Steps (m.step, each one Picker): "busy" (a request running,
+' a line saying what), "menu", "langs", "results", "note" (a message; OK or Back goes on to m.back).
+
+sub init()
+    m.picker = invalid
+    m.task = invalid
+    m.gen = 0
+    m.step = ""
+    m.back = "close"
+    m.match = invalid
+    m.langList = invalid
+    m.lang = invalid
+    m.rows = []
+    m.changed = false
+    m.tasksHolder = invalid
+    Bazarr.ensureKeyField()
+    m.top.observeField("focusedChild", "onFocusChanged")
+end sub
+
+' (the host gives the flow the focus: its panel takes it)
+sub onFocusChanged()
+    if m.top.hasFocus() and m.picker <> invalid then m.picker.setFocus(true)
+end sub
+
+sub onStart()
+    m.changed = false
+    m.match = invalid
+    m.langList = invalid
+    look = Bazarr.lookupOf(m.top.item)
+    if look = invalid or not Bazarr.isConfigured()
+        showNote(Bazarr.notFoundText(), "close")
+        return
+    end if
+    showBusy("Finding this title in Bazarr...", "close")
+    startRequest({ op: "match", look: look })
+end sub
+
+' ---------------------------------------------------------------- requests
+
+sub startRequest(req as object)
+    stopTask()
+    m.gen = m.gen + 1
+    req.cfg = Bazarr.config()
+    req.tag = { gen: m.gen }
+    t = createObject("roSGNode", "BazarrTask")
+    t.request = req
+    t.observeField("response", "onAnswer")
+    m.task = t
+    t.control = "RUN"
+end sub
+
+' (a running request can't be stopped: its answer is dropped)
+sub stopTask()
+    if m.task <> invalid
+        m.task.unobserveField("response")
+        m.task = invalid
+    end if
+end sub
+
+sub onAnswer(ev as object)
+    r = ev.getData()
+    if m.task = invalid or not Util.isAA(r) or Util.toNumber(Util.field(r.tag, "gen")) <> m.gen then return
+    m.task = invalid
+    op = Util.toText(r.op)
+    Log.line("Cove: bazarr " + op + " -> " + Util.toText(r.code) + " ok " + Util.toText(Util.flag(r, "ok")))
+    if not Util.flag(r, "ok")
+        showNote(Util.toText(r.error), failBack(op))
+        return
+    end if
+    if op = "match"
+        m.match = r.match
+        showMenu()
+    else if op = "langs"
+        m.langList = r.langs
+        showLangs()
+    else if op = "search"
+        m.rows = r.rows
+        if m.rows.count() = 0
+            showNote("No subtitles found in " + chosenLangName() + ".", "langs")
+        else
+            showResults()
+        end if
+    else if op = "download"
+        m.changed = true
+        nudgeServer()
+        showNote("Downloaded. The " + chosenLangName() + " subtitle will be in the Subtitles list in a moment.", "close")
+    end if
+end sub
+
+' Where a failed step goes back to
+function failBack(op as string) as string
+    if m.match = invalid then return "close"
+    if op = "search" then return "langs"
+    if op = "download" then return "results"
+    return "menu"
+end function
+
+function chosenLangName() as string
+    if Util.isAA(m.lang) then return Util.toText(m.lang.name)
+    return ""
+end function
+
+' (v1.11) the media server told to look at the title's files again, so it lists the new subtitle sooner: only
+' for an administrator (the refresh needs it); otherwise its library monitor finds the file. The request is
+' kept in the scene's "tasks" group so it outlives this menu.
+sub nudgeServer()
+    srv = m.top.server
+    it = m.top.item
+    if not Util.isAA(srv) or not Util.isAA(it) or Util.toText(it.Id) = "" then return
+    cache = invalid
+    if m.global.hasField("adminCache") then cache = m.global.adminCache
+    if not Util.isAA(cache) or not Ratings.effectiveAdmin(srv, Util.flag(cache, Util.toText(srv.url) + "|" + Util.toText(srv.userId))) then return
+    t = createObject("roSGNode", "ApiTask")
+    t.request = { method: "POST", url: Util.toText(srv.url) + DetailsHead.refreshPath(Util.toText(it.Id)), headers: Api.headers(srv, true), body: "", tag: { kind: "bazarrRefresh" }, timeout: 15000 }
+    holder = tasksHolder()
+    if holder <> invalid
+        for i = holder.getChildCount() - 1 to 0 step -1
+            st = holder.getChild(i).state
+            if st = "done" or st = "stop" then holder.removeChildIndex(i)
+        end for
+        holder.appendChild(t)
+    else
+        m.nudgeTask = t
+    end if
+    t.control = "RUN"
+end sub
+
+function tasksHolder() as dynamic
+    if m.tasksHolder = invalid
+        sc = m.top.getScene()
+        if sc <> invalid then m.tasksHolder = sc.findNode("tasks")
+    end if
+    return m.tasksHolder
+end function
+
+' ---------------------------------------------------------------- the panel
+
+sub showPanel(stepName as string, title as string, options as object)
+    closePanel()
+    m.step = stepName
+    p = createObject("roSGNode", "Picker")
+    p.purpose = stepName
+    p.wide = true
+    p.title = title
+    p.selectedId = ""
+    p.options = options
+    p.observeField("chosen", "onChosen")
+    p.observeField("cancelled", "onCancelled")
+    m.top.appendChild(p)
+    m.picker = p
+    p.setFocus(true)
+end sub
+
+sub closePanel()
+    if m.picker <> invalid
+        m.picker.unobserveField("chosen")
+        m.picker.unobserveField("cancelled")
+        m.top.removeChild(m.picker)
+        m.picker = invalid
+    end if
+end sub
+
+' A message as list rows (about 55 characters each)
+function textRows(text as string) as object
+    out = []
+    for each ln in Util.wrapLines(text, 52, 5)
+        out.push({ id: "none", label: ln })
+    end for
+    if out.count() = 0 then out.push({ id: "none", label: "" })
+    return out
+end function
+
+sub showBusy(text as string, back as string)
+    m.back = back
+    showPanel("busy", "Subtitles (Bazarr)", textRows(text))
+end sub
+
+sub showNote(text as string, back as string)
+    m.back = back
+    rows = textRows(text)
+    rows.push({ id: "ok", label: "OK" })
+    showPanel("note", "Subtitles (Bazarr)", rows)
+end sub
+
+sub showMenu()
+    o = [{ id: "search", label: "Search and Download..." }]
+    showPanel("menu", "Subtitles (Bazarr)", o)
+end sub
+
+sub showLangs()
+    o = []
+    for each l in m.langList
+        o.push({ id: Util.toText(l.code2), label: Util.toText(l.name) })
+    end for
+    showPanel("langs", "Search in", o)
+end sub
+
+sub showResults()
+    o = []
+    for each r in m.rows
+        o.push({ id: r.id, label: r.label })
+    end for
+    showPanel("results", chosenLangName() + " subtitles", o)
+end sub
+
+' ---------------------------------------------------------------- keys
+
+sub onChosen(ev as object)
+    c = ev.getData()
+    id = Util.toText(c.id)
+    if m.step = "note"
+        goBack(m.back)
+    else if m.step = "menu"
+        if id = "search" then askLangs()
+    else if m.step = "langs"
+        for each l in m.langList
+            if Util.toText(l.code2) = id then m.lang = l
+        end for
+        showBusy("Searching for " + chosenLangName() + " subtitles. This can take up to a minute...", "langs")
+        startRequest({ op: "search", match: m.match, lang: id })
+    else if m.step = "results"
+        for each r in m.rows
+            if r.id = id
+                showBusy("Downloading the subtitle...", "results")
+                startRequest({ op: "download", match: m.match, row: r })
+            end if
+        end for
+    end if
+end sub
+
+sub askLangs()
+    if m.langList <> invalid
+        showLangs()
+        return
+    end if
+    showBusy("Getting Bazarr's languages...", "menu")
+    startRequest({ op: "langs" })
+end sub
+
+' Back (or Left): one step back; from the menu, or while the title is being found, the flow closes
+sub onCancelled()
+    if m.step = "busy"
+        stopTask()
+        goBack(m.back)
+    else if m.step = "note"
+        goBack(m.back)
+    else if m.step = "langs"
+        showMenu()
+    else if m.step = "results"
+        showLangs()
+    else
+        finish()
+    end if
+end sub
+
+sub goBack(where as string)
+    if where = "menu" and m.match <> invalid
+        showMenu()
+    else if where = "langs" and m.langList <> invalid
+        showLangs()
+    else if where = "results" and m.rows.count() > 0
+        showResults()
+    else
+        finish()
+    end if
+end sub
+
+sub finish()
+    stopTask()
+    closePanel()
+    m.step = ""
+    itemId = ""
+    if Util.isAA(m.top.item) then itemId = Util.toText(m.top.item.Id)
+    m.top.closed = { changed: m.changed, itemId: itemId }
+end sub
