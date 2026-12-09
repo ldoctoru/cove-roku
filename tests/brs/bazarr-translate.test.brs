@@ -25,3 +25,13 @@ sub test_translate_request()
     t_ok(ep.path.instr("original_format") < 0, "original_format is for downloads")
     t_eq(Bazarr_timeoutOf("translate"), 300000, "five minutes for a translation")
 end sub
+
+' (v1.11.1) the translate debug line: type, id, language, whether a path was sent (only the file name's end), code
+sub test_translate_log_line()
+    ep = { kind: "episode", id: 71, seriesId: 7 }
+    line = Bazarr_translateLogLine(ep, { code2: "en", path: "/tv/Some Long Show Name/Season 01/Some.Long.Show.S01E02.en.srt" }, "ro", 404)
+    t_eq(line, "Cove: bazarr translate type=episode id=71 language=ro path=yes (.../.Long.Show.S01E02.en.srt) -> 404", "episode, the path cut to its file name's end")
+    t_ok(line.instr("/tv/") < 0 and line.instr("Season") < 0, "no folders")
+    t_eq(Bazarr_translateLogLine({ kind: "movie", id: 12 }, { code2: "en", path: "" }, "fr", 204), "Cove: bazarr translate type=movie id=12 language=fr path=no -> 204", "a movie, no path")
+    t_eq(Bazarr_translateLogLine({ kind: "movie", id: 12 }, { path: "C:\subs\a.srt" }, "fr", -1), "Cove: bazarr translate type=movie id=12 language=fr path=yes (.../a.srt) -> -1", "a Windows path")
+end sub

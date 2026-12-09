@@ -483,4 +483,29 @@ namespace Bazarr
         return { path: "/api/subtitles?" + Bazarr.formOf(pairs), body: "" }
     end function
 
+    ' (v1.11.1) The debug line of a translation: "Cove: bazarr translate type=episode id=71 language=ro
+    ' path=yes (.../S01E02.en.srt) -> 404". Only the file name's last 24 characters of the path; no credentials.
+    function translateLogLine(match as object, sb as dynamic, target as string, code as dynamic) as string
+        kind = "episode"
+        if Util.toText(match.kind) = "movie" then kind = "movie"
+        p = ""
+        if Util.isAA(sb) then p = Util.toText(sb.path)
+        shown = "no"
+        if p <> ""
+            file = p
+            for each sep in ["/", "\"]
+                at = -1
+                hit = file.instr(sep)
+                while hit >= 0
+                    at = hit
+                    hit = file.instr(hit + 1, sep)
+                end while
+                if at >= 0 then file = file.mid(at + 1)
+            end for
+            if file.len() > 24 then file = file.right(24)
+            shown = "yes (.../" + file + ")"
+        end if
+        return "Cove: bazarr translate type=" + kind + " id=" + Int(Util.toNumber(match.id)).toStr() + " language=" + target + " path=" + shown + " -> " + Util.toText(code)
+    end function
+
 end namespace
