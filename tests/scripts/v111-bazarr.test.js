@@ -14,6 +14,9 @@ test("bazarr: sign-in through the Basic page, key on /api, errors; paged match; 
     assert.equal(r.cases, 16);
     assert.ok(r.checks >= 62, `checks run: ${r.checks}`);
     assert.match(r.stdout, /Cove: bazarr GET \/api\/system\/languages -> 200/);
+    // (v1.11.1) a translate 404 logs Bazarr's reason, never the query (the subtitle's path)
+    assert.match(r.stdout, /Cove: bazarr PATCH \/api\/subtitles -> 404: Subtitles file is not indexed by Bazarr/);
+    assert.ok(!r.stdout.includes("a.en.srt&type="), "a log line shows the translate query");
     for (const s of SECRETS) assert.ok(!r.stdout.includes(s), `a log line shows ${s.slice(0, 4)}...`);
     t.diagnostic(`${r.checks} checks passed`);
 });
