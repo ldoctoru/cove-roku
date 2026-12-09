@@ -11,9 +11,16 @@ const SECRETS = ["s3cret!", "bGl2aXU6czNjcmV0IQ==", "0123456789abcdef0123456789a
 // answered from fixtures (no network); no log line shows the password, the Basic value or a key.
 test("bazarr: sign-in through the Basic page, key on /api, errors; paged match; search, download and translate requests", async (t) => {
     const r = await runHarness(t, { component: TASK, names: FLOW, stub: "bazarr-task.brs" });
-    assert.equal(r.cases, 16);
+    assert.equal(r.cases, 17);
     assert.ok(r.checks >= 62, `checks run: ${r.checks}`);
     assert.match(r.stdout, /Cove: bazarr GET \/api\/system\/languages -> 200/);
+    // (v1.11.1) a translate 404 logs Bazarr's reason, never the query (the subtitle's path)
+    assert.match(r.stdout, /Cove: bazarr PATCH \/api\/subtitles -> 404: Subtitles file is not indexed by Bazarr/);
+    assert.ok(!r.stdout.includes("a.en.srt&type="), "a log line shows the translate query");
+    assert.match(r.stdout, /Cove: bazarr translate type=movie id=12 language=ro path=yes \(\.\.\.\/a\.en\.srt\) -> 404/);
+    // (v1.11.2) an id past 2^31 keeps its digits in the debug line (was id=2147483647)
+    assert.match(r.stdout, /Cove: bazarr translate type=episode id=101500006457 language=ro/);
+    assert.ok(!r.stdout.includes("2147483647"), "an id clamped to INT32");
     for (const s of SECRETS) assert.ok(!r.stdout.includes(s), `a log line shows ${s.slice(0, 4)}...`);
     t.diagnostic(`${r.checks} checks passed`);
 });

@@ -78,14 +78,39 @@ end sub
 
 sub test_match_record()
     mv = Bazarr_matchOf("movie", bzm_movie(1, "Arrival", "2016"), 0)
-    t_eq(mv.id, 1, "radarrId")
+    t_eq(mv.id, "1", "radarrId")
     t_eq(mv.kind, "movie", "kind")
     t_eq(mv.subtitles.count(), 1, "external subtitles only (with a path)")
     t_eq(mv.subtitles[0], { code2: "en", forced: false, hi: false, name: "English", path: "/movies/Arrival (2016)/Arrival.en.srt" }, "the subtitle kept")
     ep = Bazarr_matchOf("episode", bzm_episode(200, 2, 1), 7)
-    t_eq(ep.id, 200, "sonarrEpisodeId")
-    t_eq(ep.seriesId, 7, "sonarrSeriesId")
+    t_eq(ep.id, "200", "sonarrEpisodeId")
+    t_eq(ep.seriesId, "7", "sonarrSeriesId")
     t_ok(ep.subtitles[0].hi, "hi from a string flag")
     t_ok(not ep.subtitles[0].forced, "forced from a string flag")
     t_ok(Bazarr_isTrue(1) and Bazarr_isTrue("true") and not Bazarr_isTrue(invalid) and not Bazarr_isTrue("False"), "flags")
+end sub
+
+' (v1.11.1 translate 404) /api/episodes and /api/movies as the swagger's subtitles_model sends them (parsed from
+' the JSON, so null is invalid): only Bazarr-indexed external files are offered to translate; an embedded track
+' (embedded_track_id set, even with a path) or a subtitle without a path is counted, not offered
+sub test_match_translatable_sources()
+    js = "{""data"":[{""sonarrSeriesId"":7,""sonarrEpisodeId"":71,""season"":1,""episode"":2,""title"":""Ep"",""path"":""/tv/x/S01E02.mkv"",""subtitles"":["
+    js = js + "{""name"":""English"",""code2"":""en"",""code3"":""eng"",""path"":""/tv/x/S01E02.en.srt"",""forced"":false,""hi"":false,""file_size"":4100,""embedded_track_id"":null,""id"":501},"
+    js = js + "{""name"":""French"",""code2"":""fr"",""code3"":""fra"",""path"":""/tv/x/S01E02.mkv"",""forced"":false,""hi"":false,""file_size"":null,""embedded_track_id"":3,""id"":502},"
+    js = js + "{""name"":""German"",""code2"":""de"",""code3"":""deu"",""path"":null,""forced"":false,""hi"":false,""file_size"":null,""embedded_track_id"":4,""id"":503}]}]}"
+    ep = Bazarr_matchOf("episode", parseJson(js).data[0], 7)
+    t_eq(ep.id, "71", "the sonarrEpisodeId, not the series id")
+    t_eq(ep.subtitles.count(), 1, "only the indexed external file")
+    t_eq(ep.subtitles[0].path, "/tv/x/S01E02.en.srt", "the path exactly as Bazarr listed it")
+    t_eq(ep.embedded, 2, "the embedded tracks counted, not offered")
+    only = "{""sonarrEpisodeId"":72,""subtitles"":[{""name"":""French"",""code2"":""fr"",""path"":""/tv/x/S01E03.mkv"",""forced"":false,""hi"":false,""embedded_track_id"":0,""id"":9}]}"
+    e2 = Bazarr_matchOf("episode", parseJson(only), 7)
+    t_eq(e2.subtitles.count(), 0, "an embedded-only episode: nothing to translate")
+    t_eq(e2.embedded, 1, "its embedded track counted")
+    mjs = "{""radarrId"":12,""title"":""Arrival"",""subtitles"":[{""name"":""English"",""code2"":""en"",""path"":""/movies/Arrival (2016)/Arrival.en.hi.srt"",""forced"":false,""hi"":true,""embedded_track_id"":null,""id"":7},{""name"":""Romanian"",""code2"":""ro"",""forced"":false,""hi"":false}]}"
+    mv = Bazarr_matchOf("movie", parseJson(mjs), 0)
+    t_eq(mv.id, "12", "the radarrId")
+    t_eq(mv.subtitles.count(), 1, "a movie: the external file; a subtitle with no path left out")
+    t_ok(mv.subtitles[0].hi, "hi kept")
+    t_eq(mv.embedded, 1, "the missing path counted")
 end sub
