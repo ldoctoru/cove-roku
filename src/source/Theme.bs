@@ -29,6 +29,80 @@ namespace Theme
         return { poster: 12, card: 12, thumb: 12, banner: 18, field: 12, settingsCard: 21, panel: 27 }
     end function
 
+    ' (Glass3D v2, review17 PR1) The new look's tokens: the review17 mockup CSS (1920 x 1080 px = Roku FHD px)
+    ' where it is explicit, else Cove for Mac (Classic/Glass3DTokens.swift). Nothing reads them yet; screens move
+    ' over PR by PR. Text never goes under textMin (the mockup's 19-22 px labels are bumped to 24).
+    ' Images (scripts/make-ui-assets.py draw_glass3d_v2, every file "g3_"); Roku ignores 9-patch padding marks,
+    ' so the padding lives here:
+    ' - pillAccent: draw 66 high (sideways-only 9-patch), label 28 px with pill.padX on each side; the whole
+    '   middle stretches so the left-to-right fade scales. On focus add fogPill over it (same rect).
+    ' - circle: fixed 66 x 66, glyph 30 px centred; on focus add fogCircle (same rect).
+    ' - card: glass card fill, stretches both ways; rows cardPadX from the sides, cardPadY top and bottom.
+    ' - edge: light edge over a poster / still at the card's own rect (both ways, whole middle stretches).
+    ' - focusPill / focusCircle / focusCard: ring + glow, at the control's rect grown by focusOutset on every
+    '   side (pill: sideways only, so the control must be pill.height high); scale with focusZoom.
+    ' - ring: g3RingFrame(percent), 44 x 44, ringInset px in from the card's bottom-right.
+    ' - badge (4K / NEW) and chip (PG-13): chipHeight high, chipPadX each side, text type.badge / type.chip.
+    ' - check: fixed 36 x 36, ringInset px in from the card's top-right.
+    function glass3d() as object
+        ui = "pkg:/images/ui/"
+        return {
+            accent: "0x52B54BFF",
+            page: "0x0B0D0CFF",
+            grey1: "0xFFFFFFEB",
+            grey2: "0xFFFFFF9E",
+            grey3: "0xFFFFFF6B",
+            radius: { small: 12, card: 14, panel: 22 },
+            textMin: 24,
+            type: { badge: 24, chip: 24, eyebrow: 24, meta: 24, sub: 24, label: 25, caption: 25, body: 26, button: 28, rowTitle: 36, page: 60, hero: 92 },
+            focusZoom: 1.06,
+            focusOutset: 40,
+            motion: { fast: 0.15, standard: 0.22, slow: 0.30 },
+            pill: { height: 66, padX: 34, gap: 12 },
+            circle: 66,
+            ring: 44,
+            ringInset: 12,
+            check: 36,
+            chipHeight: 36,
+            chipPadX: 9,
+            cardPadX: 32,
+            cardPadY: 8,
+            images: {
+                pillAccent: ui + "g3_pill_accent_66.9.png",
+                circle: ui + "g3_circle_66.png",
+                card: ui + "g3_card_r22.9.png",
+                edge: ui + "g3_edge_r14.9.png",
+                focusPill: ui + "g3_focus_pill_66.9.png",
+                focusCircle: ui + "g3_focus_circle_66.png",
+                focusCard: ui + "g3_focus_card_r14.9.png",
+                fogPill: ui + "g3_fog_pill_66.9.png",
+                fogCircle: ui + "g3_fog_circle_66.png",
+                badge: ui + "g3_badge_r8.9.png",
+                chip: ui + "g3_chip_r6.9.png",
+                check: ui + "g3_check_36.png"
+            }
+        }
+    end function
+
+    ' (Glass3D v2) The resume ring frame for a watched percentage: frames every 5 % (g3_ring_44_000 ... _100),
+    ' nearest frame, and any progress above 0 shows at least the 5 % frame.
+    function g3RingFrame(percent as float) as string
+        frameStep = 5
+        if percent <= 0
+            p = 0
+        else if percent >= 100
+            p = 100
+        else
+            p = int(percent / frameStep + 0.5) * frameStep
+            if p < frameStep then p = frameStep
+        end if
+        s = p.toStr()
+        while len(s) < 3
+            s = "0" + s
+        end while
+        return "pkg:/images/ui/g3_ring_44_" + s + ".png"
+    end function
+
     ' (v1.5 flat) Scene.palette for the standard dialogs (message, PIN pad, keyboard dialogs): flat and neutral,
     ' a dark grey panel, white text, the focused button solid white with dark text (keys quoted: case kept)
     function dialogColors() as object
@@ -81,6 +155,9 @@ namespace Theme
             radius: radii(),
             animFast: 0.15,
             animSlow: 0.3,
+            animStandard: 0.22,
+            ' (Glass3D v2) the new look's tokens, for components (XML can't call Theme.glass3d)
+            g3: glass3d(),
             ' (v1.4) Settings → General → Dim Watched: watched cards at 60 % (on unless switched off, as on the Mac)
             dimWatched: Util.readText("dimWatched") <> "off",
             maskPoster: ui + "mask_r12_" + bgName + ".9.png",
