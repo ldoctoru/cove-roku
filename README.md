@@ -8,7 +8,7 @@ Licence: GPL-3.0.
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-**Latest release: [v1.11.0](https://github.com/ldoctoru/cove-roku/releases/latest)**
+**Latest release: [v1.11.3](https://github.com/ldoctoru/cove-roku/releases/latest)**
 
 ## Features
 
@@ -142,7 +142,7 @@ are hidden from the log.
   `tests/brs/assert.brs`. `node tests/run.js util` runs one file. A file fails when it has no `sub test_<name>()`
   case, a `test*` sub or function of another form (at a line start or after a `:` separator), or no assertion at
   all.
-- **Node tests** (`node --test tests/scripts/*.test.js`: 14 files, 64 tests): the scripts (set-version,
+- **Node tests** (`node --test tests/scripts/*.test.js`: 15 files, 68 tests): the scripts (set-version,
   check-shadowing, check-firmware-syntax, convert-cove-prints), the test runner itself, the channel-icon test, the
   RELEASING.md provenance step (the attestation's source commit is the peeled release tag) and the
   **component harnesses**. A harness takes named subs from the deployed component code in `build/staging/components`
