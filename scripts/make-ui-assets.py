@@ -664,6 +664,7 @@ def main(argv=None):
         draw_details_v15()
         draw_live_v17()
         draw_library_v184()
+        draw_glass3d_v2()
         out = os.path.normpath(args.out)
         if args.check:
             added, changed, removed = compare(tmp, out)
@@ -905,6 +906,201 @@ def lib_arrow(up):
 def draw_library_v184():
     icon("lib_up", 28, lib_arrow(True))
     icon("lib_down", 28, lib_arrow(False))
+
+
+# ==================================================================================================== Glass3D v2
+# (review17 PR1, every file starts with "g3_") The Glass3D v2 look, drawn from the mockup CSS
+# (tools/team/review17/mockup/index.html, 1920 x 1080 px = Roku FHD px) where it is explicit, else from Cove for Mac
+# (Classic/Glass3DTokens.swift, ClassicPill.swift). Roku has no backdrop blur, so the glass is the CSS fill alone
+# (the mockup blurs what is behind it: the Roku version looks flatter). Accent pieces are pre-coloured 52B54B;
+# white pieces are white. The sizes, stretch areas and content padding below are mirrored in Theme.glass3d().
+# Slices: a 9-patch stretches only the area its black top / left border pixels mark. Where the art has a gradient
+# along a side (pill fade, edge sheen) the mark spans the whole straight middle, so the gradient scales with the
+# Poster; corners stay 1:1. "Sideways only" art is drawn at its own height.
+G3_ACCENT = (82, 181, 75)
+G3_FOCUS_OUT = 40     # focus ring PNGs reach this far past the control (ring 4 px at 4 px off + 36 px glow)
+G3_RING_STEP = 5      # resume ring frames every 5 %
+
+
+def g3_canvas(w, h):
+    return Image.new("RGBA", (w * S, h * S), (0, 0, 0, 0))
+
+
+def g3_rr(w, h, box, r):
+    """An L mask (4x) of a rounded rectangle; box and r in 1x px (fractions allowed)."""
+    m = Image.new("L", (w * S, h * S), 0)
+    x0, y0, x1, y1 = (v * S for v in box)
+    ImageDraw.Draw(m).rounded_rectangle([x0, y0, x1 - 1, y1 - 1], max(r, 0) * S, fill=255)
+    return m
+
+
+def g3_grad(w, h, f, vertical):
+    """An L image (4x): alpha f(t) along x or y, t at each pixel centre from 0 to 1 (a CSS linear-gradient)."""
+    n = (h if vertical else w) * S
+    line = Image.new("L", (1, n) if vertical else (n, 1))
+    line.putdata([int(round(f((i + 0.5) / n))) for i in range(n)])
+    return line.resize((w * S, h * S), Image.NEAREST)
+
+
+def g3_flat(w, h, a):
+    return Image.new("L", (w * S, h * S), int(round(a)))
+
+
+def g3_paint(img, rgb, alpha, mask):
+    return Image.alpha_composite(img, pl_layer(rgb, alpha, mask))
+
+
+def g3_inset(w, h, inner_box, r, dx, dy):
+    """CSS `box-shadow: inset dx dy 0`: the padding box minus itself moved by (dx, dy)."""
+    x0, y0, x1, y1 = inner_box
+    return ImageChops.subtract(g3_rr(w, h, inner_box, r), g3_rr(w, h, (x0 + dx, y0 + dy, x1 + dx, y1 + dy), r))
+
+
+def g3_box(w, h, r, fill, border_w, border, insets=()):
+    """A CSS box: fill (alpha L image or None) over the border box, the inset shadows [(rgb, a, dx, dy)] inside
+    the padding box, then the border (rgb, a) on top."""
+    img = g3_canvas(w, h)
+    outer = g3_rr(w, h, (0, 0, w, h), r)
+    b = border_w
+    inner_box = (b, b, w - b, h - b)
+    inner = g3_rr(w, h, inner_box, r - b)
+    if fill is not None:
+        img = g3_paint(img, fill[0], fill[1], outer)
+    for rgb, a, dx, dy in insets:
+        img = g3_paint(img, rgb, g3_flat(w, h, a), g3_inset(w, h, inner_box, r - b, dx, dy))
+    if border:
+        img = g3_paint(img, border[0], g3_flat(w, h, border[1]), ImageChops.subtract(outer, inner))
+    return down(img, w, h)
+
+
+def g3_focus(w, h, r):
+    """The focus look around a w x h control with radius r, on a canvas G3_FOCUS_OUT px larger on every side:
+    `outline: 4px solid white 90 %; outline-offset: 4px` over `box-shadow: 0 0 36px accent 55 %` (outside only)."""
+    m = G3_FOCUS_OUT
+    W, H = w + 2 * m, h + 2 * m
+    img = g3_canvas(W, H)
+    shape = g3_rr(W, H, (m, m, m + w, m + h), r)
+    glow = shape.filter(ImageFilter.GaussianBlur(18 * S))   # CSS blur 36 px = Gaussian sigma 18
+    glow = ImageChops.multiply(glow, Image.new("L", glow.size, 140))   # 55 %
+    img = g3_paint(img, G3_ACCENT, glow, ImageChops.invert(shape))
+    ring = ImageChops.subtract(g3_rr(W, H, (m - 8, m - 8, m + w + 8, m + h + 8), r + 8),
+                               g3_rr(W, H, (m - 4, m - 4, m + w + 4, m + h + 4), r + 4))
+    img = g3_paint(img, (255, 255, 255), g3_flat(W, H, 0.9 * 255), ring)
+    return down(img, W, H)
+
+
+def g3_focus_grad(w, h):
+    """The `.foc` background image: white 16 % -> 28 % top to bottom (an L image, 4x)."""
+    return g3_grad(w, h, ramp([(0, 0.16 * 255), (1, 0.28 * 255)]), True)
+
+
+def g3_fog(w, h, r):
+    """Focus fog (`.circ.foc` background), inside the 1.5 px rim so the base asset's rim stays visible when the
+    fog is drawn over it. Used over round glass buttons; the pill-shaped fog is legacy (see draw_glass3d_v2)."""
+    img = g3_canvas(w, h)
+    img = g3_paint(img, (255, 255, 255), g3_focus_grad(w, h), g3_rr(w, h, (1.5, 1.5, w - 1.5, h - 1.5), r - 1.5))
+    return down(img, w, h)
+
+
+def g3_accent_pill(w, h, fill):
+    """`.pill` with the given background: fill (alpha L image) under a 1.5 px accent 80 % rim, a 1.5 px white 40 %
+    line inside the top and a 2 px accent 60 % one inside the bottom."""
+    return g3_box(w, h, h / 2, fill, 1.5, (G3_ACCENT, 0.8 * 255),
+                  [(G3_ACCENT, 0.6 * 255, 0, -2), ((255, 255, 255), 0.4 * 255, 0, 1.5)])
+
+
+def g3_edge(w, h, r):
+    """`.edge` light edge: white 14 % sheen fading out by 40 % of the height, a top-left lit 1.5 px edge (55 %),
+    a bottom-right one (30 %) and a 1 px hairline all round (12 %); first CSS shadow on top."""
+    img = g3_canvas(w, h)
+    outer = g3_rr(w, h, (0, 0, w, h), r)
+    img = g3_paint(img, (255, 255, 255), g3_grad(w, h, ramp([(0, 0.14 * 255), (0.4, 0), (1, 0)]), True), outer)
+    hairline = ImageChops.subtract(outer, g3_rr(w, h, (1, 1, w - 1, h - 1), r - 1))
+    img = g3_paint(img, (255, 255, 255), g3_flat(w, h, 0.12 * 255), hairline)
+    img = g3_paint(img, (255, 255, 255), g3_flat(w, h, 0.3 * 255), g3_inset(w, h, (0, 0, w, h), r, -1.5, -1.5))
+    img = g3_paint(img, (255, 255, 255), g3_flat(w, h, 0.55 * 255), g3_inset(w, h, (0, 0, w, h), r, 1.5, 1.5))
+    return down(img, w, h)
+
+
+def g3_ring(pct, size=44, hole=34):
+    """`.ring` resume ring: accent from 12 o'clock clockwise over a white 25 % track (a hard-stop conic), a black
+    65 % disc over the middle and the white play glyph (15 px, 1 px right of centre)."""
+    img = g3_canvas(size, size)
+    n = size * S
+    full = Image.new("L", (n, n), 0)
+    ImageDraw.Draw(full).ellipse([0, 0, n - 1, n - 1], fill=255)
+    img = g3_paint(img, (255, 255, 255), g3_flat(size, size, 0.25 * 255), full)
+    if pct > 0:
+        lit = Image.new("L", (n, n), 0)
+        ImageDraw.Draw(lit).pieslice([0, 0, n - 1, n - 1], -90, -90 + 360 * pct / 100, fill=255)
+        img = g3_paint(img, G3_ACCENT, g3_flat(size, size, 255), lit)
+    disc = Image.new("L", (n, n), 0)
+    o = (size - hole) / 2 * S
+    ImageDraw.Draw(disc).ellipse([o, o, n - 1 - o, n - 1 - o], fill=255)
+    img = g3_paint(img, (0, 0, 0), g3_flat(size, size, 0.65 * 255), disc)
+    c = size / 2
+    ImageDraw.Draw(img).polygon([((c - 4) * S, (c - 5.5) * S), ((c - 4) * S, (c + 5.5) * S), ((c + 6) * S, c * S)], fill=WHITE)
+    return down(img, size, size)
+
+
+def g3_check(size=36):
+    """`.check` watched badge: an accent disc with a black tick."""
+    img = g3_canvas(size, size)
+    d = ImageDraw.Draw(img)
+    n = size * S
+    d.ellipse([0, 0, n - 1, n - 1], fill=G3_ACCENT + (255,))
+    d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=(0, 0, 0, 255), width=int(n * 0.11), joint="curve")
+    return down(img, size, size)
+
+
+def draw_glass3d_v2():
+    white = (255, 255, 255)
+    # Accent pill (`.pill`, 66 high; label 28 px, 34 px side padding): accent 55 % -> 12 % at 80 % -> 4 % from
+    # left to right, a 1.5 px accent 80 % rim, a 1.5 px white 40 % line inside the top and a 2 px accent 60 % one
+    # inside the bottom. Drawn 264 wide (about "▶ Resume 41:12"); sideways only, the whole middle stretches.
+    w, h = 264, 66
+    fade = g3_grad(w, h, ramp([(0, 0.55 * 255), (0.8, 0.12 * 255), (1, 0.04 * 255)]), False)
+    save(nine(g3_accent_pill(w, h, (G3_ACCENT, fade)), stretch_x=(h // 2, w - h // 2), stretch_y=(h // 2 - 1, h // 2 + 1)),
+         "g3_pill_accent_66.9.png")
+    # Focused accent pill (`.pill.foc`): the background is REPLACED by white 16 % -> 28 % top to bottom (no green
+    # fill, no sideways fade); the rim and both inner lines stay. Drawn instead of the resting pill (same rect),
+    # with the focus ring above it and no fog. Nothing changes sideways, so a 132 wide sideways-only 9-patch.
+    fw = 2 * h
+    save(nine(g3_accent_pill(fw, h, (white, g3_focus_grad(fw, h))), stretch_x=(h // 2, fw - h // 2), stretch_y=(h // 2 - 1, h // 2 + 1)),
+         "g3_pill_focus_66.9.png")
+    # Clear glass round button (`.glass.circ`, 66; glyph 30 px): white 12 % -> 3 % top to bottom, a white 1.5 px
+    # 22 % outline (the card's "22 %"; Mac Stroke.strong) and a 1.5 px white 25 % top line. No drop shadow.
+    c = 66
+    save(g3_box(c, c, c / 2, (white, g3_grad(c, c, ramp([(0, 0.12 * 255), (1, 0.03 * 255)]), True)), 1.5,
+                (white, 0.22 * 255), [(white, 0.25 * 255, 0, 1.5)]), "g3_circle_66.png")
+    # Glass card fill (`.card`, r22): white 7 % with a 1.5 px white 14 % rim. Stretches both ways; content
+    # padding 8 px top / bottom, rows 32 px from the sides.
+    save(nine(g3_box(64, 64, 22, (white, g3_flat(64, 64, 0.07 * 255)), 1.5, (white, 0.14 * 255))), "g3_card_r22.9.png")
+    # Light edge r14 over posters / stills (`.edge`): drawn at poster shape, the whole middle stretches both ways;
+    # lay it at the card's own size over the art. The 14 px corner caps stay 1:1, so the sheen's fade-out is only
+    # approximately 40 % of the height once stretched (fade ends at 14 + 19.6 x (H - 28) / 56 px: 36 % on a 330 high
+    # poster, 37 % on a 225 high still).
+    save(nine(g3_edge(56, 84, 14), stretch_x=(14, 42), stretch_y=(14, 70)), "g3_edge_r14.9.png")
+    # Focus rings with the glow: place at (x - 40, y - 40), size (w + 80, h + 80) of the control (before the 1.06
+    # zoom, scaled with it). Pill: sideways only (drawn 146 high); card: both ways; circle: fixed.
+    m = G3_FOCUS_OUT
+    save(nine(g3_focus(132, 66, 33), stretch_x=(m + 33, m + 132 - 33), stretch_y=(72, 74)), "g3_focus_pill_66.9.png")
+    save(g3_focus(66, 66, 33), "g3_focus_circle_66.png")
+    save(nine(g3_focus(64, 64, 14), stretch_x=(m + 14, m + 64 - 14), stretch_y=(m + 14, m + 64 - 14)), "g3_focus_card_r14.9.png")
+    # Focus fog over a focused round button, at the control's own size. g3_fog_pill_66 is LEGACY (round 1, kept
+    # unchanged and additive): it is NOT part of the focused accent pill, which draws g3_pill_focus_66 above instead.
+    save(nine(g3_fog(132, 66, 33), stretch_x=(33, 99), stretch_y=(32, 34)), "g3_fog_pill_66.9.png")
+    save(g3_fog(66, 66, 33), "g3_fog_circle_66.png")
+    # Resume ring frames (`.ring`, 44, 12 px in from the card's bottom-right), one per 5 %: g3_ring_44_000..100
+    for pct in range(0, 101, G3_RING_STEP):
+        save(g3_ring(pct), "g3_ring_44_%03d.png" % pct)
+    # Badge chip on posters (`.badge`: "4K", "NEW"): black 60 % with a 1 px white 30 % rim, r8; text 24 px (the
+    # mockup's 19 bumped to the floor), so 36 high with 9 px side padding. Meta chip (`.chip`: "PG-13"): a 1.5 px
+    # white 35 % outline only, r6, 36 high with 9 px side padding. Both stretch both ways.
+    save(nine(g3_box(24, 24, 8, ((0, 0, 0), g3_flat(24, 24, 0.6 * 255)), 1, (white, 0.3 * 255))), "g3_badge_r8.9.png")
+    save(nine(g3_box(20, 20, 6, None, 1.5, (white, 0.35 * 255))), "g3_chip_r6.9.png")
+    # Watched check (`.check`, 36, 12 px in from the card's top-right)
+    save(g3_check(36), "g3_check_36.png")
 
 
 if __name__ == "__main__":
