@@ -170,6 +170,38 @@ namespace G3
         return ""
     end function
 
+    ' (round 2) The gallery is a debug tool for sideloaded builds: roAppInfo.IsDev() (true only for a dev channel)
+    function galleryOn() as boolean
+        return createObject("roAppInfo").IsDev() = true
+    end function
+
+    ' The Diagnostics hint: the pre-PR2 text, plus the entry's route on a sideloaded build
+    function diagHint(isDev as boolean) as string
+        t = "Up / Down scroll, Rewind / Fast Forward page, OK reads the log again, Back closes"
+        if isDev then t = t + ". Up at the top: Glass3D gallery"
+        return t
+    end function
+
+    ' (round 2) A value Settings row's two Labels (w wide, padX in from each side): fixed, disjoint widths, 24 px
+    ' apart, the value right-aligned to the padding: the label 3/5 of the room, the value 2/5. Not measured (label
+    ' measurement is unreliable for right-aligned / zero-width Labels); both truncate (single line, ellipsis).
+    function settingsRowWidths(w as integer, padX as integer) as object
+        gap = 24
+        avail = w - padX * 2 - gap
+        if avail < 0 then avail = 0
+        valW = Int(avail * 2 / 5)
+        nameW = avail - valW
+        return { nameX: padX, nameW: nameW, valX: w - padX - valW, valW: valW }
+    end function
+
+    ' (round 2) The gallery's card art for a state: a bright fixture with square corners (the rounded r14 corners
+    ' over bright art), none (the placeholder) or the splash
+    function galleryArt(state as string) as string
+        if state = "bright" then return "pkg:/images/ui/g3_fixture_bright.png"
+        if state = "missing" then return ""
+        return "pkg:/images/splash_fhd.png"
+    end function
+
     ' Every component the debug gallery shows, in its order
     function galleryComponents() as object
         return ["G3Pill", "G3Circle", "G3Chip", "G3Badge", "G3Picker", "G3PosterCard", "G3StillCard", "G3SegTabs", "G3Toggle", "G3SettingsRow"]
@@ -178,8 +210,11 @@ namespace G3
     ' The states the gallery draws for one component (one instance per state)
     function galleryStates(name as string) as object
         if name = "G3Pill" then return ["rest", "focus", "disabled"]
-        if name = "G3Toggle" or name = "G3SettingsRow" then return ["off", "on", "focus"]
-        if name = "G3PosterCard" or name = "G3StillCard" then return ["rest", "focus", "progress", "watched"]
+        if name = "G3Toggle" then return ["off", "on", "focus"]
+        ' (round 2) + a value row with a long label and a long value, at rest and focused
+        if name = "G3SettingsRow" then return ["off", "on", "focus", "long", "long focus"]
+        ' (round 2) + bright art with a 100 % bar, and missing art: the rounded corners over both
+        if name = "G3PosterCard" or name = "G3StillCard" then return ["rest", "focus", "progress", "watched", "bright", "missing"]
         ' (not focusable: their variants)
         if name = "G3Badge" then return ["4K", "NEW"]
         if name = "G3Chip" then return ["PG-13", "TV-MA"]

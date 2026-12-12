@@ -22,7 +22,8 @@ sub init()
     scrollTo(0)
 end sub
 
-' One row: the component's name and states, then one instance per state, left to right; returns the row's height
+' One row: the component's name and states, then one instance per state, left to right, wrapping to another line
+' when the next one would pass the right margin (72 px, as the left); returns the row's height
 function buildRow(name as string, y as integer) as integer
     states = G3.galleryStates(name)
     row = m.items.createChild("Group")
@@ -34,17 +35,21 @@ function buildRow(name as string, y as integer) as integer
     head.width = 1700
     head.vertAlign = "center"
     head.text = name + "  ·  " + states.join("  ·  ")
+    maxRight = 1920 - 72 * 2
+    ih = itemHeight(name)
     x = 0
-    h = 0
+    lineY = 56
     for each s in states
         n = row.createChild(name)
-        n.translation = [x, 56]
         applyState(n, name, s)
+        if x > 0 and x + n.controlWidth > maxRight
+            x = 0
+            lineY = lineY + ih + 64
+        end if
+        n.translation = [x, lineY]
         x = x + n.controlWidth + 64
-        ih = itemHeight(name)
-        if ih > h then h = ih
     end for
-    return 56 + h
+    return lineY + ih
 end function
 
 ' A component's height in the gallery (cards: with their caption and sub)
@@ -68,7 +73,7 @@ sub applyState(n as object, name as string, s as string)
         n.label = "Audio"
         n.value = "English 5.1"
     else if name = "G3PosterCard" or name = "G3StillCard"
-        n.uri = "pkg:/images/splash_fhd.png"
+        n.uri = G3.galleryArt(s)
         n.caption = "Arrival"
         n.sub = "2016"
         if name = "G3StillCard"
@@ -82,17 +87,31 @@ sub applyState(n as object, name as string, s as string)
             n.watched = true
             n.badge = "4K"
         end if
+        ' (round 2) the rounded corners over bright art and a full bar, and over the placeholder
+        if s = "bright"
+            n.progress = 100
+            n.sub = "Bright art, 100 %"
+        else if s = "missing"
+            n.sub = "Missing art"
+        end if
     else if name = "G3SegTabs"
         n.items = ["Movies", "Shows", "Collections"]
     else if name = "G3Toggle"
         n.on = s <> "off"
     else if name = "G3SettingsRow"
         n.rowWidth = 520
-        n.kind = "switch"
-        n.label = "Dim Watched"
-        n.on = s <> "off"
+        if s = "long" or s = "long focus"
+            ' (round 2) a value row whose label and value both overflow: disjoint, truncated
+            n.kind = "value"
+            n.label = "Subtitle background opacity while paused"
+            n.value = "English (United Kingdom), forced only"
+        else
+            n.kind = "switch"
+            n.label = "Dim Watched"
+            n.on = s <> "off"
+        end if
     end if
-    if s = "focus" then n.focused = true
+    if s = "focus" or s = "long focus" then n.focused = true
 end sub
 
 sub scrollTo(i as integer)

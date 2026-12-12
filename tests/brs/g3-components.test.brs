@@ -113,6 +113,44 @@ sub test_g3c_diagnostics_entry_keys()
     t_eq(G3_entryKey("up", true, 0), "hold", "Up on the entry stays")
 end sub
 
+' (round 2) The gallery entry is sideload-only: roAppInfo.IsDev() (brs-mocks "isDev" switch)
+sub test_g3c_gallery_only_on_a_sideload()
+    s = createObject("roRegistrySection", "__mockFail")
+    s.write("isDev", "1")
+    t_eq(G3_galleryOn(), true, "sideloaded (IsDev): the gallery is reachable")
+    t_eq(G3_diagHint(true), "Up / Down scroll, Rewind / Fast Forward page, OK reads the log again, Back closes. Up at the top: Glass3D gallery", "sideload hint names the route")
+    s.write("isDev", "0")
+    t_eq(G3_galleryOn(), false, "channel-store install: no gallery")
+    t_eq(G3_diagHint(false), "Up / Down scroll, Rewind / Fast Forward page, OK reads the log again, Back closes", "production hint as before PR2")
+    s.write("isDev", "1")
+end sub
+
+' (round 2) A value row's label and value: disjoint, 24 px apart, inside the row's padding
+sub test_g3c_settings_row_widths()
+    ' (w 520, padX 32: 456 inside, 432 for the two Labels after the gap)
+    a = G3_settingsRowWidths(520, 32)
+    t_eq(a, { nameX: 32, nameW: 260, valX: 316, valW: 172 }, "fixed: the label 3/5, the value 2/5")
+    b = G3_settingsRowWidths(1000, 32)
+    t_eq(b, { nameX: 32, nameW: 548, valX: 604, valW: 364 }, "scales with the row")
+    for each r in [a, b]
+        t_ok(r.nameX + r.nameW + 24 <= r.valX, "disjoint with the gap")
+    end for
+    t_eq(a.valX + a.valW, 520 - 32, "value right-aligned to the padding")
+    t_eq(b.valX + b.valW, 1000 - 32, "value right-aligned to the padding")
+    e = G3_settingsRowWidths(100, 32)
+    t_ok(e.nameW >= 0 and e.valW >= 0, "a too-narrow row never goes negative")
+end sub
+
+' (round 2) The gallery's art per card state: bright fixture, missing (placeholder), else the splash
+sub test_g3c_gallery_art()
+    t_eq(G3_galleryArt("bright"), "pkg:/images/ui/g3_fixture_bright.png", "bright: the generated bright fixture")
+    t_eq(G3_galleryArt("missing"), "", "missing: no art, the placeholder shows")
+    t_eq(G3_galleryArt("rest"), "pkg:/images/splash_fhd.png", "other states: the splash art")
+    for each n in ["G3PosterCard", "G3StillCard"]
+        t_eq(G3_galleryStates(n), ["rest", "focus", "progress", "watched", "bright", "missing"], n + " states")
+    end for
+end sub
+
 sub test_g3c_gallery_lists_every_component()
     names = G3_galleryComponents()
     want = ["G3Pill", "G3Circle", "G3Chip", "G3Badge", "G3Picker", "G3PosterCard", "G3StillCard", "G3SegTabs", "G3Toggle", "G3SettingsRow"]

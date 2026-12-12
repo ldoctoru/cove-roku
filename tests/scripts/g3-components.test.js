@@ -50,6 +50,13 @@ test("cards: 2 Poster layers at rest, layer count noted, ring from Theme", () =>
     const atRest = posters.filter((p) => !/visible="false"/.test(p));
     assert.deepEqual(atRest.map((p) => /id="(\w+)"/.exec(p)[1]), ["art", "edge"], "art + edge at rest");
     assert.ok(posters.length <= 6, `${posters.length} Posters at most`);
+    // (round 2) the edge carries the page-coloured r14 corners: one layer above art, placeholder and bar, below
+    // the adornments, so all four corners round whatever is under them
+    const body = x.match(/<Group id="body">([\s\S]*?)<\/Group>/)[1];
+    const order = [...body.matchAll(/<(?:Poster|Rectangle|Label)\b[^>]*\bid="(\w+)"/g)].map((m) => m[1]);
+    assert.deepEqual(order, ["ph", "art", "barTrack", "barFill", "edge", "ring", "check", "badgeBg", "badgeText", "focusRing"], "body order");
+    assert.match(x, /Background assumption/, "the corners' page-colour assumption is documented");
+    assert.match(x, /PR3[\s\S]{0,80}loadWidth \/ loadHeight/, "PR3 texture-load sizing noted");
     assert.match(x, /Poster layers: 2 at rest/, "layer count comment");
     // (G3StillCard is the same card at 400 x 225: it extends G3PosterCard and adds no layer)
     const still = read("src/components/g3/G3StillCard.xml");
@@ -68,9 +75,15 @@ test("pill: pillFocus replaces the accent fill, no fog pill, zoom about the cent
 
 test("diagnostics: the Glass3D gallery entry is on the Diagnostics page itself, Settings unchanged", () => {
     const xml = read("src/components/settings/DiagnosticsScreen.xml");
-    assert.match(xml, /<Rectangle id="g3EntryBg"[^>]*\/>/);
-    assert.match(xml, /<Label id="g3EntryLabel"[^>]*text="Glass3D gallery"/);
-    assert.match(xml, /Up at the top: Glass3D gallery/, "the hint names the route");
+    // (round 2) hidden in the XML: only a sideloaded build (roAppInfo.IsDev(), initG3Entry) shows it
+    assert.match(xml, /<Rectangle id="g3EntryBg"[^>]*visible="false"[^>]*\/>/);
+    assert.match(xml, /<Label id="g3EntryLabel"[^>]*visible="false"[^>]*text="Glass3D gallery"/);
+    // the production hint is the pre-PR2 one, byte for byte; the route is added at runtime on a sideload
+    assert.match(xml, /<Label id="hint" translation="\[96,100\]" width="1400" height="36" vertAlign="center" color="0xFFFFFF9E" text="Up \/ Down scroll, Rewind \/ Fast Forward page, OK reads the log again, Back closes" \/>/);
+    assert.doesNotMatch(xml.replace(/<!--[\s\S]*?-->/g, ""), /Up at the top: Glass3D gallery/, "no route in the production hint");
+    const bs = read("src/components/settings/DiagnosticsScreen.bs");
+    assert.match(bs, /^\s*initG3Entry\(\)$/m, "init sets the entry up");
+    assert.match(read("src/source/G3.bs"), /createObject\("roAppInfo"\)\.IsDev\(\)/, "the switch is roAppInfo.IsDev()");
     // (the entry lives in Diagnostics: no Settings row, no Settings handler)
     for (const f of ["SettingsPages.bs", "SettingsScreen.bs"]) {
         assert.doesNotMatch(read(`src/components/settings/${f}`), /g3gallery|G3Gallery|Glass3D gallery/i, f);
@@ -87,13 +100,13 @@ test("diagnostics: Up at the top + OK opens the gallery over Diagnostics; Back r
     const r = await runHarness(t, {
         noHostObserve: true,
         component: "components/settings/DiagnosticsScreen.brs",
-        names: ["onKeyEvent", "setG3Entry", "openG3Gallery", "onG3GalleryClosed"],
+        names: ["initG3Entry", "onKeyEvent", "setG3Entry", "openG3Gallery", "onG3GalleryClosed"],
         stub: "g3-gallery-nav.brs",
         nodes: ["components/g3/G3Gallery", "components/g3/G3Pill", "components/g3/G3Circle", "components/g3/G3Chip",
             "components/g3/G3Badge", "components/g3/G3Picker", "components/g3/G3PosterCard", "components/g3/G3StillCard",
             "components/g3/G3SegTabs", "components/g3/G3Toggle", "components/g3/G3SettingsRow"],
     });
-    assert.equal(r.cases, 6);
-    assert.ok(r.checks >= 58, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 9);
+    assert.ok(r.checks >= 150, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

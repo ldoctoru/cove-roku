@@ -150,11 +150,18 @@ def ramp(stops):
     return f
 
 
-def corner_mask(size, radius, bg):
-    big = Image.new("RGBA", (size * S, size * S), bg + (255,))
+def corner_mask_big(w, h, radius, bg):
+    """The corner mask at 4x: bg (opaque) outside a w x h rounded rectangle, clear inside."""
+    big = Image.new("RGBA", (w * S, h * S), bg + (255,))
     d = ImageDraw.Draw(big)
-    d.rounded_rectangle([0, 0, size * S - 1, size * S - 1], radius * S, fill=(0, 0, 0, 0))
-    return down(big, size, size)
+    d.rounded_rectangle([0, 0, w * S - 1, h * S - 1], radius * S, fill=(0, 0, 0, 0))
+    return big
+
+
+def corner_mask(size, radius, bg, h=None):
+    """bg outside the rounded rectangle (size x size, or size x h): its alpha is the outside coverage."""
+    h = size if h is None else h
+    return down(corner_mask_big(size, h, radius, bg), size, h)
 
 
 def circle_mask(size, bg):
@@ -918,6 +925,7 @@ def draw_library_v184():
 # along a side (pill fade, edge sheen) the mark spans the whole straight middle, so the gradient scales with the
 # Poster; corners stay 1:1. "Sideways only" art is drawn at its own height.
 G3_ACCENT = (82, 181, 75)
+G3_PAGE = (11, 13, 12)   # the mockup's --bg, Theme.glass3d().page: the colour of the cards' rounded corners
 G3_FOCUS_OUT = 40     # focus ring PNGs reach this far past the control (ring 4 px at 4 px off + 36 px glow)
 G3_RING_STEP = 5      # resume ring frames every 5 %
 
@@ -1009,9 +1017,13 @@ def g3_accent_pill(w, h, fill):
                   [(G3_ACCENT, 0.6 * 255, 0, -2), ((255, 255, 255), 0.4 * 255, 0, 1.5)])
 
 
-def g3_edge(w, h, r):
+def g3_edge(w, h, r, bg=None):
     """`.edge` light edge: white 14 % sheen fading out by 40 % of the height, a top-left lit 1.5 px edge (55 %),
-    a bottom-right one (30 %) and a 1 px hairline all round (12 %); first CSS shadow on top."""
+    a bottom-right one (30 %) and a 1 px hairline all round (12 %); first CSS shadow on top. Everything is inside
+    the r rounded rectangle. bg (round 2): plus corner_mask(w, r, bg, h), the page colour outside it (the `.art`
+    overflow clip of the mockup, as one layer over whatever is under the card), added to the finished edge pixel
+    by pixel (g3_add): the corner coverage is exactly corner_mask's and the edge exactly the plain edge's.
+    (Compositing at 4x before the LANCZOS resize would let the opaque corner's ringing dim the edge near the arc.)"""
     img = g3_canvas(w, h)
     outer = g3_rr(w, h, (0, 0, w, h), r)
     img = g3_paint(img, (255, 255, 255), g3_grad(w, h, ramp([(0, 0.14 * 255), (0.4, 0), (1, 0)]), True), outer)
@@ -1019,7 +1031,38 @@ def g3_edge(w, h, r):
     img = g3_paint(img, (255, 255, 255), g3_flat(w, h, 0.12 * 255), hairline)
     img = g3_paint(img, (255, 255, 255), g3_flat(w, h, 0.3 * 255), g3_inset(w, h, (0, 0, w, h), r, -1.5, -1.5))
     img = g3_paint(img, (255, 255, 255), g3_flat(w, h, 0.55 * 255), g3_inset(w, h, (0, 0, w, h), r, 1.5, 1.5))
-    return down(img, w, h)
+    edge = down(img, w, h)
+    if bg is None:
+        return edge
+    return g3_add(corner_mask(w, r, bg, h), edge)
+
+
+def g3_add(a, b):
+    """Two same-size RGBA images covering disjoint parts of each pixel, added: alpha = sum (at most 255), colour
+    = the premultiplied sum. (alpha_composite would count the overlap twice.)"""
+    out = Image.new("RGBA", a.size, (0, 0, 0, 0))
+    for y in range(a.height):
+        for x in range(a.width):
+            pa, pb = a.getpixel((x, y)), b.getpixel((x, y))
+            al = min(255, pa[3] + pb[3])
+            if al == 0:
+                continue
+            rgb = tuple(min(255, int(round((pa[i] * pa[3] + pb[i] * pb[3]) / al))) for i in range(3))
+            out.putpixel((x, y), rgb + (al,))
+    return out
+
+
+def g3_fixture_bright(w=8, h=12):
+    """A minimal bright, opaque, square-cornered poster-shaped image (warm white, slightly darker downwards): the
+    debug gallery's art for checking the rounded corners. Not a design asset."""
+    img = Image.new("RGB", (w, h))
+    top, bottom = (250, 244, 228), (236, 226, 204)
+    for y in range(h):
+        t = y / (h - 1)
+        c = tuple(int(round(a + (b - a) * t)) for a, b in zip(top, bottom))
+        for x in range(w):
+            img.putpixel((x, y), c)
+    return img
 
 
 def g3_ring(pct, size=44, hole=34):
@@ -1080,7 +1123,14 @@ def draw_glass3d_v2():
     # lay it at the card's own size over the art. The 14 px corner caps stay 1:1, so the sheen's fade-out is only
     # approximately 40 % of the height once stretched (fade ends at 14 + 19.6 x (H - 28) / 56 px: 36 % on a 330 high
     # poster, 37 % on a 225 high still).
-    save(nine(g3_edge(56, 84, 14), stretch_x=(14, 42), stretch_y=(14, 70)), "g3_edge_r14.9.png")
+    # (round 2) The same 9-patch also rounds the card: the corner_mask outside r14 in the G3 page colour
+    # (G3_PAGE), so one Poster above the art, the placeholder and the progress bar clips all four corners (Roku
+    # has no clipping). Background assumption: the card sits on the plain G3 page (Theme.glass3d().page); over
+    # anything else (a backdrop, a glass panel) the corners show as page-coloured specks. Stretching never touches
+    # the corners (1:1 caps), and the straight sides are fully covered, so no page colour reaches the middle.
+    save(nine(g3_edge(56, 84, 14, G3_PAGE), stretch_x=(14, 42), stretch_y=(14, 70)), "g3_edge_r14.9.png")
+    # The debug gallery's bright card art (square corners, so the rounded corners show over it); minimal
+    save(g3_fixture_bright(), "g3_fixture_bright.png")
     # Focus rings with the glow: place at (x - 40, y - 40), size (w + 80, h + 80) of the control (before the 1.06
     # zoom, scaled with it). Pill: sideways only (drawn 146 high); card: both ways; circle: fixed.
     m = G3_FOCUS_OUT
