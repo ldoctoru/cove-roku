@@ -23,6 +23,7 @@ const EXPECTED = {
     "g3_focus_circle_66.png": [146, 146],
     "g3_focus_card_r14.9.png": [146, 146],
     "g3_fog_pill_66.9.png": [134, 68],
+    "g3_pill_focus_66.9.png": [134, 68],
     "g3_fog_circle_66.png": [66, 66],
     "g3_badge_r8.9.png": [26, 26],
     "g3_chip_r6.9.png": [22, 22],
@@ -56,6 +57,9 @@ test("every g3_ image named in Theme.bs exists", () => {
     assert.ok(names.length >= 11, `Theme.bs names the g3 assets (found ${names.length})`);
     for (const n of names) assert.ok(n in EXPECTED && fs.existsSync(path.join(UI, n)), `Theme.bs names ${n}, not generated`);
     assert.match(src, /g3_ring_44_/, "Theme.bs builds the ring frame names");
+    assert.ok(names.includes("g3_pill_focus_66.9.png"), "Theme.bs names the focused pill asset");
+    assert.ok(names.includes("g3_fog_pill_66.9.png"), "Theme.bs keeps the legacy fogPill key");
+    assert.match(src, /fogPill: LEGACY/, "Theme.bs marks fogPill legacy, not part of the focused pill");
 });
 
 function python(args) {

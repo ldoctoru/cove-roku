@@ -21,7 +21,8 @@ NINE = {
     "g3_edge_r14.9.png": ((14, 42), (14, 70)),
     "g3_focus_pill_66.9.png": ((73, 139), (72, 74)),
     "g3_focus_card_r14.9.png": ((54, 90), (54, 90)),
-    "g3_fog_pill_66.9.png": ((33, 99), (32, 34)),
+    "g3_fog_pill_66.9.png": ((33, 99), (32, 34)),   # legacy, not in the focused pill composition
+    "g3_pill_focus_66.9.png": ((33, 99), (32, 34)),
     "g3_badge_r8.9.png": ((11, 13), (11, 13)),
     "g3_chip_r6.9.png": ((9, 11), (9, 11)),
 }
@@ -124,6 +125,7 @@ class GlassTests(unittest.TestCase):
         self.assertEqual(px(img, n, 0, 0)[3], 0)
 
     def test_fog_gets_lighter_downwards_inside_the_rim(self) -> None:
+        # (g3_fog_pill_66 is legacy: kept and checked, but not part of the focused pill, see FocusedPillTests)
         for n, (cx, h) in (("g3_fog_pill_66.9.png", (66, 66)), ("g3_fog_circle_66.png", (33, 66))):
             with self.subTest(name=n):
                 img = load(n)
@@ -131,6 +133,23 @@ class GlassTests(unittest.TestCase):
                 self.assertGreater(bottom[3], top[3] + 12, (top, bottom))
                 self.assertTrue(top[0] > 240, top)
                 self.assertLess(px(img, n, cx, 0)[3], 10, "the rim row stays clear")
+
+    def test_focused_pill_asset_is_neutral_with_the_resting_rim(self) -> None:
+        n, rest = "g3_pill_focus_66.9.png", "g3_pill_accent_66.9.png"
+        img, base = load(n), load(rest)
+        top, mid, bottom = px(img, n, 66, 8), px(img, n, 66, 33), px(img, n, 66, 58)
+        for p in (top, mid):
+            self.assertTrue(min(p[:3]) > 240, "white fill, no accent: %s" % (p,))
+        self.assertTrue(0.16 * 255 - 4 <= top[3] < mid[3] < bottom[3] <= 0.28 * 255 + 8, (top, mid, bottom))
+        self.assertEqual(px(img, n, 40, 33), px(img, n, 92, 33), "no sideways fade")
+        # same 1.5 px accent rim, white top line and accent bottom line as the resting pill
+        # (the rim row is anti-aliased over its own fill, so it is not byte-equal to the resting pill's)
+        rim, base_rim = px(img, n, 66, 0), px(base, rest, 132, 0)
+        self.assertTrue(greenish(rim) and rim[3] >= 190, rim)
+        self.assertTrue(all(abs(a - b) <= 10 for a, b in zip(rim, base_rim)), (rim, base_rim))
+        self.assertTrue(greenish(px(img, n, 66, 63)), px(img, n, 66, 63))
+        self.assertGreater(px(img, n, 66, 2)[3], mid[3] + 40, "white top line")
+        self.assertEqual(px(img, n, 0, 0)[3], 0)
 
 
 class FocusTests(unittest.TestCase):
@@ -192,6 +211,72 @@ class RingTests(unittest.TestCase):
         self.assertGreater(img.getpixel((22, 13))[3], 150, "dark middle disc")
         glyph = img.getpixel((23, 22))
         self.assertTrue(glyph[0] > 200 and glyph[3] > 200, glyph)
+
+
+PAGE = (11, 13, 12)   # Theme.glass3d().page, the mockup's dark background
+OUTSET = 40          # Theme.glass3d().focusOutset
+
+
+def art(img):
+    """A 9-patch's art without its 1 px border."""
+    return img.crop((1, 1, img.width - 1, img.height - 1))
+
+
+def stretch_x(name, width):
+    """A sideways-only 9-patch drawn `width` wide, as the Poster node does: the marked columns stretch."""
+    (s0, s1), _ = NINE[name]
+    a = art(load(name))
+    mid = a.crop((s0, 0, s1, a.height)).resize((width - (a.width - (s1 - s0)), a.height), Image.BILINEAR)
+    out = Image.new("RGBA", (width, a.height), (0, 0, 0, 0))
+    out.paste(a.crop((0, 0, s0, a.height)), (0, 0))
+    out.paste(mid, (s0, 0))
+    out.paste(a.crop((s1, 0, a.width, a.height)), (width - (a.width - s1), 0))
+    return out
+
+
+def focused_pill(width):
+    """The prescribed focused accent pill (Theme.glass3d contract): on the dark page, pillFocus at the pill's rect
+    instead of pillAccent, the focusPill ring + glow above it at the rect grown by focusOutset. No fog layer.
+    Returns the composite and the pill's top-left inside it."""
+    h = 66
+    page = Image.new("RGBA", (width + 2 * OUTSET, h + 2 * OUTSET), PAGE + (255,))
+    page.alpha_composite(stretch_x("g3_pill_focus_66.9.png", width), (OUTSET, OUTSET))
+    page.alpha_composite(stretch_x("g3_focus_pill_66.9.png", width + 2 * OUTSET), (0, 0))
+    return page, (OUTSET, OUTSET)
+
+
+class FocusedPillTests(unittest.TestCase):
+    """Regression (review17 round 2): the focused accent pill showed the green left-to-right resting fill under the
+    fog. `.pill.foc` replaces the background with white 16 % -> 28 % top to bottom; rim and outline stay."""
+
+    width = 300
+
+    def setUp(self) -> None:
+        self.img, (self.ox, self.oy) = focused_pill(self.width)
+
+    def at(self, x, y):
+        return self.img.getpixel((self.ox + x, self.oy + y))[:3]
+
+    def test_interior_is_the_same_neutral_grey_left_and_right(self) -> None:
+        y = 33
+        left, right = self.at(48, y), self.at(self.width - 48, y)
+        self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(left, right)), "no left-to-right fade: %s vs %s" % (left, right))
+        for p in (left, right):
+            self.assertLessEqual(max(p) - min(p), 3, "neutral white over the page, not green: %s" % (p,))
+        # white 22 % (halfway between 16 % and 28 %) over the page: about 11 + 0.22 * 244 = 65
+        self.assertTrue(all(55 <= c <= 75 for c in left), left)
+
+    def test_lighter_downwards(self) -> None:
+        x = self.width // 2
+        top, bottom = self.at(x, 6), self.at(x, 58)
+        self.assertGreater(bottom[1], top[1] + 20, (top, bottom))
+        self.assertLessEqual(max(top) - min(top), 3, top)
+
+    def test_keeps_the_accent_rim_and_the_white_outline(self) -> None:
+        rim = self.img.getpixel((self.ox + self.width // 2, self.oy))
+        self.assertTrue(greenish(rim), rim)
+        ring = self.at(self.width // 2, -6)
+        self.assertTrue(all(c > 220 for c in ring), ring)
 
 
 class GeneratorTests(unittest.TestCase):

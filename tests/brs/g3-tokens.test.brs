@@ -53,6 +53,10 @@ sub test_g3_images_are_glass3d_pngs()
     for each k in imgs
         t_ok(left(imgs[k], 18) = "pkg:/images/ui/g3_", k + " points at a g3_ asset: " + imgs[k])
     end for
+    t_eq(imgs.pillFocus, "pkg:/images/ui/g3_pill_focus_66.9.png", "focused pill: its own neutral asset")
+    t_eq(imgs.fogPill, "pkg:/images/ui/g3_fog_pill_66.9.png", "legacy fogPill key kept (not used by the focused pill)")
+    t_ok(imgs.pillFocus <> imgs.fogPill, "the focused pill is its own asset, not the fog")
+    t_eq(imgs.fogCircle, "pkg:/images/ui/g3_fog_circle_66.png", "round buttons keep their fog")
 end sub
 
 sub test_g3_ring_frame()

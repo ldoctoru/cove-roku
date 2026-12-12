@@ -989,13 +989,24 @@ def g3_focus(w, h, r):
     return down(img, W, H)
 
 
+def g3_focus_grad(w, h):
+    """The `.foc` background image: white 16 % -> 28 % top to bottom (an L image, 4x)."""
+    return g3_grad(w, h, ramp([(0, 0.16 * 255), (1, 0.28 * 255)]), True)
+
+
 def g3_fog(w, h, r):
-    """Focus fog (`.pill.foc` background): white 16 % -> 28 % top to bottom, inside the 1.5 px rim so the base
-    asset's rim stays visible when the fog is drawn over it."""
+    """Focus fog (`.circ.foc` background), inside the 1.5 px rim so the base asset's rim stays visible when the
+    fog is drawn over it. Used over round glass buttons; the pill-shaped fog is legacy (see draw_glass3d_v2)."""
     img = g3_canvas(w, h)
-    img = g3_paint(img, (255, 255, 255), g3_grad(w, h, ramp([(0, 0.16 * 255), (1, 0.28 * 255)]), True),
-                   g3_rr(w, h, (1.5, 1.5, w - 1.5, h - 1.5), r - 1.5))
+    img = g3_paint(img, (255, 255, 255), g3_focus_grad(w, h), g3_rr(w, h, (1.5, 1.5, w - 1.5, h - 1.5), r - 1.5))
     return down(img, w, h)
+
+
+def g3_accent_pill(w, h, fill):
+    """`.pill` with the given background: fill (alpha L image) under a 1.5 px accent 80 % rim, a 1.5 px white 40 %
+    line inside the top and a 2 px accent 60 % one inside the bottom."""
+    return g3_box(w, h, h / 2, fill, 1.5, (G3_ACCENT, 0.8 * 255),
+                  [(G3_ACCENT, 0.6 * 255, 0, -2), ((255, 255, 255), 0.4 * 255, 0, 1.5)])
 
 
 def g3_edge(w, h, r):
@@ -1049,9 +1060,14 @@ def draw_glass3d_v2():
     # inside the bottom. Drawn 264 wide (about "▶ Resume 41:12"); sideways only, the whole middle stretches.
     w, h = 264, 66
     fade = g3_grad(w, h, ramp([(0, 0.55 * 255), (0.8, 0.12 * 255), (1, 0.04 * 255)]), False)
-    pill = g3_box(w, h, h / 2, (G3_ACCENT, fade), 1.5, (G3_ACCENT, 0.8 * 255),
-                  [(G3_ACCENT, 0.6 * 255, 0, -2), (white, 0.4 * 255, 0, 1.5)])
-    save(nine(pill, stretch_x=(h // 2, w - h // 2), stretch_y=(h // 2 - 1, h // 2 + 1)), "g3_pill_accent_66.9.png")
+    save(nine(g3_accent_pill(w, h, (G3_ACCENT, fade)), stretch_x=(h // 2, w - h // 2), stretch_y=(h // 2 - 1, h // 2 + 1)),
+         "g3_pill_accent_66.9.png")
+    # Focused accent pill (`.pill.foc`): the background is REPLACED by white 16 % -> 28 % top to bottom (no green
+    # fill, no sideways fade); the rim and both inner lines stay. Drawn instead of the resting pill (same rect),
+    # with the focus ring above it and no fog. Nothing changes sideways, so a 132 wide sideways-only 9-patch.
+    fw = 2 * h
+    save(nine(g3_accent_pill(fw, h, (white, g3_focus_grad(fw, h))), stretch_x=(h // 2, fw - h // 2), stretch_y=(h // 2 - 1, h // 2 + 1)),
+         "g3_pill_focus_66.9.png")
     # Clear glass round button (`.glass.circ`, 66; glyph 30 px): white 12 % -> 3 % top to bottom, a white 1.5 px
     # 22 % outline (the card's "22 %"; Mac Stroke.strong) and a 1.5 px white 25 % top line. No drop shadow.
     c = 66
@@ -1060,8 +1076,10 @@ def draw_glass3d_v2():
     # Glass card fill (`.card`, r22): white 7 % with a 1.5 px white 14 % rim. Stretches both ways; content
     # padding 8 px top / bottom, rows 32 px from the sides.
     save(nine(g3_box(64, 64, 22, (white, g3_flat(64, 64, 0.07 * 255)), 1.5, (white, 0.14 * 255))), "g3_card_r22.9.png")
-    # Light edge r14 over posters / stills (`.edge`): drawn at poster shape, the whole middle stretches both ways
-    # (sheen keeps its 40 % height); lay it at the card's own size over the art.
+    # Light edge r14 over posters / stills (`.edge`): drawn at poster shape, the whole middle stretches both ways;
+    # lay it at the card's own size over the art. The 14 px corner caps stay 1:1, so the sheen's fade-out is only
+    # approximately 40 % of the height once stretched (fade ends at 14 + 19.6 x (H - 28) / 56 px: 36 % on a 330 high
+    # poster, 37 % on a 225 high still).
     save(nine(g3_edge(56, 84, 14), stretch_x=(14, 42), stretch_y=(14, 70)), "g3_edge_r14.9.png")
     # Focus rings with the glow: place at (x - 40, y - 40), size (w + 80, h + 80) of the control (before the 1.06
     # zoom, scaled with it). Pill: sideways only (drawn 146 high); card: both ways; circle: fixed.
@@ -1069,7 +1087,8 @@ def draw_glass3d_v2():
     save(nine(g3_focus(132, 66, 33), stretch_x=(m + 33, m + 132 - 33), stretch_y=(72, 74)), "g3_focus_pill_66.9.png")
     save(g3_focus(66, 66, 33), "g3_focus_circle_66.png")
     save(nine(g3_focus(64, 64, 14), stretch_x=(m + 14, m + 64 - 14), stretch_y=(m + 14, m + 64 - 14)), "g3_focus_card_r14.9.png")
-    # Focus fog over a focused pill / round button, at the control's own size (pill: sideways only)
+    # Focus fog over a focused round button, at the control's own size. g3_fog_pill_66 is LEGACY (round 1, kept
+    # unchanged and additive): it is NOT part of the focused accent pill, which draws g3_pill_focus_66 above instead.
     save(nine(g3_fog(132, 66, 33), stretch_x=(33, 99), stretch_y=(32, 34)), "g3_fog_pill_66.9.png")
     save(g3_fog(66, 66, 33), "g3_fog_circle_66.png")
     # Resume ring frames (`.ring`, 44, 12 px in from the card's bottom-right), one per 5 %: g3_ring_44_000..100
