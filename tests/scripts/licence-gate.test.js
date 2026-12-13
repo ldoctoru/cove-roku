@@ -2,8 +2,8 @@
 // Licence and trademark gate for the monochrome tvOS-style look (review19 build plan section 1). The look follows
 // the design spec of Silo Roku (Silo-Server/silo-roku, AGPL-3.0); view files adapted from it later stay AGPL-3.0.
 // The Silo name, logo and wordmark are trademarks and are not licensed, so:
-// - no "silo" (any case) in src/ (file contents or names), except on an attribution comment line that carries
-//   ATTRIBUTION ("' Adapted from Silo Roku (AGPL-3.0), ..." / "<!-- Adapted from Silo Roku (AGPL-3.0) ... -->");
+// - no "silo" (any case) in src/ (file contents or names), except ATTRIBUTION inside a real comment: a standalone
+//   ' or REM line in .bs/.brs, or an XML comment (possibly multiline, never CDATA or a processing instruction) in .xml;
 // - none of Silo's brand images (images/brand at c3223d5, matched by sha256 and by name) anywhere in the repo;
 // - NOTICE and the README licence section document the AGPL-3.0 part and the Inter OFL fonts; LICENSE stays GPL-3.0.
 // Self-contained: needs no clone of the upstream repository.
@@ -33,19 +33,45 @@ function walk(dir, out = []) {
     return out;
 }
 
-const COMMENT = /^\s*('|<!--|#|\/\/|\*|rem\s)/i;
+const BS_COMMENT_LINE = /^\s*('|rem(\s|$))/i;
+const XML_SECTIONS = [["<!--", "-->"], ["<![CDATA[", "]]>"], ["<?", "?>"]];
+
+// 1 for each offset inside an XML comment body; CDATA sections and processing instructions are skipped, not exempt.
+// An unterminated section stops the scan, so nothing after it counts as comment.
+function xmlCommentMask(text) {
+    const mask = new Uint8Array(text.length);
+    for (let i = 0; i < text.length;) {
+        const sec = XML_SECTIONS.find(([open]) => text.startsWith(open, i));
+        if (!sec) { i++; continue; }
+        const start = i + sec[0].length, end = text.indexOf(sec[1], start);
+        if (end < 0) break;
+        if (sec[0] === "<!--") mask.fill(1, start, end);
+        i = end + sec[1].length;
+    }
+    return mask;
+}
 
 // The "silo" hits in a tree: [relative path:line, text] for contents, [relative path, "file name"] for names.
+// One ATTRIBUTION per line is exempt, and only inside an XML comment (.xml) or a standalone ' / REM line (.bs, .brs).
 function siloHits(dir) {
     const hits = [];
     for (const file of walk(dir)) {
-        const rel = path.relative(dir, file);
+        const rel = path.relative(dir, file), ext = path.extname(file).toLowerCase();
         if (/silo/i.test(rel)) hits.push([rel, "file name"]);
-        if (BINARY.has(path.extname(file).toLowerCase())) continue;
-        fs.readFileSync(file, "utf8").split(/\r?\n/).forEach((line, i) => {
+        if (BINARY.has(ext)) continue;
+        const text = fs.readFileSync(file, "utf8");
+        const mask = ext === ".xml" ? xmlCommentMask(text) : null;
+        let offset = 0;
+        text.split("\n").forEach((raw, i) => {
+            const lineStart = offset;
+            offset += raw.length + 1;
+            const line = raw.replace(/\r$/, "");
             if (!/silo/i.test(line)) return;
-            const attributed = COMMENT.test(line) && line.includes(ATTRIBUTION) && !/silo/i.test(line.replace(ATTRIBUTION, ""));
-            if (!attributed) hits.push([`${rel}:${i + 1}`, line.trim()]);
+            const k = line.indexOf(ATTRIBUTION), last = k + ATTRIBUTION.length - 1;
+            const inComment = k >= 0 && (mask ? mask[lineStart + k] === 1 && mask[lineStart + last] === 1
+                : (ext === ".bs" || ext === ".brs") && BS_COMMENT_LINE.test(line));
+            const rest = inComment ? line.slice(0, k) + line.slice(last + 1) : line;
+            if (/silo/i.test(rest)) hits.push([`${rel}:${i + 1}`, line.trim()]);
         });
     }
     return hits;
@@ -70,6 +96,29 @@ test("the gate itself: catches names, contents and loose attribution lines; allo
         assert.deepEqual(siloHits(tmp).map((h) => h[0]).sort(), ["a/bad.bs:2", "a/code.bs:1", "a/loose.bs:1", "a/siloLogo.png"]);
         fs.writeFileSync(path.join(tmp, "a", "wordmark.png"), "x");
         assert.deepEqual(brandHits(tmp), ["a/wordmark.png"]);
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test("the gate itself: exempts the attribution only inside real comments of the file's own syntax", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cove-gate-"));
+    const put = (name, body) => fs.writeFileSync(path.join(tmp, name), body);
+    try {
+        put("ok.brs", `REM ${ATTRIBUTION}\nsub x()\nend sub\n`);
+        put("multi.xml", `<component name="X">\n<!--\n    ${ATTRIBUTION}\n    commit ${UPSTREAM_COMMIT}\n-->\n</component>\n`);
+        put("multiLoose.xml", `<!--\n    ${ATTRIBUTION}\n    the Silo wordmark\n-->\n`);
+        put("mixed.xml", `<!-- provenance --> <Label text="${ATTRIBUTION}" />\n`);
+        put("node.xml", `<Label>\n# ${ATTRIBUTION}\n</Label>\n`);
+        put("cdata.xml", `<script type="text/brightscript"><![CDATA[\n<!-- ${ATTRIBUTION} -->\n]]></script>\n`);
+        put("pi.xml", `<?note <!-- ${ATTRIBUTION} --> ?>\n`);
+        put("fakeXml.bs", `<!-- ${ATTRIBUTION} -->\n`);
+        put("fakeSlash.bs", `// ${ATTRIBUTION}\n`);
+        put("fakeApos.xml", `' ${ATTRIBUTION}\n`);
+        put("fakeHash.json", `# ${ATTRIBUTION}\n`);
+        put("fakeXml.md", `<!-- ${ATTRIBUTION} -->\n`);
+        assert.deepEqual(siloHits(tmp).map((h) => h[0]).sort(), ["cdata.xml:2", "fakeApos.xml:1", "fakeHash.json:1",
+            "fakeSlash.bs:1", "fakeXml.bs:1", "fakeXml.md:1", "mixed.xml:1", "multiLoose.xml:3", "node.xml:2", "pi.xml:1"]);
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
