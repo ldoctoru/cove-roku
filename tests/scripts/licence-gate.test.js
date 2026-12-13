@@ -3,7 +3,8 @@
 // the design spec of Silo Roku (Silo-Server/silo-roku, AGPL-3.0); view files adapted from it later stay AGPL-3.0.
 // The Silo name, logo and wordmark are trademarks and are not licensed, so:
 // - no "silo" (any case) in src/ (file contents or names), except ATTRIBUTION inside a real comment: a standalone
-//   ' or REM line in .bs/.brs, or an XML comment (possibly multiline, never CDATA or a processing instruction) in .xml;
+//   ' or REM line in .bs/.brs, or a standalone XML comment line (possibly in a multiline comment, never CDATA, a
+//   processing instruction or a line shared with markup) in .xml without a DTD;
 // - none of Silo's brand images (images/brand at c3223d5, matched by sha256 and by name) anywhere in the repo;
 // - NOTICE and the README licence section document the AGPL-3.0 part and the Inter OFL fonts; LICENSE stays GPL-3.0.
 // Self-contained: needs no clone of the upstream repository.
@@ -35,24 +36,44 @@ function walk(dir, out = []) {
 
 const BS_COMMENT_LINE = /^\s*('|rem(\s|$))/i;
 const XML_SECTIONS = [["<!--", "-->"], ["<![CDATA[", "]]>"], ["<?", "?>"]];
+const XML_BODY = 1, XML_DELIM = 2;
 
-// 1 for each offset inside an XML comment body; CDATA sections and processing instructions are skipped, not exempt.
-// An unterminated section stops the scan, so nothing after it counts as comment.
+// Per offset: XML_BODY inside an XML comment body, XML_DELIM on its <!-- and --> delimiters, 0 for live text.
+// CDATA sections and processing instructions are skipped, not exempt. An unterminated section stops the scan, so
+// nothing after it counts as comment. A <!DOCTYPE outside those sections returns null: a DTD can carry
+// comment-shaped text in quoted values, so a file with one gets no exemption at all.
 function xmlCommentMask(text) {
     const mask = new Uint8Array(text.length);
     for (let i = 0; i < text.length;) {
+        if (text.slice(i, i + 9).toUpperCase() === "<!DOCTYPE") return null;
         const sec = XML_SECTIONS.find(([open]) => text.startsWith(open, i));
         if (!sec) { i++; continue; }
         const start = i + sec[0].length, end = text.indexOf(sec[1], start);
         if (end < 0) break;
-        if (sec[0] === "<!--") mask.fill(1, start, end);
+        if (sec[0] === "<!--") {
+            mask.fill(XML_DELIM, i, start);
+            mask.fill(XML_BODY, start, end);
+            mask.fill(XML_DELIM, end, end + sec[1].length);
+        }
         i = end + sec[1].length;
     }
     return mask;
 }
 
+// True when the ATTRIBUTION at line offset k sits in an XML comment body and the line has nothing else but
+// whitespace and comment (a standalone comment line, or a line of a multiline comment).
+function xmlStandaloneComment(mask, lineStart, line, k) {
+    if (!mask) return false;
+    for (let j = 0; j < line.length; j++) {
+        const m = mask[lineStart + j];
+        if (j >= k && j < k + ATTRIBUTION.length ? m !== XML_BODY : m === 0 && /\S/.test(line[j])) return false;
+    }
+    return true;
+}
+
 // The "silo" hits in a tree: [relative path:line, text] for contents, [relative path, "file name"] for names.
-// One ATTRIBUTION per line is exempt, and only inside an XML comment (.xml) or a standalone ' / REM line (.bs, .brs).
+// One ATTRIBUTION per line is exempt, and only on a standalone XML comment line (.xml without a DTD) or a standalone
+// ' / REM line (.bs, .brs).
 function siloHits(dir) {
     const hits = [];
     for (const file of walk(dir)) {
@@ -67,10 +88,10 @@ function siloHits(dir) {
             offset += raw.length + 1;
             const line = raw.replace(/\r$/, "");
             if (!/silo/i.test(line)) return;
-            const k = line.indexOf(ATTRIBUTION), last = k + ATTRIBUTION.length - 1;
-            const inComment = k >= 0 && (mask ? mask[lineStart + k] === 1 && mask[lineStart + last] === 1
+            const k = line.indexOf(ATTRIBUTION);
+            const inComment = k >= 0 && (ext === ".xml" ? xmlStandaloneComment(mask, lineStart, line, k)
                 : (ext === ".bs" || ext === ".brs") && BS_COMMENT_LINE.test(line));
-            const rest = inComment ? line.slice(0, k) + line.slice(last + 1) : line;
+            const rest = inComment ? line.slice(0, k) + line.slice(k + ATTRIBUTION.length) : line;
             if (/silo/i.test(rest)) hits.push([`${rel}:${i + 1}`, line.trim()]);
         });
     }
@@ -119,6 +140,23 @@ test("the gate itself: exempts the attribution only inside real comments of the 
         put("fakeXml.md", `<!-- ${ATTRIBUTION} -->\n`);
         assert.deepEqual(siloHits(tmp).map((h) => h[0]).sort(), ["cdata.xml:2", "fakeApos.xml:1", "fakeHash.json:1",
             "fakeSlash.bs:1", "fakeXml.bs:1", "fakeXml.md:1", "mixed.xml:1", "multiLoose.xml:3", "node.xml:2", "pi.xml:1"]);
+    } finally {
+        fs.rmSync(tmp, { recursive: true, force: true });
+    }
+});
+
+test("the gate itself: XML with a DTD gets no exemption; XML comments count only on standalone lines", () => {
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cove-gate-"));
+    const put = (name, body) => fs.writeFileSync(path.join(tmp, name), body);
+    try {
+        put("dtdQuoted.xml", `<!DOCTYPE c [<!ENTITY e "<!-- ${ATTRIBUTION} -->">]>\n<c>&e;</c>\n`);
+        put("dtdPlain.xml", `<!DOCTYPE c>\n<!-- ${ATTRIBUTION} -->\n<c />\n`);
+        put("sameLineAfter.xml", `<!-- ${ATTRIBUTION} --> <component name="X" />\n`);
+        put("sameLineBefore.xml", `<component name="X"><!-- ${ATTRIBUTION} -->\n</component>\n`);
+        put("doctypeInComment.xml", `<!-- <!DOCTYPE c> ${ATTRIBUTION} -->\n<c />\n`);
+        put("indented.xml", `<c>\n    <!-- ${ATTRIBUTION} -->\n</c>\n`);
+        assert.deepEqual(siloHits(tmp).map((h) => h[0]).sort(), ["dtdPlain.xml:2", "dtdQuoted.xml:1",
+            "sameLineAfter.xml:1", "sameLineBefore.xml:1"]);
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }
