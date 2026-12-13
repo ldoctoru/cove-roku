@@ -122,7 +122,8 @@ class GlassTests(unittest.TestCase):
         self.assertLess(mid[3], 8, mid)
         self.assertLess(low[3], 6, low)
         self.assertGreater(sheen[3], mid[3] + 10, (sheen, mid))
-        self.assertEqual(px(img, n, 0, 0)[3], 0)
+        # (round 2) the corner outside r14 is the page colour, opaque (EdgeCornerTests)
+        self.assertEqual(px(img, n, 0, 0), PAGE + (255,))
 
     def test_fog_gets_lighter_downwards_inside_the_rim(self) -> None:
         # (g3_fog_pill_66 is legacy: kept and checked, but not part of the focused pill, see FocusedPillTests)
@@ -277,6 +278,115 @@ class FocusedPillTests(unittest.TestCase):
         self.assertTrue(greenish(rim), rim)
         ring = self.at(self.width // 2, -6)
         self.assertTrue(all(c > 220 for c in ring), ring)
+
+
+def generator():
+    """scripts/make-ui-assets.py as a module (its drawing functions; main() is not run)."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_ui_assets", ROOT / "scripts" / "make-ui-assets.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def stretch_xy(name, w, h):
+    """A both-ways 9-patch drawn w x h, as the Poster node does: corners 1:1, the marked middle stretched."""
+    (sx0, sx1), (sy0, sy1) = NINE[name]
+    a = art(load(name))
+    xs = [(0, sx0, 0, sx0), (sx0, sx1, sx0, w - (a.width - sx1)), (sx1, a.width, w - (a.width - sx1), w)]
+    ys = [(0, sy0, 0, sy0), (sy0, sy1, sy0, h - (a.height - sy1)), (sy1, a.height, h - (a.height - sy1), h)]
+    out = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    for x0, x1, dx0, dx1 in xs:
+        for y0, y1, dy0, dy1 in ys:
+            out.paste(a.crop((x0, y0, x1, y1)).resize((dx1 - dx0, dy1 - dy0), Image.BILINEAR), (dx0, dy0))
+    return out
+
+
+BRIGHT = "g3_fixture_bright.png"
+
+
+def card(w, h, art_img, progress):
+    """A G3PosterCard / G3StillCard as the component layers it, on the page: the placeholder (0x262626), the art
+    (scaleToZoom: the fixture fills the card) or none, the 7 px bar (black 60 % track, accent fill at progress %),
+    then the edge 9-patch (light edge + page-coloured r14 corners) over all of them."""
+    img = Image.new("RGBA", (w, h), PAGE + (255,))
+    img.alpha_composite(Image.new("RGBA", (w, h), (38, 38, 38, 255)))
+    if art_img is not None:
+        img.alpha_composite(art_img.convert("RGBA").resize((w, h), Image.BILINEAR))
+    if progress >= 0:
+        img.alpha_composite(Image.new("RGBA", (w, 7), (0, 0, 0, 153)), (0, h - 7))
+        fill = int(w * progress / 100)
+        if fill:
+            img.alpha_composite(Image.new("RGBA", (fill, 7), ACCENT + (255,)), (0, h - 7))
+    img.alpha_composite(stretch_xy("g3_edge_r14.9.png", w, h))
+    return img
+
+
+class EdgeCornerTests(unittest.TestCase):
+    """Regression (review17 round 2): posters / stills had square corners under the r14 light edge. The edge
+    9-patch now also carries the corner_mask coverage in the page colour (Theme.glass3d().page): one layer over
+    the art, the placeholder and the bar rounds all four corners on the G3 page background."""
+
+    name = "g3_edge_r14.9.png"
+
+    def test_edge_is_corner_mask_plus_light_edge_exactly(self) -> None:
+        g = generator()
+        got = art(load(self.name))
+        cover = g.corner_mask(56, 14, PAGE, 84)   # page colour outside r14, its alpha = the outside coverage
+        edge = g.g3_edge(56, 84, 14)              # the light edge alone (inside r14 only)
+        self.assertEqual(got.size, cover.size)
+        worst, where = 0, None
+        for y in range(84):
+            for x in range(56):
+                p, c, e = got.getpixel((x, y)), cover.getpixel((x, y)), edge.getpixel((x, y))
+                # disjoint coverage adds: alpha = outside + edge, colour (premultiplied) = page * outside + edge
+                devs = [abs(p[3] - (c[3] + e[3]))]
+                devs += [abs(p[i] * p[3] / 255 - (PAGE[i] * c[3] + e[i] * e[3]) / 255) for i in range(3)]
+                if max(devs) > worst:
+                    worst, where = max(devs), ((x, y), p, c, e)
+        self.assertLessEqual(worst, 1.5, "max deviation from corner_mask + edge at %s" % (where,))
+
+    def test_corners_opaque_page_middle_clear(self) -> None:
+        img = load(self.name)
+        for x, y in ((0, 0), (55, 0), (0, 83), (55, 83), (2, 2), (53, 2), (2, 81), (53, 81)):
+            self.assertEqual(px(img, self.name, x, y), PAGE + (255,), (x, y))
+        self.assertLess(px(img, self.name, 28, 42)[3], 8, "the middle stays see-through")
+        self.assertEqual(px(img, self.name, 28, 0)[:3], (255, 255, 255), "the lit top edge stays white")
+
+    def check_rounded(self, img, w, h, what):
+        for x, y in ((0, 0), (2, 2), (w - 1, 0), (w - 3, 2), (0, h - 1), (2, h - 3), (w - 1, h - 1), (w - 3, h - 3)):
+            got = img.getpixel((x, y))[:3]
+            self.assertTrue(all(abs(a - b) <= 1 for a, b in zip(got, PAGE)), "%s %s: page colour, got %s" % (what, (x, y), got))
+        # a pixel on the 45-degree arc (about half covered): between the page and the art
+        arc = img.getpixel((4, 4))[:3]
+        self.assertNotEqual(arc, PAGE, "%s: anti-aliased arc" % what)
+
+    def test_bright_art_full_progress_both_sizes(self) -> None:
+        bright = load(BRIGHT)
+        for w, h in ((220, 330), (400, 225)):
+            with self.subTest(size=(w, h)):
+                img = card(w, h, bright, 100)
+                self.check_rounded(img, w, h, "bright %dx%d" % (w, h))
+                self.assertGreater(min(img.getpixel((w // 2, h // 2))[:3]), 200, "bright art in the middle")
+                self.assertTrue(greenish(img.getpixel((w // 2, h - 4))), "the 100 % bar along the bottom")
+                self.assertTrue(greenish(img.getpixel((15, h - 4))), "the bar runs into the rounded corner")
+                # the square card would have shown the art at (2, 2): bright vs the dark page
+                self.assertLess(max(img.getpixel((2, 2))[:3]), 20)
+
+    def test_missing_art_both_sizes(self) -> None:
+        for w, h in ((220, 330), (400, 225)):
+            with self.subTest(size=(w, h)):
+                img = card(w, h, None, -1)
+                self.check_rounded(img, w, h, "missing %dx%d" % (w, h))
+                mid = img.getpixel((w // 2, h // 2))[:3]
+                self.assertTrue(all(abs(c - 38) <= 3 for c in mid), "the placeholder shows: %s" % (mid,))
+
+    def test_bright_fixture(self) -> None:
+        img = load(BRIGHT)
+        self.assertEqual(img.size, (8, 12), "minimal, poster-shaped")
+        for p in img.convert("RGBA").getdata():
+            self.assertEqual(p[3], 255, "opaque")
+            self.assertGreater(min(p[:3]), 200, "bright to the corners: %s" % (p,))
 
 
 class GeneratorTests(unittest.TestCase):

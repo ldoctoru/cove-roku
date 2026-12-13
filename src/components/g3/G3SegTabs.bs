@@ -1,0 +1,85 @@
+import "pkg:/source/G3.bs"
+
+sub init()
+    g = Theme.glass3d()
+    m.zoom = g.focusZoom
+    m.body = m.top.findNode("body")
+    m.capsule = m.top.findNode("capsule")
+    m.band = m.top.findNode("band")
+    m.labels = m.top.findNode("labels")
+    m.ring = m.top.findNode("ring")
+    m.band.blendColor = g.accent
+    m.ring.uri = g.images.focusPill
+    m.seg = { xs: [], widths: [], total: 10 }
+    m.font = createObject("roSGNode", "Font")
+    m.font.uri = "font:MediumSystemFontFile"
+    m.font.size = 25
+    layout()
+end sub
+
+' One Label per tab, measured; the capsule and the ring around them all
+sub layout()
+    m.labels.removeChildrenIndex(m.labels.getChildCount(), 0)
+    items = m.top.items
+    if items = invalid then items = []
+    widths = []
+    for each t in items
+        l = m.labels.createChild("Label")
+        l.font = m.font
+        l.height = 66
+        l.vertAlign = "center"
+        widths.push(G3.textWidth(l, t))
+    end for
+    m.seg = G3.segLayout(widths)
+    for i = 0 to m.labels.getChildCount() - 1
+        l = m.labels.getChild(i)
+        l.translation = [m.seg.xs[i] + 26, 0]
+        l.width = widths[i] + 4
+    end for
+    w = m.seg.total
+    m.capsule.width = w
+    r = G3.focusFrame(w, 66)
+    m.ring.translation = [r.x, r.y]
+    m.ring.width = r.w
+    m.ring.height = r.h
+    m.body.scaleRotateCenter = G3.zoomCenter(w, 66)
+    m.top.controlWidth = w
+    paint()
+end sub
+
+sub paint()
+    n = m.labels.getChildCount()
+    cur = m.top.index
+    m.band.visible = cur >= 0 and cur < n
+    if m.band.visible
+        m.band.translation = [m.seg.xs[cur], 5]
+        m.band.width = m.seg.widths[cur]
+    end if
+    for i = 0 to n - 1
+        c = "0xFFFFFF9E"
+        if i = cur then c = "0xFFFFFFFF"
+        m.labels.getChild(i).color = c
+    end for
+    f = m.top.focused
+    m.ring.visible = f
+    s = 1.0
+    if f then s = m.zoom
+    m.body.scale = [s, s]
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    n = m.labels.getChildCount()
+    if key = "left" or key = "right"
+        d = 1
+        if key = "left" then d = -1
+        nx = G3.segStep(m.top.index, d, n)
+        if nx = m.top.index then return false
+        m.top.index = nx
+        return true
+    else if key = "OK"
+        m.top.selected = true
+        return true
+    end if
+    return false
+end function

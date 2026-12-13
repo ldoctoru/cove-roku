@@ -1,0 +1,140 @@
+import "pkg:/source/G3.bs"
+
+' (Glass3D v2, review17 PR2) The debug gallery (see G3Gallery.xml): built once; Up / Down move the rows under the
+' fixed header.
+
+sub init()
+    m.items = m.top.findNode("items")
+    m.where = m.top.findNode("where")
+    m.top.findNode("bg").color = Theme.glass3d().page
+    m.font = createObject("roSGNode", "Font")
+    m.font.uri = "font:BoldSystemFontFile"
+    m.font.size = 24
+    m.top0 = 190
+    m.rowY = []
+    m.row = 0
+    y = 0
+    for each name in G3.galleryComponents()
+        m.rowY.push(y)
+        y = y + buildRow(name, y) + 64
+    end for
+    m.top.focusable = true
+    scrollTo(0)
+end sub
+
+' One row: the component's name and states, then one instance per state, left to right, wrapping to another line
+' when the next one would pass the right margin (72 px, as the left); returns the row's height
+function buildRow(name as string, y as integer) as integer
+    states = G3.galleryStates(name)
+    row = m.items.createChild("Group")
+    row.translation = [72, y]
+    head = row.createChild("Label")
+    head.font = m.font
+    head.color = "0xFFFFFF6B"
+    head.height = 36
+    head.width = 1700
+    head.vertAlign = "center"
+    head.text = name + "  ·  " + states.join("  ·  ")
+    maxRight = 1920 - 72 * 2
+    ih = itemHeight(name)
+    x = 0
+    lineY = 56
+    for each s in states
+        n = row.createChild(name)
+        applyState(n, name, s)
+        if x > 0 and x + n.controlWidth > maxRight
+            x = 0
+            lineY = lineY + ih + 64
+        end if
+        n.translation = [x, lineY]
+        x = x + n.controlWidth + 64
+    end for
+    return lineY + ih
+end function
+
+' A component's height in the gallery (cards: with their caption and sub)
+function itemHeight(name as string) as integer
+    heights = { G3Pill: 66, G3Circle: 66, G3Chip: 36, G3Badge: 36, G3Picker: 78, G3PosterCard: 406, G3StillCard: 301, G3SegTabs: 66, G3Toggle: 46, G3SettingsRow: 100 }
+    if heights.doesExist(name) then return heights[name]
+    return 66
+end function
+
+' The sample content and the state's fields for one instance
+sub applyState(n as object, name as string, s as string)
+    if name = "G3Pill"
+        n.glyph = "pkg:/images/ui/icon_play_28.png"
+        n.text = "Resume 41:12"
+        n.enabled = s <> "disabled"
+    else if name = "G3Circle"
+        n.icon = "pkg:/images/ui/icon_plus_48.png"
+    else if name = "G3Chip" or name = "G3Badge"
+        n.text = s
+    else if name = "G3Picker"
+        n.label = "Audio"
+        n.value = "English 5.1"
+    else if name = "G3PosterCard" or name = "G3StillCard"
+        n.uri = G3.galleryArt(s)
+        n.caption = "Arrival"
+        n.sub = "2016"
+        if name = "G3StillCard"
+            n.caption = "S1:E3  The Signal"
+            n.sub = "42m left"
+        end if
+        if s = "rest" then n.badge = "NEW"
+        if s = "progress" and name = "G3PosterCard" then n.resume = 62
+        if s = "progress" and name = "G3StillCard" then n.progress = 62
+        if s = "watched"
+            n.watched = true
+            n.badge = "4K"
+        end if
+        ' (round 2) the rounded corners over bright art and a full bar, and over the placeholder
+        if s = "bright"
+            n.progress = 100
+            n.sub = "Bright art, 100 %"
+        else if s = "missing"
+            n.sub = "Missing art"
+        end if
+    else if name = "G3SegTabs"
+        n.items = ["Movies", "Shows", "Collections"]
+    else if name = "G3Toggle"
+        n.on = s <> "off"
+    else if name = "G3SettingsRow"
+        n.rowWidth = 520
+        if s = "long" or s = "long focus"
+            ' (round 2) a value row whose label and value both overflow: disjoint, truncated
+            n.kind = "value"
+            n.label = "Subtitle background opacity while paused"
+            n.value = "English (United Kingdom), forced only"
+        else
+            n.kind = "switch"
+            n.label = "Dim Watched"
+            n.on = s <> "off"
+        end if
+    end if
+    if s = "focus" or s = "long focus" then n.focused = true
+end sub
+
+sub scrollTo(i as integer)
+    last = m.rowY.count() - 1
+    if i < 0 then i = 0
+    if i > last then i = last
+    m.row = i
+    m.items.translation = [0, m.top0 - m.rowY[i]]
+    m.where.text = (i + 1).toStr() + " of " + m.rowY.count().toStr()
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return true
+    if key = "up"
+        scrollTo(m.row - 1)
+    else if key = "down"
+        scrollTo(m.row + 1)
+    else if key = "rewind"
+        scrollTo(0)
+    else if key = "fastforward"
+        scrollTo(m.rowY.count() - 1)
+    else if key = "back"
+        m.top.closed = true
+    end if
+    return true
+end function

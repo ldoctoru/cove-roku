@@ -15,7 +15,9 @@ const staging = path.join(root, "build/staging");
 // parts: [{ component, names }] to take subs from several components (or component + names for one)
 // nodes: deployed SceneGraph components the stub creates for real (e.g. "components/player/SubtitleLayer"): their
 // .xml and .brs are copied into the package, with the deployed source/ beside them for their script imports
-async function runHarness(t, { component, names, stub, parts, nodes }) {
+// noHostObserve: observeField / unobserveField called from the stub's Main (no component host in the interpreter)
+// are no-ops there and their errors are ignored, as in address-move.test.js; the caller checks the wiring itself
+async function runHarness(t, { component, names, stub, parts, nodes, noHostObserve }) {
     const pkg = fs.mkdtempSync(path.join(root, "build/harness-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.copyFileSync(path.join(staging, "manifest"), path.join(pkg, "manifest"));
@@ -50,7 +52,8 @@ async function runHarness(t, { component, names, stub, parts, nodes }) {
         noColor: true,
     });
     const fails = stdout.split("\n").filter((l) => l.startsWith("FAIL "));
-    const errors = stderr.split("\n").filter((l) => l.trim());
+    const noHost = /^BRIGHTSCRIPT: ERROR: roSGNode\.(ObserveField|unObserveField): no active host node: /;
+    const errors = stderr.split("\n").filter((l) => l.trim() && !(noHostObserve && noHost.test(l)));
     assert.deepEqual(errors, [], stdout.split("\n").filter((l) => l.startsWith("CASE ")).pop());
     assert.deepEqual(fails, []);
     const result = /^RESULT (\d+) (\d+)$/m.exec(stdout);

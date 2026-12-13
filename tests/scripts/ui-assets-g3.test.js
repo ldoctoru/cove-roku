@@ -28,6 +28,8 @@ const EXPECTED = {
     "g3_badge_r8.9.png": [26, 26],
     "g3_chip_r6.9.png": [22, 22],
     "g3_check_36.png": [36, 36],
+    // (round 2) the gallery's bright art fixture (corners of the rounded cards), minimal
+    "g3_fixture_bright.png": [8, 12],
     ...Object.fromEntries(RING_STEPS.map((p) => [`g3_ring_44_${String(p).padStart(3, "0")}.png`, [44, 44]])),
 };
 

@@ -1,0 +1,77 @@
+import "pkg:/source/G3.bs"
+
+sub init()
+    g = Theme.glass3d()
+    m.g3 = g
+    m.cardBg = m.top.findNode("cardBg")
+    m.row = m.top.findNode("row")
+    m.name = m.top.findNode("name")
+    m.val = m.top.findNode("val")
+    m.sw = m.top.findNode("sw")
+    m.ring = m.top.findNode("ring")
+    m.cardBg.uri = g.images.card
+    m.ring.uri = g.images.focusCard
+    layout()
+end sub
+
+sub layout()
+    w = m.top.rowWidth
+    rowH = 84
+    padX = m.g3.cardPadX
+    padY = 0
+    if m.top.card then padY = m.g3.cardPadY
+    m.cardBg.visible = m.top.card
+    m.cardBg.width = w
+    m.cardBg.height = rowH + padY * 2
+    m.row.translation = [0, padY]
+    isSwitch = m.top.kind = "switch"
+    m.sw.visible = isSwitch
+    m.val.visible = not isSwitch
+    right = w - padX
+    if isSwitch
+        right = right - 84
+        m.sw.translation = [right, Int((rowH - 46) / 2)]
+        right = right - 16
+    end if
+    m.name.translation = [padX, 0]
+    if isSwitch
+        m.name.text = m.top.label
+        m.name.width = right - padX - 20
+        m.val.text = m.top.value
+    else
+        ' (round 2) label and value never overlap: G3.settingsRowWidths gives them fixed, disjoint widths
+        ' (single-line Labels truncate with an ellipsis)
+        m.name.text = m.top.label
+        m.name.wrap = false
+        m.val.text = m.top.value
+        m.val.wrap = false
+        s = G3.settingsRowWidths(w, padX)
+        m.name.width = s.nameW
+        m.val.width = s.valW
+        m.val.translation = [s.valX, 0]
+    end if
+    r = G3.focusFrame(w, rowH)
+    m.ring.translation = [r.x, r.y]
+    m.ring.width = r.w
+    m.ring.height = r.h
+    m.top.controlWidth = w
+    onOn()
+    paint()
+end sub
+
+sub onOn()
+    m.sw.on = m.top.on
+end sub
+
+sub paint()
+    m.ring.visible = m.top.focused
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if press and key = "OK"
+        if m.top.kind = "switch" then m.top.on = not m.top.on
+        m.top.selected = true
+        return true
+    end if
+    return false
+end function

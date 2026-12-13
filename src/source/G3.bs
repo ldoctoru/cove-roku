@@ -1,0 +1,224 @@
+import "pkg:/source/Theme.bs"
+
+' (Glass3D v2, review17 PR2) The layout and state rules of the G3* components (components/g3/), kept pure so the
+' brs tests check them. Sizes are the review17 mockup CSS in FHD px (1920 x 1080 = Roku FHD, no scaling); the
+' images and metrics come from Theme.glass3d (PR1). Focus everywhere = the focus ring PNG grown by focusOutset +
+' zoom focusZoom about the control's centre (the ring PNG carries the green glow).
+namespace G3
+
+    ' Width of an accent pill: the label (textW px) with pill.padX each side, plus a leading glyph (30) and the gap
+    function pillWidth(textW as integer, hasGlyph as boolean) as integer
+        g = Theme.glass3d()
+        w = textW + g.pill.padX * 2
+        if hasGlyph then w = w + glyphSize() + g.pill.gap
+        return w
+    end function
+
+    ' The leading glyph / circle icon size (the mockup's 30 px glyph)
+    function glyphSize() as integer
+        return 30
+    end function
+
+    ' The pill's look: rest = accent fill; focus = pillFocus INSTEAD of the accent fill (never white, never the
+    ' legacy fog pill) + ring + zoom; disabled = accent fill at 35 %, never ring or zoom
+    function pillPaint(isFocused as boolean, isEnabled as boolean) as object
+        g = Theme.glass3d()
+        on = isFocused and isEnabled
+        p = { fill: g.images.pillAccent, ring: on, scale: 1.0, opacity: 1.0 }
+        if on
+            p.fill = g.images.pillFocus
+            p.scale = g.focusZoom
+        end if
+        if not isEnabled then p.opacity = 0.35
+        return p
+    end function
+
+    ' The focus ring's rect around a w x h control (its PNG reaches focusOutset past the control on every side)
+    function focusFrame(w as integer, h as integer) as object
+        o = Theme.glass3d().focusOutset
+        return { x: -o, y: -o, w: w + o * 2, h: h + o * 2 }
+    end function
+
+    ' scaleRotateCenter for the focus zoom: the control's centre
+    function zoomCenter(w as integer, h as integer) as object
+        return [int(w / 2), int(h / 2)]
+    end function
+
+    ' The clear-glass circle: focus adds the fog circle and the ring, and zooms
+    function circlePaint(isFocused as boolean) as object
+        p = { fog: isFocused, ring: isFocused, scale: 1.0 }
+        if isFocused then p.scale = Theme.glass3d().focusZoom
+        return p
+    end function
+
+    ' Chip / badge width: the text with chipPadX each side
+    function chipWidth(textW as integer) as integer
+        return textW + Theme.glass3d().chipPadX * 2
+    end function
+
+    ' "badge" (4K, NEW: the r8 badge 9-patch) or anything else (rating chips: the r6 chip 9-patch)
+    function badgeImage(kind as string) as string
+        imgs = Theme.glass3d().images
+        if kind = "badge" then return imgs.badge
+        return imgs.chip
+    end function
+
+    ' A label's text width in px, measured unconstrained (0 for no text)
+    function textWidth(label as object, text as string) as integer
+        label.width = 0
+        label.wrap = false
+        label.text = text
+        if text = "" then return 0
+        return Int(label.boundingRect().width) + 2
+    end function
+
+    ' Lays a chip / badge out: the label chipPadX in from the left of its 9-patch bg; returns the width
+    function layoutChip(bg as object, label as object, text as string) as integer
+        g = Theme.glass3d()
+        tw = textWidth(label, text)
+        w = chipWidth(tw)
+        label.width = tw + 2
+        label.translation = [g.chipPadX, 0]
+        bg.width = w
+        bg.visible = text <> ""
+        return w
+    end function
+
+    ' The picker's small caps label (Roku labels have no small-caps: upper case)
+    function pickerLabel(text as string) as string
+        return UCase(text)
+    end function
+
+    ' The picker card's width: the wider of label / value with 24 px each side, at least 250 (mockup .pick)
+    function pickerWidth(labelW as integer, valueW as integer) as integer
+        w = labelW
+        if valueW > w then w = valueW
+        w = w + 48
+        if w < 250 then w = 250
+        return w
+    end function
+
+    ' Poster 220 x 330 or still 400 x 225: the mockup's px are FHD px (manifest ui_resolutions=fhd)
+    function cardSize(kind as string) as object
+        if kind = "still" then return { w: 400, h: 225 }
+        return { w: 220, h: 330 }
+    end function
+
+    ' The Poster layers a card draws for opts (ring, check, badge, focused): art + edge always; each adornment one
+    ' more. The progress bar and captions are a Rectangle / Labels, not Posters. (scroll speed: 2 at rest)
+    function cardLayers(opts as object) as object
+        out = ["art", "edge"]
+        for each k in ["ring", "check", "badge"]
+            if opts[k] = true then out.push(k)
+        end for
+        if opts.focused = true then out.push("focus")
+        return out
+    end function
+
+    ' Width of the progress bar's fill on a w px card for percent (0-100), any progress at least 3 px
+    function progressWidth(w as integer, percent as float) as integer
+        if percent <= 0 then return 0
+        if percent >= 100 then return w
+        fill = int(w * percent / 100)
+        if fill < 3 then fill = 3
+        return fill
+    end function
+
+    ' Segmented tabs for the labels' widths: container pad 5, each tab its text + 26 each side, gap 4
+    function segLayout(textWidths as object) as object
+        pad = 5
+        xs = []
+        widths = []
+        x = pad
+        for i = 0 to textWidths.count() - 1
+            if i > 0 then x = x + 4
+            w = textWidths[i] + 52
+            xs.push(x)
+            widths.push(w)
+            x = x + w
+        end for
+        return { xs: xs, widths: widths, total: x + pad }
+    end function
+
+    ' The next tab index from cur by delta among n, stopping at the ends
+    function segStep(cur as integer, delta as integer, n as integer) as integer
+        if n <= 0 then return 0
+        i = cur + delta
+        if i < 0 then i = 0
+        if i > n - 1 then i = n - 1
+        return i
+    end function
+
+    ' The switch (84 x 46, knob 38): on = green track, knob right; off = white 20 %, knob left
+    function togglePaint(isOn as boolean) as object
+        if isOn then return { knobX: 42, track: Theme.glass3d().accent }
+        return { knobX: 4, track: "0xFFFFFF33" }
+    end function
+
+    ' The Diagnostics page's Glass3D gallery entry (above the list): what a key does, from whether the entry is
+    ' selected and the list's first visible row. "select": Up at the top of the list selects it; "open": OK on
+    ' it; "leave": Down back to the list; "hold": any other key on it does nothing; "": the page's own key
+    ' handling, unchanged (scroll, OK reads the log again, Back closes, also Back on the entry)
+    function entryKey(key as string, selected as boolean, first as integer) as string
+        if key = "back" then return ""
+        if selected
+            if key = "OK" then return "open"
+            if key = "down" then return "leave"
+            return "hold"
+        end if
+        if key = "up" and first <= 0 then return "select"
+        return ""
+    end function
+
+    ' (round 2) The gallery is a debug tool for sideloaded builds: roAppInfo.IsDev() (true only for a dev channel)
+    function galleryOn() as boolean
+        return createObject("roAppInfo").IsDev() = true
+    end function
+
+    ' The Diagnostics hint: the pre-PR2 text, plus the entry's route on a sideloaded build
+    function diagHint(isDev as boolean) as string
+        t = "Up / Down scroll, Rewind / Fast Forward page, OK reads the log again, Back closes"
+        if isDev then t = t + ". Up at the top: Glass3D gallery"
+        return t
+    end function
+
+    ' (round 2) A value Settings row's two Labels (w wide, padX in from each side): fixed, disjoint widths, 24 px
+    ' apart, the value right-aligned to the padding: the label 3/5 of the room, the value 2/5. Not measured (label
+    ' measurement is unreliable for right-aligned / zero-width Labels); both truncate (single line, ellipsis).
+    function settingsRowWidths(w as integer, padX as integer) as object
+        gap = 24
+        avail = w - padX * 2 - gap
+        if avail < 0 then avail = 0
+        valW = Int(avail * 2 / 5)
+        nameW = avail - valW
+        return { nameX: padX, nameW: nameW, valX: w - padX - valW, valW: valW }
+    end function
+
+    ' (round 2) The gallery's card art for a state: a bright fixture with square corners (the rounded r14 corners
+    ' over bright art), none (the placeholder) or the splash
+    function galleryArt(state as string) as string
+        if state = "bright" then return "pkg:/images/ui/g3_fixture_bright.png"
+        if state = "missing" then return ""
+        return "pkg:/images/splash_fhd.png"
+    end function
+
+    ' Every component the debug gallery shows, in its order
+    function galleryComponents() as object
+        return ["G3Pill", "G3Circle", "G3Chip", "G3Badge", "G3Picker", "G3PosterCard", "G3StillCard", "G3SegTabs", "G3Toggle", "G3SettingsRow"]
+    end function
+
+    ' The states the gallery draws for one component (one instance per state)
+    function galleryStates(name as string) as object
+        if name = "G3Pill" then return ["rest", "focus", "disabled"]
+        if name = "G3Toggle" then return ["off", "on", "focus"]
+        ' (round 2) + a value row with a long label and a long value, at rest and focused
+        if name = "G3SettingsRow" then return ["off", "on", "focus", "long", "long focus"]
+        ' (round 2) + bright art with a 100 % bar, and missing art: the rounded corners over both
+        if name = "G3PosterCard" or name = "G3StillCard" then return ["rest", "focus", "progress", "watched", "bright", "missing"]
+        ' (not focusable: their variants)
+        if name = "G3Badge" then return ["4K", "NEW"]
+        if name = "G3Chip" then return ["PG-13", "TV-MA"]
+        return ["rest", "focus"]
+    end function
+
+end namespace
