@@ -672,6 +672,7 @@ def main(argv=None):
         draw_live_v17()
         draw_library_v184()
         draw_glass3d_v2()
+        draw_mono()
         out = os.path.normpath(args.out)
         if args.check:
             added, changed, removed = compare(tmp, out)
@@ -1151,6 +1152,76 @@ def draw_glass3d_v2():
     save(nine(g3_box(20, 20, 6, None, 1.5, (white, 0.35 * 255))), "g3_chip_r6.9.png")
     # Watched check (`.check`, 36, 12 px in from the card's top-right)
     save(g3_check(36), "g3_check_36.png")
+
+
+# ==================================================================================================== review19 mono
+# (review19 PR1, every file starts with "mono_") The monochrome tvOS-style look: the review19 build plan section 2
+# tokens and the mockup's tokens page (1920 x 1080 px = Roku FHD px). White pieces are white at the token's alpha
+# (round(percent x 255)); the one accent (G3_ACCENT, 52B54B) is only in the badge chip and the watched check (the
+# resume ring reuses the g3_ring_44 frames). Sizes, stretch areas and placement are mirrored in Theme.mono().
+MONO_SHADOW_OUT = 40   # the card shadow PNG reaches this far past the card (20 px blur + 10 px drop, with margin)
+
+
+def mono_alpha(pct):
+    return int(round(pct * 255 / 100))
+
+
+def mono_capsule(h, fill_pct, border_pct):
+    """A capsule h high and 2h wide: white fill_pct % under a 1 px white border_pct % rim (sideways only)."""
+    w = 2 * h
+    white = (255, 255, 255)
+    border = (white, mono_alpha(border_pct)) if border_pct else None
+    return nine(g3_box(w, h, h / 2, (white, g3_flat(w, h, mono_alpha(fill_pct))), 1, border),
+                stretch_x=(h // 2, w - h // 2), stretch_y=(h // 2 - 1, h // 2 + 1))
+
+
+def mono_shadow(card=80, r=12, out=MONO_SHADOW_OUT, blur=20, dy=10, pct=50):
+    """The focused card's drop shadow (CSS `0 10px 20px black 50 %`): a card-sized r12 shape moved dy px down,
+    blurred (CSS blur 20 px = Gaussian sigma 10), on a canvas out px larger on every side. Drawn at 1x."""
+    size = card + 2 * out
+    m = Image.new("L", (size, size), 0)
+    ImageDraw.Draw(m).rounded_rectangle([out, out + dy, out + card - 1, out + dy + card - 1], r, fill=mono_alpha(pct))
+    img = Image.new("RGBA", (size, size), (0, 0, 0, 0))
+    img.putalpha(m.filter(ImageFilter.GaussianBlur(blur / 2)))
+    return img
+
+
+def mono_check(size=30):
+    """The watched check: an accent disc with a black tick."""
+    img = g3_canvas(size, size)
+    d = ImageDraw.Draw(img)
+    n = size * S
+    d.ellipse([0, 0, n - 1, n - 1], fill=G3_ACCENT + (255,))
+    d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=(0, 0, 0, 255), width=int(n * 0.11), joint="curve")
+    return down(img, size, size)
+
+
+def draw_mono():
+    white = (255, 255, 255)
+    # Card focus outline: 4 px white 70 % inside the card's edge, r12; at the card's rect, scaled with the lift
+    # (the r12 corners stay 1:1, the straight middle stretches both ways)
+    save(nine(g3_box(40, 40, 12, None, 4, (white, mono_alpha(70))), stretch_x=(12, 28), stretch_y=(12, 28)), "mono_outline_r12.9.png")
+    # Card shadow: place at (x - 40, y - 40), size (w + 80, h + 80); the 2 px middle of an 80 px card stretches
+    c = 80 + 2 * MONO_SHADOW_OUT
+    save(nine(mono_shadow(), stretch_x=(c // 2 - 1, c // 2 + 1), stretch_y=(c // 2 - 1, c // 2 + 1)), "mono_shadow_r12.9.png")
+    # Capsules: tabs and small pills (56) and hero pills (76). Resting chrome white 7 % + 9 % border, selected
+    # 14 % + 10 % border, focused pure white (black content)
+    for h in (56, 76):
+        save(mono_capsule(h, 7, 9), "mono_capsule_rest_%d.9.png" % h)
+        save(mono_capsule(h, 14, 10), "mono_capsule_sel_%d.9.png" % h)
+        save(mono_capsule(h, 100, 0), "mono_capsule_focus_%d.9.png" % h)
+    # Progress: an inset capsule 6 px high, black 55 % with a 1 px black 35 % keyline over it (so its edge is
+    # darker), and the EDEDED fill; sideways only
+    w, h = 24, 6
+    track = g3_box(w, h, h / 2, ((0, 0, 0), g3_flat(w, h, mono_alpha(55))), 1, ((0, 0, 0), mono_alpha(35)))
+    save(nine(track, stretch_x=(3, 21), stretch_y=(2, 4)), "mono_progress_track_6.9.png")
+    fill = g3_box(w, h, h / 2, ((237, 237, 237), g3_flat(w, h, 255)), 0, None)
+    save(nine(fill, stretch_x=(3, 21), stretch_y=(2, 4)), "mono_progress_fill_6.9.png")
+    # Accent badge chip ("NEW", "4K"): solid accent, r6, black text; stretches both ways
+    save(nine(g3_box(24, 24, 6, (G3_ACCENT, g3_flat(24, 24, 255)), 0, None), stretch_x=(6, 18), stretch_y=(6, 18)),
+         "mono_badge_r6.9.png")
+    # Watched check, 30 px, 10 px in from the card's top-left
+    save(mono_check(30), "mono_check_30.png")
 
 
 if __name__ == "__main__":
