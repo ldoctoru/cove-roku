@@ -1,0 +1,165 @@
+"""Monochrome tvOS-style asset pixels (review19 tokens). Run with python3 -m unittest discover -s tests/scripts (pinned Pillow).
+
+Coordinates are inside the art: px() skips a 9-patch's 1 px border. Alpha targets are round(percent * 255).
+"""
+
+import unittest
+from pathlib import Path
+
+from PIL import Image
+
+ROOT = Path(__file__).resolve().parents[2]
+UI = ROOT / "src" / "images" / "ui"
+ACCENT = (82, 181, 75)
+
+# 9-patch: (stretch x, stretch y) as (start, end) inside the art
+NINE = {
+    "mono_outline_r12.9.png": ((12, 28), (12, 28)),
+    "mono_shadow_r12.9.png": ((79, 81), (79, 81)),
+    "mono_capsule_rest_56.9.png": ((28, 84), (27, 29)),
+    "mono_capsule_sel_56.9.png": ((28, 84), (27, 29)),
+    "mono_capsule_focus_56.9.png": ((28, 84), (27, 29)),
+    "mono_capsule_rest_76.9.png": ((38, 114), (37, 39)),
+    "mono_capsule_sel_76.9.png": ((38, 114), (37, 39)),
+    "mono_capsule_focus_76.9.png": ((38, 114), (37, 39)),
+    "mono_progress_track_6.9.png": ((3, 21), (2, 4)),
+    "mono_progress_fill_6.9.png": ((3, 21), (2, 4)),
+    "mono_badge_r6.9.png": ((6, 18), (6, 18)),
+}
+
+
+def load(name):
+    with Image.open(UI / name) as im:
+        im.load()
+        return im.copy()
+
+
+def px(img, name, x, y):
+    off = 1 if name.endswith(".9.png") else 0
+    return img.getpixel((x + off, y + off))
+
+
+def white(p, tol=4):
+    return min(p[:3]) >= 255 - tol
+
+
+def near(a, b, tol):
+    return abs(a - b) <= tol
+
+
+class NinePatchTests(unittest.TestCase):
+    def test_markers_and_clear_borders(self) -> None:
+        black = (0, 0, 0, 255)
+        for name, (sx, sy) in NINE.items():
+            with self.subTest(name=name):
+                img = load(name)
+                self.assertEqual(img.mode, "RGBA")
+                w, h = img.size
+                top = [x - 1 for x in range(1, w - 1) if img.getpixel((x, 0)) == black]
+                left = [y - 1 for y in range(1, h - 1) if img.getpixel((0, y)) == black]
+                self.assertEqual(top, list(range(*sx)), "stretch x")
+                self.assertEqual(left, list(range(*sy)), "stretch y")
+                for x in range(w):
+                    self.assertIn(img.getpixel((x, 0)), (black, (0, 0, 0, 0)))
+                    self.assertEqual(img.getpixel((x, h - 1))[3], 0, "bottom border clear")
+                for y in range(h):
+                    self.assertIn(img.getpixel((0, y)), (black, (0, 0, 0, 0)))
+                    self.assertEqual(img.getpixel((w - 1, y))[3], 0, "right border clear")
+
+
+class CardTests(unittest.TestCase):
+    def test_outline_4px_white_70_inside_the_edge(self) -> None:
+        n = "mono_outline_r12.9.png"
+        img = load(n)
+        # (the 4x -> 1x LANCZOS resize rings by a few % next to the band's hard inner edge)
+        for x, y in ((20, 0), (20, 1), (20, 2), (20, 3), (0, 20), (39, 20), (20, 39)):
+            p = px(img, n, x, y)
+            self.assertTrue(white(p) and near(p[3], 179, 14), (x, y, p))
+        self.assertLess(px(img, n, 20, 4)[3], 16, "nearly clear just inside the 4 px")
+        self.assertEqual(px(img, n, 20, 5)[3], 0, "clear inside the band")
+        self.assertEqual(px(img, n, 20, 20)[3], 0, "clear middle")
+        self.assertEqual(px(img, n, 0, 0)[3], 0, "r12 corner clear")
+
+    def test_shadow_black_50_offset_down_and_soft(self) -> None:
+        n = "mono_shadow_r12.9.png"
+        img = load(n)
+        mid = px(img, n, 80, 90)
+        self.assertTrue(max(mid[:3]) == 0 and near(mid[3], 128, 2), mid)
+        above, below = px(img, n, 80, 30), px(img, n, 80, 130)
+        self.assertGreater(below[3], above[3] + 20, "10 px lower: more shadow under the card than above")
+        self.assertGreater(above[3], 0, "the blur reaches above the card")
+        self.assertEqual(px(img, n, 0, 0)[3], 0, "fades out by the canvas edge")
+        self.assertEqual(px(img, n, 159, 159)[3], 0)
+
+
+class CapsuleTests(unittest.TestCase):
+    def check(self, n, h, fill, border):
+        img = load(n)
+        cx, cy = h, h // 2
+        mid, edge = px(img, n, cx, cy), px(img, n, cx, 0)
+        self.assertTrue(white(mid) and near(mid[3], fill, 2), (n, mid))
+        self.assertTrue(white(edge) and near(edge[3], border, 3), (n, edge))
+        self.assertEqual(px(img, n, 0, 0)[3], 0, "round end")
+        self.assertEqual(px(img, n, 2 * h - 1, h - 1)[3], 0, "round end")
+
+    # The rim is the border over the fill (CSS paints the background under the border):
+    # 7 % + 9 % -> 1 - 0.93 x 0.91 = 15.4 % (39); 14 % + 10 % -> 1 - 0.86 x 0.90 = 22.6 % (58)
+    def test_rest_7_with_9_border(self) -> None:
+        for h in (56, 76):
+            self.check("mono_capsule_rest_%d.9.png" % h, h, 18, 39)
+
+    def test_selected_14_with_10_border(self) -> None:
+        for h in (56, 76):
+            self.check("mono_capsule_sel_%d.9.png" % h, h, 36, 58)
+
+    def test_focus_pure_white(self) -> None:
+        for h in (56, 76):
+            self.check("mono_capsule_focus_%d.9.png" % h, h, 255, 255)
+
+
+class ProgressTests(unittest.TestCase):
+    def test_track_black_55_with_a_darker_keyline(self) -> None:
+        n = "mono_progress_track_6.9.png"
+        img = load(n)
+        mid, key = px(img, n, 12, 3), px(img, n, 12, 0)
+        self.assertTrue(max(mid[:3]) == 0 and near(mid[3], 140, 2), mid)
+        self.assertTrue(max(key[:3]) == 0 and key[3] > mid[3] + 20, (key, mid))
+        self.assertLess(px(img, n, 0, 0)[3], 60, "capsule end")
+
+    def test_fill_ededed(self) -> None:
+        n = "mono_progress_fill_6.9.png"
+        img = load(n)
+        mid = px(img, n, 12, 3)
+        self.assertEqual(mid, (237, 237, 237, 255))
+        self.assertLess(px(img, n, 0, 0)[3], 60, "capsule end")
+
+
+class AccentTests(unittest.TestCase):
+    def test_badge_accent_chip(self) -> None:
+        n = "mono_badge_r6.9.png"
+        img = load(n)
+        mid = px(img, n, 12, 12)
+        self.assertEqual(mid, ACCENT + (255,))
+        self.assertEqual(px(img, n, 0, 0)[3] < 128, True, "r6 corner")
+
+    def test_check_accent_disc_black_tick(self) -> None:
+        img = load("mono_check_30.png")
+        disc, tick = img.getpixel((15, 3)), img.getpixel((13, 20))
+        self.assertTrue(all(near(c, e, 10) for c, e in zip(disc[:3], ACCENT)) and disc[3] == 255, disc)
+        self.assertTrue(max(tick[:3]) < 60 and tick[3] == 255, tick)
+        self.assertEqual(img.getpixel((0, 0))[3], 0)
+
+    def test_only_accent_assets_are_green(self) -> None:
+        for n in NINE:
+            if n == "mono_badge_r6.9.png":
+                continue
+            with self.subTest(name=n):
+                img = load(n)
+                raw = img.tobytes()
+                for i in range(0, len(raw), 4):
+                    p = tuple(raw[i:i + 4])
+                    self.assertFalse(p[3] > 0 and p[1] > p[0] + 30, "%s is monochrome: %s" % (n, p))
+
+
+if __name__ == "__main__":
+    unittest.main()
