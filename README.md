@@ -4,7 +4,7 @@ Cove is a free, open-source **Emby and Jellyfin** client for Roku TVs and player
 films, shows and libraries on a clean, full-screen TV interface. It is the TV companion to
 [Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, it follows your Jellyfin or Emby account settings, and server admins can manage the server from the TV.
 Written in BrightScript / SceneGraph with the [BrighterScript](https://github.com/rokucommunity/brighterscript) tooling.
-Licence: GPL-3.0.
+Licence: GPL-3.0, with OFL fonts; future AGPL-3.0 view-layer ports stay AGPL-3.0 (see [License](#license)).
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
@@ -188,7 +188,22 @@ tests/                    unit tests (npm test)
 - Original project: [J0n4e/cove](https://github.com/J0n4e/cove), an Emby media player for macOS. Cove for Roku follows its
   design and server logic; no Swift code is used.
 - DejaVu fonts (used only at build time, for generated icons): see `scripts/fonts/LICENSE-DejaVu.txt`.
+- Monochrome tvOS-style look: follows the design spec of [Silo Roku](https://github.com/Silo-Server/silo-roku)
+  (AGPL-3.0, commit c3223d5). See [NOTICE](NOTICE).
+- Inter 4.1 fonts (`src/fonts`, SIL Open Font License 1.1): see `src/fonts/OFL.txt` and `src/fonts/SOURCE`.
 
 ## License
 
-GPL-3.0, the same licence as the original Cove project. See [LICENSE](LICENSE).
+Cove for Roku is GPL-3.0, the same licence as the original Cove project. See [LICENSE](LICENSE).
+
+- The current code contains no AGPL-3.0 code from [Silo Roku](https://github.com/Silo-Server/silo-roku): the
+  design tokens and generated images are written for Cove from its published spec values.
+- Future view-layer ports from Silo Roku (commit c3223d5), where present, stay AGPL-3.0. Each one says
+  `Adapted from Silo Roku (AGPL-3.0)` in its header. GPL-3.0 section 13 allows this combination, and the
+  AGPL-3.0 section 13 network source obligation then applies to the combined work as a whole, not only to those
+  files. The combined work is distributed with its complete source (this repository).
+- The Inter fonts in `src/fonts` are under the SIL Open Font License 1.1 (`src/fonts/OFL.txt`).
+- The Silo name, logo and wordmark are trademarks. They are not covered by these licences, and Cove does not use
+  them.
+
+[NOTICE](NOTICE) lists what is adapted and where it comes from.
