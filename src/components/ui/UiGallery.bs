@@ -1,0 +1,227 @@
+import "pkg:/source/UiKit.bs"
+
+' (review19 PR2) The debug gallery (see UiGallery.xml): built once; Up / Down move the lines under the fixed header.
+
+sub init()
+    mono = Theme.mono()
+    m.items = m.top.findNode("items")
+    m.where = m.top.findNode("where")
+    m.top.findNode("bg").color = mono.bg
+    m.top.findNode("head").color = mono.bg
+    m.top.findNode("title").font = Theme.monoFont("bold", 44)
+    m.top.findNode("hint").font = Theme.monoFont("medium", 24)
+    m.where.font = Theme.monoFont("medium", 24)
+    m.font = Theme.monoFont("semibold", 24)
+    m.top0 = 190
+    m.stops = []
+    m.line = 0
+    y = 0
+    for each name in UiKit.galleryComponents()
+        y = y + buildRow(name, y) + 64
+    end for
+    m.top.focusable = true
+    scrollTo(0)
+end sub
+
+' One row: the component's name and states, then one instance per state, left to right, wrapping to another line
+' when the next one would pass the right margin (72 px, as the left); each line is a scroll stop. Returns the
+' row's height.
+function buildRow(name as string, y as integer) as integer
+    states = UiKit.galleryStates(name)
+    row = m.items.createChild("Group")
+    row.translation = [72, y]
+    head = row.createChild("Label")
+    head.font = m.font
+    head.color = "0xFFFFFF66"
+    head.height = 36
+    head.width = 1776
+    head.vertAlign = "center"
+    head.text = name + "  ·  " + states.join("  ·  ")
+    m.stops.push(y)
+    maxRight = 1920 - 72 * 2
+    x = 0
+    lineY = 56
+    lineH = 0
+    for each s in states
+        n = row.createChild(name)
+        applyState(n, name, s)
+        if x > 0 and x + n.controlWidth > maxRight
+            x = 0
+            lineY = lineY + lineH + 64
+            lineH = 0
+            m.stops.push(y + lineY)
+        end if
+        n.translation = [x, lineY]
+        x = x + n.controlWidth + 64
+        if n.controlHeight > lineH then lineH = n.controlHeight
+    end for
+    return lineY + lineH
+end function
+
+' The sample content and the state's fields for one instance
+sub applyState(n as object, name as string, s as string)
+    if name = "UiPill"
+        applyPill(n, s)
+    else if name = "UiTab"
+        n.text = "Movies"
+        if s = "long" then n.text = "Now Playing on every device"
+        n.selected = s = "selected" or s = "focus"
+    else if name = "UiSegTabs"
+        n.items = ["Recommended", "Browse", "Collections"]
+        if s = "long" then n.items = ["Recommended for this profile", "Browse everything", "Collections"]
+        if s = "focus" then n.cursorIndex = 1
+    else if name = "UiCard"
+        applyCard(n, s)
+    else if name = "UiHero"
+        applyHero(n, s)
+    else if name = "UiRow"
+        applyRow(n, s)
+    else if name = "UiSettingsRow"
+        applySettings(n, s)
+    else if name = "UiToggle"
+        n.on = s = "on"
+    end if
+    if Instr(1, s, "focus") > 0 and name <> "UiHero" then n.focused = true
+end sub
+
+sub applyPill(n as object, s as string)
+    if Instr(1, s, "circle") = 1
+        n.variant = "circle"
+        n.glyph = "pkg:/images/ui/icon_plus_48.png"
+    else
+        n.glyph = "pkg:/images/ui/icon_play_48.png"
+        n.text = "Resume 41:12"
+    end if
+    if Instr(1, s, "small") = 1
+        n.size = "small"
+        n.glyph = ""
+        n.text = "Shuffle"
+    end if
+    if s = "long" then n.text = "Resume from 1:41:12, Extended Edition"
+    n.selected = s = "selected"
+    n.enabled = Instr(1, s, "disabled") = 0
+end sub
+
+sub applyCard(n as object, s as string)
+    kind = s.split(" ")[0]
+    n.kind = kind
+    n.uri = UiKit.galleryArt(s)
+    n.title = "Arrival"
+    n.sub = "2016"
+    if kind = "landscape"
+        n.title = "S1:E3  The Signal"
+        n.sub = "42m left"
+    end if
+    ' (poster rest stays bare: the 2-layer baseline)
+    if s = "browse rest" or s = "landscape rest" then n.badge = "NEW"
+    if Instr(1, s, "progress") > 0 then n.progress = 62
+    if Instr(1, s, "resume") > 0
+        n.resume = 41
+        n.progress = 41
+    end if
+    if Instr(1, s, "watched") > 0
+        n.watched = true
+        n.badge = "4K"
+    end if
+    if Instr(1, s, "100%") > 0
+        n.progress = 100
+        n.sub = "Bright art, 100 %"
+        ' (the combined fixture: focused, bright art, a full bar under a full resume ring)
+        if Instr(1, s, "resume") > 0 then n.resume = 100
+    else if Instr(1, s, "missing") > 0
+        n.sub = "Missing art"
+    else if Instr(1, s, "long") > 0
+        n.title = "The Extraordinarily Long Title of a Film That Never Ends"
+        n.sub = "A second line that is also far too long to fit"
+    end if
+end sub
+
+' (fields one by one: the test interpreter's setFields drops camelCase names such as resumeText)
+sub applyHero(n as object, s as string)
+    n.eyebrow = "Continue watching"
+    n.title = "Arrival"
+    n.year = "2016"
+    n.genres = ["Sci-Fi", "Drama"]
+    n.chips = ["PG-13", "4K"]
+    n.rating = "7.9"
+    n.resumeText = "Resume 41:12"
+    n.dotCount = 5
+    n.dotIndex = 0
+    n.overview = "A linguist works with the military to communicate with alien lifeforms after twelve mysterious spacecraft appear around the world."
+    if s = "focus pill" then n.focusIndex = 0
+    if s = "focus circle" then n.focusIndex = 1
+    if s = "long"
+        n.title = "The Extraordinarily Long Title of a Film That Never Ends"
+        n.overview = "An overview long enough to need every one of its three lines and then some more, so the last line is cut short with an ellipsis instead of pushing the buttons off the bottom of the hero, however much the server sends us to show here."
+        n.dotIndex = 4
+    end if
+end sub
+
+sub applyRow(n as object, s as string)
+    n.viewWidth = 1776
+    if s = "landscape focus"
+        n.kind = "landscape"
+        n.title = "Continue Watching"
+        n.items = [
+            { title: "S1:E3  The Signal", sub: "42m left", uri: "pkg:/images/splash_fhd.png", progress: 41, resume: 41 },
+            { title: "S2:E1  Arrival", sub: "12m left", uri: "pkg:/images/splash_fhd.png", progress: 80, resume: 80 },
+            { title: "Missing art", sub: "1h 10m left", uri: "", progress: 10 },
+            { title: "S1:E1  Pilot", sub: "Next", uri: "pkg:/images/splash_fhd.png" }
+        ]
+        n.focusIndex = 0
+        return
+    end if
+    n.title = "Recently Added"
+    items = []
+    for i = 1 to 8
+        it = { title: "Film " + i.toStr(), sub: (2010 + i).toStr(), uri: "pkg:/images/splash_fhd.png" }
+        if i = 2 then it.badge = "NEW"
+        if i = 3 then it.watched = true
+        items.push(it)
+    end for
+    n.items = items
+    if s = "focus" then n.focusIndex = 2
+end sub
+
+sub applySettings(n as object, s as string)
+    n.rowWidth = 860
+    if Instr(1, s, "toggle") = 1
+        n.kind = "toggle"
+        n.label = "Dim Watched"
+        n.sub = "Watched cards at 60 %"
+        n.on = Instr(1, s, " on") > 0
+    else if Instr(1, s, "long") = 1
+        n.kind = "value"
+        n.label = "Subtitle background opacity while paused"
+        n.value = "English (United Kingdom), forced only"
+    else
+        n.kind = "value"
+        n.label = "Audio Language"
+        n.value = "English"
+    end if
+end sub
+
+sub scrollTo(i as integer)
+    last = m.stops.count() - 1
+    if i < 0 then i = 0
+    if i > last then i = last
+    m.line = i
+    m.items.translation = [0, m.top0 - m.stops[i]]
+    m.where.text = (i + 1).toStr() + " of " + m.stops.count().toStr()
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return true
+    if key = "up"
+        scrollTo(m.line - 1)
+    else if key = "down"
+        scrollTo(m.line + 1)
+    else if key = "rewind"
+        scrollTo(0)
+    else if key = "fastforward"
+        scrollTo(m.stops.count() - 1)
+    else if key = "back"
+        m.top.closed = true
+    end if
+    return true
+end function

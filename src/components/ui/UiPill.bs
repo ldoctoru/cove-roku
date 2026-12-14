@@ -1,0 +1,65 @@
+import "pkg:/source/UiKit.bs"
+
+sub init()
+    m.body = m.top.findNode("body")
+    m.fill = m.top.findNode("fill")
+    m.glyphImg = m.top.findNode("glyphImg")
+    m.label = m.top.findNode("label")
+    m.fontSize = 0
+    m.top.focusable = false
+    layout()
+end sub
+
+' Measures the label, places glyph + label and sizes the fill; then paints the state
+sub layout()
+    s = UiKit.pillSize(m.top.size)
+    if s.text <> m.fontSize
+        m.label.font = Theme.monoFont("semibold", s.text)
+        m.fontSize = s.text
+    end if
+    h = s.h
+    isCircle = m.top.variant = "circle"
+    hasGlyph = m.top.glyph <> ""
+    tw = 0
+    if not isCircle then tw = UiKit.textWidth(m.label, m.top.text)
+    w = UiKit.pillWidth(tw, hasGlyph, m.top.variant, m.top.size)
+    gs = UiKit.glyphSize()
+    gy = Int((h - gs) / 2)
+    m.glyphImg.visible = hasGlyph
+    m.glyphImg.uri = m.top.glyph
+    m.label.visible = not isCircle
+    if isCircle
+        m.glyphImg.translation = [Int((w - gs) / 2), gy]
+    else
+        x = s.padX
+        if hasGlyph
+            m.glyphImg.translation = [x, gy]
+            x = x + gs + 12
+        end if
+        m.label.translation = [x, 0]
+        m.label.width = tw + 2
+        m.label.height = h
+    end if
+    m.fill.width = w
+    m.fill.height = h
+    m.top.controlWidth = w
+    m.top.controlHeight = h
+    paint()
+end sub
+
+sub paint()
+    p = UiKit.pillPaint(m.top.focused, m.top.selected, m.top.enabled, m.top.size)
+    m.fill.uri = p.fill
+    m.label.color = p.text
+    m.glyphImg.blendColor = p.glyph
+    m.body.opacity = p.opacity
+end sub
+
+' Parent-owned keys (see UiPill.xml): OK fires pressed while focused and enabled; every other key is the parent's
+function handleKey(key as string) as boolean
+    if key = "OK" and m.top.focused and m.top.enabled
+        m.top.pressed = true
+        return true
+    end if
+    return false
+end function
