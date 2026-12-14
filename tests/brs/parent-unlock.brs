@@ -127,7 +127,7 @@ end sub
 sub liveAfterSettings()
 end sub
 
-sub syncSideNav()
+sub syncTopBar()
 end sub
 
 function homeOwnerKey(s as dynamic) as string

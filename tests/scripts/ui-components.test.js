@@ -23,7 +23,7 @@ function galleryList() {
 
 test("every gallery component has its XML and .bs, named as the file", () => {
     const names = galleryList();
-    assert.equal(names.length, 8);
+    assert.equal(names.length, 10);
     for (const n of [...names, "UiGallery"]) {
         const xml = path.join(dir, n + ".xml");
         assert.ok(fs.existsSync(xml), `${n}.xml`);

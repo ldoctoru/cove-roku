@@ -13,7 +13,7 @@ const { runHarness } = require("./component-harness");
 const root = path.resolve(__dirname, "../..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const noComments = (x) => x.replace(/<!--[\s\S]*?-->/g, "");
-const ui = ["UiGallery", "UiPill", "UiTab", "UiSegTabs", "UiCard", "UiHero", "UiRow", "UiSettingsRow", "UiToggle"]
+const ui = ["UiGallery", "UiPill", "UiTab", "UiSegTabs", "UiCard", "UiHero", "UiRow", "UiSettingsRow", "UiToggle", "UiTopBar", "UiAvatarMenu"]
     .map((n) => `components/ui/${n}`);
 
 async function run(t, stub, cases, minChecks) {

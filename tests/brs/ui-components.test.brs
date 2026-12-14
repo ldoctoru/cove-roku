@@ -227,7 +227,7 @@ end sub
 
 sub test_uic_gallery_lists()
     names = UiKit_galleryComponents()
-    t_eq(names, ["UiPill", "UiTab", "UiSegTabs", "UiCard", "UiHero", "UiRow", "UiSettingsRow", "UiToggle"], "every component, in order")
+    t_eq(names, ["UiPill", "UiTab", "UiSegTabs", "UiCard", "UiHero", "UiRow", "UiSettingsRow", "UiToggle", "UiTopBar", "UiAvatarMenu"], "every component, in order (review19 PR3: the bar and its menu)")
     for each n in names
         t_ok(UiKit_galleryStates(n).count() >= 2, n + ": at least two states")
     end for
@@ -239,6 +239,8 @@ sub test_uic_gallery_lists()
     for each s in ["poster rest", "poster focus", "poster 100%", "poster missing", "poster long", "browse rest", "browse focus", "landscape resume", "landscape focus", "landscape 100%", "landscape missing"]
         t_ok(t_uic_has(card, s), "card state " + s)
     end for
+    t_eq(UiKit_galleryStates("UiTopBar"), ["rest", "dimmed", "focus", "focus avatar"], "top bar states")
+    t_eq(UiKit_galleryStates("UiAvatarMenu"), ["rest", "focus sign out"], "avatar menu states")
     t_eq(UiKit_galleryArt("bright"), "pkg:/images/ui/g3_fixture_bright.png", "bright art")
     t_eq(UiKit_galleryArt("missing"), "", "missing art")
     t_eq(UiKit_galleryArt("rest"), "pkg:/images/splash_fhd.png", "sample art")

@@ -84,19 +84,19 @@ sub test_s1_resetAll_twoProfiles()
     sec.flush()
     Prefs_resetAll("")
     ' profile A (active): every setting back to its default
-    t_eq(Prefs_navStyle(), "sidebar", "A: menu style default")
+    t_eq(Prefs_text("navStyle", "sidebar"), "sidebar", "A: menu style default")
     t_eq(Prefs_subLang(), "english", "A: subtitle language default")
     t_eq(Prefs_jumpSeconds(), 30, "A: shared Playback setting default")
     t_eq(HomeLayout_isOn("aaaaaaaa-srv1", "resume"), true, "A: Home rows default")
     t_eq(t186_read("servers"), t186_servers(), "servers kept")
     ' profile B: keeps what it read before the reset
     sec.write("pscope", "22222222")
-    t_eq(Prefs_navStyle(), "sidebar", "B: its own menu style kept")
+    t_eq(Prefs_text("navStyle", "sidebar"), "sidebar", "B: its own menu style kept")
     t_eq(Prefs_subLang(), "romanian", "B: the inherited subtitle language kept")
     t_eq(HomeLayout_isOn("aaaaaaaa-srv1", "resume"), false, "B: the inherited Home rows kept")
     ' profile C (other server): inherited language kept, server 1's rows not copied to it
     sec.write("pscope", "33333333")
-    t_eq(Prefs_navStyle(), "topbar", "C: inherited menu style kept")
+    t_eq(Prefs_text("navStyle", "sidebar"), "topbar", "C: inherited menu style kept")
     t_eq(Prefs_subLang(), "romanian", "C: inherited subtitle language kept")
     t_eq(t186_read("homeRows:aaaaaaaa-srv1@33333333"), invalid, "C: no copy of server 1's rows")
     t_eq(t186_read("navStyle"), invalid, "the shared copies are gone")
@@ -104,8 +104,9 @@ end sub
 
 ' ---------------------------------------------------------------- S-2 General tab profile note
 sub test_s2_generalNote()
-    rows = [{ key: "background", label: "Background" }, { key: "navStyle", label: "Menu Style" }, { key: "topBarLabels", label: "Top Bar Labels" }, { key: "navtop", label: "the menu lists" }, { key: "dimWatched", label: "Dim Watched Posters" }, { key: "themeMusic", label: "Theme Music" }]
-    t_eq(PrefScope_scopeNote("Ana", rows), "Menu Style, Top Bar Labels, the menu lists and Theme Music are for Ana. Background and Dim Watched Posters are for every profile.", "Theme Music listed as per profile")
+    ' (review19 PR3: the General tab without Menu Style and Top Bar Labels)
+    rows = [{ key: "background", label: "Background" }, { key: "navtop", label: "The Top Bar list" }, { key: "dimWatched", label: "Dim Watched Posters" }, { key: "themeMusic", label: "Theme Music" }]
+    t_eq(PrefScope_scopeNote("Ana", rows), "The Top Bar list and Theme Music are for Ana. Background and Dim Watched Posters are for every profile.", "Theme Music listed as per profile")
     t_eq(PrefScope_scopeNote("Ana", [{ key: "subLang", label: "Language" }]), "Language is for Ana.", "one personal row")
     t_eq(PrefScope_scopeNote("Ana", [{ key: "jumpSeconds", label: "Jump" }]), "Jump is for every profile.", "one shared row")
     t_eq(PrefScope_joinLabels(["A", "B"]), "A and B", "two labels")

@@ -1,8 +1,12 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 
-' (v1.5) What the top bar and the sidebar show, each with its own list and order (Settings → Navigation and
-' Settings → Libraries → <library>). Home and Settings are always there and are not in the lists.
+' (v1.5) What the top bar shows, in its order (Settings → Navigation and Settings → Libraries → <library>). Home
+' and the avatar are always there and are not in the list.
+' (review19 PR3) The top bar is the only menu: the place is "top". The sidebar's list ("side", "navside") is only
+' read, as the bar's list of a user who had the sidebar (legacyTokens) until the bar's own list is saved, which
+' deletes it. "side" still reads and writes that legacy list (the functions take any place) but Settings no
+' longer offers it.
 ' Ids: "search", "favorites", "nowplaying", "recent" and "L<libraryId>" for a library.
 ' Stored compactly per place in the registry: "navtop" / "navside" = "search,-favorites,Labc,..." where a leading
 ' "-" means switched off. Nothing is written until a list is changed, and a list that is back to its default
@@ -19,7 +23,7 @@ import "pkg:/source/Prefs.bs"
 namespace NavPrefs
 
     function places() as object
-        return ["top", "side"]
+        return ["top"]
     end function
 
     function pageIds() as object
@@ -32,26 +36,6 @@ namespace NavPrefs
         if id = "nowplaying" then return "Now Playing"
         if id = "recent" then return "Recently Added"
         return id
-    end function
-
-    ' "sidebar" or "topbar": one or the other (Liviu's choice), the same key as before
-    function menuStyle() as string
-        if Prefs.navStyle() = "topbar" then return "topbar"
-        return "sidebar"
-    end function
-
-    sub setMenuStyle(style as string)
-        if style = "topbar"
-            Util.writeText("navStyle", "topbar")
-        else
-            Util.writeText("navStyle", "sidebar")
-        end if
-    end sub
-
-    ' The place the current menu style reads: "top" for the top bar, "side" for the sidebar
-    function activePlace() as string
-        if NavPrefs.menuStyle() = "topbar" then return "top"
-        return "side"
     end function
 
     ' (v1.5.2 ST-1) per server: "navtop:<tag>" / "navside:<tag>" (Prefs.libScope)
@@ -93,12 +77,21 @@ namespace NavPrefs
     ' The saved tokens of one place, or the defaults when nothing is saved
     function tokensOf(place as string, libs as object) as object
         saved = Util.readText(NavPrefs.navKey(place))
+        if saved = "" and place = "top" then saved = NavPrefs.legacyTokens()
         if saved = "" then return NavPrefs.defaultTokens(libs)
         out = []
         for each tk in saved.split(",")
             if tk <> "" and tk <> "-" then out.push(tk)
         end for
         return out
+    end function
+
+    ' (review19 PR3) The saved sidebar list of a user who had the sidebar (Menu Style anything but exactly
+    ' "topbar", the default being the sidebar): the bar's list until the bar's own is saved. "" for a top bar user,
+    ' whose bar list (saved or default) stays as it was. Reads only.
+    function legacyTokens() as string
+        if Util.readText("navStyle") = "topbar" then return ""
+        return Util.readText(NavPrefs.navKeyFor("side", Prefs.libScope()))
     end function
 
     ' The full list, known entries and the kept unknown libraries alike:
@@ -198,6 +191,9 @@ namespace NavPrefs
         else
             Util.writeText(key, saved)
         end if
+        ' (review19 PR3) the bar's own list now: the sidebar's it was read from goes (a default list must not fall
+        ' back to it again)
+        if place = "top" and Util.readText(NavPrefs.navKey("side")) <> "" then NavPrefs.deleteKey(NavPrefs.navKey("side"))
     end sub
 
     ' (v1.6 ST-9: a menu list is personal, so this is the profile's "back to default", Util.deletePref)
@@ -288,11 +284,11 @@ namespace NavPrefs
         Prefs.setLibrary(libId, "media", on)
     end sub
 
-    ' Settings → Libraries → Set All Libraries: "show:<where>" / "hide:<where>", where = top, side, home, media
+    ' Settings → Libraries → Set All Libraries: "show:<where>" / "hide:<where>", where = top, home, media
     function setAllActions() as object
         out = []
         for each a in [["show", "Show"], ["hide", "Hide"]]
-            for each w in [["top", "in the Top Bar"], ["side", "in the Sidebar"], ["home", "Rows on Home"], ["media", "in My Media"]]
+            for each w in [["top", "in the Top Bar"], ["home", "Rows on Home"], ["media", "in My Media"]]
                 lbl = a[1] + " All " + w[1]
                 if w[0] = "home" then lbl = a[1] + " All Library Rows on Home"
                 out.push({ id: a[0] + ":" + w[0], label: lbl })
@@ -310,7 +306,7 @@ namespace NavPrefs
         on = parts[0] = "show"
         where = parts[1]
         n = 0
-        if where = "top" or where = "side"
+        if where = "top"
             list = NavPrefs.allEntries(where, libs)
             for each e in list
                 if e.isLibrary and e.known
@@ -353,12 +349,13 @@ namespace NavPrefs
     end function
 
     ' Everything Home's menu and rows are built from, as one text: MainScene compares it before and after
-    ' Settings and rebuilds Home when it differs (menu style, either list, a Home row, a library setting)
+    ' Settings and rebuilds Home when it differs (the bar's list, or the sidebar list it may still read, a Home row,
+    ' a library setting)
     function fingerprint(serverId as string) as string
         parts = []
         ' (the menu lists and library keys of the active server: the one the writers use)
         tg = Prefs.libScope()
-        for each k in ["navStyle", "topBarLabels", NavPrefs.navKeyFor("top", tg), NavPrefs.navKeyFor("side", tg), "showFavorites", "showNowPlaying", "showRecent", "showUpNextRow", "homeFavorites", "hideWatchedLatest", "homeRows:" + serverId, "libOrder:" + serverId]
+        for each k in [NavPrefs.navKeyFor("top", tg), NavPrefs.navKeyFor("side", tg), "showFavorites", "showNowPlaying", "showRecent", "showUpNextRow", "homeFavorites", "hideWatchedLatest", "homeRows:" + serverId, "libOrder:" + serverId]
             parts.push(k + "=" + Util.readText(k))
         end for
         sec = createObject("roRegistrySection", "Cove")

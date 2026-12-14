@@ -152,7 +152,7 @@ end sub
 sub liveAfterSettings()
 end sub
 
-sub syncSideNav()
+sub syncTopBar()
 end sub
 
 ' (where the Home actions under test go: they name the server they act for)

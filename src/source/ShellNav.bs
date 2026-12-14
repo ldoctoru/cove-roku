@@ -1,0 +1,132 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Theme.bs"
+
+' (review19 PR3) The shell: one top bar (UiTopBar, in MainScene) over Home and over the page opened from it, with
+' the avatar menu (UiAvatarMenu). Reimplemented from the review19 build plan sections 2-3 and the approved key model:
+' - Up from a page's first row (a key the page leaves to the scene) and Back in the page: the bar, on the current tab
+' - on the bar: Left / Right between Search, the tabs and the avatar (UiTopBar); OK opens a tab (its page replaces
+'   the previous tab page over Home) or the avatar menu; Down: the page again, where its focus was; Back: not
+'   handled, so the app's usual exit (as Back on Home always was)
+' - every other page (details, player, Settings, See All, pickers, dialogs) keeps its Back, and has no bar.
+' Kept pure so the brs tests check them (tests/brs/shellnav.test.brs).
+namespace ShellNav
+
+    ' The bar's entries left to right, the Left / Right order: the Search circle (when Search is switched on), Home,
+    ' New while there are new episodes, the Settings → General → Top Bar list (entries switched on, in its order;
+    ' a library only while the server lists it), then the avatar.
+    ' entries: NavPrefs.entries("top", libs); libs: the server's libraries [{ id, title, collectionType }] (a
+    ' library entry opens "lib:<index in libs>", as HomeScreen.openNavPage reads it); who: the profile's name.
+    ' Each: { id, label, kind: "search" | "tab" | "avatar", badge?, libId?, initial? }
+    function barItems(entries as dynamic, libs as dynamic, newCount as integer, nowPlaying as integer, who as string) as object
+        tabs = [{ id: "home", label: "Home", kind: "tab" }]
+        if newCount > 0 then tabs.push({ id: "new", label: "New", kind: "tab", badge: newCount })
+        libAt = {}
+        if type(libs) = "roArray"
+            for i = 0 to libs.count() - 1
+                if Util.isAA(libs[i]) then libAt["L" + Util.toText(libs[i].id)] = i
+            end for
+        end if
+        hasSearch = false
+        if type(entries) = "roArray"
+            for each e in entries
+                if Util.isAA(e) and e.on = true
+                    id = Util.toText(e.id)
+                    if id = "search"
+                        hasSearch = true
+                    else if id = "favorites" or id = "recent"
+                        tabs.push({ id: id, label: Util.toText(e.label), kind: "tab" })
+                    else if id = "nowplaying"
+                        tabs.push({ id: id, label: Util.toText(e.label), kind: "tab", badge: nowPlaying })
+                    else if e.isLibrary = true and libAt.doesExist(id)
+                        at = libAt[id]
+                        tabs.push({ id: "lib:" + at.toStr(), label: Util.toText(e.label), kind: "tab", libId: Util.toText(libs[at].id) })
+                    end if
+                end if
+            end for
+        end if
+        out = []
+        if hasSearch then out.push({ id: "search", label: "Search", kind: "search" })
+        out.append(tabs)
+        name = who
+        if name = "" then name = "Profiles"
+        out.push({ id: "profile", label: name, kind: "avatar", initial: ShellNav.initial(who) })
+        return out
+    end function
+
+    ' A tab's text: its label, with its count after two spaces when it has one (New, Now Playing)
+    function tabText(it as object) as string
+        b = Int(Util.toNumber(it.badge))
+        if b > 0 then return Util.toText(it.label) + "  " + b.toStr()
+        return Util.toText(it.label)
+    end function
+
+    ' The avatar's letter: the name's first letter in upper case, "?" without a name
+    function initial(name as string) as string
+        n = name.trim()
+        if n = "" then return "?"
+        return UCase(n.left(1))
+    end function
+
+    ' What a key that reached the scene does with the shell. zone: "menu" (the avatar menu is open), "bar" (the bar
+    ' has the focus) or "content" (a page has it); onBar: the bar shows over that page (barShown).
+    ' "closeMenu" (back to the bar, on the avatar), "content" (back to the page), "bar" (to the bar, on the current
+    ' tab), "exit" (leave the key unhandled: the app's usual exit), "keep" (swallowed), "" (not the shell's)
+    function sceneKey(key as string, zone as string, onBar as boolean) as string
+        if zone = "menu"
+            if key = "back" then return "closeMenu"
+            return "keep"
+        end if
+        if zone = "bar"
+            if key = "down" then return "content"
+            if key = "back" then return "exit"
+            return "keep"
+        end if
+        if onBar and (key = "up" or key = "back") then return "bar"
+        return ""
+    end function
+
+    ' Whether the bar shows: over Home alone, or over the page opened from the bar right over Home (the stack
+    ' [Home, that page]); never while the page has a picker or a menu of its own open (blocked)
+    function barShown(stackCount as integer, topIsHome as boolean, topIsTab as boolean, blocked as boolean) as boolean
+        if blocked then return false
+        if topIsHome then return stackCount = 1
+        return topIsTab and stackCount = 2
+    end function
+
+    ' The avatar menu: only what Cove has (Settings, Who's watching?, the server list, Sign Out)
+    function avatarMenuItems() as object
+        return [
+            { id: "settings", label: "Settings" },
+            { id: "profile", label: "Switch Profile" },
+            { id: "switch", label: "Switch Server" },
+            { id: "signout", label: "Sign Out", danger: true }
+        ]
+    end function
+
+    ' The Search circle and the tabs as one strip, gap apart: x of each, the total, and x0 = where the strip starts
+    ' in viewW (centred while it fits; from the left when it doesn't, and the bar scrolls it)
+    function stripLayout(widths as object, gap as integer, viewW as integer) as object
+        xs = []
+        x = 0
+        for i = 0 to widths.count() - 1
+            if i > 0 then x = x + gap
+            xs.push(x)
+            x = x + widths[i]
+        end for
+        x0 = 0
+        if x <= viewW then x0 = Int((viewW - x) / 2)
+        return { xs: xs, total: x, x0: x0 }
+    end function
+
+    ' The bar's bottom edge (56 from the top + 64 high)
+    function barBottom() as integer
+        b = Theme.mono().bar
+        return b.top + b.height
+    end function
+
+    ' How far a page opened from the bar moves down: its own header (from y 34) then starts 8 px under the bar
+    function pageInset() as integer
+        return 96
+    end function
+
+end namespace
