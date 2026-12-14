@@ -1,0 +1,329 @@
+import "pkg:/source/Theme.bs"
+
+' (review19 PR2) The layout and state rules of the monochrome Ui* components (components/ui/), kept pure so the brs
+' tests check them. Reimplemented from the review19 build plan section 2 and the mockup CSS (1920 x 1080 px = Roku
+' FHD px, no scaling); colours, sizes and images come from Theme.mono (PR1). Rules: focus is a pure white fill with
+' black content; nothing scales its labels (Roku blurs scaled text), only the card's art lifts, by whole px.
+namespace UiKit
+
+    ' A pill's height, side padding and label size: "hero" (Resume, 76) or "small" (tool bar, 56)
+    function pillSize(size as string) as object
+        p = Theme.mono().pill
+        if size = "small" then return { h: p.smallHeight, padX: p.smallPadX, text: 24 }
+        return { h: p.height, padX: p.padX, text: 28 }
+    end function
+
+    ' A label's text width in px, measured unconstrained on one line (0 for no text)
+    function textWidth(label as object, text as string) as integer
+        label.width = 0
+        label.wrap = false
+        label.text = text
+        if text = "" then return 0
+        return Int(label.boundingRect().width) + 2
+    end function
+
+    ' The leading glyph: 30 px, 12 px before the label
+    function glyphSize() as integer
+        return 30
+    end function
+
+    ' A pill's width: the label (textW px) with padX each side, plus the glyph and its gap; a circle is h x h
+    function pillWidth(textW as integer, hasGlyph as boolean, variant as string, size as string) as integer
+        s = pillSize(size)
+        if variant = "circle" then return s.h
+        w = textW + s.padX * 2
+        if hasGlyph then w = w + glyphSize() + 12
+        return w
+    end function
+
+    ' The capsule 9-patch for a height (56 or 76) and state ("rest", "sel", "focus"); a plain string, as a Poster's
+    ' uri field takes no boxed roString
+    function capsule(h as integer, state as string) as string
+        img = Theme.mono().images
+        if h = 56
+            if state = "focus" then return img.capsuleFocus56
+            if state = "sel" then return img.capsuleSel56
+            return img.capsuleRest56
+        end if
+        if state = "focus" then return img.capsuleFocus76
+        if state = "sel" then return img.capsuleSel76
+        return img.capsuleRest76
+    end function
+
+    ' A pill's look: rest white 7 % + 9 % border, selected 14 % + 10 %, focused pure white with black label and
+    ' glyph; disabled keeps the rest look at 40 % and never shows focus. Never scaled.
+    function pillPaint(isFocused as boolean, isSelected as boolean, isEnabled as boolean, size as string) as object
+        mono = Theme.mono()
+        h = pillSize(size).h
+        p = { fill: capsule(h, "rest"), text: mono.text, glyph: mono.text, opacity: 1.0, scale: 1.0 }
+        if not isEnabled
+            p.opacity = 0.4
+            return p
+        end if
+        if isFocused
+            p.fill = capsule(h, "focus")
+            p.text = mono.chrome.onFocus
+            p.glyph = mono.chrome.onFocus
+        else if isSelected
+            p.fill = capsule(h, "sel")
+        end if
+        return p
+    end function
+
+    ' A top-bar tab: rest no fill, label white 62 %; selected white 14 %, white label; focused white, black label
+    function tabPaint(isFocused as boolean, isSelected as boolean) as object
+        mono = Theme.mono()
+        if isFocused then return { fill: capsule(56, "focus"), text: mono.chrome.onFocus }
+        if isSelected then return { fill: capsule(56, "sel"), text: "0xFFFFFFFF" }
+        return { fill: "", text: mono.tabRest }
+    end function
+
+    ' A tab's width: the label with bar.tabPadX (29) each side
+    function tabWidth(textW as integer) as integer
+        return textW + Theme.mono().bar.tabPadX * 2
+    end function
+
+    ' Segmented tabs (Recommended / Browse / Collections): each its label + 28 each side, 8 apart, no container
+    function segLayout(textWidths as object) as object
+        xs = []
+        widths = []
+        x = 0
+        for i = 0 to textWidths.count() - 1
+            if i > 0 then x = x + 8
+            w = textWidths[i] + 56
+            xs.push(x)
+            widths.push(w)
+            x = x + w
+        end for
+        return { xs: xs, widths: widths, total: x }
+    end function
+
+    ' The next index from cur by delta among n, stopping at the ends (an index past the end clamps)
+    function stepIndex(cur as integer, delta as integer, n as integer) as integer
+        if n <= 0 then return 0
+        i = cur + delta
+        if i < 0 then i = 0
+        if i > n - 1 then i = n - 1
+        return i
+    end function
+
+    ' Card art size: "poster" (rows, 176 x 264), "browse" (260 x 390) or "landscape" (360 x 200)
+    function cardSize(kind as string) as object
+        mono = Theme.mono()
+        s = mono.poster
+        if kind = "browse" then s = mono.posterBrowse
+        if kind = "landscape" then s = mono.landscape
+        return { w: s.w, h: s.h }
+    end function
+
+    ' The art's rect: its own at rest; focused, the 1.05 lift, the same whole px on both sides (Theme.monoLift)
+    function cardRect(w as integer, h as integer, isFocused as boolean) as object
+        if not isFocused then return { x: 0, y: 0, w: w, h: h }
+        lx = Theme.monoLift(w)
+        ly = Theme.monoLift(h)
+        return { x: -lx, y: -ly, w: w + lx * 2, h: h + ly * 2 }
+    end function
+
+    ' The shadow 9-patch's rect under a (lifted) card rect: focus.shadowOut past it on every side
+    function shadowRect(r as object) as object
+        o = Theme.mono().focus.shadowOut
+        return { x: r.x - o, y: r.y - o, w: r.w + o * 2, h: r.h + o * 2 }
+    end function
+
+    ' The inset progress capsule on a w x h card for percent: progress.insetX from the sides, insetBottom up, 6
+    ' high; hidden at 0 or less; any progress at least the capsule's own 6 px; 100 % or more the whole track
+    function progressRect(w as integer, h as integer, percent as float) as object
+        pr = Theme.mono().progress
+        trackW = w - pr.insetX * 2
+        out = { visible: percent > 0, x: pr.insetX, y: h - pr.insetBottom - pr.height, trackW: trackW, fillW: 0 }
+        if percent <= 0 then return out
+        if percent >= 100
+            out.fillW = trackW
+        else
+            f = Int(trackW * percent / 100 + 0.5)
+            if f < pr.height then f = pr.height
+            out.fillW = f
+        end if
+        return out
+    end function
+
+    ' The Poster layers a card draws for opts (art, progress, badge, watched, resume, focused), bottom to top
+    function cardLayers(opts as object) as object
+        out = []
+        if opts.focused = true then out.push("shadow")
+        if opts.art = true then out.push("art")
+        out.push("mask")
+        if opts.progress = true
+            out.push("track")
+            out.push("fill")
+        end if
+        if opts.badge = true then out.push("badge")
+        if opts.watched = true then out.push("check")
+        if opts.resume = true then out.push("ring")
+        if opts.focused = true then out.push("outline")
+        return out
+    end function
+
+    ' The two-line caption under h px of art: title (24, 30 high) 18 px under, second line (20, 26 high) 4 under
+    function captionLayout(h as integer) as object
+        titleY = h + 18
+        subY = titleY + 30 + 4
+        return { titleY: titleY, subY: subY, total: subY + 26 }
+    end function
+
+    ' A badge chip's width: the text with badge.padX each side; none without text
+    function badgeWidth(textW as integer) as integer
+        if textW <= 0 then return 0
+        return textW + Theme.mono().badge.padX * 2
+    end function
+
+    ' Left-to-right x of each item (widths) with gap between; total = the whole run
+    function rowPlace(widths as object, gap as integer) as object
+        xs = []
+        x = 0
+        for i = 0 to widths.count() - 1
+            if i > 0 then x = x + gap
+            xs.push(x)
+            x = x + widths[i]
+        end for
+        return { xs: xs, total: x }
+    end function
+
+    ' The hero's dots banner: n dots 10 px, the current one 30 wide, 10 apart (an index past the end: the last)
+    function dotsLayout(n as integer, index as integer) as object
+        out = []
+        if n <= 0 then return out
+        cur = stepIndex(index, 0, n)
+        x = 0
+        for i = 0 to n - 1
+            w = 10
+            if i = cur then w = 30
+            out.push({ x: x, w: w, on: i = cur })
+            x = x + w + 10
+        end for
+        return out
+    end function
+
+    ' The hero's meta line, left to right: year, genres (" · "), each rating / format chip, the star rating
+    function heroMetaParts(year as string, genres as dynamic, chips as dynamic, rating as string) as object
+        out = []
+        if year <> "" then out.push({ kind: "text", text: year })
+        if type(genres) = "roArray" and genres.count() > 0 then out.push({ kind: "text", text: genres.join(" · ") })
+        if type(chips) = "roArray"
+            for each c in chips
+                out.push({ kind: "chip", text: c })
+            end for
+        end if
+        if rating <> "" then out.push({ kind: "rating", text: rating })
+        return out
+    end function
+
+    ' The hero's rows top to bottom for the title's and overview's measured heights: eyebrow (24), 12, title, 18,
+    ' meta (30), 18, overview, 28, buttons (76), 34, dots (10)
+    function heroLayout(titleH as integer, overviewH as integer) as object
+        titleY = 36
+        metaY = titleY + titleH + 18
+        overviewY = metaY + 30 + 18
+        buttonsY = overviewY + overviewH + 28
+        dotsY = buttonsY + pillSize("hero").h + 34
+        return { titleY: titleY, metaY: metaY, overviewY: overviewY, buttonsY: buttonsY, dotsY: dotsY, total: dotsY + 10 }
+    end function
+
+    ' The strip's x offset that keeps card index (cardW wide, gap apart) inside viewW: 0 until it would pass the
+    ' right edge, then just enough to bring its right edge in
+    function stripOffset(index as integer, cardW as integer, gap as integer, viewW as integer) as integer
+        if index < 0 then return 0
+        right = (index + 1) * (cardW + gap) - gap
+        if right <= viewW then return 0
+        return viewW - right
+    end function
+
+    ' A row: the 36 px title (44 high), 20 px, then the strip of cards cardGap apart
+    function rowLayout(kind as string) as object
+        s = cardSize(kind)
+        return { titleH: 44, stripY: 64, step: s.w + Theme.mono().cardGap, cardH: s.h }
+    end function
+
+    ' The switch (84 x 46, 36 px knob 5 in): white, never green. On a dark page on = white track, black knob right;
+    ' off = white 20 % track, knob white 70 % left. On a focused (white) Settings row the same, inverted.
+    function togglePaint(isOn as boolean, onLight as boolean) as object
+        knobX = 5
+        if isOn then knobX = 84 - 5 - 36
+        if onLight
+            if isOn then return { track: "0x000000FF", knob: "0xFFFFFFFF", knobX: knobX }
+            return { track: "0x00000033", knob: "0x00000099", knobX: knobX }
+        end if
+        if isOn then return { track: "0xFFFFFFFF", knob: "0x000000FF", knobX: knobX }
+        return { track: "0xFFFFFF33", knob: "0xFFFFFFB3", knobX: knobX }
+    end function
+
+    ' A Settings row's colours: rest white 7 % with light text; focused white with black text (no scale)
+    function settingsPaint(isFocused as boolean) as object
+        if isFocused then return { fill: "0xFFFFFFFF", text: "0x000000FF", sub: "0x00000099" }
+        return { fill: "0xFFFFFF12", text: "0xEDEDEDFF", sub: "0xFFFFFF66" }
+    end function
+
+    ' A Settings row's label and value / switch columns (w wide, padX in): fixed, disjoint, 24 apart. "value": the
+    ' label 3/5 of the room, the value 2/5, right-aligned to the padding; "toggle": the label up to the 84 px switch
+    function settingsRowWidths(w as integer, padX as integer, kind as string) as object
+        gap = 24
+        avail = w - padX * 2 - gap
+        if avail < 0 then avail = 0
+        valW = Int(avail * 2 / 5)
+        if kind = "toggle" then valW = 84
+        nameW = avail - valW
+        if nameW < 0 then nameW = 0
+        return { nameX: padX, nameW: nameW, valX: w - padX - valW, valW: valW }
+    end function
+
+    ' The Diagnostics page's Monochrome UI gallery entry, stacked above the Glass3D gallery entry: what a key does
+    ' from whether this entry (uiSel) or the Glass3D one (g3Sel) is selected. "select": Up on the Glass3D entry;
+    ' "open": OK on it; "leave": Down back to the Glass3D entry; "hold": any other key on it; "": the Glass3D
+    ' entry's and the page's own key handling, unchanged (also Back, which closes the page)
+    function entryKey(key as string, uiSel as boolean, g3Sel as boolean) as string
+        if key = "back" then return ""
+        if uiSel
+            if key = "OK" then return "open"
+            if key = "down" then return "leave"
+            return "hold"
+        end if
+        if g3Sel and key = "up" then return "select"
+        return ""
+    end function
+
+    ' The gallery is a debug tool for sideloaded builds: roAppInfo.IsDev() (true only for a dev channel)
+    function galleryOn() as boolean
+        return createObject("roAppInfo").IsDev() = true
+    end function
+
+    ' The gallery's card art for a state: bright square-cornered art, none (the placeholder) or the splash
+    function galleryArt(state as string) as string
+        if Instr(1, state, "100%") > 0 then return "pkg:/images/ui/g3_fixture_bright.png"
+        if state = "bright" then return "pkg:/images/ui/g3_fixture_bright.png"
+        if Instr(1, state, "missing") > 0 then return ""
+        return "pkg:/images/splash_fhd.png"
+    end function
+
+    ' Every component the debug gallery shows, in its order
+    function galleryComponents() as object
+        return ["UiPill", "UiTab", "UiSegTabs", "UiCard", "UiHero", "UiRow", "UiSettingsRow", "UiToggle"]
+    end function
+
+    ' The states the gallery draws for one component (one instance per state)
+    function galleryStates(name as string) as object
+        if name = "UiPill" then return ["rest", "selected", "focus", "disabled", "small", "small focus", "long", "circle", "circle focus", "circle disabled"]
+        if name = "UiTab" then return ["rest", "selected", "focus", "long"]
+        if name = "UiSegTabs" then return ["rest", "focus", "long"]
+        if name = "UiCard"
+            return ["poster rest", "poster focus", "poster progress", "poster watched", "poster 100%", "poster missing", "poster long",
+                "browse rest", "browse focus", "browse missing",
+                "landscape rest", "landscape focus", "landscape resume", "landscape 100%", "landscape missing", "landscape long"]
+        end if
+        if name = "UiHero" then return ["rest", "focus pill", "focus circle", "long"]
+        if name = "UiRow" then return ["rest", "focus", "landscape focus"]
+        if name = "UiSettingsRow" then return ["value", "value focus", "toggle off", "toggle on focus", "long", "long focus"]
+        if name = "UiToggle" then return ["off", "on"]
+        return ["rest", "focus"]
+    end function
+
+end namespace

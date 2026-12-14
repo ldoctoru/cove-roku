@@ -1,0 +1,74 @@
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/Util.bs"
+
+sub init()
+    mono = Theme.mono()
+    m.titleLabel = m.top.findNode("title")
+    m.strip = m.top.findNode("strip")
+    m.titleLabel.font = Theme.monoFont("semibold", mono.type.rowTitle)
+    m.titleLabel.color = mono.text
+    m.top.focusable = true
+    build()
+end sub
+
+sub onTitle()
+    m.titleLabel.text = m.top.title
+end sub
+
+' One UiCard per item (up to maxCards), cardGap apart
+sub build()
+    m.strip.removeChildrenIndex(m.strip.getChildCount(), 0)
+    l = UiKit.rowLayout(m.top.kind)
+    m.layout = l
+    items = m.top.items
+    if items = invalid then items = []
+    capH = l.cardH
+    for i = 0 to items.count() - 1
+        if i >= m.top.maxCards then exit for
+        it = items[i]
+        c = m.strip.createChild("UiCard")
+        c.kind = m.top.kind
+        c.translation = [i * l.step, 0]
+        c.setFields({
+            uri: Util.toText(it.uri), title: Util.toText(it.title), sub: Util.toText(it.sub),
+            badge: Util.toText(it.badge), watched: it.watched = true
+        })
+        if it.progress <> invalid then c.progress = it.progress
+        if it.resume <> invalid then c.resume = it.resume
+        capH = c.controlHeight
+    end for
+    m.top.controlHeight = l.stripY + capH
+    paint()
+end sub
+
+sub paint()
+    n = m.strip.getChildCount()
+    f = m.top.focused
+    cur = m.top.focusIndex
+    for i = 0 to n - 1
+        m.strip.getChild(i).focused = f and i = cur
+    end for
+    off = 0
+    if f then off = UiKit.stripOffset(cur, m.layout.step - Theme.mono().cardGap, Theme.mono().cardGap, m.top.viewWidth)
+    m.strip.translation = [off, m.layout.stripY]
+    m.titleLabel.width = m.top.viewWidth
+    m.top.controlWidth = m.top.viewWidth
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    n = m.strip.getChildCount()
+    if key = "left" or key = "right"
+        d = 1
+        if key = "left" then d = -1
+        nx = UiKit.stepIndex(m.top.focusIndex, d, n)
+        if nx = m.top.focusIndex then return false
+        m.top.focusIndex = nx
+        m.top.itemFocused = nx
+        return true
+    else if key = "OK" and n > 0
+        m.top.itemSelected = m.top.focusIndex
+        return true
+    end if
+    return false
+end function

@@ -6,6 +6,7 @@ import "pkg:/source/Speak.bs"
 import "pkg:/source/Diag.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/G3.bs"
+import "pkg:/source/UiKit.bs"
 
 ' (v1.7 DIAG M-9) Settings → About → Diagnostics (see DiagnosticsScreen.xml). The rows are built once (facts)
 ' plus once per log copy; only the visible window of rows has Labels (a pool of m.page rows, re-filled on scroll).
@@ -31,6 +32,13 @@ sub init()
     m.g3EntrySel = false
     m.g3Gallery = invalid
     initG3Entry()
+    ' (review19 PR2) the Monochrome UI gallery entry (sideloaded builds only, see initUiEntry)
+    m.uiEntryBg = m.top.findNode("uiEntryBg")
+    m.uiEntryLabel = m.top.findNode("uiEntryLabel")
+    m.uiEntryLabel.font = diagFont(true, 22)
+    m.uiEntrySel = false
+    m.uiGallery = invalid
+    initUiEntry()
     m.rowH = 30
     m.page = 29
     m.logWidth = 140        ' characters per log row at 22 px across 1728 px
@@ -303,6 +311,25 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return true
+    ' (review19 PR2) the Monochrome UI gallery entry first, sideloaded builds only; "" = the Glass3D entry's and
+    ' the page's keys as before
+    if m.uiDev <> invalid and m.uiDev = true
+        uact = UiKit.entryKey(key, m.uiEntrySel, m.g3EntrySel)
+        if uact = "select"
+            setG3Entry(false)
+            setUiEntry(true)
+            return true
+        else if uact = "leave"
+            setUiEntry(false)
+            setG3Entry(true)
+            return true
+        else if uact = "open"
+            openUiGallery()
+            return true
+        else if uact = "hold"
+            return true
+        end if
+    end if
     ' (Glass3D v2, review17 PR2) the gallery entry first, sideloaded builds only; "" = the page's keys as before
     act = ""
     if m.g3Dev = true then act = G3.entryKey(key, m.g3EntrySel, m.first)
@@ -383,6 +410,53 @@ sub onG3GalleryClosed()
     m.g3Gallery = invalid
     m.keys.setFocus(true)
     setG3Entry(m.g3EntrySel)
+end sub
+
+' (review19 PR2) The Monochrome UI gallery entry, a sideload-only debug tool like the Glass3D one: a channel-store
+' install keeps the page as before (entry hidden as in the XML, the row count where it was, no key taken); a
+' sideloaded one shows it above the Glass3D entry and moves the row count left of the two
+sub initUiEntry()
+    m.uiDev = UiKit.galleryOn()
+    m.uiEntryBg.visible = m.uiDev
+    m.uiEntryLabel.visible = m.uiDev
+    if not m.uiDev then return
+    m.where.translation = [1024, 52]
+    setUiEntry(false)
+end sub
+
+' The entry selected (flat focus: solid white, dark label) or not (faint fill)
+sub setUiEntry(sel as boolean)
+    m.uiEntrySel = sel
+    if sel
+        m.uiEntryBg.color = "0xFFFFFFFF"
+        m.uiEntryLabel.color = "0x111111FF"
+        if Speak.isOn() then Speak.say("Monochrome UI gallery, button")
+    else
+        m.uiEntryBg.color = "0xFFFFFF1F"
+        m.uiEntryLabel.color = "0xFFFFFFFF"
+    end if
+end sub
+
+' The monochrome debug gallery over this page; it keeps the focus until Back (closed). Sideloaded builds only,
+' asked here too so no other path opens it on a channel-store install
+sub openUiGallery()
+    if m.uiGallery <> invalid or not UiKit.galleryOn() then return
+    g = createObject("roSGNode", "UiGallery")
+    if g = invalid then return
+    g.observeField("closed", "onUiGalleryClosed")
+    m.top.appendChild(g)
+    m.uiGallery = g
+    g.setFocus(true)
+end sub
+
+' Back in the gallery: the focus comes back here with the entry still selected; m.first (the scroll) is untouched
+sub onUiGalleryClosed()
+    if m.uiGallery = invalid then return
+    m.uiGallery.unobserveField("closed")
+    m.top.removeChild(m.uiGallery)
+    m.uiGallery = invalid
+    m.keys.setFocus(true)
+    setUiEntry(m.uiEntrySel)
 end sub
 
 ' (v1.9.2 leak) Off the stack by any path, not only Back: m.global's coveLog observer kept the page alive

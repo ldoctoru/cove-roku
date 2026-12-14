@@ -1,0 +1,79 @@
+import "pkg:/source/UiKit.bs"
+
+sub init()
+    mono = Theme.mono()
+    m.rest = mono.tabRest
+    m.onFocus = mono.chrome.onFocus
+    m.band = m.top.findNode("band")
+    m.cursor = m.top.findNode("cursor")
+    m.labels = m.top.findNode("labels")
+    m.band.uri = UiKit.capsule(56, "sel")
+    m.cursor.uri = UiKit.capsule(56, "focus")
+    m.font = Theme.monoFont("semibold", 24)
+    m.seg = { xs: [], widths: [], total: 0 }
+    layout()
+end sub
+
+' One Label per tab, measured and placed
+sub layout()
+    m.labels.removeChildrenIndex(m.labels.getChildCount(), 0)
+    items = m.top.items
+    if items = invalid then items = []
+    widths = []
+    for each t in items
+        l = m.labels.createChild("Label")
+        l.font = m.font
+        l.height = 56
+        l.vertAlign = "center"
+        widths.push(UiKit.textWidth(l, t))
+    end for
+    m.seg = UiKit.segLayout(widths)
+    for i = 0 to m.labels.getChildCount() - 1
+        l = m.labels.getChild(i)
+        l.translation = [m.seg.xs[i] + 28, 0]
+        l.width = widths[i] + 2
+    end for
+    m.top.controlWidth = m.seg.total
+    m.top.controlHeight = 56
+    paint()
+end sub
+
+sub place(n as object, i as integer)
+    n.translation = [m.seg.xs[i], 0]
+    n.width = m.seg.widths[i]
+end sub
+
+sub paint()
+    n = m.labels.getChildCount()
+    sel = m.top.index
+    cur = m.top.cursorIndex
+    f = m.top.focused and cur >= 0 and cur < n
+    m.band.visible = sel >= 0 and sel < n
+    if m.band.visible then place(m.band, sel)
+    m.cursor.visible = f
+    if f then place(m.cursor, cur)
+    for i = 0 to n - 1
+        c = m.rest
+        if i = sel then c = "0xFFFFFFFF"
+        if f and i = cur then c = m.onFocus
+        m.labels.getChild(i).color = c
+    end for
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    n = m.labels.getChildCount()
+    if key = "left" or key = "right"
+        d = 1
+        if key = "left" then d = -1
+        nx = UiKit.stepIndex(m.top.cursorIndex, d, n)
+        if nx = m.top.cursorIndex then return false
+        m.top.cursorIndex = nx
+        return true
+    else if key = "OK" and n > 0
+        m.top.index = m.top.cursorIndex
+        m.top.pressed = true
+        return true
+    end if
+    return false
+end function

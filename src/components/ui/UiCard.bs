@@ -1,0 +1,118 @@
+import "pkg:/source/UiKit.bs"
+
+sub init()
+    mono = Theme.mono()
+    m.mono = mono
+    m.shadow = m.top.findNode("shadow")
+    m.ph = m.top.findNode("ph")
+    m.art = m.top.findNode("art")
+    m.mask = m.top.findNode("mask")
+    m.track = m.top.findNode("track")
+    m.fill = m.top.findNode("fill")
+    m.badgeBg = m.top.findNode("badgeBg")
+    m.badgeText = m.top.findNode("badgeText")
+    m.check = m.top.findNode("check")
+    m.ring = m.top.findNode("ring")
+    m.outline = m.top.findNode("outline")
+    m.titleLabel = m.top.findNode("title")
+    m.subLabel = m.top.findNode("sub")
+    m.ph.color = mono.surfaceRaised
+    m.shadow.uri = mono.images.shadow
+    m.outline.uri = mono.images.outline
+    m.track.uri = mono.images.progressTrack
+    m.fill.uri = mono.images.progressFill
+    m.badgeBg.uri = mono.images.badge
+    m.check.uri = mono.images.check
+    m.badgeText.color = mono.onAccent
+    m.badgeText.font = Theme.monoFont("semibold", mono.type.badge)
+    m.fontRest = Theme.monoFont("medium", mono.type.cardTitle)
+    m.fontFocus = Theme.monoFont("semibold", mono.type.cardTitle)
+    m.subLabel.font = Theme.monoFont("regular", mono.type.cardSub)
+    m.subLabel.color = "0xFFFFFF66"
+    m.size = invalid
+    layout()
+end sub
+
+' Places the art and every adornment at the card's rect (lifted when focused) and the caption under it
+sub layout()
+    s = UiKit.cardSize(m.top.kind)
+    w = s.w
+    h = s.h
+    if m.size = invalid or m.size.w <> w or m.size.h <> h
+        m.art.loadWidth = w
+        m.art.loadHeight = h
+        m.size = s
+    end if
+    hasArt = m.top.uri <> ""
+    if m.art.uri <> m.top.uri then m.art.uri = m.top.uri
+    m.art.visible = hasArt
+    f = m.top.focused
+    r = UiKit.cardRect(w, h, f)
+    for each n in [m.ph, m.art, m.mask, m.outline]
+        n.translation = [r.x, r.y]
+        n.width = r.w
+        n.height = r.h
+    end for
+    m.outline.visible = f
+    m.shadow.visible = f
+    if f
+        sr = UiKit.shadowRect(r)
+        m.shadow.translation = [sr.x, sr.y]
+        m.shadow.width = sr.w
+        m.shadow.height = sr.h
+    end if
+    p = UiKit.progressRect(r.w, r.h, m.top.progress)
+    m.track.visible = p.visible
+    m.fill.visible = p.visible
+    if p.visible
+        m.track.translation = [r.x + p.x, r.y + p.y]
+        m.track.width = p.trackW
+        m.fill.translation = [r.x + p.x, r.y + p.y]
+        m.fill.width = p.fillW
+    end if
+    layoutBadge(r)
+    ci = m.mono.check.inset
+    m.check.visible = m.top.watched
+    m.check.translation = [r.x + ci, r.y + ci]
+    rs = m.mono.ring.size
+    ri = m.mono.ring.inset
+    m.ring.visible = m.top.resume >= 0
+    if m.ring.visible then m.ring.uri = Theme.monoRingFrame(m.top.resume)
+    m.ring.translation = [r.x + r.w - ri - rs, r.y + r.h - ri - rs]
+    c = UiKit.captionLayout(h)
+    m.titleLabel.translation = [0, c.titleY]
+    m.titleLabel.width = w
+    m.subLabel.translation = [0, c.subY]
+    m.subLabel.width = w
+    if f
+        m.titleLabel.font = m.fontFocus
+        m.titleLabel.color = "0xFFFFFFFF"
+    else
+        m.titleLabel.font = m.fontRest
+        m.titleLabel.color = m.mono.text
+    end if
+    m.top.controlWidth = w
+    m.top.cardHeight = h
+    m.top.controlHeight = c.total
+end sub
+
+' The badge chip, badge.padX each side of its text, 10 px in from the top-right of rect r
+sub layoutBadge(r as object)
+    t = m.top.badge
+    bw = UiKit.badgeWidth(UiKit.textWidth(m.badgeText, t))
+    show = bw > 0
+    m.badgeBg.visible = show
+    m.badgeText.visible = show
+    if not show then return
+    inset = 10
+    x = r.x + r.w - inset - bw
+    m.badgeBg.translation = [x, r.y + inset]
+    m.badgeBg.width = bw
+    m.badgeText.translation = [x + m.mono.badge.padX, r.y + inset]
+    m.badgeText.width = bw - m.mono.badge.padX * 2
+end sub
+
+sub onText()
+    m.titleLabel.text = m.top.title
+    m.subLabel.text = m.top.sub
+end sub
