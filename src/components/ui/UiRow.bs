@@ -41,10 +41,25 @@ sub build()
     paint()
 end sub
 
+' Pulls focusIndex onto a built card (the last after items / maxCards shrink or an index past the end, 0 for an
+' empty row) and returns it. A move while focused on cards is reported through itemFocused. Setting focusIndex
+' re-runs paint, which then finds it in range.
+function reconcileFocus() as integer
+    n = m.strip.getChildCount()
+    cur = m.top.focusIndex
+    want = UiKit.stepIndex(cur, 0, n)
+    if want <> cur
+        m.top.focusIndex = want
+        if m.top.focused and n > 0 then m.top.itemFocused = want
+    end if
+    return want
+end function
+
 sub paint()
     n = m.strip.getChildCount()
     f = m.top.focused
-    cur = m.top.focusIndex
+    cur = reconcileFocus()
+    if n = 0 then f = false
     for i = 0 to n - 1
         m.strip.getChild(i).focused = f and i = cur
     end for
@@ -55,20 +70,29 @@ sub paint()
     m.top.controlWidth = m.top.viewWidth
 end sub
 
-function onKeyEvent(key as string, press as boolean) as boolean
-    if not press then return false
+' The row's keys (see UiRow.xml), from its own onKeyEvent or a parent's callFunc("handleKey", key): only while
+' focused and with cards; the index is reconciled to the built cards first, so neither a move nor OK can name a
+' card that isn't there
+function handleKey(key as string) as boolean
     n = m.strip.getChildCount()
+    if not m.top.focused or n = 0 then return false
+    cur = reconcileFocus()
     if key = "left" or key = "right"
         d = 1
         if key = "left" then d = -1
-        nx = UiKit.stepIndex(m.top.focusIndex, d, n)
-        if nx = m.top.focusIndex then return false
+        nx = UiKit.stepIndex(cur, d, n)
+        if nx = cur then return false
         m.top.focusIndex = nx
         m.top.itemFocused = nx
         return true
-    else if key = "OK" and n > 0
-        m.top.itemSelected = m.top.focusIndex
+    else if key = "OK"
+        m.top.itemSelected = cur
         return true
     end if
     return false
+end function
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    return handleKey(key)
 end function

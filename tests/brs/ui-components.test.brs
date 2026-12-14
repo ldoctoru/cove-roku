@@ -102,13 +102,29 @@ sub test_uic_progress_capsule()
     t_eq(p.x, 10, "10 px in from the side")
     t_eq(p.y, 264 - 8 - 6, "8 px up from the foot, 6 high")
     t_eq(p.trackW, 156, "track between the insets")
-    t_eq(p.fillW, 78, "half the track")
+    t_eq([p.fillX, p.fillY, p.fillH], [11, 264 - 8 - 6 + 1, 4], "fill 1 px inside the track (its dark keyline shows)")
+    t_eq(p.fillW, 77, "half the 154 px inside the keyline")
     t_eq(UiKit_progressRect(176, 264, 0).visible, false, "0 %: no capsule")
     t_eq(UiKit_progressRect(176, 264, -1).visible, false, "no progress: no capsule")
     full = UiKit_progressRect(360, 200, 100)
-    t_eq(full.fillW, full.trackW, "100 %: the whole track")
-    t_eq(UiKit_progressRect(360, 200, 140).fillW, 340, "over 100 %: the whole track")
-    t_eq(UiKit_progressRect(176, 264, 1).fillW, 6, "any progress at least the capsule's 6 px")
+    t_eq(full.fillW, full.trackW - 2, "100 %: the whole track, keyline still showing")
+    t_eq(UiKit_progressRect(360, 200, 140).fillW, 338, "over 100 %: the whole track")
+    t_eq(UiKit_progressRect(176, 264, 1).fillW, 6, "any progress at least the fill's 6 px caps")
+end sub
+
+sub test_uic_ring_clears_the_bar()
+    for each s in [{ w: 176, h: 264 }, { w: 260, h: 390 }, { w: 360, h: 200 }, { w: 184, h: 278 }, { w: 274, h: 410 }, { w: 378, h: 210 }]
+        what = s.w.toStr() + " x " + s.h.toStr()
+        bar = UiKit_progressRect(s.w, s.h, 100)
+        r = UiKit_ringRect(s.w, s.h, true)
+        t_eq(r.x, s.w - 12 - 44, what + ": 12 px in from the right")
+        t_eq(r.y + r.size + UiKit_ringGap(), bar.y, what + ": ringGap above the bar")
+        t_ok(r.y >= 12, what + ": inside the art")
+        alone = UiKit_ringRect(s.w, s.h, false)
+        t_eq([alone.x, alone.y], [s.w - 56, s.h - 56], what + ": no bar, 12 px in from the bottom-right")
+    end for
+    t_eq(UiKit_ringGap(), 6, "6 px clear")
+    t_eq(UiKit_ringRect(360, 200, true), { x: 304, y: 136, size: 44 }, "landscape: ring 136-179, bar 186-191")
 end sub
 
 sub test_uic_card_layers()

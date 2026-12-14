@@ -130,21 +130,40 @@ namespace UiKit
         return { x: r.x - o, y: r.y - o, w: r.w + o * 2, h: r.h + o * 2 }
     end function
 
-    ' The inset progress capsule on a w x h card for percent: progress.insetX from the sides, insetBottom up, 6
-    ' high; hidden at 0 or less; any progress at least the capsule's own 6 px; 100 % or more the whole track
+    ' The inset progress capsule on a w x h card for percent: the track progress.insetX from the sides, insetBottom
+    ' up, 6 high; hidden at 0 or less. The fill sits 1 px inside the track on every side (fillX / fillY, fillH 4) so
+    ' the track's dark keyline stays visible around it, even at 100 % on bright art; any progress at least 6 px (the
+    ' fill 9-patch's caps); 100 % or more the whole inner track
     function progressRect(w as integer, h as integer, percent as float) as object
         pr = Theme.mono().progress
         trackW = w - pr.insetX * 2
-        out = { visible: percent > 0, x: pr.insetX, y: h - pr.insetBottom - pr.height, trackW: trackW, fillW: 0 }
+        y = h - pr.insetBottom - pr.height
+        out = { visible: percent > 0, x: pr.insetX, y: y, trackW: trackW, fillX: pr.insetX + 1, fillY: y + 1, fillH: pr.height - 2, fillW: 0 }
         if percent <= 0 then return out
+        inner = trackW - 2
         if percent >= 100
-            out.fillW = trackW
+            out.fillW = inner
         else
-            f = Int(trackW * percent / 100 + 0.5)
-            if f < pr.height then f = pr.height
+            f = Int(inner * percent / 100 + 0.5)
+            if f < 6 then f = 6
             out.fillW = f
         end if
         return out
+    end function
+
+    ' The clear px between the resume ring and the progress bar under it
+    function ringGap() as integer
+        return 6
+    end function
+
+    ' The resume ring on a w x h card rect: ring.inset (12) in from the right; from the bottom too without a bar,
+    ' with one (hasBar) lifted to end ringGap above the bar's top, so the two never touch at any size, lifted or not
+    function ringRect(w as integer, h as integer, hasBar as boolean) as object
+        mono = Theme.mono()
+        s = mono.ring.size
+        y = h - mono.ring.inset - s
+        if hasBar then y = h - mono.progress.insetBottom - mono.progress.height - ringGap() - s
+        return { x: w - mono.ring.inset - s, y: y, size: s }
     end function
 
     ' The Poster layers a card draws for opts (art, progress, badge, watched, resume, focused), bottom to top
@@ -317,7 +336,8 @@ namespace UiKit
         if name = "UiCard"
             return ["poster rest", "poster focus", "poster progress", "poster watched", "poster 100%", "poster missing", "poster long",
                 "browse rest", "browse focus", "browse missing",
-                "landscape rest", "landscape focus", "landscape resume", "landscape 100%", "landscape missing", "landscape long"]
+                "landscape rest", "landscape focus", "landscape resume", "landscape 100%", "landscape missing", "landscape long",
+                "poster focus resume 100%", "landscape focus resume 100%"]
         end if
         if name = "UiHero" then return ["rest", "focus pill", "focus circle", "long"]
         if name = "UiRow" then return ["rest", "focus", "landscape focus"]

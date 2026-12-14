@@ -10,6 +10,7 @@ sub init()
     m.band.uri = UiKit.capsule(56, "sel")
     m.cursor.uri = UiKit.capsule(56, "focus")
     m.font = Theme.monoFont("semibold", 24)
+    m.top.focusable = false
     m.seg = { xs: [], widths: [], total: 0 }
     layout()
 end sub
@@ -60,9 +61,11 @@ sub paint()
     end for
 end sub
 
-function onKeyEvent(key as string, press as boolean) as boolean
-    if not press then return false
+' Parent-owned keys (see UiSegTabs.xml): Left / Right move the cursor (false at either end), OK selects it; only
+' while focused and with tabs
+function handleKey(key as string) as boolean
     n = m.labels.getChildCount()
+    if not m.top.focused or n = 0 then return false
     if key = "left" or key = "right"
         d = 1
         if key = "left" then d = -1
@@ -70,8 +73,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if nx = m.top.cursorIndex then return false
         m.top.cursorIndex = nx
         return true
-    else if key = "OK" and n > 0
-        m.top.index = m.top.cursorIndex
+    else if key = "OK"
+        m.top.index = UiKit.stepIndex(m.top.cursorIndex, 0, n)
         m.top.pressed = true
         return true
     end if
