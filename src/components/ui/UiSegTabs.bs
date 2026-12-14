@@ -36,7 +36,17 @@ sub layout()
     end for
     m.top.controlWidth = m.seg.total
     m.top.controlHeight = 56
+    reconcile()
     paint()
+end sub
+
+' Keeps the cursor and the selection on a real tab after the items change (0 when there are none)
+sub reconcile()
+    n = m.labels.getChildCount()
+    cur = UiKit.stepIndex(m.top.cursorIndex, 0, n)
+    if m.top.cursorIndex <> cur then m.top.cursorIndex = cur
+    sel = UiKit.stepIndex(m.top.index, 0, n)
+    if m.top.index <> sel then m.top.index = sel
 end sub
 
 sub place(n as object, i as integer)
@@ -47,8 +57,8 @@ end sub
 sub paint()
     n = m.labels.getChildCount()
     sel = m.top.index
-    cur = m.top.cursorIndex
-    f = m.top.focused and cur >= 0 and cur < n
+    cur = UiKit.stepIndex(m.top.cursorIndex, 0, n)
+    f = m.top.focused and n > 0
     m.band.visible = sel >= 0 and sel < n
     if m.band.visible then place(m.band, sel)
     m.cursor.visible = f
@@ -62,19 +72,21 @@ sub paint()
 end sub
 
 ' Parent-owned keys (see UiSegTabs.xml): Left / Right move the cursor (false at either end), OK selects it; only
-' while focused and with tabs
+' while focused and with tabs. Keys act on the same clamped cursor paint() draws.
 function handleKey(key as string) as boolean
     n = m.labels.getChildCount()
     if not m.top.focused or n = 0 then return false
+    cur = UiKit.stepIndex(m.top.cursorIndex, 0, n)
+    if m.top.cursorIndex <> cur then m.top.cursorIndex = cur
     if key = "left" or key = "right"
         d = 1
         if key = "left" then d = -1
-        nx = UiKit.stepIndex(m.top.cursorIndex, d, n)
-        if nx = m.top.cursorIndex then return false
+        nx = UiKit.stepIndex(cur, d, n)
+        if nx = cur then return false
         m.top.cursorIndex = nx
         return true
     else if key = "OK"
-        m.top.index = UiKit.stepIndex(m.top.cursorIndex, 0, n)
+        m.top.index = cur
         m.top.pressed = true
         return true
     end if

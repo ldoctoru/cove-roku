@@ -28,7 +28,7 @@ test("fix 1: card ring clears the bar, keyline at 100 %, combined gallery fixtur
 });
 
 test("fix 2: parent-owned focus and keys: behaviour, standalone and in the gallery", async (t) => {
-    await run(t, "ui-r1-keys.brs", 6, 80);
+    await run(t, "ui-r1-keys.brs", 7, 130);
 });
 
 test("fix 2: the parent-owned contract is declared and documented, one key path", () => {

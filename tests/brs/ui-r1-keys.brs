@@ -12,6 +12,8 @@ sub Main()
     t_r1k_tab()
     t_case("segtabs_left_right_ok")
     t_r1k_seg()
+    t_case("segtabs_items_replaced_reconcile_cursor_and_selection")
+    t_r1k_seg_replace()
     t_case("settings_row_ok_value_and_toggle")
     t_r1k_settings()
     t_case("gallery_instances_take_keys_from_their_parent")
@@ -109,6 +111,96 @@ sub t_r1k_seg()
     t_eq(t_r1k_key(e, "OK"), false, "no tabs: OK not used")
     t_eq(e.pressed, false, "no tabs: no pressed")
     t_eq(t_r1k_key(e, "right"), false, "no tabs: Right not used")
+end sub
+
+' The x of tab i's capsule: its label sits 28 in
+function t_r1k_tabX(labels as object, i as integer) as integer
+    return labels.getChild(i).translation[0] - 28
+end function
+
+' Round 2: the items replaced while focused. The white capsule (paint) and OK must agree on the same tab, the
+' selection stays on a real tab, and an empty control never activates.
+sub t_r1k_seg_replace()
+    s = createObject("roSGNode", "UiSegTabs")
+    s.items = ["Recommended", "Browse", "Collections"]
+    labels = t_r1k_find(s, "labels")
+    cursor = t_r1k_find(s, "cursor")
+    band = t_r1k_find(s, "band")
+    s.focused = true
+    t_eq(t_r1k_key(s, "right"), true, "normal: Right")
+    t_eq(t_r1k_key(s, "right"), true, "normal: Right to Collections")
+    t_eq(s.cursorIndex, 2, "normal: cursor on Collections")
+    t_eq(cursor.visible, true, "normal: the white capsule shows")
+    t_eq(cursor.translation[0], t_r1k_tabX(labels, 2), "normal: on the third tab")
+    t_eq(s.index, 0, "normal: Recommended still selected")
+
+    s.items = ["Recommended", "Browse"]
+    t_eq(s.cursorIndex, 1, "shrink: cursor reconciled to the last tab")
+    t_eq(s.index, 0, "shrink: selection kept")
+    t_eq(cursor.visible, true, "shrink: the white capsule still shows")
+    t_eq(cursor.translation[0], t_r1k_tabX(labels, 1), "shrink: on Browse")
+    t_eq(labels.getChild(1).color, "0x000000FF", "shrink: Browse black on the capsule")
+    t_eq(band.translation[0], t_r1k_tabX(labels, 0), "shrink: the band on Recommended")
+    s.pressed = false
+    t_eq(t_r1k_key(s, "OK"), true, "shrink: OK used")
+    t_eq(s.index, 1, "shrink: OK selects the painted tab")
+    t_eq(s.pressed, true, "shrink: pressed fires")
+    t_eq(band.translation[0], cursor.translation[0], "shrink: band and capsule on the same tab")
+    t_eq(t_r1k_key(s, "right"), false, "shrink: Right at the new last tab: the parent's")
+    t_eq(t_r1k_key(s, "left"), true, "shrink: Left used")
+    t_eq(s.cursorIndex, 0, "shrink: back on Recommended")
+    t_eq(t_r1k_key(s, "left"), false, "shrink: Left at the first: the parent's")
+    t_eq(t_r1k_key(s, "right"), true, "shrink: Right used")
+    t_eq(s.cursorIndex, 1, "shrink: on Browse again")
+
+    ' The selected tab removed: the selection moves onto a real tab, the band stays visible
+    s.items = ["Recommended", "Browse", "Collections"]
+    t_eq(t_r1k_key(s, "right"), true, "regrow: Right to Collections")
+    t_eq(t_r1k_key(s, "OK"), true, "regrow: OK on Collections")
+    t_eq(s.index, 2, "regrow: Collections selected")
+    s.items = ["Recommended"]
+    t_eq(s.index, 0, "selected tab removed: selection reconciled")
+    t_eq(s.cursorIndex, 0, "selected tab removed: cursor reconciled")
+    t_eq(band.visible, true, "selected tab removed: the band still shows")
+    t_eq(cursor.translation[0], t_r1k_tabX(labels, 0), "selected tab removed: capsule on the only tab")
+
+    ' Empty: nothing painted, nothing activates
+    s.items = []
+    s.pressed = false
+    t_eq(cursor.visible, false, "empty: no capsule")
+    t_eq(band.visible, false, "empty: no band")
+    t_eq(t_r1k_key(s, "OK"), false, "empty: OK not used")
+    t_eq(s.pressed, false, "empty: no pressed")
+    t_eq(t_r1k_key(s, "left"), false, "empty: Left not used")
+    t_eq(t_r1k_key(s, "right"), false, "empty: Right not used")
+    s.items = ["Recommended", "Browse"]
+    t_eq(s.cursorIndex, 0, "refilled: cursor on the first")
+    t_eq(s.index, 0, "refilled: first selected")
+    t_eq(cursor.visible, true, "refilled: capsule back")
+    t_eq(t_r1k_key(s, "right"), true, "refilled: Right used")
+    t_eq(t_r1k_key(s, "OK"), true, "refilled: OK used")
+    t_eq(s.index, 1, "refilled: Browse selected")
+
+    ' A cursor set out of range by the parent: paint and OK still agree
+    s.cursorIndex = 7
+    t_eq(cursor.visible, true, "out of range: capsule clamped onto a tab")
+    t_eq(cursor.translation[0], t_r1k_tabX(labels, 1), "out of range: on the last tab")
+    t_eq(t_r1k_key(s, "right"), false, "out of range: Right at the last: the parent's")
+    t_eq(s.cursorIndex, 1, "out of range: cursor field reconciled")
+    s.cursorIndex = 7
+    t_eq(t_r1k_key(s, "OK"), true, "out of range: OK used")
+    t_eq(s.index, 1, "out of range: OK selects the painted tab")
+
+    ' Unfocused shrink: no capsule, the reconciled cursor ready for the hand-over
+    u = createObject("roSGNode", "UiSegTabs")
+    u.items = ["Recommended", "Browse", "Collections"]
+    u.cursorIndex = 2
+    u.index = 2
+    u.items = ["Recommended", "Browse"]
+    t_eq(t_r1k_find(u, "cursor").visible, false, "unfocused shrink: no capsule")
+    t_eq(u.cursorIndex, 1, "unfocused shrink: cursor reconciled")
+    t_eq(u.index, 1, "unfocused shrink: selection reconciled")
+    t_eq(t_r1k_key(u, "OK"), false, "unfocused shrink: OK not used")
 end sub
 
 sub t_r1k_settings()
