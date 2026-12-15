@@ -44,7 +44,7 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
                 iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><function name="currentTask" /><function name="probe" />',
                 parts: [{ component: home, names: ["load", "showError", "hideError", "onErrorChosen", "onContent", "onError", "signalReady", "sizeRows", "placeRows",
                     "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
-                    "rowTitlesOf", "bannerNowSecs"] }],
+                    "rowTitlesOf", "bannerNowSecs"], optional: ["returnHeroLogo"] }],
             },
         ],
     });
@@ -83,12 +83,13 @@ test("home hero: the old Glass hero is gone (no fixed logo Poster, GlassButtons 
 // hero subs and, when the build has them, the logo's own (so a build without them fails on behaviour)
 const logoScreen = [{
     name: "HomeLogoTestScreen", stub: "home-logo-screen.brs",
-    iface: ["setup", "setupRow", "rotate", "reapply", "toRows", "toHero", "focusCard", "upAnimated", "rowTiles", "slideAt", "slideEnd", "heroNode", "deliver", "probe"].map((f) => `<function name="${f}" />`).join(""),
+    iface: ["setup", "setupRow", "rotate", "reapply", "replace", "toRows", "toHero", "focusCard", "upAnimated", "rowTiles", "slideAt", "slideEnd", "heroNode",
+        "infoLogoNode", "logoCount", "deliver", "probe"].map((f) => `<function name="${f}" />`).join(""),
     parts: [{
         component: "components/home/HomeScreen.brs",
         names: ["showHero", "applyHeroes", "paintButtons", "placeRows", "clockText", "onHeroTimer", "enterHero", "enterRows", "goTop", "animateTo",
             "onItemFocused", "focusedItem", "isSeeAllCard"],
-        optional: ["showHeroLogo", "retireHeroLogo", "onHeroLogoStatus", "retargetSlide", "showInfoTitle"],
+        optional: ["showHeroLogo", "retireHeroLogo", "onHeroLogoStatus", "retargetSlide", "showInfoTitle", "lendHeroLogo", "returnHeroLogo"],
     }],
 }];
 
@@ -98,6 +99,13 @@ test("home hero logo: blank title while loading, fitted 560 x 160 above the meta
     const r = await runSceneHarness(t, { main: "home-logo.brs", nodes: ui, components: logoScreen, measure });
     assert.equal(r.cases, 13);
     assert.ok(r.checks >= 260, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("home hero logo: expanded and lowered show the one loaded Poster (no reload, no blank title); delayed, failed, stale and no logo keep the text title", async (t) => {
+    const r = await runSceneHarness(t, { main: "home-logo-reuse.brs", nodes: ui, components: logoScreen });
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 100, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -128,7 +136,7 @@ test("home cards: only Home's rows use HomeCard; the other screens keep PosterIt
 
 test("home hero: the banner title is the default focus stop; OK there opens details, the pills stay explicit", async (t) => {
     const r = await runHarness(t, {
-        component: "components/home/HomeScreen.brs", names: ["enterHero", "onKeyEvent", "useButton", "paintButtons"],
+        parts: [{ component: "components/home/HomeScreen.brs", names: ["enterHero", "onKeyEvent", "useButton", "paintButtons"], optional: ["returnHeroLogo"] }],
         stub: "home-look-title.brs", nodes: ui,
     });
     assert.equal(r.cases, 7);

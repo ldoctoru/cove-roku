@@ -60,7 +60,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
                 iface: '<field id="screenId" type="string" value="home" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop"] }],
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop", "returnHeroLogo"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",

@@ -22,9 +22,6 @@ sub init()
         lb.translation = [0, l[1]]
         lb.height = l[2]
     end for
-    lg = info.createChild("Poster")
-    lg.id = "infoLogo"
-    lg.visible = false
     m.backdropTimer = m.top.createChild("Timer")
     m.heroGroup = m.top.createChild("Group")
     m.heroGroup.id = "hero"
@@ -62,6 +59,7 @@ sub init()
     m.heroLogo = invalid
     m.heroLogoKey = ""
     m.heroLogoShown = false
+    m.heroLogoFit = invalid
     m.infoLogoOn = false
     m.btn = -1
     m.state = "loading"
@@ -191,6 +189,43 @@ function heroNode(x = invalid as dynamic) as object
     return m.hero
 end function
 
+' Interface: other banner titles arrive (a reload whose banner no longer has the title on screen): new nodes, the
+' rows' first row rebuilt from them
+function replace(cards as object) as object
+    m.cards = cards
+    applyHeroes(t_hlgs_nodes(cards))
+    t_hlgs_row()
+    return invalid
+end function
+
+' Interface: the logo drawn above the rows (a visible Poster with a URI among the details' children; invalid: none)
+function infoLogoNode(x = invalid as dynamic) as object
+    return t_hlgs_infoPoster()
+end function
+
+' Interface: Posters anywhere on this Home asking for uri (each one is a load of its own on the device)
+function logoCount(uri as string) as integer
+    return t_hlgs_count(m.top, uri)
+end function
+
+function t_hlgs_count(n as object, uri as string) as integer
+    k = 0
+    if n.subtype() = "Poster" and n.uri = uri then k = 1
+    for i = 0 to n.getChildCount() - 1
+        k = k + t_hlgs_count(n.getChild(i), uri)
+    end for
+    return k
+end function
+
+function t_hlgs_infoPoster() as object
+    info = m.top.findNode("info")
+    for i = 0 to info.getChildCount() - 1
+        c = info.getChild(i)
+        if c.subtype() = "Poster" and c.visible and c.uri <> "" then return c
+    end for
+    return invalid
+end function
+
 ' Interface: a loadStatus event for node delivered to the deployed logo callback (an event queued before its load
 ' was retired, as the device can deliver it)
 function deliver(node as object, status as string) as object
@@ -208,7 +243,7 @@ function deliver(node as object, status as string) as object
     return invalid
 end function
 
-' Interface: { state, focus, title, titleVisible, posters (Posters in the hero), shown (the visible one: uri, w, h,
+' Interface: { state, focus, title, titleVisible, posters (Posters in the hero, and those with a URI above the rows), shown (the visible one: uri, w, h,
 ' x, y; invalid when none), metaY, heroX, heroY, heroH, rowsY, rowsTop, focusedCalls, titleFocused, btn, slide (its
 ' state), slideStarts, heroOpacity, cueH / cueY / cueVisible (the title's focus cue), info: the details above the
 ' rows { title, titleVisible, meta, metaY, ov0, logo (the visible logo: uri, w, h, x, y; invalid when none), x, y,
@@ -230,9 +265,14 @@ function probe(x = invalid as dynamic) as object
     cue = m.hero.getChild(6)
     info = m.top.findNode("info")
     tl = m.top.findNode("title")
-    lg = m.top.findNode("infoLogo")
+    ' (the logo above the rows: any Poster with a URI there is a load, counted with the hero's)
+    for i = 0 to info.getChildCount() - 1
+        c = info.getChild(i)
+        if c.subtype() = "Poster" and c.uri <> "" then posters = posters + 1
+    end for
+    lg = t_hlgs_infoPoster()
     ilogo = invalid
-    if lg.visible and lg.uri <> "" then ilogo = { uri: lg.uri, w: lg.width, h: lg.height, x: lg.translation[0], y: lg.translation[1] }
+    if lg <> invalid then ilogo = { uri: lg.uri, w: lg.width, h: lg.height, x: lg.translation[0], y: lg.translation[1], status: lg.loadStatus }
     mt = m.top.findNode("meta")
     pinfo = { title: tl.text, titleVisible: tl.visible and tl.text <> "", meta: mt.text, metaY: mt.translation[1], ov0: m.top.findNode("ov0").text, logo: ilogo, x: info.translation[0], y: info.translation[1], opacity: info.opacity }
     return { info: pinfo, state: m.state, focus: f, title: m.hero.title, titleVisible: title.visible and title.text <> "", posters: posters, shown: shown, metaY: m.hero.getChild(2).translation[1], heroX: m.heroGroup.translation[0], heroY: m.heroGroup.translation[1], heroH: m.hero.controlHeight, rowsY: m.rows.translation[1], rowsTop: m.rowsTop, focusedCalls: m.focusedCalls, titleFocused: m.hero.titleFocused, btn: m.btn, slide: m.slide.state, slideStarts: m.slideStarts, heroOpacity: m.heroGroup.opacity, cueH: cue.height, cueY: cue.translation[1], cueVisible: cue.visible }

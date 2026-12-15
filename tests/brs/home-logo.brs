@@ -53,6 +53,10 @@ function t_hlg_load(h as object, uri as string) as object
     return found
 end function
 
+function t_hlg_same(a as dynamic, b as dynamic) as boolean
+    return a <> invalid and b <> invalid and a.isSameNode(b)
+end function
+
 ' The device finishes a load: its bitmap size, then its loadStatus (the observer fires)
 sub t_hlg_finish(p as object, status as string, bw as float, bh as float, what as string)
     t_ok(p <> invalid, what + ": a logo Poster loading in the hero")
@@ -239,8 +243,9 @@ sub t_hlg_round_trip_reapplied()
     p = h.callFunc("probe", invalid)
     t_eq(p.state, "rows", "lowered: the rows keep the remote")
     t_eq(p.posters, 1, "lowered: no second load for the same logo")
-    t_ok(p.shown <> invalid and not p.titleVisible, "lowered: the hero (faded out) keeps its logo (no text title under it)")
+    t_ok(not p.titleVisible, "lowered: the hero (faded out) shows no text title")
     t_ok(p.info.logo <> invalid and not p.info.titleVisible, "lowered: the same logo shows above the rows")
+    t_ok(t_hlg_same(h.callFunc("infoLogoNode", invalid), first), "lowered: above the rows, the very Poster loaded in the hero")
     h.callFunc("toHero", invalid)
     p = h.callFunc("probe", invalid)
     t_eq(p.state, "hero", "expanded again")

@@ -66,7 +66,8 @@ sub init()
     m.heroLogo = invalid
     m.heroLogoKey = ""        ' the banner title (itemId) the logo is for
     m.heroLogoShown = false
-    m.infoLogoOn = false      ' the banner's logo shown above the rows (showInfoTitle)
+    m.heroLogoFit = invalid   ' its size in the hero once loaded: [w, h]
+    m.infoLogoOn = false      ' that loaded Poster is shown above the rows for now (lendHeroLogo)
     ' (review19 PR4) the hero's focus stop: -1 the banner title (OK: its details page), 0 Resume / Play, 1 +, 2 info
     m.btn = -1
     m.state = "loading"
@@ -653,10 +654,14 @@ sub retireHeroLogo()
     m.heroLogo = invalid
     m.heroLogoKey = ""
     m.heroLogoShown = false
+    m.heroLogoFit = invalid
     p.unobserveFieldScoped("loadStatus")
     if m.hero.logo <> invalid then m.hero.logo = invalid
-    m.hero.removeChild(p)
-    ' (the same logo above the rows goes with it: the text title there)
+    m.hero.titleRoom = 0
+    ' (in the hero, or above the rows for now)
+    holder = p.getParent()
+    if holder <> invalid then holder.removeChild(p)
+    ' (above the rows: the text title there)
     if m.infoLogoOn = true then showInfoTitle(invalid)
 end sub
 
@@ -664,21 +669,37 @@ end sub
 ' banner title's (the same logo URI: the same title, or another episode of the same series, whose logo is the
 ' series') and that logo has loaded; any other card (another title, even with a logo of its own, which isn't
 ' loaded here; a See All card; no logo; the banner's logo still loading or failed) keeps its text title. No load
-' of its own: the banner's logo, already decoded. Fitted into the 84 px title line (at most the banner's size,
-' never enlarged), bottom-anchored on it, so the meta line and overview under it stay where they are.
+' of its own: the banner's loaded Poster itself is shown there (lendHeroLogo), back in the hero otherwise.
 sub showInfoTitle(it as dynamic)
-    lg = m.top.findNode("infoLogo")
     p = m.heroLogo
     uri = ""
     if it <> invalid and not isSeeAllCard(it) then uri = Util.toText(it.logo)
     if uri = "" or not m.heroLogoShown or p = invalid or p.uri <> uri
-        m.infoLogoOn = false
-        lg.visible = false
+        returnHeroLogo()
         m.top.findNode("title").visible = true
         return
     end if
-    w = p.width
-    h = p.height
+    lendHeroLogo()
+    m.top.findNode("title").visible = false
+end sub
+
+' The banner's loaded logo Poster moved from the hero to the details above the rows: the same node, already
+' decoded (nothing asks for its URI again, so nothing shows blank meanwhile). Fitted into the 84 px title line (at
+' most its hero size, never enlarged), bottom-anchored on it, so the meta line and overview stay where they are.
+' The hero (fading out) keeps the title's room at the logo's height and shows no text title.
+sub lendHeroLogo()
+    p = m.heroLogo
+    fit = m.heroLogoFit
+    if not m.infoLogoOn
+        m.hero.titleRoom = fit[1]
+        m.hero.titleHidden = true
+        m.hero.logo = invalid
+        m.hero.removeChild(p)
+        m.top.findNode("info").appendChild(p)
+        m.infoLogoOn = true
+    end if
+    w = fit[0]
+    h = fit[1]
     if h > 84
         w = w * 84 / h
         h = 84
@@ -687,13 +708,25 @@ sub showInfoTitle(it as dynamic)
     h = Int(h + 0.5)
     if w < 1 then w = 1
     if h < 1 then h = 1
-    lg.width = w
-    lg.height = h
-    lg.translation = [0, 84 - h]
-    if lg.uri <> uri then lg.uri = uri
-    lg.visible = true
-    m.infoLogoOn = true
-    m.top.findNode("title").visible = false
+    p.width = w
+    p.height = h
+    p.translation = [0, 84 - h]
+    p.visible = true
+end sub
+
+' The logo shown above the rows back in the hero, at its hero size (the same node: no load, no blank title)
+sub returnHeroLogo()
+    if m.infoLogoOn <> true then return
+    m.infoLogoOn = false
+    p = m.heroLogo
+    if p = invalid then return
+    m.top.findNode("info").removeChild(p)
+    m.hero.appendChild(p)
+    p.width = m.heroLogoFit[0]
+    p.height = m.heroLogoFit[1]
+    m.hero.logo = p
+    m.hero.titleHidden = false
+    m.hero.titleRoom = 0
 end sub
 
 ' The current load finished: shown fitted into 560 x 160 (its proportions kept, never enlarged), bottom-anchored
@@ -722,14 +755,16 @@ sub onHeroLogoStatus(ev as object)
         p.width = w
         p.height = h
         m.heroLogoShown = true
+        m.heroLogoFit = [w, h]
         m.hero.logo = p
-        ' (landed with the rows up: above them too when the banner title's card has the focus)
+        ' (landed with the rows up: above them when the banner title's card has the focus)
         if m.state = "rows" then showInfoTitle(focusedItem())
     else
         if status = "failed" then PicMem.reportFail(p, "logo")
         retireHeroLogo()
     end if
-    m.hero.titleHidden = false
+    ' (shown above the rows: the hero keeps its title blank, at the logo's height)
+    if not m.infoLogoOn then m.hero.titleHidden = false
     placeRows()
 end sub
 
@@ -893,6 +928,8 @@ sub enterHero(animate = true as boolean, takeFocus = true as boolean)
         enterRows(animate, takeFocus)
         return
     end if
+    ' (the banner's logo shown above the rows comes back to the hero, which fades in with it)
+    returnHeroLogo()
     m.state = "hero"
     ' (review19 PR4) the banner title first: OK there opens its details page
     m.btn = -1
@@ -1124,6 +1161,14 @@ sub onSuspended()
         if m.status.visible and not m.rows.visible and m.state <> "error" and m.top.released <> true then m.watchdog.control = "start"
         if m.top.isInFocusChain() then onFocusChanged()
     end if
+end sub
+
+' Instant Resume: back from the Roku home screen the * menu left open closes (as with Back), so the remote MainScene
+' gives Home goes to its rows or hero, not to that menu
+sub onDismissMenus()
+    if m.top.dismissMenus <> true or m.picker = invalid then return
+    m.menuItem = invalid
+    closeItemMenu()
 end sub
 
 ' U-5: the "* Options" hint the first time a card takes the focus, for a profile that has never pressed *
