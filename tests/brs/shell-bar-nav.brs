@@ -23,6 +23,10 @@ sub Main()
     t_sb_hidden()
     t_case("bar_paint_dim_selected_focus")
     t_sb_paint()
+    t_case("new_stays_while_active_after_its_count_clears")
+    t_sb_new_cleared()
+    t_case("search_circle_keeps_its_saved_place")
+    t_sb_search_order()
     t_end()
 end sub
 
@@ -90,7 +94,7 @@ end sub
 
 ' ---------------------------------------------------------------- the scene
 
-function sb_items(tokens as object) as object
+function sb_items(tokens as object, newCount = 0 as integer) as object
     libs = [{ id: "m1", title: "Movies", collectionType: "movies" }, { id: "t1", title: "Series", collectionType: "tvshows" }]
     labels = { search: "Search", favorites: "Favorites", nowplaying: "Now Playing", recent: "Recently Added", Lm1: "Movies", Lt1: "Series" }
     entries = []
@@ -100,8 +104,14 @@ function sb_items(tokens as object) as object
         if not on then id = tk.mid(1)
         entries.push({ id: id, label: labels[id], on: on, isLibrary: id.left(1) = "L", collectionType: "" })
     end for
-    return ShellNav_barItems(entries, libs, 0, 0, "Liviu")
+    return ShellNav_barItems(entries, libs, newCount, 0, "Liviu")
 end function
+
+' Home's entries handed to the scene, as HomeScreen.navItems -> MainScene.onHomeNavItems does
+sub sb_homeItems(items as object)
+    m.barRaw = items
+    syncTopBar()
+end sub
 
 sub t_sb_scene(tokens as object)
     m.global = createObject("roSGNode", "Node")
@@ -118,8 +128,7 @@ sub t_sb_scene(tokens as object)
     initTopBar()
     m.home = sb_page("home")
     push(m.home)
-    m.topBar.items = sb_items(tokens)
-    syncTopBar()
+    sb_homeItems(sb_items(tokens))
 end sub
 
 sub t_sb_default()
@@ -367,9 +376,100 @@ sub t_sb_hidden()
     ' the list changes under an open bar (Settings, a new library): the cursor stays on its entry
     m.topBar.items = sb_items(["search", "Lt1", "nowplaying"])
     t_eq(m.topBar.cursor, "profile", "the same entry kept")
-    m.topBar.cursor = "lib:0"
+    m.topBar.cursor = "nowplaying"
+    t_eq(m.topBar.cursor, "nowplaying", "the cursor on an entry shown")
     m.topBar.items = sb_items(["Lt1"])
     t_eq(m.topBar.cursor, "home", "its entry gone: Home")
+end sub
+
+function sb_ids() as object
+    ids = []
+    for each it in m.topBar.items
+        ids.push(it.id)
+    end for
+    return ids
+end function
+
+' (review19 PR3 round 1) Mark All as Read on New's page while New is the current tab: Home's list comes back without
+' New (no unread left), the bar keeps New selected and visible, Back lands on it, OK there acts on it
+sub t_sb_new_cleared()
+    tokens = ["search", "favorites", "nowplaying", "recent", "Lm1", "Lt1"]
+    t_sb_default()
+    sb_homeItems(sb_items(tokens, 2))
+    t_eq(sb_ids(), ["search", "home", "new", "favorites", "nowplaying", "recent", "lib:0", "lib:1", "profile"], "New after Home with 2 unread")
+    sb_key("up")
+    sb_walkTo("new")
+    sb_key("OK")
+    t_eq(sb_kinds(), "home,notices", "New's page over Home")
+    t_eq(m.topBar.current, "new", "New selected")
+    ' the count clears (Mark All as Read): Home builds its list without New
+    sb_homeItems(sb_items(tokens, 0))
+    t_eq(sb_ids(), ["search", "home", "new", "favorites", "nowplaying", "recent", "lib:0", "lib:1", "profile"], "count 0: New stays while it is the current tab")
+    t_eq(ShellNav_tabText(m.topBar.items[2]), "New", "without a count")
+    st = m.topBar.callFunc("paintState")
+    t_eq(st.current, "new", "still the current tab")
+    t_eq(st.new.fill, UiKit_capsule(56, "sel"), "drawn selected")
+    t_eq(sb_key("back"), "used", "Back in New's page")
+    t_ok(m.topBar.hasFocus(), "the bar has the focus")
+    st = m.topBar.callFunc("paintState")
+    t_eq(st.focusId, "new", "the cursor on New")
+    t_eq(st.new.focused, true, "New drawn focused")
+    t_eq(st.new.fill, UiKit_capsule(56, "focus"), "white capsule on New")
+    opened = m.opened.count()
+    notices = m.stack.peek()
+    sb_key("OK")
+    t_eq(m.topBar.chosen.id, st.focusId, "OK chose the entry shown focused")
+    t_eq(m.opened.count(), opened, "the current tab: nothing opened again")
+    t_eq(sb_kinds(), "home,notices", "New's page kept")
+    t_ok(notices.hasFocus(), "the focus back in New's page")
+    ' another tab current: New goes (nothing unread)
+    sb_key("up")
+    sb_walkTo("home")
+    sb_key("OK")
+    t_eq(sb_ids(), ["search", "home", "favorites", "nowplaying", "recent", "lib:0", "lib:1", "profile"], "Home current: no New")
+    ' (the bar's own fallback: a cursor set on an entry it doesn't show)
+    m.topBar.cursor = "new"
+    t_eq(m.topBar.cursor, "home", "a cursor on an entry not shown: the current tab's")
+end sub
+
+' (review19 PR3 round 1) Settings → General → Top Bar → Change Order moved Search: the circle is drawn and focused in
+' that place; first in the list (the default), it stays before Home
+sub t_sb_search_order()
+    t_sb_scene(["favorites", "search", "nowplaying", "recent", "Lm1", "Lt1"])
+    t_eq(sb_ids(), ["home", "favorites", "search", "nowplaying", "recent", "lib:0", "lib:1", "profile"], "Search after Favorites, as saved")
+    st = m.topBar.callFunc("paintState")
+    t_ok(st.home.x < st.favorites.x, "drawn: Home, then Favorites")
+    t_ok(st.favorites.x < st.search.x, "then the Search circle")
+    t_ok(st.search.x < st.nowplaying.x, "then Now Playing")
+    sb_key("up")
+    t_eq(m.topBar.cursor, "home", "Up: on Home")
+    walk = []
+    for n = 1 to 3
+        sb_key("right")
+        walk.push(m.topBar.cursor)
+    end for
+    t_eq(walk, ["favorites", "search", "nowplaying"], "Right: Favorites, Search, Now Playing")
+    sb_key("left")
+    t_eq(m.topBar.cursor, "search", "Left: back on Search")
+    st = m.topBar.callFunc("paintState")
+    t_eq(st.search.focused, true, "the circle drawn focused")
+    sb_key("OK")
+    t_eq(m.opened.peek(), "search", "OK opens Search")
+    t_eq(m.topBar.current, "search", "Search current")
+    sb_key("back")
+    t_eq(m.topBar.cursor, "search", "Back: on Search, in its place")
+    for n = 1 to 8
+        sb_key("left")
+    end for
+    t_eq(m.topBar.cursor, "home", "Left stops on Home (nothing before it)")
+    t_sb_scene(["favorites", "nowplaying", "recent", "Lm1", "Lt1", "search"])
+    t_eq(sb_ids(), ["home", "favorites", "nowplaying", "recent", "lib:0", "lib:1", "search", "profile"], "moved last: after the libraries, before the avatar")
+    st = m.topBar.callFunc("paintState")
+    t_ok(st["lib:1"].x < st.search.x, "drawn after the last library")
+    t_sb_scene(["-favorites", "search", "nowplaying"])
+    t_eq(sb_ids()[0], "search", "only hidden entries before it: before Home")
+    t_sb_default()
+    t_eq(sb_ids(), ["search", "home", "favorites", "nowplaying", "recent", "lib:0", "lib:1", "profile"], "the default: before Home")
 end sub
 
 sub t_sb_paint()

@@ -5,15 +5,19 @@ import "pkg:/source/Theme.bs"
 ' the avatar menu (UiAvatarMenu). Reimplemented from the review19 build plan sections 2-3 and the approved key model:
 ' - Up from a page's first row (a key the page leaves to the scene) and Back in the page: the bar, on the current tab
 ' - on the bar: Left / Right between Search, the tabs and the avatar (UiTopBar); OK opens a tab (its page replaces
-'   the previous tab page over Home) or the avatar menu; Down: the page again, where its focus was; Back: not
-'   handled, so the app's usual exit (as Back on Home always was)
+'   the previous tab page over Home) or the avatar menu; Down: the page again, where its focus was; * (Options):
+'   the page's top control when it has one for it (Home's hero, shellTop); Back: not handled, so the app's usual
+'   exit (as Back on Home always was)
+' - a page in the shell (its inShell field set) makes room for the bar itself (its shade stays full screen); any
+'   other tab page is moved down by pageInset
 ' - every other page (details, player, Settings, See All, pickers, dialogs) keeps its Back, and has no bar.
 ' Kept pure so the brs tests check them (tests/brs/shellnav.test.brs).
 namespace ShellNav
 
-    ' The bar's entries left to right, the Left / Right order: the Search circle (when Search is switched on), Home,
-    ' New while there are new episodes, the Settings → General → Top Bar list (entries switched on, in its order;
-    ' a library only while the server lists it), then the avatar.
+    ' The bar's entries left to right, the Left / Right order: Home, New while there are new episodes, the Settings →
+    ' General → Top Bar list (entries switched on, in its order; a library only while the server lists it), then the
+    ' avatar. The Search circle keeps its place in that list (Change Order): before Home while no shown entry comes
+    ' before it in the list (the default), else among the entries, after the one before it.
     ' entries: NavPrefs.entries("top", libs); libs: the server's libraries [{ id, title, collectionType }] (a
     ' library entry opens "lib:<index in libs>", as HomeScreen.openNavPage reads it); who: the profile's name.
     ' Each: { id, label, kind: "search" | "tab" | "avatar", badge?, libId?, initial? }
@@ -26,13 +30,19 @@ namespace ShellNav
                 if Util.isAA(libs[i]) then libAt["L" + Util.toText(libs[i].id)] = i
             end for
         end if
-        hasSearch = false
+        searchFirst = false
+        shown = 0
         if type(entries) = "roArray"
             for each e in entries
                 if Util.isAA(e) and e.on = true
                     id = Util.toText(e.id)
+                    n = tabs.count()
                     if id = "search"
-                        hasSearch = true
+                        if shown = 0
+                            searchFirst = true
+                        else
+                            tabs.push({ id: "search", label: "Search", kind: "search" })
+                        end if
                     else if id = "favorites" or id = "recent"
                         tabs.push({ id: id, label: Util.toText(e.label), kind: "tab" })
                     else if id = "nowplaying"
@@ -41,16 +51,41 @@ namespace ShellNav
                         at = libAt[id]
                         tabs.push({ id: "lib:" + at.toStr(), label: Util.toText(e.label), kind: "tab", libId: Util.toText(libs[at].id) })
                     end if
+                    if tabs.count() > n then shown = shown + 1
                 end if
             end for
         end if
         out = []
-        if hasSearch then out.push({ id: "search", label: "Search", kind: "search" })
+        if searchFirst then out.push({ id: "search", label: "Search", kind: "search" })
         out.append(tabs)
         name = who
         if name = "" then name = "Profiles"
         out.push({ id: "profile", label: name, kind: "avatar", initial: ShellNav.initial(who) })
         return out
+    end function
+
+    ' The entries the bar shows for the current tab: Home's list, plus New right after Home while New is the current
+    ' tab but has left Home's list (its last unread episode read, the count at 0), so the selected tab stays visible
+    ' and Back to the bar lands on it; once another tab is current, Home's list as it is
+    function withActive(list as dynamic, current as string) as object
+        out = []
+        if type(list) = "roArray" then out.append(list)
+        if current <> "new" then return out
+        at = -1
+        for i = 0 to out.count() - 1
+            if Util.isAA(out[i])
+                id = Util.toText(out[i].id)
+                if id = "new" then return out
+                if id = "home" then at = i
+            end if
+        end for
+        if at < 0 then return out
+        kept = []
+        for i = 0 to out.count() - 1
+            kept.push(out[i])
+            if i = at then kept.push({ id: "new", label: "New", kind: "tab", badge: 0 })
+        end for
+        return kept
     end function
 
     ' A tab's text: its label, with its count after two spaces when it has one (New, Now Playing)
@@ -78,6 +113,7 @@ namespace ShellNav
         end if
         if zone = "bar"
             if key = "down" then return "content"
+            if key = "options" then return "top"
             if key = "back" then return "exit"
             return "keep"
         end if
@@ -124,7 +160,8 @@ namespace ShellNav
         return b.top + b.height
     end function
 
-    ' How far a page opened from the bar moves down: its own header (from y 34) then starts 8 px under the bar
+    ' How far a tab page without room of its own (no inShell field) moves down: its own header (from y 34) then
+    ' starts 8 px under the bar
     function pageInset() as integer
         return 96
     end function

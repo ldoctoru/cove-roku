@@ -12,34 +12,82 @@ const mocks = require("../brs-mocks");
 const root = path.resolve(__dirname, "../..");
 const staging = path.join(root, "build/staging");
 
-// parts: [{ component, names }] to take subs from several components (or component + names for one)
-// nodes: deployed SceneGraph components the stub creates for real (e.g. "components/player/SubtitleLayer"): their
-// .xml and .brs are copied into the package, with the deployed source/ beside them for their script imports
-// noHostObserve: observeField / unobserveField called from the stub's Main (no component host in the interpreter)
-// are no-ops there and their errors are ignored, as in address-move.test.js; the caller checks the wiring itself
-async function runHarness(t, { component, names, stub, parts, nodes, noHostObserve }) {
+// The named subs / functions taken from deployed components: parts = [{ component, names, optional }] (optional:
+// names taken when the deployed component has them, so a run against an older build fails on behaviour)
+function deployedSubs(parts) {
+    return parts.flatMap((part) => {
+        const code = fs.readFileSync(path.join(staging, part.component), "utf8");
+        const find = (name) => code.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
+        const subs = part.names.map((name) => {
+            const match = find(name);
+            assert.ok(match, `missing deployed ${name} in ${part.component}`);
+            return match[0];
+        });
+        for (const name of part.optional || []) {
+            const match = find(name);
+            if (match) subs.push(match[0]);
+        }
+        return subs;
+    });
+}
+
+function newPackage(t, nodes) {
     const pkg = fs.mkdtempSync(path.join(root, "build/harness-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.copyFileSync(path.join(staging, "manifest"), path.join(pkg, "manifest"));
-    if (nodes && nodes.length) {
+    if (nodes) {
         fs.symlinkSync(path.join(staging, "source"), path.join(pkg, "source"), "dir");
         for (const node of nodes) {
             fs.mkdirSync(path.join(pkg, path.dirname(node)), { recursive: true });
             for (const ext of [".xml", ".brs"]) fs.copyFileSync(path.join(staging, node + ext), path.join(pkg, node + ext));
         }
     }
-    const subs = (parts || [{ component, names }]).flatMap((part) => {
-        const code = fs.readFileSync(path.join(staging, part.component), "utf8");
-        return part.names.map((name) => {
-            const match = code.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
-            assert.ok(match, `missing deployed ${name} in ${part.component}`);
-            return match[0];
-        });
-    });
+    return pkg;
+}
+
+function deployedSources() {
+    const sourceDir = path.join(staging, "source");
+    return fs.readdirSync(sourceDir).filter((f) => f.endsWith(".brs") && f !== "main.brs").sort();
+}
+
+// parts: [{ component, names }] to take subs from several components (or component + names for one)
+// nodes: deployed SceneGraph components the stub creates for real (e.g. "components/player/SubtitleLayer"): their
+// .xml and .brs are copied into the package, with the deployed source/ beside them for their script imports
+// noHostObserve: observeField / unobserveField called from the stub's Main (no component host in the interpreter)
+// are no-ops there and their errors are ignored, as in address-move.test.js; the caller checks the wiring itself
+async function runHarness(t, { component, names, stub, parts, nodes, noHostObserve }) {
+    const pkg = newPackage(t, nodes && nodes.length ? nodes : null);
+    const subs = deployedSubs(parts || [{ component, names }]);
     const main = path.join(pkg, path.basename(stub));
     fs.writeFileSync(main, [fs.readFileSync(path.join(root, "tests/brs", stub), "utf8"), ...subs].join("\n"));
-    const sourceDir = path.join(staging, "source");
-    const sources = fs.readdirSync(sourceDir).filter((f) => f.endsWith(".brs") && f !== "main.brs").sort().map((f) => path.join(sourceDir, f));
+    return execute(pkg, main, noHostObserve);
+}
+
+// (review19 PR3 round 1) Test components made of deployed code: each of components = { name, extends, iface,
+// stub, parts } becomes components/test/<name>.xml / .brs: its interface (iface, XML), the fakes in tests/brs/<stub>
+// and the subs named in parts taken from the deployed components, with every deployed source/ script. So the real
+// handlers run as on the device: in their own component (their own m), with focus, focusedChild and field
+// observers, and keys sent by Main through _brs_.triggerKeyEvent go to the focused node's onKeyEvent first, then
+// up its ancestors' (a page, then the scene). Main (main: tests/brs/<main>) holds the cases and the asserts.
+async function runSceneHarness(t, { main, components, nodes }) {
+    const pkg = newPackage(t, nodes || []);
+    fs.mkdirSync(path.join(pkg, "components/test"), { recursive: true });
+    const scripts = deployedSources().map((f) => `pkg:/source/${f}`);
+    for (const c of components) {
+        const code = [fs.readFileSync(path.join(root, "tests/brs", c.stub), "utf8"), ...deployedSubs(c.parts || [])].join("\n");
+        fs.writeFileSync(path.join(pkg, "components/test", `${c.name}.brs`), code);
+        const xml = ['<?xml version="1.0" encoding="utf-8" ?>', `<component name="${c.name}" extends="${c.extends || "Group"}">`]
+            .concat([...scripts, `pkg:/components/test/${c.name}.brs`].map((u) => `    <script type="text/brightscript" uri="${u}" />`))
+            .concat(["    <interface>", c.iface || "", "    </interface>", "</component>", ""]);
+        fs.writeFileSync(path.join(pkg, "components/test", `${c.name}.xml`), xml.join("\n"));
+    }
+    const mainFile = path.join(pkg, path.basename(main));
+    fs.copyFileSync(path.join(root, "tests/brs", main), mainFile);
+    return execute(pkg, mainFile, false);
+}
+
+async function execute(pkg, main, noHostObserve) {
+    const sources = deployedSources().map((f) => path.join(staging, "source", f));
     let stdout = "";
     let stderr = "";
     const capture = (append) => new Writable({ write(chunk, _encoding, done) { append(chunk.toString()); done(); } });
@@ -62,4 +110,4 @@ async function runHarness(t, { component, names, stub, parts, nodes, noHostObser
     return { checks: Number(result[1]), cases: (stdout.match(/^CASE /gm) || []).length, stdout };
 }
 
-module.exports = { runHarness };
+module.exports = { runHarness, runSceneHarness };

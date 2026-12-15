@@ -68,10 +68,9 @@ sub test_moveEntry()
     t_ok(NavPrefs_moveEntry("side", "Lt1", -1, libs), "moved up")
     t_ok(NavPrefs_moveEntry("side", "search", 1, libs), "moved down")
     t_eq(n_ids(NavPrefs_entries("side", libs)), ["favorites", "search", "nowplaying", "recent", "Lt1", "Lm1"], "new order")
-    ' (review19 PR3) an upgraded sidebar user's bar reads that list; a top bar user's bar keeps its own
-    t_eq(n_ids(NavPrefs_entries("top", libs)), ["favorites", "search", "nowplaying", "recent", "Lt1", "Lm1"], "sidebar user: the bar reads the sidebar's list")
-    Util_writeText("navStyle", "topbar")
-    t_eq(n_ids(NavPrefs_entries("top", libs)), ["search", "favorites", "nowplaying", "recent", "Lm1", "Lt1"], "top bar user: top bar unchanged")
+    ' (review19 PR3) an upgraded sidebar user's bar takes that list (once, migrateLegacy)
+    t_eq(n_ids(NavPrefs_entries("top", libs)), ["favorites", "search", "nowplaying", "recent", "Lt1", "Lm1"], "sidebar user: the bar takes the sidebar's list")
+    t_eq(Util_readText("navside"), "", "moved, not copied")
 end sub
 
 sub test_library_added_and_removed()
@@ -100,6 +99,8 @@ sub test_unknown_libraries_bounded()
     for i = 1 to 30
         toks.push("Lold" + i.toStr())
     end for
+    ' (a top bar user's saved list)
+    Util_writeText("navStyle", "topbar")
     Util_writeText("navtop", Util_join(toks, ","))
     NavPrefs_setShown("top", "search", false, n_libs())
     saved = Util_readText("navtop").split(",")
@@ -158,41 +159,188 @@ sub test_fingerprint()
     t_ok(NavPrefs_fingerprint("s1") <> c, "the legacy sidebar list shows (the bar may read it)")
 end sub
 
-' (review19 PR3) Upgrade from an install with the sidebar: the stored menu style no longer chooses a menu; a
-' sidebar user's own list (never a top bar user's) becomes the bar's list until the bar's list is saved
-sub test_legacy_sidebar_list_v3()
+' ---------------------------------------------------------------- (review19 PR3) the upgrade from the sidebar
+
+' The stored keys as an upgraded install has them: one server ("srv1aaaa0000", tag "srv1aaaa") with profile A
+' ("userAAAA1111", p "userAAAA") active and profile B; the lists per profile and server ("navtop:srv1aaaa@userAAAA"),
+' the menu style per profile ("navStyle@userAAAA"), the moved mark per profile and server like the lists.
+' Nothing written through NavPrefs.
+function n_keys() as object
+    return { style: "navStyle@userAAAA", top: "navtop:srv1aaaa@userAAAA", side: "navside:srv1aaaa@userAAAA", mark: "navtop:srv1aaaa.moved@userAAAA" }
+end function
+
+sub n_upgrade(style as dynamic, top as string, side as string)
     n_clear()
+    Servers_saveAll([{ id: "srv1aaaa0000", name: "Home", url: "http://192.168.1.2:8096", type: "emby", cur: "userAAAA1111", users: [{ i: "userAAAA1111", n: "Liviu", t: "tok1" }, { i: "userBBBB2222", n: "Kids", t: "tok2" }] }])
+    Servers_setActive("srv1aaaa0000")
+    k = n_keys()
+    sec = createObject("roRegistrySection", "Cove")
+    if style <> invalid then sec.write(k.style, style)
+    if top <> "" then sec.write(k.top, top)
+    if side <> "" then sec.write(k.side, side)
+    sec.flush()
+end sub
+
+' A new launch: the per-thread key lookup built again, the profile scope synced as main.bs does
+sub n_relaunch()
+    m.coveScopeKeys = invalid
+    PrefScope_sync()
+end sub
+
+function n_raw(key as string) as dynamic
+    sec = createObject("roRegistrySection", "Cove")
+    if not sec.exists(key) then return invalid
+    return sec.read(key)
+end function
+
+sub test_upgrade_keys_are_scoped()
+    n_upgrade(invalid, "", "")
+    k = n_keys()
+    t_eq(PrefScope_current(), "userAAAA", "profile A active")
+    t_eq(PrefScope_personalOf(NavPrefs_navKey("top")), k.top, "the bar's list: " + k.top)
+    t_eq(PrefScope_personalOf(NavPrefs_navKey("side")), k.side, "the sidebar's list: " + k.side)
+    t_eq(PrefScope_personalOf("navStyle"), k.style, "the menu style: " + k.style)
+    t_eq(PrefScope_personalOf(NavPrefs_movedKey()), k.mark, "the moved mark: " + k.mark)
+    t_eq(PrefScope_serverTagOfKey(NavPrefs_movedKey()), "srv1aaaa", "the mark is on the server")
+end sub
+
+' Both lists saved, the sidebar on screen (Menu Style Sidebar, unset = the old default, or any old value but
+' exactly "topbar"): the sidebar's list, moved once; then an edit and a relaunch keep the edit
+sub test_upgrade_sidebar_user_both_lists()
     libs = n_libs()
-    Util_writeText("navside", "Lt1,-favorites,search,nowplaying,recent,Lm1")
-    t_eq(n_ids(NavPrefs_entries("top", libs)), ["Lt1", "-favorites", "search", "nowplaying", "recent", "Lm1"], "sidebar by default: its list in the bar")
-    Util_writeText("navStyle", "sidebar")
-    t_eq(n_ids(NavPrefs_entries("top", libs)), ["Lt1", "-favorites", "search", "nowplaying", "recent", "Lm1"], "sidebar chosen: the same")
-    for each junk in ["", "weird", "TOPBAR ", "0"]
-        Util_writeText("navStyle", junk)
-        t_eq(n_ids(NavPrefs_entries("top", libs))[0], "Lt1", "old value " + chr(34) + junk + chr(34) + ": no crash, the sidebar list")
+    k = n_keys()
+    sideList = "Lt1,-favorites,search,nowplaying,recent,Lm1"
+    for each style in ["sidebar", invalid, "", "weird", "TOPBAR ", "0"]
+        what = "style " + chr(34) + Util_toText(style) + chr(34)
+        n_upgrade(style, "recent,-search,favorites", sideList)
+        t_eq(n_ids(NavPrefs_entries("top", libs)), ["Lt1", "-favorites", "search", "nowplaying", "recent", "Lm1"], what + ": the sidebar's list, not the top bar's")
+        t_eq(n_raw(k.top), sideList, what + ": saved as the bar's list")
+        t_eq(n_raw(k.side), invalid, what + ": the sidebar's list deleted")
+        t_eq(n_raw(k.mark), "1", what + ": marked, so it moves once")
+        t_eq(n_raw(k.style), style, what + ": the old style left as it was")
     end for
-    Util_writeText("navStyle", "topbar")
-    t_eq(n_ids(NavPrefs_entries("top", libs)), ["search", "favorites", "nowplaying", "recent", "Lm1", "Lt1"], "a top bar user keeps the top bar's list")
-    Util_writeText("navtop", "recent,search")
-    Util_writeText("navStyle", "sidebar")
-    t_eq(n_ids(NavPrefs_entries("top", libs))[0], "recent", "a saved top bar list wins")
-    Util_deletePref("navtop")
-    t_eq(Util_readText("navStyle"), "sidebar", "reading writes nothing")
-    t_eq(Util_readText("navside"), "Lt1,-favorites,search,nowplaying,recent,Lm1", "nor deletes")
-    ' the first change in Settings saves the bar's list and lets the sidebar's go
-    NavPrefs_setShown("top", "Lm1", false, libs)
-    t_eq(Util_readText("navtop"), "Lt1,-favorites,search,nowplaying,recent,-Lm1", "saved from the sidebar's list")
-    t_eq(Util_readText("navside"), "", "the sidebar list is gone")
-    NavPrefs_setShown("top", "Lm1", true, libs)
+    ' read again: nothing moves (the bar's list is what was moved)
+    t_eq(n_ids(NavPrefs_entries("top", libs))[0], "Lt1", "second read: the same")
+    ' the user edits the bar's list after the update, then the app is launched again
+    t_ok(NavPrefs_moveEntry("top", "Lm1", -1, libs), "edit: Movies one up")
     NavPrefs_setShown("top", "favorites", true, libs)
-    NavPrefs_moveEntry("top", "Lt1", 1, libs)
-    NavPrefs_moveEntry("top", "Lt1", 1, libs)
-    NavPrefs_moveEntry("top", "Lt1", 1, libs)
-    NavPrefs_moveEntry("top", "Lt1", 1, libs)
-    NavPrefs_moveEntry("top", "Lt1", 1, libs)
-    NavPrefs_moveEntry("top", "search", -1, libs)
-    t_eq(Util_readText("navtop"), "", "back to the default: key deleted")
-    t_eq(n_ids(NavPrefs_entries("top", libs)), ["search", "favorites", "nowplaying", "recent", "Lm1", "Lt1"], "the default, not the old sidebar list")
+    edited = ["Lt1", "favorites", "search", "nowplaying", "Lm1", "recent"]
+    t_eq(n_ids(NavPrefs_entries("top", libs)), edited, "the edit shows")
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs)), edited, "relaunch: the edit stays")
+    t_eq(n_raw(k.top), Util_join(edited, ","), "saved in the profile's own key")
+    t_eq(n_raw(k.side), invalid, "no sidebar list again")
+end sub
+
+' Both lists saved, the top bar on screen (Menu Style Top Bar): the top bar's list; the sidebar's goes
+sub test_upgrade_topbar_user_both_lists()
+    libs = n_libs()
+    k = n_keys()
+    n_upgrade("topbar", "recent,-search,favorites", "Lt1,-favorites,search,nowplaying,recent,Lm1")
+    t_eq(n_ids(NavPrefs_entries("top", libs)), ["recent", "-search", "favorites", "nowplaying", "Lm1", "Lt1"], "the top bar's list, not the sidebar's")
+    t_eq(n_raw(k.top), "recent,-search,favorites", "the bar's list unchanged")
+    t_eq(n_raw(k.side), invalid, "the sidebar's list deleted")
+    t_eq(n_raw(k.style), "topbar", "the style as it was")
+    t_eq(n_raw(k.mark), "1", "marked")
+    t_ok(NavPrefs_moveEntry("top", "search", -1, libs), "edit: Search first")
+    edited = ["-search", "recent", "favorites", "nowplaying", "Lm1", "Lt1"]
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs)), edited, "relaunch: the edit stays")
+    t_eq(n_raw(k.side), invalid, "no sidebar list again")
+end sub
+
+' The sidebar on screen with its default list (nothing saved for it), a top bar list saved before: the bar shows the
+' default the sidebar showed; the first edit marks the style, so a relaunch keeps it
+sub test_upgrade_sidebar_user_default_list()
+    libs = n_libs()
+    k = n_keys()
+    n_upgrade("sidebar", "recent,-search,favorites", "")
+    t_eq(n_ids(NavPrefs_entries("top", libs)), ["search", "favorites", "nowplaying", "recent", "Lm1", "Lt1"], "the default the sidebar showed")
+    t_eq(n_raw(k.top), invalid, "the top bar's old list deleted")
+    t_ok(NavPrefs_moveEntry("top", "recent", -1, libs), "edit: Recently Added one up")
+    t_eq(n_raw(k.mark), "1", "the edit marks the list as moved")
+    t_eq(n_raw(k.style), "sidebar", "the old style left as it was")
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs)), ["search", "favorites", "recent", "nowplaying", "Lm1", "Lt1"], "relaunch: the edit stays (not taken for an old list)")
+    ' nothing saved at all (a new install): reading writes nothing
+    n_upgrade(invalid, "", "")
+    NavPrefs_entries("top", libs)
+    t_eq(n_raw(k.style), invalid, "new install: no style written by a read")
+    t_eq(n_raw(k.top), invalid, "nor a list")
+end sub
+
+' Lists from before per-profile settings (v1.5.x: shared keys, read by every profile without its own copy): each
+' profile moves them for itself, the shared ones stay for the others
+sub test_upgrade_shared_legacy_keys()
+    libs = n_libs()
+    n_upgrade(invalid, "", "")
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("navStyle", "sidebar")
+    sec.write("navtop:srv1aaaa", "recent,search")
+    sec.write("navside:srv1aaaa", "Lt1,search")
+    sec.flush()
+    t_eq(n_ids(NavPrefs_entries("top", libs))[0], "Lt1", "A: the shared sidebar list")
+    t_eq(n_raw("navtop:srv1aaaa@userAAAA"), "Lt1,search", "A's own bar list")
+    t_eq(n_raw("navside:srv1aaaa@userAAAA"), "", "A's sidebar list emptied (the shared one stays for B)")
+    t_eq(n_raw("navside:srv1aaaa"), "Lt1,search", "shared sidebar list kept")
+    Servers_useUser("srv1aaaa0000", "userBBBB2222")
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs))[0], "Lt1", "B: the same shared sidebar list")
+    t_eq(n_raw("navtop:srv1aaaa.moved@userBBBB"), "1", "B marked")
+    t_eq(n_raw("navStyle@userBBBB"), invalid, "B: no style written")
+    t_eq(n_raw("navStyle"), "sidebar", "the shared style left as it was")
+    Servers_useUser("srv1aaaa0000", "userAAAA1111")
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs))[0], "Lt1", "A again: its own list")
+end sub
+
+' The menu style is per profile, the lists per profile and server: one profile on two servers (B restored from
+' A's backup keeps its user ids, so both read "navStyle@userAAAA"), the sidebar on screen, each server with a
+' sidebar list and a different top bar list. Moving A's list must not decide B's: B takes its own sidebar list too
+sub test_upgrade_sidebar_user_two_servers()
+    libs = n_libs()
+    n_clear()
+    Servers_saveAll([{ id: "srv1aaaa0000", name: "A", url: "http://192.168.1.2:8096", type: "emby", cur: "userAAAA1111", users: [{ i: "userAAAA1111", n: "Liviu", t: "tok1" }] }, { id: "srv2bbbb0000", name: "B", url: "http://192.168.1.3:8096", type: "emby", cur: "userAAAA1111", users: [{ i: "userAAAA1111", n: "Liviu", t: "tok2" }] }])
+    Servers_setActive("srv1aaaa0000")
+    sideA = "Lt1,-favorites,search,nowplaying,recent,Lm1"
+    sideB = "Lm1,-Lt1,recent,search"
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("navStyle@userAAAA", "sidebar")
+    sec.write("navtop:srv1aaaa@userAAAA", "recent,-search,favorites")
+    sec.write("navside:srv1aaaa@userAAAA", sideA)
+    sec.write("navtop:srv2bbbb@userAAAA", "nowplaying,-recent")
+    sec.write("navside:srv2bbbb@userAAAA", sideB)
+    sec.flush()
+    n_relaunch()
+    listA = ["Lt1", "-favorites", "search", "nowplaying", "recent", "Lm1"]
+    t_eq(n_ids(NavPrefs_entries("top", libs)), listA, "A: its sidebar list")
+    t_eq(n_raw("navtop:srv1aaaa@userAAAA"), sideA, "A: saved as A's bar list")
+    t_eq(n_raw("navside:srv1aaaa@userAAAA"), invalid, "A: A's sidebar list deleted")
+    t_eq(n_raw("navside:srv2bbbb@userAAAA"), sideB, "A: B's sidebar list untouched")
+    t_eq(n_raw("navtop:srv2bbbb@userAAAA"), "nowplaying,-recent", "A: B's bar list untouched")
+    Servers_setActive("srv2bbbb0000")
+    n_relaunch()
+    listB = ["Lm1", "-Lt1", "recent", "search", "favorites", "nowplaying"]
+    t_eq(n_ids(NavPrefs_entries("top", libs)), listB, "B: its own sidebar list, not its old bar list")
+    t_eq(n_raw("navtop:srv2bbbb@userAAAA"), sideB, "B: saved as B's bar list")
+    t_eq(n_raw("navside:srv2bbbb@userAAAA"), invalid, "B: B's sidebar list deleted")
+    t_eq(n_raw("navStyle@userAAAA"), "sidebar", "the old style is never rewritten")
+    ' an edit on B after the update, then a relaunch: the edit stays (the old style still says sidebar)
+    t_ok(NavPrefs_moveEntry("top", "search", -1, libs), "B: edit, Search one up")
+    editedB = ["Lm1", "-Lt1", "search", "recent", "favorites", "nowplaying"]
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs)), editedB, "B relaunch: the edit stays")
+    ' back on A: its moved list, nothing moved again
+    Servers_setActive("srv1aaaa0000")
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs)), listA, "A again: its list")
+    t_eq(n_raw("navtop:srv1aaaa@userAAAA"), sideA, "A again: unchanged")
+    Servers_setActive("srv2bbbb0000")
+    n_relaunch()
+    t_eq(n_ids(NavPrefs_entries("top", libs)), editedB, "B again: its edit")
+end sub
+
+sub test_no_sidebar_actions()
     ' Settings no longer offers the sidebar: Set All has no sidebar actions
     for each a in NavPrefs_setAllActions()
         t_ok(a.id.split(":")[1] <> "side", a.id + ": no sidebar action")

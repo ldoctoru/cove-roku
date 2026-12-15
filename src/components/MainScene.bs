@@ -533,17 +533,18 @@ sub showHome(server as object)
     h = createObject("roSGNode", "HomeScreen")
     Clock.startupMark("HomeScreen created")
     h.observeField("action", "onHomeAction")
-    ' (review19 PR3) this Home's entries are the top bar's
+    ' (review19 PR3) this Home's entries are the top bar's; Home is in the shell (its first row's Up reaches the bar)
     m.topBar.items = []
+    m.barRaw = []
     m.barSig = ""
+    h.inShell = true
     h.observeField("navItems", "onHomeNavItems")
     reset(h)
     ' (v1.7.1 CR-10 / NV6-16) Home built its menu in init(), before the observer above: take that first list
     ' now, so the bar is there even while Home's rows are slow or Home shows an error
     seed = h.navItems
     if type(seed) = "roArray" and seed.count() > 0
-        m.topBar.items = seed
-        m.barSig = formatJson(seed)
+        m.barRaw = seed
         syncTopBar()
     end if
     h.server = server
@@ -2521,7 +2522,8 @@ end sub
 ' ShellNav's. The bar shows over Home and over the page opened from it (the tab page, right over Home, moved down
 ' under the bar); details, the player, Settings, See All and the pages opened from Home's content keep their Back
 ' and have no bar. Up from a page's first row and Back in it reach the scene: the bar, on the current tab. Down
-' gives the page the focus back (it keeps its own); Back on the bar is the app's usual exit (not handled).
+' gives the page the focus back (it keeps its own); * on the bar gives Home its hero (shellTop); Back on the bar is
+' the app's usual exit (not handled).
 sub initTopBar()
     m.topBar = m.top.findNode("topBar")
     m.avatarMenu = m.top.findNode("avatarMenu")
@@ -2529,6 +2531,7 @@ sub initTopBar()
     m.barPageId = ""
     m.barOpening = ""           ' the entry being opened (markBarPage marks the page it pushes)
     m.barSig = ""
+    m.barRaw = []               ' Home's entries (navItems); the bar shows them with ShellNav.withActive
     m.barLog = ""
     m.avatarMenu.items = ShellNav.avatarMenuItems()
     m.topBar.observeField("chosen", "onTopBarChosen")
@@ -2542,11 +2545,7 @@ sub onHomeNavItems(ev as object)
     if m.stack.count() = 0 or not m.stack[0].isSameNode(ev.getRoSGNode()) then return
     items = ev.getData()
     if type(items) <> "roArray" then items = []
-    ' (v1.7.1 NV6-15) the same entries again (the Now Playing badge or New count unchanged): no repaint
-    sig = formatJson(items)
-    if sig = Util.toText(m.barSig) then return
-    m.barSig = sig
-    m.topBar.items = items
+    m.barRaw = items
     syncTopBar()
 end sub
 
@@ -2577,11 +2576,20 @@ sub syncTopBar()
         m.avatarMenu.visible = false
         m.avatarMenu.focused = false
     end if
+    cur = m.topBar.current
     if want
         cur = "home"
         if barTopIsTab(t) then cur = m.barPageId
-        if m.topBar.current <> cur then m.topBar.current = cur
     end if
+    ' (the current tab stays shown: New after its last unread one was read). (v1.7.1 NV6-15) the same entries
+    ' again (the Now Playing badge or New count unchanged): no repaint
+    items = ShellNav.withActive(m.barRaw, cur)
+    barSig = formatJson(items)
+    if barSig <> Util.toText(m.barSig)
+        m.barSig = barSig
+        m.topBar.items = items
+    end if
+    if want and m.topBar.current <> cur then m.topBar.current = cur
     inBar = want and (m.topBar.isInFocusChain() or m.avatarMenu.isInFocusChain())
     if m.topBar.focused <> inBar then m.topBar.focused = inBar
     if m.topBar.dimmed = inBar then m.topBar.dimmed = not inBar
@@ -2611,6 +2619,12 @@ function topBarKey(key as string) as string
         focusTopBar()
     else if act = "content"
         leaveTopBar()
+    else if act = "top"
+        ' (* on the bar: the page's top control, when it takes one this way; else the key is kept)
+        if t <> invalid and t.hasField("shellTop")
+            t.shellTop = true
+            syncTopBar()
+        end if
     else if act = "closeMenu"
         closeAvatarMenu()
     else if act = "exit"
@@ -2691,8 +2705,9 @@ sub barOpen(h as object, id as string)
     h.navOpen = id
 end sub
 
-' (push) The page an entry opened, right over Home: the tab page, moved down under the bar; every other page
-' stays full screen (no page sets its own position)
+' (push) The page an entry opened, right over Home: the tab page, under the bar. A page with an inShell field is
+' told and makes the room itself (its full-screen shade stays in place); any other is moved down. Every other page
+' stays full screen (no page sets its own position).
 sub markBarPage(s as object)
     if m.barOpening = "" or m.stack.count() <> 2 or not m.stack[1].isSameNode(s)
         s.translation = [0, 0]
@@ -2700,7 +2715,12 @@ sub markBarPage(s as object)
     end if
     m.barPage = s
     m.barPageId = m.barOpening
-    s.translation = [0, ShellNav.pageInset()]
+    if s.hasField("inShell")
+        s.translation = [0, 0]
+        s.inShell = true
+    else
+        s.translation = [0, ShellNav.pageInset()]
+    end if
 end sub
 
 ' (detachScreen) the tab page left the stack

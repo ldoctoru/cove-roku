@@ -1,12 +1,13 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
+import "pkg:/source/Log.bs"
 
 ' (v1.5) What the top bar shows, in its order (Settings → Navigation and Settings → Libraries → <library>). Home
 ' and the avatar are always there and are not in the list.
-' (review19 PR3) The top bar is the only menu: the place is "top". The sidebar's list ("side", "navside") is only
-' read, as the bar's list of a user who had the sidebar (legacyTokens) until the bar's own list is saved, which
-' deletes it. "side" still reads and writes that legacy list (the functions take any place) but Settings no
-' longer offers it.
+' (review19 PR3) The top bar is the only menu: the place is "top". The first read of the bar's list on each server
+' moves the list of the menu the user had on screen (the stored Menu Style) into it once and deletes the sidebar's
+' ("side", "navside"), migrateLegacy. "side" still reads and writes that legacy list (the functions take any place) but
+' Settings no longer offers it.
 ' Ids: "search", "favorites", "nowplaying", "recent" and "L<libraryId>" for a library.
 ' Stored compactly per place in the registry: "navtop" / "navside" = "search,-favorites,Labc,..." where a leading
 ' "-" means switched off. Nothing is written until a list is changed, and a list that is back to its default
@@ -74,10 +75,14 @@ namespace NavPrefs
         return "-" + id
     end function
 
-    ' The saved tokens of one place, or the defaults when nothing is saved
+    ' The saved tokens of one place, or the defaults when nothing is saved (the bar's list: after the one-time move
+    ' of the menu the user had, migrateLegacy)
     function tokensOf(place as string, libs as object) as object
-        saved = Util.readText(NavPrefs.navKey(place))
-        if saved = "" and place = "top" then saved = NavPrefs.legacyTokens()
+        if place = "top"
+            saved = NavPrefs.migrateLegacy()
+        else
+            saved = Util.readText(NavPrefs.navKey(place))
+        end if
         if saved = "" then return NavPrefs.defaultTokens(libs)
         out = []
         for each tk in saved.split(",")
@@ -86,12 +91,60 @@ namespace NavPrefs
         return out
     end function
 
-    ' (review19 PR3) The saved sidebar list of a user who had the sidebar (Menu Style anything but exactly
-    ' "topbar", the default being the sidebar): the bar's list until the bar's own is saved. "" for a top bar user,
-    ' whose bar list (saved or default) stays as it was. Reads only.
-    function legacyTokens() as string
-        if Util.readText("navStyle") = "topbar" then return ""
-        return Util.readText(NavPrefs.navKeyFor("side", Prefs.libScope()))
+    ' (review19 PR3) Marks the bar's list of the active profile and server as moved (migrateLegacy):
+    ' "navtop:<tag>.moved" = "1", personal and on that server like the list ("navtop:" prefix, PrefScope), so
+    ' removing the server or its profiles takes it too
+    function movedKey() as string
+        return NavPrefs.navKey("top") + ".moved"
+    end function
+
+    ' (review19 PR3) The bar's saved list ("" = the default), read once the list of the menu that was on screen
+    ' before the update is the bar's. Done per profile and server: the lists "navtop:<tag>" / "navside:<tag>"
+    ' are per server but the old Menu Style ("navStyle") is per profile, so the style is only read here, never
+    ' written (a server moved first must not decide another server's lists), and movedKey marks each server.
+    ' - marked: the bar's list stays; a sidebar list left over (a delete that didn't happen) goes
+    ' - not marked, the style exactly "topbar": the top bar's list stays; a sidebar list left from before goes
+    ' - not marked, anything else (the old default was the sidebar): the sidebar's list. Saved, it becomes the
+    '   bar's with the mark in the same write, then the sidebar's key goes; the default (nothing saved), the bar's
+    '   default too: a top bar list saved earlier, never on screen, goes.
+    ' The mark is written only when a list is kept (a new install reads without a write); with both lists empty
+    ' nothing is left to move. saveEntries marks with the bar's first saved change, so a later edit is never
+    ' replaced. A refused write keeps the sidebar's list for now (tried again on the next read).
+    function migrateLegacy() as string
+        topKey = NavPrefs.navKey("top")
+        sideKey = NavPrefs.navKey("side")
+        markKey = NavPrefs.movedKey()
+        got = Util.readTexts([topKey, sideKey, markKey, "navStyle"])
+        topText = Util.toText(got[topKey])
+        side = Util.toText(got[sideKey])
+        if Util.toText(got[markKey]) = "1"
+            if side <> "" then NavPrefs.deleteKey(sideKey)
+            return topText
+        end if
+        if Util.toText(got["navStyle"]) = "topbar"
+            if topText <> "" or side <> ""
+                if not Util.writeAll([{ k: markKey, v: "1" }])
+                    Log.line("Cove: the top bar's list wasn't marked as moved (registry refused the write)")
+                    return topText
+                end if
+            end if
+            if side <> "" then NavPrefs.deleteKey(sideKey)
+            return topText
+        end if
+        if side = ""
+            if topText <> ""
+                NavPrefs.deleteKey(topKey)
+                Log.line("Cove: top bar list back to the default (the sidebar's, on screen before the update)")
+            end if
+            return ""
+        end if
+        if not Util.writeAll([{ k: topKey, v: side }, { k: markKey, v: "1" }])
+            Log.line("Cove: the sidebar's list wasn't saved as the top bar's (registry refused the write)")
+            return side
+        end if
+        NavPrefs.deleteKey(sideKey)
+        Log.line("Cove: the sidebar's list is now the top bar's")
+        return side
     end function
 
     ' The full list, known entries and the kept unknown libraries alike:
@@ -186,14 +239,22 @@ namespace NavPrefs
         end for
         saved = Util.join(tokens, ",")
         key = NavPrefs.navKey(place)
+        ' (review19 PR3) the bar's own list: marked as moved (this profile and server) with it, so migrateLegacy
+        ' never takes it for a list saved before the update
+        marked = true
+        if place = "top" then marked = Util.readText(NavPrefs.movedKey()) = "1"
         if saved = Util.join(NavPrefs.defaultTokens(libs), ",")
             NavPrefs.deleteKey(key)
+            ' back to the default while a sidebar list is still there (its move was refused): marked, so the next
+            ' read doesn't take that list again
+            if not marked and Util.readText(NavPrefs.navKey("side")) <> ""
+                if Util.writeAll([{ k: NavPrefs.movedKey(), v: "1" }]) then NavPrefs.deleteKey(NavPrefs.navKey("side"))
+            end if
         else
-            Util.writeText(key, saved)
+            pairs = [{ k: key, v: saved }]
+            if not marked then pairs.push({ k: NavPrefs.movedKey(), v: "1" })
+            Util.writeAll(pairs)
         end if
-        ' (review19 PR3) the bar's own list now: the sidebar's it was read from goes (a default list must not fall
-        ' back to it again)
-        if place = "top" and Util.readText(NavPrefs.navKey("side")) <> "" then NavPrefs.deleteKey(NavPrefs.navKey("side"))
     end sub
 
     ' (v1.6 ST-9: a menu list is personal, so this is the profile's "back to default", Util.deletePref)

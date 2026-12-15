@@ -91,6 +91,12 @@ sub keepCursor()
     if m.top.cursor <> want then m.top.cursor = want
 end sub
 
+' The cursor set from outside (MainScene: the current tab): an entry the bar shows, else keepCursor's fallback
+sub onCursor()
+    keepCursor()
+    paint()
+end sub
+
 function hasId(id as string) as boolean
     for each i in m.ids
         if i = id then return true
@@ -171,19 +177,20 @@ sub speakCursor(prefix as string)
     Speak.say(prefix + text + Speak.position(i, m.ids.count()))
 end sub
 
-' What each entry shows, for the tests: { wordmark, current, focusId, <id>: { fill, text, focused } }
+' What each entry shows, for the tests: { wordmark, current, focusId, <id>: { fill, text, focused, x } }
+' (x: where the entry is drawn in the strip; the avatar's: the bar's right end)
 function paintState() as object
     out = { wordmark: m.top.findNode("wordmark").text, current: m.top.current, focusId: "" }
     if m.top.focused then out.focusId = m.top.cursor
     for each id in m.ids
         n = m.nodes[id]
         if n = invalid
-            st = { fill: m.avatarFill.uri, text: m.avatarText.color, focused: m.top.focused and m.top.cursor = id }
+            st = { fill: m.avatarFill.uri, text: m.avatarText.color, focused: m.top.focused and m.top.cursor = id, x: m.width }
         else if n.subtype() = "UiTab"
             p = UiKit.tabPaint(n.focused, n.selected)
-            st = { fill: p.fill, text: p.text, focused: n.focused }
+            st = { fill: p.fill, text: p.text, focused: n.focused, x: Int(n.translation[0]) }
         else
-            st = { fill: "", text: "", focused: n.focused, selected: n.selected }
+            st = { fill: "", text: "", focused: n.focused, selected: n.selected, x: Int(n.translation[0]) }
         end if
         out[id] = st
     end for

@@ -98,7 +98,7 @@ test("deployed MainScene routing with the real bar and menu: every entry, Back t
         stub: "shell-bar-nav.brs",
         nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill"],
     });
-    assert.equal(r.cases, 8);
-    assert.ok(r.checks >= 200, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 10);
+    assert.ok(r.checks >= 240, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
