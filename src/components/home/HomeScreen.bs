@@ -64,7 +64,9 @@ sub init()
     m.heroIndex = 0
     ' the banner title's logo Poster (loading or shown; invalid: none) and whether it is shown
     m.heroLogo = invalid
+    m.heroLogoKey = ""        ' the banner title (itemId) the logo is for
     m.heroLogoShown = false
+    m.infoLogoOn = false      ' the banner's logo shown above the rows (showInfoTitle)
     ' (review19 PR4) the hero's focus stop: -1 the banner title (OK: its details page), 0 Resume / Play, 1 +, 2 info
     m.btn = -1
     m.state = "loading"
@@ -616,7 +618,7 @@ sub showHero(i as integer)
     m.hero.resumeText = resume
     m.hero.dotCount = dots
     m.hero.dotIndex = m.heroIndex
-    showHeroLogo(Util.toText(it.logo))
+    showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
     placeRows()
     paintButtons()
     if m.state = "hero" then showBackdrop(it.backdrop)
@@ -625,8 +627,11 @@ end sub
 ' The banner title's logo (Items.logo) in place of its title: each load gets a Poster of its own in the
 ' hero (the one before is retired: its observer and node removed), so a late result of a retired load, even for
 ' the same URI, is told apart by its node and never shows. The title is blank while the logo loads, and comes back
-' when there is none or it fails.
-sub showHeroLogo(uri as string)
+' when there is none or it fails. The same banner title shown again with the same logo (new nodes from a reload, the
+' banner's own titles, a refresh keeping it; the hero lowered under the rows and back) keeps its load, loaded or
+' still loading: no new request, no blank title in between. Another title (the rotation) always loads its own.
+sub showHeroLogo(uri as string, key = "" as string)
+    if uri <> "" and key <> "" and m.heroLogo <> invalid and m.heroLogoKey = key and m.heroLogo.uri = uri then return
     retireHeroLogo()
     if uri = ""
         m.hero.titleHidden = false
@@ -637,6 +642,7 @@ sub showHeroLogo(uri as string)
     p.visible = false
     p.observeFieldScoped("loadStatus", "onHeroLogoStatus")
     m.heroLogo = p
+    m.heroLogoKey = key
     m.hero.titleHidden = true
     p.uri = uri
 end sub
@@ -645,10 +651,49 @@ sub retireHeroLogo()
     p = m.heroLogo
     if p = invalid then return
     m.heroLogo = invalid
+    m.heroLogoKey = ""
     m.heroLogoShown = false
     p.unobserveFieldScoped("loadStatus")
     if m.hero.logo <> invalid then m.hero.logo = invalid
     m.hero.removeChild(p)
+    ' (the same logo above the rows goes with it: the text title there)
+    if m.infoLogoOn = true then showInfoTitle(invalid)
+end sub
+
+' (rows up) The focused card's title above the rows: the banner's logo in place of the text when the card is the
+' banner title's (the same logo URI: the same title, or another episode of the same series, whose logo is the
+' series') and that logo has loaded; any other card (another title, even with a logo of its own, which isn't
+' loaded here; a See All card; no logo; the banner's logo still loading or failed) keeps its text title. No load
+' of its own: the banner's logo, already decoded. Fitted into the 84 px title line (at most the banner's size,
+' never enlarged), bottom-anchored on it, so the meta line and overview under it stay where they are.
+sub showInfoTitle(it as dynamic)
+    lg = m.top.findNode("infoLogo")
+    p = m.heroLogo
+    uri = ""
+    if it <> invalid and not isSeeAllCard(it) then uri = Util.toText(it.logo)
+    if uri = "" or not m.heroLogoShown or p = invalid or p.uri <> uri
+        m.infoLogoOn = false
+        lg.visible = false
+        m.top.findNode("title").visible = true
+        return
+    end if
+    w = p.width
+    h = p.height
+    if h > 84
+        w = w * 84 / h
+        h = 84
+    end if
+    w = Int(w + 0.5)
+    h = Int(h + 0.5)
+    if w < 1 then w = 1
+    if h < 1 then h = 1
+    lg.width = w
+    lg.height = h
+    lg.translation = [0, 84 - h]
+    if lg.uri <> uri then lg.uri = uri
+    lg.visible = true
+    m.infoLogoOn = true
+    m.top.findNode("title").visible = false
 end sub
 
 ' The current load finished: shown fitted into 560 x 160 (its proportions kept, never enlarged), bottom-anchored
@@ -678,6 +723,8 @@ sub onHeroLogoStatus(ev as object)
         p.height = h
         m.heroLogoShown = true
         m.hero.logo = p
+        ' (landed with the rows up: above them too when the banner title's card has the focus)
+        if m.state = "rows" then showInfoTitle(focusedItem())
     else
         if status = "failed" then PicMem.reportFail(p, "logo")
         retireHeroLogo()
@@ -941,6 +988,8 @@ sub onItemFocused()
     if m.state <> "rows" then return
     it = focusedItem()
     if it = invalid then return
+    ' (the banner's logo for the banner title's card, else the text title: a See All card's too)
+    showInfoTitle(it)
     if isSeeAllCard(it)
         focusSeeAll()
         return
@@ -1168,18 +1217,18 @@ function onKeyEvent(key as string, press as boolean) as boolean
             pageRow(key = "fastforward")
             return true
         end if
-        if key = "up" and m.heroes.count() > 0 and not m.top.inShell
-            ' (Up from the first row outside the shell: the hero, then the scene)
+        if key = "up" and m.heroes.count() > 0
+            ' (Up from the first row: the hero on its banner title, then the top bar; without a banner the bar at once)
             enterHero()
             return true
         end if
     end if
-    ' (review19 PR3) Up from the top of the page (the hero, the first row in the shell or without a hero, the error
+    ' (review19 PR3) Up from the top of the page (the hero, the first row without a hero, the error
     ' panel, the loading page) and Back anywhere on Home: MainScene's top bar, on Home; Back on the bar leaves the app
     return false
 end function
 
-' (review19 PR3) * on the top bar (MainScene): the hero, which Up from the first row skips in the shell; without a
+' (review19 PR3) * on the top bar (MainScene): the hero (also Up from the first row's step); without a
 ' hero (or with a picker open), the page where its focus was
 sub onShellTop()
     if m.heroes.count() > 0 and m.picker = invalid and m.state <> "error" and m.state <> "loading"

@@ -32,7 +32,8 @@ sub t_sh_remote()
         if r.head = "HOME" or r.head = "OTHER PAGES" then t_eq(r.shown, r.sub, r.head + ", " + r.label + ": shown whole on its lines")
     end for
     homeUp = sh_text(rows, "HOME", "Up")
-    t_ok(sh_has(homeUp, ["top bar", "from the first row", "even with the banner"]), "Home, Up: the first row reaches the top bar even with the banner: " + homeUp)
+    t_ok(sh_has(homeUp, ["From the first row: the banner (on its title), then the top bar", "without a banner, the top bar"]), "Home, Up: the first row reaches the banner, then the top bar: " + homeUp)
+    t_ok(not sh_has(homeUp, ["even with the banner"]), "Home, Up: no longer says the banner is skipped: " + homeUp)
     ' (review19 PR4) OK on a Home card or the banner's title opens its details page, never playback; the Play key and
     ' the banner's Resume / Play pill play
     homeOk = sh_text(rows, "HOME", "OK")

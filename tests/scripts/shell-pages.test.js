@@ -1,7 +1,8 @@
 // (review19 PR3 round 1) The tab pages under the top bar with their REAL key handlers: deployed HomeScreen,
 // LibraryScreen (a library and Recently Added), NoticesScreen and SearchScreen handlers run in test components
 // under a scene running MainScene's deployed shell routing with the real UiTopBar (tests/brs/shell-pages*.brs), keys
-// delivered through the focus chain. Up from a page's first row reaches the bar in one press; Down returns to the
+// delivered through the focus chain. Up from a page's first row reaches the bar in one press (Home with a banner:
+// its hero first, then the bar; without one, the bar); Down returns to the
 // last focused item; * reaches the skipped control (Home: * on the bar; library pills / Mark All: * in the page);
 // outside the shell Up keeps its local step; the library pages
 // make the bar's room themselves (second row's two-line titles action-safe, the shade full screen); New stays in
@@ -84,8 +85,8 @@ test("real page key handlers under the top bar and outside it", async (t) => {
 });
 
 // (round 3) Settings → Remote as the Settings page draws it: the deployed SettingsPages rows (remoteRows) laid out by
-// the deployed SettingsScreen makeRow into Labels; the text on screen says Up from the first row reaches the top bar
-// even with Home's banner, * on the bar (Home) gives the banner, * on a tab-opened library or New gives its buttons,
+// the deployed SettingsScreen makeRow into Labels; the text on screen says Up from Home's first row reaches the
+// banner, then the top bar (without a banner, the bar), * on the bar (Home) gives the banner, * on a tab-opened library or New gives its buttons,
 // and how a library opened from Home's rows differs
 test("Settings → Remote: the shell's keys as displayed", async (t) => {
     const r = await runSceneHarness(t, {

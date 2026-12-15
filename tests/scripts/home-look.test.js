@@ -83,20 +83,21 @@ test("home hero: the old Glass hero is gone (no fixed logo Poster, GlassButtons 
 // hero subs and, when the build has them, the logo's own (so a build without them fails on behaviour)
 const logoScreen = [{
     name: "HomeLogoTestScreen", stub: "home-logo-screen.brs",
-    iface: ["setup", "rotate", "toRows", "toHero", "upAnimated", "rowTiles", "slideAt", "slideEnd", "heroNode", "deliver", "probe"].map((f) => `<function name="${f}" />`).join(""),
+    iface: ["setup", "setupRow", "rotate", "reapply", "toRows", "toHero", "focusCard", "upAnimated", "rowTiles", "slideAt", "slideEnd", "heroNode", "deliver", "probe"].map((f) => `<function name="${f}" />`).join(""),
     parts: [{
         component: "components/home/HomeScreen.brs",
-        names: ["showHero", "paintButtons", "placeRows", "clockText", "onHeroTimer", "enterHero", "enterRows", "goTop", "animateTo"],
-        optional: ["showHeroLogo", "retireHeroLogo", "onHeroLogoStatus", "retargetSlide"],
+        names: ["showHero", "applyHeroes", "paintButtons", "placeRows", "clockText", "onHeroTimer", "enterHero", "enterRows", "goTop", "animateTo",
+            "onItemFocused", "focusedItem", "isSeeAllCard"],
+        optional: ["showHeroLogo", "retireHeroLogo", "onHeroLogoStatus", "retargetSlide", "showInfoTitle"],
     }],
 }];
 
-test("home hero logo: blank title while loading, fitted 560 x 160 above the meta line, text fallback, rotation, stale loads, rows focus, mid-slide landing, short-logo cue", async (t) => {
+test("home hero logo: blank title while loading, fitted 560 x 160 above the meta line, text fallback, rotation, stale loads, rows focus, mid-slide landing, short-logo cue, the logo above the rows on the banner's card", async (t) => {
     // (the device wraps the long overview onto its 3 lines, 108 px; the interpreter measures no text)
     const measure = (text) => (text.startsWith("Three lines") ? { width: 2460, height: 108 } : 0);
     const r = await runSceneHarness(t, { main: "home-logo.brs", nodes: ui, components: logoScreen, measure });
-    assert.equal(r.cases, 10);
-    assert.ok(r.checks >= 160, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 13);
+    assert.ok(r.checks >= 260, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

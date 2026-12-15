@@ -43,6 +43,8 @@ end sub
 ' Interface: the page on its first row (state "rows") or on the hero
 function prime(args as object) as boolean
     m.state = args.state
+    ' (noHero: Home without a banner, its rows alone)
+    if args.noHero = true then m.heroes = []
     if m.state = "hero"
         m.top.findNode("heroKeys").setFocus(true)
     else
