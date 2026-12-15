@@ -5,6 +5,10 @@
 ' detachScreen (as MainScene's: released on a page, stopNow on a player), markStale, the top bar, What's New, the
 ' live socket and its Settings follow-up, a fresh Home (showHome: the stack replaced by a new Home), the sign-in
 ' check request and Who's watching? (recorded, not run).
+' (Retired continuations) With the Play key, season card, deep link and PIN subs taken too (instant-resume.test.js
+' second test): the requests' tags are kept so Main can answer them (dispatchResponse); the player start, a details
+' page reached (backTo) and the PIN actions' pages (showServers) are recorded; MainScene's PinFlow is the real one.
+' A kind "menuhome" is a HomeMenuTestScreen (home-menu-screen.brs: Home's deployed * menu with the real Picker).
 
 sub init()
     m.screens = m.top.createChild("Group")
@@ -32,6 +36,23 @@ sub init()
     m.navPrint = ""
     m.liveAfter = 0
     m.homesShown = 0
+    ' (the Play key, a season card, deep links, the PIN steps)
+    m.reqSeq = 0
+    m.quickPending = invalid
+    m.seasonPending = invalid
+    m.linkGen = 0
+    m.pinGen = 0
+    m.pendingLink = invalid
+    m.lastLinkId = ""
+    m.lastLinkAt = 0
+    m.tags = []
+    m.plays = []
+    m.opened = []
+    m.acts = []
+    m.notices = 0
+    m.pinFlow = createObject("roSGNode", "PinFlow")
+    m.pinFlow.observeField("result", "onPinResult")
+    m.top.appendChild(m.pinFlow)
 end sub
 
 function t_page(kind as string) as object
@@ -42,6 +63,7 @@ function t_page(kind as string) as object
     for each f in ["suspended", "reload", "released", "stopNow"]
         p.addField(f, "boolean", false)
     end for
+    p.addField("openSeason", "string", false)
     return p
 end function
 
@@ -60,8 +82,14 @@ function setup(args as object) as object
         m.navPrint = args.navPrint
     end if
     if args.wantWho = true then m.wantWho = true
+    ' (the server saved, for the PIN steps: its profile u2 has no PIN)
+    if args.saved = true then Servers_upsert({ id: args.server.id, name: args.server.name, url: args.server.url, type: "emby", userId: "u2", userName: "Bo", token: "tok2" })
     for each k in args.kinds
-        p = t_page(k)
+        if k = "menuhome"
+            p = createObject("roSGNode", "HomeMenuTestScreen")
+        else
+            p = t_page(k)
+        end if
         if m.stack.count() > 0 then m.stack.peek().visible = false
         m.screens.appendChild(p)
         m.stack.push(p)
@@ -100,9 +128,50 @@ function back(x = invalid as dynamic) as object
     return invalid
 end function
 
+' Interface: the Play key on a card of the page on top ({ itemId, itemType, title }: the deployed playFromCard)
+function playKey(card as object) as object
+    playFromCard(card)
+    return invalid
+end function
+
+' Interface: a season card without its series chosen on the page on top (the deployed openItem asks the server)
+function openSeason(card as object) as object
+    openItem(card)
+    return invalid
+end function
+
+' Interface: the server answers request i (-1 or none: the last one) with { code, json } (deployed dispatchResponse)
+function answer(args as object) as object
+    i = args.index
+    if i = invalid or i < 0 then i = m.tags.count() - 1
+    dispatchResponse({ code: args.code, json: args.json, tag: m.tags[i] })
+    return invalid
+end function
+
+' Interface: the PIN steps for an action ({ q, act }: the deployed askPin, MainScene's own PinFlow)
+function askPinFor(args as object) as object
+    askPin(args.q, args.act)
+    return invalid
+end function
+
+' Interface: PinFlow's step timer's control (the interpreter runs no timers: "start" is a step still to come, the
+' passed result among them; "stop" after it was cancelled)
+function pinTimer(x = invalid as dynamic) as object
+    return { control: m.pinFlow.getChild(0).control }
+end function
+
+' Interface: PinFlow's passed result for its last request reaches MainScene now (its step timer firing later, or a
+' result emitted before the app went to the background with its callback queued until after)
+function pinQueued(x = invalid as dynamic) as object
+    q = m.pinFlow.request
+    m.pinFlow.result = { ok: true, cancelled: false, goal: q.goal, userId: q.userId, message: "", tag: q.tag }
+    return invalid
+end function
+
 ' Interface: { kinds, focus (the focused page's kind), visible (the top page's), requests (tags' kinds), who,
 ' lockPass, homeStale, server, deepLink, barSyncs, themeDirty, navPrint, liveAfter (Settings' live follow-ups),
-' homesShown (fresh Homes), suspendReason }
+' homesShown (fresh Homes), suspendReason, plays (the ids a player started for), opened (details pages reached),
+' acts (the PIN actions' pages), quickPending, seasonPending, notices, dialog }
 function probe(x = invalid as dynamic) as object
     kinds = []
     focus = ""
@@ -112,7 +181,7 @@ function probe(x = invalid as dynamic) as object
     end for
     vis = false
     if m.stack.count() > 0 then vis = m.stack.peek().visible
-    return { kinds: kinds.join(","), focus: focus, visible: vis, requests: m.requests.join(","), who: m.whoShown, lockPass: m.lockPass, homeStale: m.homeStale, server: m.server, deepLink: m.top.deepLink, barSyncs: m.barSyncs, beacons: Util_toText(m.beacons), themeDirty: m.themeDirty, navPrint: m.navPrint, liveAfter: m.liveAfter, homesShown: m.homesShown, suspendReason: m.suspendReason }
+    return { kinds: kinds.join(","), focus: focus, visible: vis, requests: m.requests.join(","), who: m.whoShown, lockPass: m.lockPass, homeStale: m.homeStale, server: m.server, deepLink: m.top.deepLink, barSyncs: m.barSyncs, beacons: Util_toText(m.beacons), themeDirty: m.themeDirty, navPrint: m.navPrint, liveAfter: m.liveAfter, homesShown: m.homesShown, suspendReason: m.suspendReason, plays: m.plays.join(","), opened: m.opened.join(","), acts: m.acts.join(","), quickPending: m.quickPending <> invalid, seasonPending: m.seasonPending <> invalid, notices: m.notices, dialog: m.top.dialog }
 end function
 
 sub liveAfterSettings()
@@ -177,6 +246,33 @@ end sub
 
 sub request(method as string, server as object, path as string, withToken as boolean, body as string, tag as object)
     m.requests.push(Util_toText(tag.kind))
+    m.tags.push(tag)
+end sub
+
+sub startPlayer(item as object)
+    m.plays.push(Util_toText(item.id))
+end sub
+
+' (openItem's details page for the season's series: already in the stack, so back to it, recorded)
+function stackIndexOf(kind as string, id as string) as integer
+    if kind = "details" then return 0
+    return -1
+end function
+
+sub backTo(index as integer)
+    m.opened.push("details")
+end sub
+
+sub showNotice(title as string, text as string)
+    m.notices = m.notices + 1
+end sub
+
+sub showServers(status as string, asPush = false as boolean)
+    m.acts.push("servers")
+end sub
+
+sub openSignIn(server as object, note as string)
+    m.acts.push("signin")
 end sub
 
 sub validate(s as dynamic)

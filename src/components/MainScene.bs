@@ -72,6 +72,7 @@ sub init()
     m.pendingLinkServer = ""
     m.lastLinkId = ""           ' the last deep link and when it came (repeats within 2 s are dropped)
     m.lastLinkAt = 0
+    m.linkGen = 0               ' (Instant Resume) the deep links' generation: answers of an earlier one are dropped
     m.homeReady = false         ' Home is on screen with a signed-in server: deep links can be opened
     ' (v1.0 LAN discovery: servers that answered the UDP broadcast, and the task while it listens)
     m.found = []
@@ -101,6 +102,7 @@ sub init()
     m.reqSeq = 0
     m.seasonPending = invalid   ' { id, screen } while a season card asks for its series
     m.quickPending = invalid    ' (v1.1 U-1) { id, screen, at, title } while the Play key on a card looks up what to play
+    m.pinGen = 0                ' (Instant Resume) the PIN steps' generation: a result of an earlier one runs nothing
     ' (Instant Resume: the stop report and the end of a conversion still go out after the app is suspended)
     if m.top.hasField("allowBackgroundTask") then m.top.allowBackgroundTask = true
     ' (v1.6 Q-1) What's New once after an update (decided now, before a fresh install saves its first server)
@@ -644,7 +646,7 @@ sub openDeepLink(link as object)
         closeDialog()
     end if
     stopPlayers()
-    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
+    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId), linkGen: m.linkGen })
 end sub
 
 ' A link while a video plays: end that player properly (video, stop report, timers) before the new title,
@@ -670,6 +672,11 @@ sub stopPlayers()
 end sub
 
 sub onDeepLinkItem(r as object)
+    ' (Instant Resume) a link asked for before the app went to the Roku home screen opens nothing now
+    if Util.toNumber(Util.field(r.tag, "linkGen")) <> m.linkGen
+        Log.line("Cove: ignored a deep link answer from before the Roku home screen")
+        return
+    end if
     ' (v1.5.2 CS-6) a late answer for another server or profile (Who's watching? picked meanwhile) is dropped:
     ' its 401 must not clear the sign-in of the profile now on screen
     if m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or Util.toText(r.tag.userId) <> Util.toText(m.server.userId)
@@ -692,7 +699,7 @@ sub onDeepLinkItem(r as object)
     if Ratings.seriesUnknown(m.server, it)
         ' (v0.9.1: an episode without its own rating, under a limit: its series' rating decides)
         sid = Util.toText(it.SeriesId)
-        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "deeplinkSeries", seriesId: sid, serverId: Util.toText(m.server.id), link: r })
+        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "deeplinkSeries", seriesId: sid, serverId: Util.toText(m.server.id), linkGen: m.linkGen, link: r })
         return
     end if
     if not Ratings.allowed(m.server, it)
@@ -1465,7 +1472,7 @@ sub dispatchResponse(r as object)
         onValidate(r)
     else if kind = "deeplinkSeries"
         ' (v0.9.1) the series' rating of an unrated episode from a deep link
-        if m.server <> invalid and Util.toText(r.tag.serverId) = Util.toText(m.server.id)
+        if m.server <> invalid and Util.toText(r.tag.serverId) = Util.toText(m.server.id) and Util.toNumber(r.tag.linkGen) = m.linkGen
             if r.code = 200
                 Ratings.rememberSeries(m.server, [Util.toText(r.tag.seriesId)], r.json)
                 onDeepLinkItem(r.tag.link)
@@ -2239,8 +2246,12 @@ function profileLimited(srv as object, userId as string) as boolean
 end function
 
 ' The PIN steps (PinFlow); act runs when they succeed. On Who's watching? a wrong PIN shows in its status line.
+' (Instant Resume) The action (a copy) carries this generation of the steps: retireForHome moves on to the next.
 sub askPin(q as object, act as object)
-    q.tag = act
+    tag = {}
+    tag.append(act)
+    tag.pinGen = m.pinGen
+    q.tag = tag
     q.quiet = topIs("profiles")
     m.pinFlow.focusBack = top()
     m.pinFlow.request = q
@@ -2248,8 +2259,13 @@ end sub
 
 sub onPinResult(ev as object)
     r = ev.getData()
+    t = Util.field(r, "tag")
+    if Util.isAA(t) and Util.toNumber(t.pinGen) <> Util.toNumber(m.pinGen)
+        Log.line("Cove: ignored the result of PIN steps from before the Roku home screen")
+        return
+    end if
     if Util.flag(r, "ok")
-        if Util.isAA(r.tag) then runAct(r.tag)
+        if Util.isAA(t) then runAct(t)
     else if Util.toText(r.message) <> "" and topIs("profiles")
         top().status = Util.toText(r.message)
     end if
@@ -2352,6 +2368,9 @@ sub customSuspend(args as dynamic)
     m.suspendedAt = nowSecs()
     m.suspendReason = reason
     try
+        ' (left for the Roku home screen: what was asked for on the way opens nothing, even when its answer is
+        ' delivered while the app is in the background)
+        if NavUtil.resumeToHome("", reason, false, homeIsBase()) then retireForHome("suspended")
         stopNextAsk()
         stopQuickConnect()
         ' (the player is taken off the stack: when the app comes back the user is on the page it was started from)
@@ -2382,8 +2401,10 @@ sub customResume(args as dynamic)
     ' (one suspend's reason for its own resume only)
     m.suspendReason = ""
     try
-        homeAtBottom = m.homeReady and m.stack.count() > 0 and Util.toText(m.stack[0].screenId) = "home"
-        if NavUtil.resumeToHome(suspendReason, reason, NavUtil.resumeHasLink(args), homeAtBottom) then resumeHome()
+        atHome = homeIsBase()
+        ' (back from the Roku home screen, a link with the launch or not: before anything new is asked for)
+        if NavUtil.resumeToHome(suspendReason, reason, false, atHome) then retireForHome("resumed")
+        if NavUtil.resumeToHome(suspendReason, reason, NavUtil.resumeHasLink(args), atHome) then resumeHome()
         ' (v1.9.2) a long time in the background: Home loads its pictures again once (a texture that failed
         ' meanwhile would otherwise stay blank until a restart)
         if PicMem.reloadOnResume(away) and m.homeReady then reloadHomePictures("resumed after " + Util.toText(Int(away / 60)) + " min")
@@ -2422,6 +2443,29 @@ sub customResume(args as dynamic)
     resumeBeacon()
 end sub
 
+' (Instant Resume) Home is on screen at the bottom of the stack (not sign-in, the server list or Who's watching? as
+' the gate)
+function homeIsBase() as boolean
+    return m.homeReady and m.stack.count() > 0 and Util.toText(m.stack[0].screenId) = "home"
+end function
+
+' (Instant Resume) The app left for (or came back from) the Roku home screen on Home: what was under way before
+' is no longer what the user asks for. The Play key's and a season card's lookups, a deep link (held, or its answer
+' still to come) and the PIN steps (MainScene's PinFlow: its steps stop, a result already emitted runs nothing) are
+' dropped; a Play key, season card, PIN or deep link from now on (the resume's own launch link) works as before.
+sub retireForHome(why as string)
+    m.quickPending = invalid
+    m.seasonPending = invalid
+    m.pendingLink = invalid
+    ' (the resume's launch link is a new launch even for the same title as the one dropped: not a repeat of it;
+    ' lastLinkId is kept, What's New still waits for the next launch after a link)
+    m.lastLinkAt = 0
+    m.linkGen = m.linkGen + 1
+    m.pinGen = m.pinGen + 1
+    m.pinFlow.retire = true
+    Log.line("Cove: " + why + " for the Roku home screen: earlier Play, season, deep link and PIN steps dropped")
+end sub
+
 ' (a sub of its own: the test scene, whose interpreter has no beacons, stands in for it)
 sub resumeBeacon()
     m.top.signalBeacon("AppResumeComplete")
@@ -2453,6 +2497,8 @@ sub resumeHome()
     end if
     h = m.stack[0]
     h.visible = true
+    ' (Home's own * menu, a Picker on Home, closes first: the remote goes to Home's rows or hero)
+    if h.hasField("dismissMenus") then h.dismissMenus = true
     h.setFocus(true)
     endLockPass("resumed on Home")
     if m.homeStale
