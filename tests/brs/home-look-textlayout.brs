@@ -220,6 +220,8 @@ sub t_hltl_tiles()
     m.hero = createObject("roSGNode", "Group")
     m.hero.addFields({ controlHeight: 442 })
     m.heroGroup = createObject("roSGNode", "Group")
+    ' (the slide Animation, idle)
+    m.slide = { state: "stopped" }
     m.state = "hero"
     m.heroes = [{ itemId: "h1" }]
     root = createObject("roSGNode", "ContentNode")

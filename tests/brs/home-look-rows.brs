@@ -37,6 +37,8 @@ sub t_hlr_page(state as string, heroH as integer, heroCount as integer)
     end for
     m.firstTileH = 0
     m.rowsTop = 400
+    ' (the slide Animation, idle)
+    m.slide = { state: "stopped" }
 end sub
 
 function t_hlr_content() as object

@@ -1482,12 +1482,28 @@ end sub
 
 ' (review19 PR4) The hero (its height as laid out) and, while the hero has the focus, the rows under it: the first
 ' row fully on screen, the hero just above it and never under the top bar (HomeLook.heroPlace). m.rowsTop is where
-' goTop slides the rows back to.
+' goTop slides the rows back to. While the slide back up runs (its interpolator writes the rows' translation), a
+' new place (a logo landing mid slide) retargets the slide from where the rows are, keeping its fades' ends; the
+' same place leaves the slide running untouched. The focus stays where it is.
 sub placeRows()
     p = HomeLook.heroPlace(m.hero.controlHeight, m.firstTileH)
     m.rowsTop = p.rowsY
     m.heroGroup.translation = [Theme.mono().inset.hero, p.heroY]
-    if m.state <> "rows" and m.state <> "error" and m.heroes.count() > 0 then m.rows.translation = [HomeLook.rowsX(), p.rowsY]
+    if m.state = "rows" or m.state = "error" or m.heroes.count() = 0 then return
+    if m.slide.state = "running"
+        if m.top.findNode("rowsMove").keyValue[1][1] <> p.rowsY then retargetSlide(p.rowsY)
+    else
+        m.rows.translation = [HomeLook.rowsX(), p.rowsY]
+    end if
+end sub
+
+' The running slide sent to rowsY instead, its fades to the same ends (animateTo starts each from where it is)
+sub retargetSlide(rowsY as integer)
+    ends = []
+    for each id in ["heroFadeI", "infoFadeI", "bdDimI", "rowsBgI"]
+        ends.push(m.top.findNode(id).keyValue[1])
+    end for
+    animateTo(rowsY, ends[0], ends[1], ends[2], ends[3])
 end sub
 
 ' (v1.2) HomeTask put a late row (Upcoming) into the rows on screen (~0.2 s after them, while the banner

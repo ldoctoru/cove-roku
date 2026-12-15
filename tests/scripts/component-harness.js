@@ -68,8 +68,9 @@ async function runHarness(t, { component, names, stub, parts, nodes, noHostObser
 // (review19 PR4 round 1) The interpreter measures no text (a Label's boundingRect is always 0 wide), so code that
 // fits text by measuring can't be checked. measure(text, size, fontUri) stands in for the device's font metrics:
 // every Label created during the test reports boundingRect().width = measure(its text, its font's size and uri)
-// on one line (its own width when it wraps and is narrower). Only the device boundary changes; the deployed code
-// measures as on the device. Removed after the test.
+// on one line (its own width when it wraps and is narrower) and one line high (its font's size), or measure's
+// { width, height } for a text the device wraps onto several lines. Only the device boundary changes; the
+// deployed code measures as on the device. Removed after the test.
 function measuringLabels(t, measure) {
     const T = brs.types;
     const str = (v) => new T.BrsString(v);
@@ -82,10 +83,12 @@ function measuringLabels(t, measure) {
                 const size = font instanceof T.RoSGNode ? Number(font.get(str("size")).getValue()) : 0;
                 const uri = font instanceof T.RoSGNode ? String(font.get(str("uri")).getValue()) : "";
                 const text = String(label.get(str("text")).getValue());
-                let w = text === "" ? 0 : measure(text, size, uri);
+                const got = text === "" ? 0 : measure(text, size, uri);
+                let w = typeof got === "object" ? got.width : got;
+                const h = typeof got === "object" ? got.height : size;
                 const box = Number(label.get(str("width")).getValue());
                 if (label.get(str("wrap")).toBoolean() && box > 0 && w > box) w = box;
-                return T.toAssociativeArray({ x: 0, y: 0, width: w, height: size });
+                return T.toAssociativeArray({ x: 0, y: 0, width: w, height: h });
             },
         });
         label.boundingRect = rect;
@@ -102,8 +105,10 @@ function measuringLabels(t, measure) {
 // handlers run as on the device: in their own component (their own m), with focus, focusedChild and field
 // observers, and keys sent by Main through _brs_.triggerKeyEvent go to the focused node's onKeyEvent first, then
 // up its ancestors' (a page, then the scene). Main (main: tests/brs/<main>) holds the cases and the asserts.
-async function runSceneHarness(t, { main, components, nodes }) {
+// measure: as runHarness's (measuringLabels)
+async function runSceneHarness(t, { main, components, nodes, measure }) {
     const pkg = newPackage(t, nodes || []);
+    if (measure) measuringLabels(t, measure);
     fs.mkdirSync(path.join(pkg, "components/test"), { recursive: true });
     const scripts = deployedSources().map((f) => `pkg:/source/${f}`);
     for (const c of components) {

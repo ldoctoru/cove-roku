@@ -20,6 +20,12 @@ sub Main()
     t_hlg_stale_same_uri()
     t_case("rows_keep_focus_while_logo_arrives_and_return_to_hero")
     t_hlg_rows()
+    t_case("logo_landing_mid_slide_up_retargets_the_rows")
+    t_hlg_slide_retarget()
+    t_case("logo_landing_mid_slide_up_same_place_keeps_the_slide")
+    t_hlg_slide_same()
+    t_case("short_logo_keeps_a_visible_title_focus_cue")
+    t_hlg_short_cue()
     t_end()
 end sub
 
@@ -212,4 +218,99 @@ sub t_hlg_rows()
     p = h.callFunc("probe", invalid)
     t_eq(p.focus, "hero", "a second round trip: the hero")
     t_eq(p.posters, 1, "the same logo, no new load")
+end sub
+
+' Down into the rows with a logo still loading (a one-line title kept blank, a 3-line overview) over a poster row,
+' then Up with the slide animated: the slide runs to where the rows go under the text-title hero
+function t_hlg_upPending(uri as string) as object
+    h = t_hlg_home([{ title: "Arrival", logo: uri, overview: "Three lines of overview: a linguist is recruited to talk with visitors whose ships have landed around the world, as tension grows." }])
+    h.callFunc("rowTiles", false)
+    h.callFunc("toRows", invalid)
+    h.callFunc("upAnimated", invalid)
+    return h
+end function
+
+' The logo lands while the slide Up runs and moves the rows' place: the slide ends there, not at the old place
+' (no interpolator left writing the stale target), and the banner title keeps the focus
+sub t_hlg_slide_retarget()
+    uri = "http://srv/logo/tall.png"
+    h = t_hlg_upPending(uri)
+    p = h.callFunc("probe", invalid)
+    t_eq(p.slide, "running", "Up: the slide runs")
+    t_eq(p.titleFocused, true, "Up: the banner title focused")
+    before = p.rowsTop
+    starts = p.slideStarts
+    h.callFunc("slideAt", 0.5)
+    mid = h.callFunc("probe", invalid).rowsY
+    t_hlg_finish(t_hlg_load(h, uri), "ready", 560.0, 160.0, "tall")
+    p = h.callFunc("probe", invalid)
+    t_ok(p.shown <> invalid and p.shown.h = 160, "the 160 px logo shows")
+    t_eq(before, 648, "pending: the rows' place under the text-title hero")
+    t_eq(p.rowsTop, 686, "the 160 px logo pushes the rows' place down")
+    t_eq(p.state, "hero", "mid slide: still the hero")
+    t_eq(p.focus, "hero", "mid slide: the hero keeps the remote")
+    t_eq(p.titleFocused, true, "mid slide: the banner title keeps the focus")
+    t_eq(p.btn, -1, "mid slide: no button focused")
+    t_eq(p.slideStarts, starts + 1, "the slide retargeted once")
+    t_eq(p.rowsY, mid, "the retargeted slide starts where the rows were (no jump)")
+    h.callFunc("slideEnd", invalid)
+    p = h.callFunc("probe", invalid)
+    t_eq(p.rowsY, p.rowsTop, "slide end: the rows at the new place")
+    t_ok(p.heroY + p.heroH <= p.rowsY, "slide end: the hero (with its logo) above the first row")
+    t_eq(p.heroOpacity, 1.0, "slide end: the hero fully shown")
+    t_eq(p.focus, "hero", "slide end: the hero has the remote")
+    t_eq(p.titleFocused, true, "slide end: the banner title focused")
+    t_eq(p.btn, -1, "slide end: no button focused")
+    t_eq(p.focusedCalls, 1, "the rows' focused card not called again")
+end sub
+
+' A logo the height of the text title lands mid slide: the rows' place is the same, so the slide runs on untouched
+sub t_hlg_slide_same()
+    uri = "http://srv/logo/line.png"
+    h = t_hlg_upPending(uri)
+    p = h.callFunc("probe", invalid)
+    before = p.rowsTop
+    starts = p.slideStarts
+    h.callFunc("slideAt", 0.5)
+    mid = h.callFunc("probe", invalid).rowsY
+    t_hlg_finish(t_hlg_load(h, uri), "ready", 560.0, 84.0, "line")
+    p = h.callFunc("probe", invalid)
+    t_ok(p.shown <> invalid and p.shown.h = 84, "the 84 px logo shows")
+    t_eq(p.rowsTop, before, "the rows' place unchanged")
+    t_eq(p.slideStarts, starts, "the slide not restarted")
+    t_eq(p.slide, "running", "the slide still runs")
+    t_eq(p.rowsY, mid, "the rows left where the slide has them")
+    h.callFunc("slideEnd", invalid)
+    p = h.callFunc("probe", invalid)
+    t_eq(p.rowsY, p.rowsTop, "slide end: the rows at their place")
+    t_eq(p.titleFocused, true, "slide end: the banner title focused")
+end sub
+
+' A logo 16 px high or less: back from the rows, the banner title's focus cue still shows (positive height, beside
+' the logo), and the logo keeps its size and place (not enlarged, still 18 px above the meta line)
+sub t_hlg_short_cue()
+    for each bh in [16.0, 10.0, 1.0, 24.0, 40.0]
+        uri = "http://srv/logo/short" + Int(bh).toStr() + ".png"
+        h = t_hlg_home([{ title: "Arrival", logo: uri }])
+        h.callFunc("toRows", invalid)
+        t_hlg_finish(t_hlg_load(h, uri), "ready", 560.0, bh, uri)
+        h.callFunc("toHero", invalid)
+        p = h.callFunc("probe", invalid)
+        what = Int(bh).toStr() + " px logo: "
+        t_eq(p.focus, "hero", what + "the hero has the remote")
+        t_eq(p.titleFocused, true, what + "the banner title focused")
+        t_ok(p.cueVisible, what + "the focus cue shows")
+        t_ok(p.cueH >= 16, what + "the focus cue at least 16 px high (" + p.cueH.toStr() + ")")
+        t_ok(p.shown <> invalid, what + "shows")
+        if p.shown <> invalid
+            t_eq(p.shown.h, Int(bh), what + "not enlarged")
+            t_eq(p.shown.y + p.shown.h + 18, p.metaY, what + "still anchored above the meta line")
+            t_ok(Abs((p.cueY * 2 + p.cueH) - (p.shown.y * 2 + p.shown.h)) <= 1, what + "the cue centred on the logo (to the px)")
+        end if
+    end for
+    ' (a text title: the cue 8 px in from its lines, as before)
+    h = t_hlg_home([{ title: "Arrival", logo: "" }])
+    p = h.callFunc("probe", invalid)
+    t_eq(p.cueH, 84 - 16, "text title: the cue 8 px in from top and bottom")
+    t_eq(p.cueY, UiKit_heroLayout(84, 36).titleY + 8, "text title: the cue 8 px below its top")
 end sub

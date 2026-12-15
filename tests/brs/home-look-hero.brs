@@ -39,6 +39,8 @@ sub t_hlh_page(cards as object)
     m.state = "hero"
     m.firstTileH = HomeLook_tileSize(true).h
     m.rowsTop = 400
+    ' (the slide Animation, idle)
+    m.slide = { state: "stopped" }
     ' (heroKeys: on = it has the remote; the function's m is the fake node itself)
     keys = { on: true, isInFocusChain: function() as boolean
         return m.on

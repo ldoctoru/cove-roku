@@ -24,6 +24,20 @@ sub init()
     heroKeys.id = "heroKeys"
     heroKeys.focusable = true
     m.heroTimer = m.top.createChild("Timer")
+    ' (the slide Animation and its interpolators: the interpreter has no Animation playback, so a Group stands
+    ' for each; control "start" / "stop" set its state as on the device, and slideAt / slideEnd step it)
+    m.slide = m.top.createChild("Group")
+    m.slide.id = "slide"
+    m.slide.addField("control", "string", false)
+    m.slide.addField("state", "string", false)
+    m.slide.state = "stopped"
+    m.slide.observeFieldScoped("control", "onFakeSlideControl")
+    m.slideStarts = 0
+    for each id in ["rowsMove", "heroFadeI", "infoFadeI", "bdDimI", "rowsBgI"]
+        ip = m.top.createChild("Group")
+        ip.id = id
+        ip.addField("keyValue", "array", false)
+    end for
     ' (as HomeScreen.init)
     m.rowsX = HomeLook_rowsX()
     m.firstTileH = HomeLook_tileSize(true).h
@@ -39,13 +53,16 @@ sub init()
     m.focusedCalls = 0
 end sub
 
-' Interface: the banner titles ({ title, logo }), the first one shown and the hero given the remote (as onContent)
+' Interface: the banner titles ({ title, logo, overview (optional) }), the first one shown and the hero given the
+' remote (as onContent)
 function setup(cards as object) as object
     m.heroes = []
     for i = 0 to cards.count() - 1
         c = createObject("roSGNode", "ContentNode")
         c.title = cards[i].title
-        c.addFields({ itemId: "m" + i.toStr(), itemType: "Movie", heroMeta: "Movie  ·  Drama  ·  2016", overview: "An overview.", backdrop: "", logo: Util_toText(cards[i].logo), resumeAt: 0.0, favorite: false })
+        ov = "An overview."
+        if cards[i].overview <> invalid then ov = cards[i].overview
+        c.addFields({ itemId: "m" + i.toStr(), itemType: "Movie", heroMeta: "Movie  ·  Drama  ·  2016", overview: ov, backdrop: "", logo: Util_toText(cards[i].logo), resumeAt: 0.0, favorite: false })
         m.heroes.push(c)
     end for
     m.heroIndex = 0
@@ -68,6 +85,39 @@ end function
 
 function toHero(x = invalid as dynamic) as object
     enterHero(false, true)
+    return invalid
+end function
+
+' Interface: Up from the rows with the slide animated (left running: see slideAt / slideEnd)
+function upAnimated(x = invalid as dynamic) as object
+    enterHero(true, true)
+    return invalid
+end function
+
+' Interface: the first row's tiles (true: landscape, false: posters), the rows placed again (as sizeRows)
+function rowTiles(landscape as boolean) as object
+    m.firstTileH = HomeLook_tileSize(landscape).h
+    placeRows()
+    return invalid
+end function
+
+' Interface: the running slide at fraction f of its keys (linear: the easing doesn't change where it ends)
+function slideAt(f as float) as object
+    if m.slide.state <> "running" then return invalid
+    kv = m.top.findNode("rowsMove").keyValue
+    m.rows.translation = [kv[0][0] + (kv[1][0] - kv[0][0]) * f, kv[0][1] + (kv[1][1] - kv[0][1]) * f]
+    for each pair in [["heroFadeI", "hero"], ["infoFadeI", "info"], ["bdDimI", "bdLayer"], ["rowsBgI", "rowsBg"]]
+        kv = m.top.findNode(pair[0]).keyValue
+        m.top.findNode(pair[1]).opacity = kv[0] + (kv[1] - kv[0]) * f
+    end for
+    return invalid
+end function
+
+' Interface: the running slide reaches its end (its last key values written, then stopped)
+function slideEnd(x = invalid as dynamic) as object
+    if m.slide.state <> "running" then return invalid
+    slideAt(1.0)
+    m.slide.state = "stopped"
     return invalid
 end function
 
@@ -94,7 +144,8 @@ function deliver(node as object, status as string) as object
 end function
 
 ' Interface: { state, focus, title, titleVisible, posters (Posters in the hero), shown (the visible one: uri, w, h,
-' x, y; invalid when none), metaY, heroX, heroY, heroH, rowsY, rowsTop, focusedCalls }
+' x, y; invalid when none), metaY, heroX, heroY, heroH, rowsY, rowsTop, focusedCalls, titleFocused, btn, slide (its
+' state), slideStarts, heroOpacity, cueH / cueY / cueVisible (the title's focus cue) }
 function probe(x = invalid as dynamic) as object
     f = ""
     if m.rows.hasFocus() then f = "rows"
@@ -109,7 +160,8 @@ function probe(x = invalid as dynamic) as object
         end if
     end for
     title = m.hero.getChild(1)
-    return { state: m.state, focus: f, title: m.hero.title, titleVisible: title.visible and title.text <> "", posters: posters, shown: shown, metaY: m.hero.getChild(2).translation[1], heroX: m.heroGroup.translation[0], heroY: m.heroGroup.translation[1], heroH: m.hero.controlHeight, rowsY: m.rows.translation[1], rowsTop: m.rowsTop, focusedCalls: m.focusedCalls }
+    cue = m.hero.getChild(6)
+    return { state: m.state, focus: f, title: m.hero.title, titleVisible: title.visible and title.text <> "", posters: posters, shown: shown, metaY: m.hero.getChild(2).translation[1], heroX: m.heroGroup.translation[0], heroY: m.heroGroup.translation[1], heroH: m.hero.controlHeight, rowsY: m.rows.translation[1], rowsTop: m.rowsTop, focusedCalls: m.focusedCalls, titleFocused: m.hero.titleFocused, btn: m.btn, slide: m.slide.state, slideStarts: m.slideStarts, heroOpacity: m.heroGroup.opacity, cueH: cue.height, cueY: cue.translation[1], cueVisible: cue.visible }
 end function
 
 ' ---- fakes for what the HomeScreen subs call
@@ -126,5 +178,12 @@ sub onItemFocused()
     m.focusedCalls = m.focusedCalls + 1
 end sub
 
-sub animateTo(rowsY as dynamic, heroOp as dynamic, infoOp as dynamic, bdOp as dynamic, bgOp as dynamic)
+sub onFakeSlideControl()
+    c = m.slide.control
+    if c = "start"
+        m.slideStarts = m.slideStarts + 1
+        m.slide.state = "running"
+    else if c = "stop"
+        m.slide.state = "stopped"
+    end if
 end sub

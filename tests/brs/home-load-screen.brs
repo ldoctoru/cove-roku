@@ -42,6 +42,8 @@ sub init()
     m.rowsX = HomeLook_rowsX()
     m.firstTileH = 0
     m.rowsTop = 400
+    ' (the slide Animation, idle)
+    m.slide = { state: "stopped" }
     m.task = invalid
     m.liveRowsTask = invalid
     m.heroes = []
