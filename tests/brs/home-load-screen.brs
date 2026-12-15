@@ -107,6 +107,10 @@ sub showHero(i as integer)
     placeRows()
 end sub
 
+' (an emptied banner retires its logo: covered on a real UiHero by home-logo-reuse.brs)
+sub showHeroLogo(uri as string, key = "" as string)
+end sub
+
 sub paintButtons()
 end sub
 

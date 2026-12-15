@@ -198,6 +198,13 @@ function replace(cards as object) as object
     return invalid
 end function
 
+' Interface: a refresh empties the banner (no titles): the deployed applyHeroes with none, the rows as they were
+' (their first row still holds the banner's previous titles' cards)
+function emptyBanner(x = invalid as dynamic) as object
+    applyHeroes([])
+    return invalid
+end function
+
 ' Interface: the logo drawn above the rows (a visible Poster with a URI among the details' children; invalid: none)
 function infoLogoNode(x = invalid as dynamic) as object
     return t_hlgs_infoPoster()

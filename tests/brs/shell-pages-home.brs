@@ -37,6 +37,7 @@ sub init()
     m.spokenRow = -1
     m.wantHint = false
     m.used = []
+    m.spoken = 0
     m.top.observeField("focusedChild", "onFocusChanged")
 end sub
 
@@ -53,7 +54,7 @@ function prime(args as object) as boolean
     return true
 end function
 
-' Interface: { state, focus: "rows" | "hero" | "page" | "" , used, lit, playRest }; lit: the hero buttons drawn
+' Interface: { state, focus: "rows" | "hero" | "page" | "" , used, spoken (speakHero calls), lit, playRest }; lit: the hero buttons drawn
 ' focused (each UiPill's fill as painted: the pure white focus capsule), named btnPlay / btnFav / btnInfo, and
 ' "title" for the banner title's cue (review19 PR4: the hero's default focus stop);
 ' playRest: the Resume / Play pill's fill as painted
@@ -73,7 +74,7 @@ function probe(x = invalid as dynamic) as object
     for i = 0 to pills.getChildCount() - 1
         if pills.getChild(i).getChild(0).getChild(0).uri = focusFill then lit.push(names[i])
     end for
-    return { state: m.state, focus: f, used: m.used, lit: lit.join(","), playRest: pills.getChild(0).getChild(0).getChild(0).uri }
+    return { state: m.state, focus: f, used: m.used, spoken: m.spoken, lit: lit.join(","), playRest: pills.getChild(0).getChild(0).getChild(0).uri }
 end function
 
 sub holdHero()
@@ -94,7 +95,9 @@ end sub
 sub onItemFocused()
 end sub
 
+' (counted: the hero is said once when it is reached)
 sub speakHero(withTitle as boolean)
+    m.spoken = m.spoken + 1
 end sub
 
 sub goTop(animate as boolean)

@@ -84,7 +84,7 @@ test("home hero: the old Glass hero is gone (no fixed logo Poster, GlassButtons 
 const logoScreen = [{
     name: "HomeLogoTestScreen", stub: "home-logo-screen.brs",
     iface: ["setup", "setupRow", "rotate", "reapply", "replace", "toRows", "toHero", "focusCard", "upAnimated", "rowTiles", "slideAt", "slideEnd", "heroNode",
-        "infoLogoNode", "logoCount", "deliver", "probe"].map((f) => `<function name="${f}" />`).join(""),
+        "infoLogoNode", "logoCount", "deliver", "emptyBanner", "probe"].map((f) => `<function name="${f}" />`).join(""),
     parts: [{
         component: "components/home/HomeScreen.brs",
         names: ["showHero", "applyHeroes", "paintButtons", "placeRows", "clockText", "onHeroTimer", "enterHero", "enterRows", "goTop", "animateTo",
@@ -102,10 +102,10 @@ test("home hero logo: blank title while loading, fitted 560 x 160 above the meta
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("home hero logo: expanded and lowered show the one loaded Poster (no reload, no blank title); delayed, failed, stale and no logo keep the text title", async (t) => {
+test("home hero logo: expanded and lowered show the one loaded Poster (no reload, no blank title); delayed, failed, stale, emptied banner and no logo keep the text title", async (t) => {
     const r = await runSceneHarness(t, { main: "home-logo-reuse.brs", nodes: ui, components: logoScreen });
-    assert.equal(r.cases, 6);
-    assert.ok(r.checks >= 100, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 8);
+    assert.ok(r.checks >= 120, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

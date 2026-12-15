@@ -23,7 +23,8 @@ const staged = (p) => fs.readFileSync(path.join(root, "build/staging", p), "utf8
 const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "shiftBar", "drawMorePill", "speakBar", "hasTabs", "canShuffle", "feed",
     "sortLabel", "orderLabel", "sortDescending", "activeFilters", "groupingOn", "groupApplies", "updateInfo", "filterQuery"];
 const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
-const homeFields = '<field id="inShell" type="boolean" value="false" /><field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />';
+const homeFields = '<field id="inShell" type="boolean" value="false" /><field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />'
+    + '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
 
 test("deployed pages declare the shell fields MainScene sets", () => {
     for (const [xml, layout] of [["components/home/HomeScreen.xml", false], ["components/library/LibraryScreen.xml", true], ["components/notices/NoticesScreen.xml", true]]) {
@@ -33,6 +34,7 @@ test("deployed pages declare the shell fields MainScene sets", () => {
         assert.doesNotMatch(x, /id="shellFocus"/, `${xml}: Down keeps the page's own focus`);
     }
     assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" \/>/, "Home: * on the bar");
+    assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" \/>/, "Home: Down from the bar");
     for (const xml of ["components/search/SearchScreen.xml", "components/favorites/FavoritesScreen.xml", "components/nowplaying/NowPlayingScreen.xml"]) {
         assert.doesNotMatch(staged(xml), /id="inShell"/, `${xml}: moved down by MainScene as before`);
     }
@@ -60,7 +62,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
                 iface: '<field id="screenId" type="string" value="home" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop", "returnHeroLogo"] }],
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop", "onShellDown", "returnHeroLogo"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",

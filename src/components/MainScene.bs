@@ -618,8 +618,8 @@ sub onDeepLink()
     link = m.top.deepLink
     if link = invalid or Util.toText(link.contentId) = "" then return
     ' (from Roku Search / voice, or from any device on the network via ECP: only plain item ids go into the
-    ' request path, anything else is ignored)
-    if not Util.isSafeId(link.contentId, false) or not Util.isSafeId(link.mediaType, true)
+    ' request path, anything else is ignored; customResume decides with the same test, NavUtil.resumeHasLink)
+    if not NavUtil.deepLinkOpens(link)
         Log.line("Cove: ignored a deep link with an invalid contentId / mediaType")
         return
     end if
@@ -2723,7 +2723,13 @@ function topBarKey(key as string) as string
     if act = "bar"
         focusTopBar()
     else if act = "content"
-        leaveTopBar()
+        ' (Down: a page that takes it this way decides where the focus goes, e.g. Home from its rows: its hero)
+        if t <> invalid and t.hasField("shellDown")
+            t.shellDown = true
+            syncTopBar()
+        else
+            leaveTopBar()
+        end if
     else if act = "top"
         ' (* on the bar: the page's top control, when it takes one this way; else the key is kept)
         if t <> invalid and t.hasField("shellTop")

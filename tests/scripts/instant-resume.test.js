@@ -45,7 +45,7 @@ test("Instant Resume: back from the Roku home screen on Home; screensaver, no / 
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("Instant Resume: Play key, season, deep link and PIN steps from before the Roku home screen are retired (also queued); fresh ones, a new launch link, the screensaver and Who's watching? kept; Home's * menu closed", async (t) => {
+test("Instant Resume: Play key, season, deep link and PIN steps from before the Roku home screen are retired (also queued); fresh ones, a new launch link (a malformed one still lands on Home), the screensaver and Who's watching? kept; Home's * menu closed", async (t) => {
     const r = await runSceneHarness(t, {
         main: "resume-retire.brs",
         nodes: ["components/profiles/PinFlow", "components/common/Picker"],
@@ -74,7 +74,7 @@ test("Instant Resume: Play key, season, deep link and PIN steps from before the 
             },
         ],
     });
-    assert.equal(r.cases, 10);
-    assert.ok(r.checks >= 49, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 11);
+    assert.ok(r.checks >= 71, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

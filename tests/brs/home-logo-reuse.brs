@@ -19,6 +19,10 @@ sub Main()
     t_hlr_stale()
     t_case("no_logo_lowered_text_title_no_poster")
     t_hlr_none()
+    t_case("banner_emptied_while_lowered_retires_the_loaded_logo")
+    t_hlr_emptied_loaded()
+    t_case("banner_emptied_while_loading_retires_the_pending_logo")
+    t_hlr_emptied_pending()
     t_end()
 end sub
 
@@ -189,6 +193,54 @@ sub t_hlr_stale()
     p = h.callFunc("probe", invalid)
     t_eq(p.title, "Heat", "Up: the new banner title")
     t_ok(p.titleVisible and p.shown = invalid, "Up: its text title")
+end sub
+
+' After the banner emptied: no logo Poster anywhere on Home, the focused previous banner card's text title above
+' the rows, the hero's text title back (not blank)
+sub t_hlr_emptied_ok(h as object, what as string)
+    p = h.callFunc("probe", invalid)
+    t_eq(h.callFunc("logoCount", t_hlr_uri()), 0, what + ": the old logo Poster gone from Home")
+    t_eq(p.posters, 0, what + ": no Poster in the hero or above the rows")
+    t_ok(h.callFunc("infoLogoNode", invalid) = invalid, what + ": no logo above the rows")
+    t_ok(p.info.titleVisible, what + ": the text title above the rows")
+    t_eq(p.info.title, "Tracker", what + ": the previous banner title's card, by its text")
+    t_ok(p.titleVisible, what + ": the hero's text title restored (not left blank)")
+    t_eq(p.focus, "rows", what + ": the rows keep the remote")
+end sub
+
+' The banner title's logo loaded and lent above the rows on its card; a refresh empties the banner while the rows
+' still hold that card: the logo retired, the text title back; a late event of the retired load changes nothing
+sub t_hlr_emptied_loaded()
+    h = t_hlr_home([t_hlr_tracker()])
+    first = t_hlr_load(h, t_hlr_uri())
+    t_hlr_finish(first, "ready", 800.0, 200.0)
+    h.callFunc("toRows", invalid)
+    t_hlr_lowered_ok(h, first, 336, 84, "before the refresh")
+    h.callFunc("emptyBanner", invalid)
+    t_hlr_emptied_ok(h, "banner emptied")
+    h.callFunc("focusCard", 0)
+    t_hlr_emptied_ok(h, "banner emptied, the previous banner card focused again")
+    h.callFunc("deliver", first, "ready")
+    t_hlr_emptied_ok(h, "a late event of the retired load")
+    first.loadStatus = "ready"
+    h.callFunc("focusCard", 0)
+    t_hlr_emptied_ok(h, "its loadStatus set again")
+end sub
+
+' The logo still loading when the banner empties (the hero had the remote: the rows take it): its late "ready"
+' (the Poster's own observer, or a queued event) shows nothing and the text title stays
+sub t_hlr_emptied_pending()
+    h = t_hlr_home([t_hlr_tracker()])
+    loading = t_hlr_load(h, t_hlr_uri())
+    t_ok(not h.callFunc("probe", invalid).titleVisible, "loading: the hero's title blank meanwhile")
+    h.callFunc("emptyBanner", invalid)
+    t_eq(h.callFunc("probe", invalid).state, "rows", "banner emptied on the hero: the rows")
+    t_hlr_emptied_ok(h, "banner emptied while loading")
+    t_hlr_finish(loading, "ready", 560.0, 160.0)
+    t_hlr_emptied_ok(h, "the pending load lands late")
+    h.callFunc("deliver", loading, "ready")
+    h.callFunc("focusCard", 0)
+    t_hlr_emptied_ok(h, "its queued event, the previous banner card focused")
 end sub
 
 sub t_hlr_none()

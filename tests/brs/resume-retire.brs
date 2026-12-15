@@ -20,6 +20,8 @@ sub Main()
     t_rr_season()
     t_case("deep_link_answer_after_roku_home_dropped_a_new_launch_link_plays")
     t_rr_link()
+    t_case("malformed_resume_link_opens_nothing_and_still_lands_on_home")
+    t_rr_bad_link()
     t_case("pin_steps_and_their_queued_result_retired_fresh_pin_works")
     t_rr_pin()
     t_case("pin_gate_and_screensaver_keep_the_pin_steps")
@@ -147,6 +149,30 @@ sub t_rr_link()
     t_eq(s2.callFunc("probe", invalid).plays, "", "the link left behind plays nothing")
     s2.callFunc("answer", { code: 200, json: t_rr_movie("l1") })
     t_eq(s2.callFunc("probe", invalid).plays, "l1", "the same title's launch link plays")
+end sub
+
+' Back from the Roku home screen with a page over Home: a launch link onDeepLink would ignore (an empty or unsafe
+' id, an unsafe type, an id that isn't text) asks for nothing, so it doesn't keep the page: Home, as without a link.
+' A valid one (the control) keeps the page and asks for its title.
+sub t_rr_bad_link()
+    s = t_rr_scene(["home", "library"])
+    s.callFunc("suspend", { lastSuspendOrResumeReason: "home" })
+    s.callFunc("resume", { lastSuspendOrResumeReason: "home", launchParams: { contentId: "ok1", mediaType: "movie" } })
+    p = s.callFunc("probe", invalid)
+    t_eq(p.kinds, "home,library", "a valid launch link: the page kept, the link opens over it")
+    t_eq(p.requests, "resumeCheck,deeplink", "a valid launch link: its title asked for")
+    bad = [{ contentId: "", mediaType: "movie" }, { contentId: "", mediaType: "" }, { contentId: "../Users/u1", mediaType: "movie" }, { contentId: "ok2", mediaType: "movie/../x" }, { contentId: 42, mediaType: "movie" }]
+    for each lp in bad
+        what = "link '" + Util_toText(lp.contentId) + "' / '" + Util_toText(lp.mediaType) + "': "
+        s = t_rr_scene(["home", "library", "details"])
+        s.callFunc("suspend", { lastSuspendOrResumeReason: "home" })
+        s.callFunc("resume", { lastSuspendOrResumeReason: "home", launchParams: lp })
+        p = s.callFunc("probe", invalid)
+        t_eq(p.kinds, "home", what + "the pages over Home closed")
+        t_eq(p.focus, "home", what + "Home has the remote")
+        t_eq(p.requests, "resumeCheck", what + "no deep link request, the sign-in checked")
+        t_eq(p.plays, "", what + "nothing plays")
+    end for
 end sub
 
 function t_rr_pinArgs() as object

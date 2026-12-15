@@ -22,11 +22,30 @@ end sub
 
 sub test_resumeHasLink()
     t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "movie" } }), true, "contentId and mediaType")
-    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "", mediaType: "" } }), true, "empty values: still the link customResume hands on")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "" } }), true, "an empty mediaType: onDeepLink opens it")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "", mediaType: "" } }), false, "an empty contentId: onDeepLink opens nothing")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "", mediaType: "movie" } }), false, "an empty contentId with a mediaType: nothing opens")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "../Users", mediaType: "movie" } }), false, "an unsafe contentId: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "mo vie" } }), false, "an unsafe mediaType: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: 12345, mediaType: "movie" } }), false, "a contentId that isn't text: ignored by onDeepLink")
     t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc" } }), false, "no mediaType")
     t_eq(NavUtil_resumeHasLink({ launchParams: { source: "homescreen" } }), false, "an ordinary launch")
     t_eq(NavUtil_resumeHasLink({}), false, "no launchParams")
     t_eq(NavUtil_resumeHasLink(invalid), false, "no args")
+end sub
+
+' (Instant Resume) The deep link test onDeepLink opens and customResume's decision share: a plain item id, a plain
+' (or no) media type
+sub test_deepLinkOpens()
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc123", mediaType: "movie" }), true, "a plain id and type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc-123", mediaType: "" }), true, "an empty type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc" }), true, "no type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "", mediaType: "movie" }), false, "an empty id")
+    t_eq(NavUtil_deepLinkOpens({ mediaType: "movie" }), false, "no id")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "a/b", mediaType: "movie" }), false, "an id with a slash")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc", mediaType: "movie?x=1" }), false, "an unsafe type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: 7, mediaType: "movie" }), false, "an id that isn't text")
+    t_eq(NavUtil_deepLinkOpens(invalid), false, "no link")
 end sub
 
 sub test_indexOfId()
