@@ -44,10 +44,13 @@ sub init()
     m.defShow = "all"
     m.genres = []
     m.inBar = false
+    ' (review19 PR3) full screen until MainScene puts the page under the top bar (inShell)
+    m.lay = LibGrid.layout(false)
     m.barIdx = 0
     m.barIds = []
     m.barTexts = []
     m.barNodes = []
+    m.barLit = false        ' (review19 PR3 round 3) a pill drawn focused (paintBarFocus)
     m.barFont = invalid
     m.sumFont = invalid
     m.total = 0
@@ -130,8 +133,44 @@ sub onLibrary()
     if feed() <> "tag" then loadGenres()
 end sub
 
+' (review19 PR3) Under the top bar (MainScene sets inShell): the parts move into the shell layout (LibGrid.layout),
+' the page itself and its full-screen backdrop and shade stay where they are
+sub onShellLayout()
+    m.lay = LibGrid.layout(m.top.inShell)
+    applyLayout()
+end sub
+
+sub applyLayout()
+    lay = m.lay
+    m.top.findNode("logo").visible = lay.header
+    m.top.findNode("title").visible = lay.header
+    info = m.top.findNode("info")
+    info.width = lay.infoW
+    if lay.header
+        info.height = 60
+        info.vertAlign = "bottom"
+        info.horizAlign = "left"
+        layoutHeader()
+    else
+        ' (the count at the right end of the pills' row)
+        info.height = 52
+        info.vertAlign = "center"
+        info.horizAlign = "right"
+        info.translation = [lay.infoX, lay.barY]
+    end if
+    b = m.top.findNode("bar")
+    b.translation = [b.translation[0], lay.barY]
+    m.grid.translation = [78, lay.gridY]
+    m.grid.itemSize = [232, lay.tileH]
+    m.skeleton.translation = [96, lay.skeletonY]
+    m.skeleton.stepY = lay.tileH
+    ' (the pills' room changed: drawn again once there are pills)
+    if m.barIds.count() > 0 then drawBar()
+end sub
+
 ' (VD-1) The info line right after the title, on the same line (the title is cut at 1000 px)
 sub layoutHeader()
+    if not m.lay.header then return
     t = m.top.findNode("title")
     t.width = 0
     w = Int(t.boundingRect().width) + 4
@@ -752,7 +791,13 @@ sub drawBar()
         if active and not isTab then dotW = 16
         ' (Label.boundingRect gives the set width once it is non-zero: measure with width 0)
         lab.width = 0
-        tw = lab.boundingRect().width
+        tw = pillTextWidth(lab)
+        ' (review19 PR3 round 3) a long library name: its tab cut (the Label adds the ellipsis), so a focused tab
+        ' still fits the pills' viewport whole
+        if isTab and tw > 560
+            tw = 560
+            lab.width = tw
+        end if
         w = tw + 48 + dotW
         ' Sort: the direction arrow after the name (a generated icon, so no font glyph is needed)
         if ids[i] = "sort" then w = w + 34
@@ -804,7 +849,7 @@ sub drawBar()
     end for
     ' (v1.8.4) the active filters in grey after the buttons, cut to the room left (the Label adds the ellipsis)
     summary = LibGrid.filterSummary(m.show, m.genre, m.letter, groupingOn())
-    room = 1728 - x - 6
+    room = m.lay.barRoom - x - 6
     if summary <> "" and room >= 80
         s = b.createChild("Label")
         if m.sumFont = invalid
@@ -820,13 +865,34 @@ sub drawBar()
         s.vertAlign = "center"
         s.translation = [x + 6, 0]
     end if
-    shiftBar(focused)
+    m.barLit = focused
+    shiftBar(m.inBar)
     if focused then speakBar(texts)
 end sub
 
-' The bar shows a focused pill (the remote is on the bar, no menu open over it)
+' (review19 PR3 round 3) The pills' focus drawn from where the remote really is: the pill lit while the pills have
+' the focus, none while the top bar (Up / Back) or another page has it, the same pill again on Down. The strip keeps
+' its place meanwhile (shiftBar on m.inBar), so that pill stays in view.
+sub paintBarFocus()
+    lit = barFocused()
+    if lit = (m.barLit = true) then return
+    if m.barNodes.count() <> m.barIds.count() or m.barIdx < 0 or m.barIdx >= m.barNodes.count()
+        drawBar()
+        return
+    end if
+    m.barLit = lit
+    paintPill(m.barNodes[m.barIdx], lit)
+end sub
+
+' A pill label's text width, measured unconstrained (also a seam for the harness test: the interpreter measures 0)
+function pillTextWidth(lab as object) as integer
+    return Int(lab.boundingRect().width)
+end function
+
+' The bar shows a focused pill (the remote is on the bar, no menu open over it). (review19 PR3 round 3) The pills
+' really have the focus: m.inBar alone is where Down comes back to
 function barFocused() as boolean
-    return m.inBar and m.menu = invalid and m.filterPanel = invalid
+    return m.inBar and m.menu = invalid and m.filterPanel = invalid and m.top.findNode("barKeys").hasFocus()
 end function
 
 ' (v1.8.3 H-7) Left / Right on the bar: only the old and the new pill are repainted, the bar shifts if needed
@@ -900,10 +966,13 @@ sub shiftBar(focused as boolean)
         focusRight = focusLeft + m.barNodes[m.barIdx].w
     end if
     shift = 0
-    if focusRight > 1728 then shift = 1728 - focusRight
+    if focusRight > m.lay.barRoom then shift = m.lay.barRoom - focusRight
     if focusLeft + shift < 0 then shift = -focusLeft
     b = m.top.findNode("bar")
     b.translation = [96 + shift, b.translation[1]]
+    ' (review19 PR3 round 3) the pills shown in their room only (x 96 to 96 + barRoom, the tabs' capsule's height):
+    ' a long strip is cut there, clear of the count at the right end of the row (LibGrid.layout)
+    b.clippingRect = [-shift, -8, m.lay.barRoom, 68]
 end sub
 
 ' The ••• pill: a flat round-ended pill with the More icon (white fill, dark icon when focused)
@@ -1401,10 +1470,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
             useBar()
         else if key = "down"
             leaveBar()
-        else if key = "back"
-            return false
-        else if key = "left"
-            ' (v1.7 NAV M-4) Left on the first pill: the scene's sidebar opens (MainScene.sideNavKey)
+        ' (review19 PR3) Up / Back on the filter pills: the scene (the top bar over a page opened from it, else Back
+        ' closes the page)
+        else if key = "up" or key = "back"
             return false
         end if
         return true
@@ -1421,7 +1489,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if a <> invalid then m.top.action = a
         return a <> invalid
     end if
-    ' Up from the top row of the grid, or *: the filter pills
+    ' (review19 PR3) Up from the grid's top row under the top bar: the bar, in one press (the pills: *)
+    if key = "up" and m.top.inShell and m.grid.isInFocusChain() then return false
+    ' Up from the top row of the grid (or the error panel), or *: the filter pills
     if key = "up" or key = "options"
         enterBar()
         return true
@@ -1552,6 +1622,8 @@ sub onFocusChanged()
         m.top.stale = false
         onRefresh()
     end if
+    ' (review19 PR3 round 3) the pills' look follows the focus: none lit once the top bar has it
+    paintBarFocus()
     if not m.top.hasFocus() then return
     if m.filterPanel <> invalid
         m.filterPanel.setFocus(true)
@@ -1559,6 +1631,8 @@ sub onFocusChanged()
         m.menu.setFocus(true)
     else if m.inBar
         m.top.findNode("barKeys").setFocus(true)
+        ' (Down from the top bar: the same pill lit again)
+        paintBarFocus()
     else if not m.inBar and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
         m.grid.setFocus(true)
         ' (back on this page: the focused card again)

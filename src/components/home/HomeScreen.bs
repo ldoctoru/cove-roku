@@ -10,6 +10,7 @@ import "pkg:/source/Ratings.bs"
 import "pkg:/source/Toasts.bs"
 import "pkg:/source/Hints.bs"
 import "pkg:/source/NavUtil.bs"
+import "pkg:/source/ShellNav.bs"
 import "pkg:/source/Clock.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/HomeLive.bs"
@@ -27,24 +28,9 @@ sub init()
     m.hintBar = m.top.findNode("hintBar")
     m.wantHint = invalid     ' (read from the registry once, when the first card takes the focus)
     m.hintShown = false
-    ' Sidebar or top bar (Settings → General → Navigation)
-    m.side = NavPrefs.menuStyle() <> "topbar"
+    ' (review19 PR3) the menu is MainScene's top bar: Home hands it its entries (navItems) and lets Up / Back go
     m.navLogged = ""
-    m.navs = m.top.findNode("navs")
-    if m.side
-        m.nav = m.top.findNode("side")
-        m.rowsX = 150
-    else
-        m.nav = m.top.findNode("top")
-        m.nav.labels = Prefs.topBarLabels()
-        m.rowsX = 78
-        m.top.findNode("hero").translation = [0, 0]
-        m.top.findNode("info").translation = [96, 96]
-        m.top.findNode("status").translation = [96, 520]
-        m.top.findNode("errorPanel").translation = [140, 380]
-        m.top.findNode("rows").itemSize = [1842, 466]
-    end if
-    m.nav.visible = true
+    m.rowsX = 78
     m.bdA = m.top.findNode("bdA")
     m.bdB = m.top.findNode("bdB")
     m.heroLogo = m.top.findNode("heroLogo")
@@ -64,7 +50,6 @@ sub init()
     m.heroLogo.observeField("loadStatus", "onLogoLoaded")
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
-    m.nav.observeField("chosen", "onNavChosen")
     m.top.observeField("focusedChild", "onFocusChanged")
     m.task = invalid
     m.pending = []
@@ -84,7 +69,6 @@ sub init()
     m.loadLibs = []           ' (v1.9.0 JA-12) the last load's libraries (HomeTask.libraries)
     m.liveRowsTask = invalid
     m.nowPlaying = 0
-    m.navReturn = "hero"
     m.sessionsTimer = m.top.findNode("sessionsTimer")
     m.sessionsTimer.observeField("fire", "loadSessions")
     ' (v1.3.2) Settings → Home → Banner: its source and refresh, the fetched titles (nodes), the rows' rotation
@@ -288,23 +272,14 @@ sub onContent(ev as object)
     if not wasReload or m.state = "loading" or m.state = "error"
         ' (SC5-2) a cold-launch deep link may already have pushed the player or a page over Home: lay Home out
         ' but leave the remote there; onFocusChanged focuses the hero or rows when Home is back on top
+        ' (v1.8.3 H-6 / review19 PR3) the top bar was focused while Home loaded: it keeps the remote; Down from it
+        ' lands on the hero or the rows that arrived meanwhile
         onTop = m.top.isInFocusChain()
-        if not onTop then Log.line("Cove: home rows arrived under another screen (focus left there)")
-        ' (v1.8.3 H-6) the sidebar was opened while Home loaded: it keeps the remote; Right / Back from it lands
-        ' on the hero or the rows that arrived meanwhile
-        inNav = m.state = "nav"
+        if not onTop then Log.line("Cove: home rows arrived under another screen or the top bar (focus left there)")
         if m.heroes.count() > 0
-            enterHero(false, onTop and not inNav)
+            enterHero(false, onTop)
         else
-            enterRows(false, onTop and not inNav)
-        end if
-        if inNav
-            m.navReturn = m.state
-            m.state = "nav"
-            ' (the top bar stays shown over what arrived)
-            if not m.side then goTop(false)
-            paintButtons()
-            Log.line("Cove: home rows arrived while the sidebar was open (it keeps the focus)")
+            enterRows(false, onTop)
         end if
     end if
     Clock.startupMark("home rows drawn")
@@ -361,79 +336,32 @@ sub onAuthCheck(ev as object)
     if r.code = 401 then m.top.action = { id: "expired" }
 end sub
 
-' The sidebar / top bar, as on the Mac: Home first, then the menu style's own list (v1.5 NavPrefs: Settings →
-' Navigation, in its order, only the entries switched on; Search, Favorites, Now Playing with the count, Recently
-' Added, the libraries), then the profile and Settings last. The sidebar keeps the Mac's "My Media" header
-' while Recently Added and the libraries still come after the pages.
+' (review19 PR3) The top bar's entries (ShellNav.barItems): the Search circle, Home, New with the unread count,
+' the Settings → General → Top Bar list (v1.5 NavPrefs, in its order, only the entries switched on; Now Playing
+' with the count, the libraries the server lists), then the profile's avatar. MainScene's bar shows them.
 sub buildNav()
-    items = [{ id: "home", label: "Home", icon: "home", pinned: true }]
     ' (v1.7 LIVE M-3) New episodes of the profile's shows: "New" with the unread count, while there are any
     newCount = 0
     if m.global.hasField("noticesCount") then newCount = Util.toNumber(m.global.noticesCount)
-    if newCount > 0 then items.push({ id: "new", label: "New", icon: "new", badge: newCount, pinned: true })
     libs = invalid
     if m.task <> invalid then libs = m.task.libraries
     ' (SC-6) a reload's task has no libraries until its rows arrive: keep the last list meanwhile
     if m.libsPending = true and m.libraries.count() > 0 then libs = m.libraries
     m.libraries = []
-    libAt = {}
     if libs <> invalid
         for i = 0 to libs.count() - 1
             m.libraries.push(libs[i])
-            libAt["L" + Util.toText(libs[i].id)] = i
         end for
     end if
-    place = NavPrefs.activePlace()
-    shownList = []
-    for each e in NavPrefs.entries(place, m.libraries)
-        if e.on
-            if e.id = "search"
-                shownList.push({ id: "search", label: "Search", icon: "search" })
-            else if e.id = "favorites"
-                shownList.push({ id: "favorites", label: "Favorites", icon: "heart" })
-            else if e.id = "nowplaying"
-                shownList.push({ id: "nowplaying", label: "Now Playing", icon: "nowplaying", badge: m.nowPlaying })
-            else if e.id = "recent"
-                shownList.push({ id: "recent", label: "Recently Added", icon: "clock", media: true })
-            else if e.isLibrary and libAt.doesExist(e.id)
-                ic = "folder"
-                if e.collectionType = "movies" then ic = "film"
-                if e.collectionType = "tvshows" then ic = "tv"
-                shownList.push({ id: "lib:" + libAt[e.id].toStr(), label: e.label, icon: ic, media: true, libId: Util.toText(m.libraries[libAt[e.id]].id) })
-            end if
-        end if
-    end for
-    ' (v1.4 N2) the Mac's sidebar header, before the first of Recently Added / the libraries when no page
-    ' follows them
-    headerAt = -1
-    if m.side
-        for k = shownList.count() - 1 to 0 step -1
-            if Util.flag(shownList[k], "media")
-                headerAt = k
-            else
-                exit for
-            end if
-        end for
-    end if
-    for k = 0 to shownList.count() - 1
-        if k = headerAt then items.push({ header: true, label: "My Media" })
-        items.push(shownList[k])
-    end for
-    if m.side then items.push({ header: true, label: "" })
-    ' (v0.9.0) the signed-in profile: OK opens Who's watching? to switch or add one
     who = ""
     if m.top.server <> invalid then who = Util.toText(m.top.server.userName)
-    if who = "" then who = "Profiles"
-    items.push({ id: "profile", label: who, icon: "profile", pinned: true })
-    items.push({ id: "settings", label: "Settings", icon: "gear", pinned: true })
-    sig = place + ":" + shownList.count().toStr()
+    items = ShellNav.barItems(NavPrefs.entries("top", m.libraries), m.libraries, Int(newCount), Int(m.nowPlaying), who)
+    sig = items.count().toStr()
     if sig <> m.navLogged
         m.navLogged = sig
-        Log.line(Util.toText("Cove: nav " + place + " " + shownList.count().toStr() + " entries"))
+        Log.line(Util.toText("Cove: nav top " + sig + " entries"))
     end if
-    m.nav.items = items
-    ' (v1.7 NAV M-4) the same entries for the sidebar on the other top-level pages (MainScene)
-    if m.side then m.top.navItems = items else m.top.navItems = []
+    m.top.navItems = items
 end sub
 
 ' How many are playing on the server right now (the Now Playing badge)
@@ -660,9 +588,8 @@ sub buildDots()
     dots.removeChildrenIndex(dots.getChildCount(), 0)
     n = m.heroes.count()
     if n < 2 then return
-    ' centred over the page (right of the sidebar; the hero group is moved 80 px right)
-    x = Int((1808 - (n * 10 + (n - 1) * 14)) / 2) + 112 - 80
-    if not m.side then x = Int((1920 - (n * 10 + (n - 1) * 14)) / 2)
+    ' centred on the screen
+    x = Int((1920 - (n * 10 + (n - 1) * 14)) / 2)
     for i = 0 to n - 1
         d = dots.createChild("Poster")
         d.uri = "pkg:/images/ui/dot_10.png"
@@ -713,7 +640,7 @@ sub showHero(i as integer)
     m.heroLogo.uri = it.logo
     layoutHero()
     paintButtons()
-    if m.state = "hero" or m.state = "nav" then showBackdrop(it.backdrop)
+    if m.state = "hero" then showBackdrop(it.backdrop)
 end sub
 
 ' Bottom-anchored: buttons end at y=880, overview above them, then details, then logo or title, then the chip
@@ -752,7 +679,9 @@ sub onLogoLoaded()
 end sub
 
 sub paintButtons()
-    focused = m.state = "hero"
+    ' (review19 PR3 round 3) drawn focused only while the hero really has the remote: not while the top bar (or a
+    ' page over Home) has it; the same button again when the focus comes back (m.btn is kept)
+    focused = m.state = "hero" and m.top.findNode("heroKeys").isInFocusChain()
     it = invalid
     if m.heroes.count() > 0 then it = m.heroes[m.heroIndex]
     play = m.top.findNode("btnPlay")
@@ -772,7 +701,7 @@ end sub
 
 sub onHeroTimer()
     if m.heroHeld then return
-    if (m.state = "hero" or m.state = "nav") and m.heroes.count() > 1 then showHero(m.heroIndex + 1)
+    if m.state = "hero" and m.heroes.count() > 1 then showHero(m.heroIndex + 1)
 end sub
 
 ' (NV-5) the 9 s rotation, unless a key was pressed on Home since it was last reached
@@ -893,14 +822,12 @@ end sub
 
 ' ---------------------------------------------------------------- focus areas
 
-sub animateTo(rowsY as integer, heroOp as float, infoOp as float, navOp as float, bdOp as float, rowsBgOp as float)
+sub animateTo(rowsY as integer, heroOp as float, infoOp as float, bdOp as float, rowsBgOp as float)
     m.slide.control = "stop"
     cur = m.rows.translation
     m.top.findNode("rowsMove").keyValue = [[m.rowsX, cur[1]], [m.rowsX, rowsY]]
     m.top.findNode("heroFadeI").keyValue = [m.top.findNode("hero").opacity, heroOp]
     m.top.findNode("infoFadeI").keyValue = [m.top.findNode("info").opacity, infoOp]
-    ' (the sidebar stays, as on the Mac: callers pass 1.0)
-    m.top.findNode("navFadeI").keyValue = [m.navs.opacity, navOp]
     m.top.findNode("bdDimI").keyValue = [m.top.findNode("bdLayer").opacity, bdOp]
     m.top.findNode("rowsBgI").keyValue = [m.top.findNode("rowsBg").opacity, rowsBgOp]
     m.slide.control = "start"
@@ -939,62 +866,16 @@ sub speakHero(withTitle as boolean)
     Speak.say(text)
 end sub
 
-' The sidebar stays while the rows are up (as on the Mac); the top bar makes room for them
-function navInRows() as float
-    if m.side then return 1.0
-    return 0.0
-end function
-
-sub enterNav()
-    if m.state <> "nav" then m.navReturn = m.state
-    m.state = "nav"
-    m.nav.setFocus(true)
-    if m.side
-        m.heroTimer.control = "stop"
-    else
-        ' the top bar sits over the hero
-        goTop(true)
-        if m.heroes.count() > 0 then showBackdrop(m.heroes[m.heroIndex].backdrop)
-    end if
-    paintButtons()
-end sub
-
-sub leaveNav()
-    if not m.side and m.heroes.count() > 0
-        enterHero()
-        return
-    end if
-    if m.navReturn = "error" and m.errorPanel.visible
-        m.state = "error"
-        m.errorPanel.setFocus(true)
-    else if m.navReturn = "loading" and not m.rows.visible
-        ' (v1.8.3 H-6) the rows haven't come yet: back to the loading page (a focusable node of Home, so its keys
-        ' still reach onKeyEvent)
-        m.state = "loading"
-        m.top.findNode("heroKeys").setFocus(true)
-    else if m.navReturn = "rows" and m.rows.visible
-        m.state = "rows"
-        m.rows.setFocus(true)
-    else
-        m.state = "hero"
-        m.top.findNode("heroKeys").setFocus(true)
-        startHeroTimer()
-        speakHero(true)
-    end if
-    paintButtons()
-end sub
-
-' Hero and nav: rows peek at the bottom, full backdrop, nav visible
+' The hero: rows peek at the bottom, full backdrop
 sub goTop(animate as boolean)
     rowsY = 770 - m.heroLift
     if m.heroes.count() = 0 then rowsY = 400
     if animate
-        animateTo(rowsY, 1.0, 0.0, 1.0, 1.0, 0.0)
+        animateTo(rowsY, 1.0, 0.0, 1.0, 0.0)
     else
         m.rows.translation = [m.rowsX, rowsY]
         m.top.findNode("hero").opacity = 1.0
         m.top.findNode("info").opacity = 0.0
-        m.navs.opacity = 1.0
         m.top.findNode("bdLayer").opacity = 1.0
         m.top.findNode("rowsBg").opacity = 0.0
         if m.heroes.count() = 0 then m.top.findNode("rowsBg").opacity = 1.0
@@ -1008,81 +889,16 @@ sub enterRows(animate = true as boolean, takeFocus = true as boolean)
     m.heroTimer.control = "stop"
     if takeFocus then m.rows.setFocus(true)
     if animate
-        animateTo(400, 0.0, 1.0, navInRows(), 0.6, 1.0)
+        animateTo(400, 0.0, 1.0, 0.6, 1.0)
     else
         m.rows.translation = [m.rowsX, 400]
         m.top.findNode("hero").opacity = 0.0
         m.top.findNode("info").opacity = 1.0
-        m.navs.opacity = navInRows()
         m.top.findNode("bdLayer").opacity = 0.6
         m.top.findNode("rowsBg").opacity = 1.0
     end if
     paintButtons()
     if takeFocus then onItemFocused()
-end sub
-
-sub onNavChosen(ev as object)
-    id = ev.getData().id
-    if id = "more"
-        showNavMore()
-        return
-    end if
-    if id = "home"
-        ' (NV-5) Home chosen again: the hero rotates again
-        m.heroHeld = false
-        if m.heroes.count() > 0
-            enterHero()
-        else
-            leaveNav()
-        end if
-    else
-        ' the page opens over the home; coming back lands where Left was pressed
-        leaveNav()
-    end if
-    openNavPage(id)
-end sub
-
-' (v1.5) The top bar's More entry: the entries that didn't fit, as a list (OK opens one, Back closes)
-sub showNavMore()
-    o = []
-    hidden = m.nav.overflow
-    if type(hidden) = "roArray"
-        for each it in hidden
-            if Util.isAA(it) and Util.toText(it.id) <> "" then o.push({ id: Util.toText(it.id), label: Util.toText(it.label) })
-        end for
-    end if
-    if o.count() = 0 then return
-    p = createObject("roSGNode", "Picker")
-    p.purpose = "navMore"
-    p.title = "More"
-    p.options = o
-    p.observeField("chosen", "onNavMoreChosen")
-    p.observeField("cancelled", "closeNavMore")
-    m.top.appendChild(p)
-    m.picker = p
-    p.setFocus(true)
-end sub
-
-sub closeNavMore()
-    if m.picker <> invalid
-        m.picker.unobserveField("chosen")
-        m.picker.unobserveField("cancelled")
-        m.top.removeChild(m.picker)
-        m.picker = invalid
-    end if
-    restoreFocus()
-end sub
-
-sub onNavMoreChosen(ev as object)
-    id = Util.toText(ev.getData().id)
-    closeNavMore()
-    if id = "home"
-        m.heroHeld = false
-        if m.heroes.count() > 0 then enterHero() else leaveNav()
-        return
-    end if
-    leaveNav()
-    openNavPage(id)
 end sub
 
 ' The page of a menu entry (MainScene opens it over Home)
@@ -1184,6 +1000,8 @@ end function
 ' ---------------------------------------------------------------- keys
 
 sub onFocusChanged()
+    ' (review19 PR3 round 3) the hero's buttons follow where the focus is (Up / Back to the top bar: none lit)
+    if m.state = "hero" then paintButtons()
     ' Hidden under another screen (details, player, a dialog): no hero rotation, backdrop loads or session
     ' polling until Home has the focus again
     if not m.top.isInFocusChain()
@@ -1217,8 +1035,6 @@ sub onFocusChanged()
         ' (back on Home: say again where the focus is)
         m.spokenRow = -1
         onItemFocused()
-    else if m.state = "nav"
-        m.nav.setFocus(true)
     else if m.state = "error" and m.errorPanel.visible
         m.errorPanel.setFocus(true)
     else if m.state = "hero"
@@ -1257,7 +1073,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
-    ' (NV-5) any key that reaches Home (the hero, the end of a row, the sidebar edge) stops the rotation
+    ' (NV-5) any key that reaches Home (the hero, the end of a row) stops the rotation
     if m.state = "hero" or m.state = "rows" then holdHero()
     if key = "options"
         ' (* used once: no more hint for this profile)
@@ -1293,8 +1109,6 @@ function onKeyEvent(key as string, press as boolean) as boolean
                 m.btn = m.btn - 1
                 paintButtons()
                 speakHero(false)
-            else if m.side
-                enterNav()
             else
                 showHero(m.heroIndex - 1)
                 speakHero(true)
@@ -1321,20 +1135,13 @@ function onKeyEvent(key as string, press as boolean) as boolean
             end if
             return true
         else if key = "up"
-            if not m.side then enterNav()
-            return true
+            ' (review19 PR3) the top bar (MainScene)
+            return false
         else if key = "down"
             if m.rows.visible then enterRows()
             return true
         else if key = "OK"
             useButton()
-            return true
-        end if
-    else if m.state = "nav"
-        ' no hero: Back from the rows comes here, so a second Back must leave the app instead of going round
-        if key = "back" and (m.heroes.count() = 0 or m.navReturn = "error") then return false
-        if (m.side and key = "right") or (not m.side and key = "down") or key = "back"
-            leaveNav()
             return true
         end if
     else if m.state = "rows"
@@ -1343,41 +1150,26 @@ function onKeyEvent(key as string, press as boolean) as boolean
             pageRow(key = "fastforward")
             return true
         end if
-        if key = "left" and m.side
-            ' (only reaches here at the first card of a row)
-            enterNav()
-            return true
-        else if key = "up" or key = "back"
-            ' Back from a lower row or a scrolled row: the top first (the hero, or the first card when there is
-            ' no hero), then the sidebar / top bar; only Back from there leaves the app (MainScene)
-            f = m.rows.rowItemFocused
-            if key = "back" and m.heroes.count() = 0 and f <> invalid and f.count() >= 2 and (f[0] > 0 or f[1] > 0)
-                m.rows.jumpToRowItem = [0, 0]
-                return true
-            end if
-            if m.heroes.count() > 0
-                enterHero()
-            else
-                enterNav()
-            end if
-            return true
-        end if
-    else if m.state = "error"
-        ' the panel keeps Left / Right between its buttons; past the first one (or Up with the top bar) the nav
-        if NavUtil.homeNavKey(key, m.side)
-            enterNav()
-            return true
-        end if
-    else if m.state = "loading"
-        ' (v1.8.3 H-6) while the rows load (up to 45 s on a slow server): Left (Up with the top bar) reaches the
-        ' sidebar, so Settings or Switch Profile don't have to wait
-        if NavUtil.homeNavKey(key, m.side)
-            enterNav()
+        if key = "up" and m.heroes.count() > 0 and not m.top.inShell
+            ' (Up from the first row outside the shell: the hero, then the scene)
+            enterHero()
             return true
         end if
     end if
+    ' (review19 PR3) Up from the top of the page (the hero, the first row in the shell or without a hero, the error
+    ' panel, the loading page) and Back anywhere on Home: MainScene's top bar, on Home; Back on the bar leaves the app
     return false
 end function
+
+' (review19 PR3) * on the top bar (MainScene): the hero, which Up from the first row skips in the shell; without a
+' hero (or with a picker open), the page where its focus was
+sub onShellTop()
+    if m.heroes.count() > 0 and m.picker = invalid and m.state <> "error" and m.state <> "loading"
+        enterHero()
+        return
+    end if
+    m.top.setFocus(true)
+end sub
 
 ' (NV-13) Jump one screen of cards along the focused row (the RowList keeps Left / Right one card at a time)
 sub pageRow(forward as boolean)
@@ -1630,8 +1422,6 @@ sub restoreFocus()
         m.picker.setFocus(true)
     else if m.state = "rows"
         m.rows.setFocus(true)
-    else if m.state = "nav"
-        m.nav.setFocus(true)
     else if m.state = "error" and m.errorPanel.visible
         m.errorPanel.setFocus(true)
     else

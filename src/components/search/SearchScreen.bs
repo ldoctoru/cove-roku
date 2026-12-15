@@ -32,6 +32,7 @@ sub init()
     m.dimmed = false        ' (v1.8.6 D-5) the previous term's results, dimmed and not selectable while the new one runs
     m.shownTerm = ""
     m.inGrid = false        ' the results had the focus (Back from a result returns there)
+    m.inPanel = false       ' (review19 PR3) the error panel had the focus (back from the top bar returns there)
     m.keepFocus = invalid   ' (SC-1) the result to focus again after the search ran again: { key, col }
     m.shownKeys = []        ' the row keys on screen, in order
     m.shownGen = -1
@@ -266,9 +267,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return a <> invalid
     end if
     if key = "right" and m.keyboard.isInFocusChain() and not hasResults and m.errorPanel.visible
+        m.inPanel = true
         m.errorPanel.setFocus(true)
         return true
     else if key = "left" and m.errorPanel.isInFocusChain()
+        m.inPanel = false
         m.keyboard.setFocus(true)
         return true
     else if key = "right" and m.keyboard.isInFocusChain() and hasResults
@@ -289,6 +292,7 @@ sub hidePanel()
     if not m.errorPanel.visible then return
     hadFocus = m.errorPanel.isInFocusChain()
     m.errorPanel.visible = false
+    m.inPanel = false
     if hadFocus then m.keyboard.setFocus(true)
 end sub
 
@@ -318,8 +322,14 @@ sub onFocusChanged()
         m.grid.setFocus(true)
         m.speakRow = -1
         Speak.rowCard(m.grid)
+    else if m.inPanel and m.errorPanel.visible
+        ' (review19 PR3) back from the top bar (Back, then Down) on the error panel's button it was on (the panel
+        ' keeps its index); a panel dismissed meanwhile: the keyboard, below
+        m.inGrid = false
+        m.errorPanel.setFocus(true)
     else
         m.inGrid = false
+        m.inPanel = false
         m.keyboard.setFocus(true)
     end if
 end sub

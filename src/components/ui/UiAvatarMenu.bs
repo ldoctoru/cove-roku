@@ -1,0 +1,108 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/Speak.bs"
+
+' (review19 PR3) The avatar menu (see UiAvatarMenu.xml). Reimplemented from the review19 build plan and mockup.
+
+sub init()
+    mono = Theme.mono()
+    m.mono = mono
+    m.top.translation = [1920 - mono.inset.bar - 460, mono.bar.top + mono.bar.height + 12]
+    m.top.focusable = true
+    m.top.findNode("panel").blendColor = mono.surfaceRaised
+    m.top.findNode("avatarFill").uri = UiKit.capsule(56, "sel")
+    t = m.top.findNode("avatarText")
+    t.font = Theme.monoFont("semibold", 26)
+    t.color = "0xFFFFFFFF"
+    nm = m.top.findNode("name")
+    nm.font = Theme.monoFont("semibold", 28)
+    nm.color = mono.text
+    sv = m.top.findNode("server")
+    sv.font = Theme.monoFont("medium", 18)
+    sv.color = mono.text2
+    m.rows = m.top.findNode("rows")
+    m.focus = m.top.findNode("focus")
+    m.font = Theme.monoFont("semibold", 26)
+    m.rowTop = 94
+    m.rowStep = 60
+    Speak.mute([m.top])
+    layout()
+end sub
+
+sub layout()
+    m.top.findNode("name").text = m.top.title
+    m.top.findNode("server").text = UCase(m.top.subtitle)
+    m.top.findNode("avatarText").text = initialOf(m.top.title)
+    m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    its = m.top.items
+    if type(its) <> "roArray" then its = []
+    for i = 0 to its.count() - 1
+        l = m.rows.createChild("Label")
+        l.font = m.font
+        l.text = Util.toText(its[i].label)
+        l.translation = [32, m.rowTop + i * m.rowStep]
+        l.width = 396
+        l.height = 52
+        l.vertAlign = "center"
+    end for
+    h = m.rowTop + its.count() * m.rowStep + 4
+    m.top.findNode("panel").height = h
+    m.top.controlHeight = h
+    paint()
+end sub
+
+function initialOf(name as string) as string
+    n = name.trim()
+    if n = "" then return "?"
+    return UCase(n.left(1))
+end function
+
+sub paint()
+    if m.rows = invalid then return
+    n = m.rows.getChildCount()
+    i = UiKit.stepIndex(m.top.index, 0, n)
+    on = m.top.focused and n > 0
+    m.focus.visible = on
+    if on then m.focus.translation = [16, m.rowTop + i * m.rowStep]
+    its = m.top.items
+    for k = 0 to n - 1
+        c = m.mono.text
+        if its[k].danger = true then c = m.mono.signOut
+        if on and k = i then c = m.mono.chrome.onFocus
+        m.rows.getChild(k).color = c
+    end for
+end sub
+
+' Parent-owned keys (see UiAvatarMenu.xml)
+function handleKey(key as string) as boolean
+    n = m.rows.getChildCount()
+    if not m.top.focused or n = 0 then return false
+    if key = "up" or key = "down"
+        d = 1
+        if key = "up" then d = -1
+        i = UiKit.stepIndex(UiKit.stepIndex(m.top.index, 0, n), d, n)
+        if i <> m.top.index
+            m.top.index = i
+            speakRow()
+        end if
+        return true
+    else if key = "OK"
+        m.top.chosen = { id: Util.toText(m.top.items[UiKit.stepIndex(m.top.index, 0, n)].id) }
+        return true
+    else if key = "left" or key = "right"
+        return true
+    end if
+    return false
+end function
+
+sub speakRow()
+    its = m.top.items
+    n = its.count()
+    i = UiKit.stepIndex(m.top.index, 0, n)
+    if n > 0 then Speak.say(Util.toText(its[i].label) + Speak.position(i, n))
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    return handleKey(key)
+end function

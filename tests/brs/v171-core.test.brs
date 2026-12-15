@@ -48,21 +48,6 @@ sub test_becauseStillFresh()
     t_ok(HomeLayout_becauseStillFresh(0, "", ""), "nothing watched either time")
 end sub
 
-sub test_keptEntryIndex()
-    before = [{ id: "home" }, { id: "search" }, { id: "lib:0" }, { id: "lib:1" }]
-    after = [{ id: "home" }, { id: "new" }, { id: "search" }, { id: "lib:0" }, { id: "lib:1" }]
-    t_eq(NavUtil_keptEntryIndex(before, after, 2), 3, "New put in above Movies: Movies keeps the highlight")
-    t_eq(NavUtil_keptEntryIndex(after, before, 3), 2, "New gone")
-    t_eq(NavUtil_keptEntryIndex(before, [{ id: "home" }], 3), 3, "entry gone: the old index (clamped by the caller)")
-    t_eq(NavUtil_keptEntryIndex(invalid, after, 1), 1, "first build")
-    t_eq(NavUtil_keptEntryIndex(before, after, 9), 9, "index past the old list")
-end sub
-
-sub test_overlayCurrent_marks_new()
-    t_eq(NavUtil_overlayCurrent([], "notices", invalid), "new", "the New page")
-    t_eq(NavUtil_overlayCurrent([], "search", invalid), "search", "unchanged for Search")
-end sub
-
 sub test_log_shouldFlush()
     t_ok(Log_shouldFlush(1, 0, 0, true), "a task's first line goes at once")
     t_ok(Log_shouldFlush(1, 0, 800, false), "a line after a quiet spell goes at once")
