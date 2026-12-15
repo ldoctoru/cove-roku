@@ -94,6 +94,7 @@ sub init()
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
     m.moveSeq = 0               ' (v1.10.3 SE-01) the latest address-move check: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
+    m.suspendReason = ""        ' (Instant Resume) why (lastSuspendOrResumeReason), read by the next resume only
     m.homeLoadedAt = 0          ' when Home last loaded its rows
     m.toastOnHome = invalid     ' a toast for the next Home (profile switch): { text, owner } (v1.8.3 A-4)
     ' (SC-3 / SC-4) MainScene's own requests for a screen: the answer is dropped when that screen is no longer on top
@@ -252,23 +253,7 @@ sub pop()
     s = m.stack.pop()
     m.screens.removeChild(s)
     detachScreen(s)
-    ' screens under Settings were drawn with the old colours: start again from a fresh home (SC-14: only when
-    ' Settings itself closes, not a page opened from it such as Who's watching?)
-    ' (v1.5) also when the top bar's list or a Home row changed there (NavPrefs keys navtop, lib:<id>,
-    ' homeRows:<server>, ...), whether or not Settings flagged it
-    if Util.toText(s.screenId) = "settings" and m.server <> invalid and m.themeDirty <> true and Util.toText(m.navPrint) <> ""
-        if NavPrefs.fingerprint(Util.toText(m.server.id)) <> m.navPrint
-            Log.line("Cove: home rebuilt after Settings (menu or Home rows changed)")
-            m.themeDirty = true
-        end if
-    end if
-    if Util.toText(s.screenId) = "settings"
-        m.navPrint = ""
-        ' (v1.7 LIVE) Live Connection / New Episodes may have changed
-        liveAfterSettings()
-    end if
-    if m.themeDirty = true and m.server <> invalid and Util.toText(s.screenId) = "settings"
-        m.themeDirty = false
+    if settingsClosed(s)
         showHome(m.server)
         return
     end if
@@ -285,6 +270,29 @@ sub pop()
     end if
     syncTopBar()
 end sub
+
+' A page taken off the stack (Back, or the pages closed on an Instant Resume): when it is Settings itself, what
+' changed there takes effect. True when the screens under it must be drawn again from a fresh Home: they were drawn
+' with the old colours (SC-14: only when Settings itself closes, not a page opened from it such as Who's
+' watching?), or (v1.5) the top bar's list or a Home row changed there (NavPrefs keys navtop, lib:<id>,
+' homeRows:<server>, ...), whether or not Settings flagged it.
+function settingsClosed(s as dynamic) as boolean
+    if s = invalid or Util.toText(s.screenId) <> "settings" then return false
+    if m.server <> invalid and m.themeDirty <> true and Util.toText(m.navPrint) <> ""
+        if NavPrefs.fingerprint(Util.toText(m.server.id)) <> m.navPrint
+            Log.line("Cove: home rebuilt after Settings (menu or Home rows changed)")
+            m.themeDirty = true
+        end if
+    end if
+    m.navPrint = ""
+    ' (v1.7 LIVE) Live Connection / New Episodes may have changed
+    liveAfterSettings()
+    if m.themeDirty = true and m.server <> invalid
+        m.themeDirty = false
+        return true
+    end if
+    return false
+end function
 
 ' (SC-3) A removed screen can still answer (its tasks keep it alive): it may not start playback or open pages.
 ' Its "action" stays observed for "changed" (onHomeAction drops the rest from screens not on top).
@@ -533,7 +541,7 @@ sub showHome(server as object)
     h = createObject("roSGNode", "HomeScreen")
     Clock.startupMark("HomeScreen created")
     h.observeField("action", "onHomeAction")
-    ' (review19 PR3) this Home's entries are the top bar's; Home is in the shell (its first row's Up reaches the bar)
+    ' (review19 PR3) this Home's entries are the top bar's; Home is in the shell (Up from its first row: the banner, then the bar)
     m.topBar.items = []
     m.barRaw = []
     m.barSig = ""
@@ -2342,6 +2350,7 @@ sub customSuspend(args as dynamic)
     if t <> invalid then where = Util.toText(t.screenId)
     Log.line("Cove: suspended (" + Util.toText(reason) + ") on " + Util.toText(where))
     m.suspendedAt = nowSecs()
+    m.suspendReason = reason
     try
         stopNextAsk()
         stopQuickConnect()
@@ -2357,16 +2366,24 @@ sub customSuspend(args as dynamic)
     end try
 end sub
 
-' The app is launched again from memory: the screens pick up their timers, the saved sign-in is checked
-' (it may have been revoked meanwhile), Home reloads its rows if they are older than a few minutes, and a
-' deep link that came with the launch is opened.
+' The app is launched again from memory: back from the Roku home screen (the resume's reason "home", or the
+' suspend's when the resume gives none) the pages over Home close (resumeHome: the same profile and server, nothing
+' resumes playing); after the screensaver, with a deep link or for any other reason they stay as they were. The
+' screens pick up their timers, the saved sign-in is checked (it may have been revoked meanwhile), Who's watching?
+' as before, Home reloads its rows if they are older than a few minutes, and a deep link that came with the launch
+' is opened.
 sub customResume(args as dynamic)
     away = 0
     if m.suspendedAt > 0 then away = nowSecs() - m.suspendedAt
     reason = ""
     if Util.isAA(args) then reason = Util.toText(args.lastSuspendOrResumeReason)
     Log.line("Cove: resumed (" + Util.toText(reason) + ") after " + Util.toText(away) + " s")
+    suspendReason = m.suspendReason
+    ' (one suspend's reason for its own resume only)
+    m.suspendReason = ""
     try
+        homeAtBottom = m.homeReady and m.stack.count() > 0 and Util.toText(m.stack[0].screenId) = "home"
+        if NavUtil.resumeToHome(suspendReason, reason, NavUtil.resumeHasLink(args), homeAtBottom) then resumeHome()
         ' (v1.9.2) a long time in the background: Home loads its pictures again once (a texture that failed
         ' meanwhile would otherwise stay blank until a restart)
         if PicMem.reloadOnResume(away) and m.homeReady then reloadHomePictures("resumed after " + Util.toText(Int(away / 60)) + " min")
@@ -2402,7 +2419,49 @@ sub customResume(args as dynamic)
         Log.line("Cove: resume failed: " + Util.redact(Util.toText(e.message)))
     end try
     ' (the screen is on and can be used: Roku measures the resume up to here)
+    resumeBeacon()
+end sub
+
+' (a sub of its own: the test scene, whose interpreter has no beacons, stands in for it)
+sub resumeBeacon()
     m.top.signalBeacon("AppResumeComplete")
+end sub
+
+' (Instant Resume) Back on Home after the Roku home screen: the pages over it close (a player left is ended as on
+' Back, never resumed), a dialog, What's New and the avatar menu close, Home gets the remote where its own focus
+' was, and a parent PIN's pass ends as on any return to Home. The profile and server stay; Home itself is kept,
+' unless Settings was among the pages and changed the colours, the top bar's list or Home's rows: then a fresh
+' Home, as when Settings closes with Back (its Live Connection changes apply either way).
+sub resumeHome()
+    closed = m.stack.count() - 1
+    if m.top.dialog <> invalid then closeDialog()
+    if m.whatsNewPanel <> invalid then closeWhatsNew(false)
+    if m.avatarMenu <> invalid and m.avatarMenu.visible
+        m.avatarMenu.visible = false
+        m.avatarMenu.focused = false
+    end if
+    rebuild = false
+    while m.stack.count() > 1
+        s = m.stack.peek()
+        dropTop()
+        if settingsClosed(s) then rebuild = true
+    end while
+    if rebuild
+        Log.line("Cove: resumed on a fresh Home (" + Util.toText(closed) + " pages closed, Settings changed)")
+        showHome(m.server)
+        return
+    end if
+    h = m.stack[0]
+    h.visible = true
+    h.setFocus(true)
+    endLockPass("resumed on Home")
+    if m.homeStale
+        m.homeStale = false
+        h.reload = true
+        m.homeLoadedAt = nowSecs()
+    end if
+    syncTopBar()
+    Log.line("Cove: resumed on Home (" + Util.toText(closed) + " pages closed)")
 end sub
 
 sub stopNextAsk()
