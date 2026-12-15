@@ -6,6 +6,7 @@ sub init()
     m.shadow = m.top.findNode("shadow")
     m.ph = m.top.findNode("ph")
     m.art = m.top.findNode("art")
+    m.scrim = m.top.findNode("scrim")
     m.mask = m.top.findNode("mask")
     m.track = m.top.findNode("track")
     m.fill = m.top.findNode("fill")
@@ -46,6 +47,8 @@ sub layout()
     hasArt = m.top.uri <> ""
     if m.art.uri <> m.top.uri then m.art.uri = m.top.uri
     m.art.visible = hasArt
+    m.art.opacity = 1.0
+    if m.top.dim then m.art.opacity = 0.6
     f = m.top.focused
     r = UiKit.cardRect(w, h, f)
     for each n in [m.ph, m.art, m.mask, m.outline]
@@ -80,10 +83,26 @@ sub layout()
     rr = UiKit.ringRect(r.w, r.h, p.visible)
     m.ring.translation = [r.x + rr.x, r.y + rr.y]
     c = UiKit.captionLayout(h)
-    m.titleLabel.translation = [0, c.titleY]
-    m.titleLabel.width = w
-    m.subLabel.translation = [0, c.subY]
-    m.subLabel.width = w
+    onArt = m.top.captionOnArt
+    m.scrim.visible = onArt
+    if onArt
+        ' (review19 PR4) the caption on the art's bottom, over the scrim, clear of the capsule and the ring
+        o = UiKit.captionOnArt(r, p.visible, m.ring.visible, m.top.sub <> "")
+        m.scrim.translation = [r.x, o.scrimY]
+        m.scrim.width = r.w
+        m.scrim.height = o.scrimH
+        m.titleLabel.translation = [o.x, o.titleY]
+        m.titleLabel.width = o.w
+        m.subLabel.translation = [o.x, o.subY]
+        m.subLabel.width = o.w
+        m.subLabel.color = "0xFFFFFFCC"
+    else
+        m.titleLabel.translation = [0, c.titleY]
+        m.titleLabel.width = w
+        m.subLabel.translation = [0, c.subY]
+        m.subLabel.width = w
+        m.subLabel.color = "0xFFFFFF66"
+    end if
     if f
         m.titleLabel.font = m.fontFocus
         m.titleLabel.color = "0xFFFFFFFF"
@@ -94,6 +113,7 @@ sub layout()
     m.top.controlWidth = w
     m.top.cardHeight = h
     m.top.controlHeight = c.total
+    if onArt then m.top.controlHeight = h
 end sub
 
 ' The badge chip, badge.padX each side of its text, 10 px in from the top-right of rect r
@@ -115,4 +135,6 @@ end sub
 sub onText()
     m.titleLabel.text = m.top.title
     m.subLabel.text = m.top.sub
+    ' (on the art the title takes the second line's place when there is none)
+    if m.top.captionOnArt then layout()
 end sub

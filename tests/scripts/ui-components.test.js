@@ -50,16 +50,17 @@ test("every Ui XML is in the gallery, and every .bs has its XML", () => {
     assert.match(read("src/components/ui/UiGallery.xml"), /text="Monochrome UI gallery"/);
 });
 
-test("card: 2 Poster layers at rest, 9 at most, layer count noted", () => {
+test("card: 2 Poster layers at rest, 10 at most (9 + the On Picture scrim), layer count noted", () => {
     const x = read("src/components/ui/UiCard.xml");
     const posters = noComments(x).match(/<Poster\b[^>]*>/g) || [];
     const atRest = posters.filter((p) => !/visible="false"/.test(p));
     assert.deepEqual(atRest.map((p) => /id="(\w+)"/.exec(p)[1]), ["art", "mask"], "art + corner mask at rest");
-    assert.ok(posters.length <= 9, `${posters.length} Posters at most`);
+    // (review19 PR4) +1: the scrim under the caption on the art (Home's Card Text On Picture)
+    assert.ok(posters.length <= 10, `${posters.length} Posters at most`);
     assert.match(x, /Poster layers: 2 at rest/, "layer count comment");
     const body = noComments(x).match(/<Group id="body">([\s\S]*?)<\/Group>/)[1];
     const order = [...body.matchAll(/<(?:Poster|Rectangle|Label)\b[^>]*\bid="(\w+)"/g)].map((m) => m[1]);
-    assert.deepEqual(order, ["shadow", "ph", "art", "mask", "track", "fill", "badgeBg", "badgeText", "check", "ring", "outline"], "body order");
+    assert.deepEqual(order, ["shadow", "ph", "art", "scrim", "mask", "track", "fill", "badgeBg", "badgeText", "check", "ring", "outline"], "body order");
     assert.match(read("src/components/ui/UiCard.bs"), /Theme\.monoRingFrame\(/);
     assert.match(read("src/components/ui/UiCard.bs"), /UiKit\.cardRect\(/);
 });

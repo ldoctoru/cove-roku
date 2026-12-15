@@ -1,0 +1,185 @@
+import "pkg:/source/Theme.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/Util.bs"
+
+' (review19 PR4) Home in the monochrome tvOS look: what a Home row card and the hero show, and where the rows and
+' the hero go, kept pure so the brs tests check them. Reimplemented from the review19 build plan (sections 2 and 3,
+' PR4) and the mockup (01-home / 02-home2): posters 176 x 264 and landscape 360 x 200 (UiCard), cardGap 40, rows
+' 80 px in, the hero 88 px in. The data on the cards is HomeTask's / Items.node's, unchanged.
+namespace HomeLook
+
+    ' Above and below a card inside its RowList tile: the focus lift (at most 9 px, Theme.monoLift) stays inside
+    ' the tile, which the RowList clips to
+    function tilePadTop() as integer
+        return 12
+    end function
+
+    function tilePadBottom() as integer
+        return 10
+    end function
+
+    ' A row's tile (RowList rowItemSize): the card, half the 40 px gap on each side, the lift room and the
+    ' two-line caption (UiKit.captionLayout). onPicture (Card Text On Picture, wide rows only): the caption is on
+    ' the art, so the tile is the card and the lift room; the card and the gap stay the same
+    function tileSize(landscape as boolean, onPicture = false as boolean) as object
+        kind = "poster"
+        if landscape then kind = "landscape"
+        s = UiKit.cardSize(kind)
+        body = UiKit.captionLayout(s.h).total
+        if landscape and onPicture then body = s.h
+        return { w: s.w + Theme.mono().cardGap, h: tilePadTop() + body + tilePadBottom(), cardW: s.w, cardH: s.h }
+    end function
+
+    ' (Settings → Home → Layout → Card Text On Picture) HomeTask marks the wide rows and their cards textOn; Under
+    ' Picture (the default) marks them textUnder, as v1.8 did. A row whose tiles hold no caption under the card:
+    ' a wide row marked textOn (never My Media)
+    function rowOnPicture(row as dynamic) as boolean
+        if row = invalid then return false
+        if row.hasField("myMedia") and row.myMedia = true then return false
+        if not (row.hasField("landscape") and row.landscape = true) then return false
+        return row.hasField("textOn") and row.textOn = true
+    end function
+
+    ' A card drawn with its title and second line on the picture: a wide card marked textOn; never a poster,
+    ' My Media's library tile, an episode card, a person or See All (PosterItem.textUnderOf's rule, the other way)
+    function isOnPicture(c as dynamic) as boolean
+        if c = invalid then return false
+        if not (c.hasField("textOn") and c.textOn = true) then return false
+        if not (c.hasField("landscape") and c.landscape = true) then return false
+        if c.hasField("kind")
+            k = Util.toText(c.kind)
+            if k = "episode" or k = "library" or k = "person" or k = "seeall" then return false
+        end if
+        return true
+    end function
+
+    ' The card's x inside its tile: half the gap
+    function tileCardX() as integer
+        return Theme.mono().cardGap \ 2
+    end function
+
+    ' The RowList's x: the rows' 80 px inset less the tile's half gap, so the first card starts at x 80
+    function rowsX() as integer
+        return Theme.mono().inset.rows - tileCardX()
+    end function
+
+    ' The top bar's bottom (56 down, 64 high) and a little room: nothing of Home's hero goes above it
+    function contentTop() as integer
+        return 136
+    end function
+
+    ' A row title's height above its cards (Inter SemiBold 36)
+    function rowLabelH() as integer
+        return 44
+    end function
+
+    ' The hero (heroH high: UiHero.controlHeight) and the rows under it while the hero has the focus: the first row
+    ' (its title and firstTileH-high tiles) ends 24 px above the screen's bottom, the hero ends 32 px above that row.
+    ' A hero too tall for the room (a two-line title with a long overview over a poster row) starts at
+    ' contentTop and pushes the rows down instead. { heroY, rowsY }
+    function heroPlace(heroH as integer, firstTileH as integer) as object
+        rowsY = 1080 - 24 - rowLabelH() - firstTileH
+        heroY = rowsY - 32 - heroH
+        if heroY < contentTop()
+            heroY = contentTop()
+            rowsY = heroY + heroH + 32
+        end if
+        return { heroY: heroY, rowsY: rowsY }
+    end function
+
+    ' The hero's eyebrow and meta line for a banner title (its type, Items.heroMeta and whether it has a resume
+    ' point): a resume point says "Continue Watching"; otherwise the kind ("Movie", "TV Show", "Episode",
+    ' "Collection"). heroMeta's leading "Movie" / "TV Show" moves up to the eyebrow, so the line doesn't say it
+    ' twice. { eyebrow, meta }
+    function heroView(itemType as string, heroMeta as string, resumable as boolean) as object
+        kinds = { Movie: "Movie", Series: "TV Show", Episode: "Episode", BoxSet: "Collection", Video: "Video", MusicVideo: "Music Video" }
+        kind = ""
+        if kinds.doesExist(itemType) then kind = kinds[itemType]
+        meta = heroMeta
+        lead = kind + "  ·  "
+        if kind <> "" and meta.left(lead.len()) = lead
+            meta = meta.mid(lead.len())
+        else if kind <> "" and meta = kind
+            meta = ""
+        end if
+        eyebrow = kind
+        if resumable then eyebrow = "Continue Watching"
+        return { eyebrow: eyebrow, meta: meta }
+    end function
+
+    ' A wide card (Continue Watching, Next Up, wide library rows) or My Media's library tile
+    function isLandscape(c as dynamic) as boolean
+        if c = invalid then return false
+        if c.hasField("kind") and c.kind = "library" then return true
+        return c.hasField("landscape") and c.landscape = true
+    end function
+
+    ' The "S2:E4" of "S2:E4  ·  Name" (the whole label when it has no name)
+    function seasonEpisode(episode as string) as string
+        cut = Instr(1, episode, "  ·  ")
+        if cut > 0 then return episode.left(cut - 1)
+        return episode
+    end function
+
+    ' What a Home row card shows, from its content node: { seeAll, kind, title, sub, progress, resume, watched,
+    ' badge, dim, onPicture }. progress / resume -1: none. onPicture: the caption on the art (isOnPicture). Wide cards: the episode (S:E) and the time left under the title
+    ' (Card Text Under Picture: HomeTask's subline as is; Upcoming: when it airs first), the inset capsule and the
+    ' green resume ring for a resume point, no watched / count badge (as before, unless the row asks: showBadge).
+    ' Posters: the year (shortDescriptionLine2), the capsule only. The resume rule is Items.showsResume's
+    ' (resumable), the Dim Watched rule PosterItem's.
+    function cardView(c as dynamic, dimWatched as boolean) as object
+        v = { seeAll: false, kind: "poster", title: "", sub: "", progress: -1.0, resume: -1.0, watched: false, badge: "", dim: false, onPicture: false }
+        if c = invalid then return v
+        if isLandscape(c) then v.kind = "landscape"
+        v.onPicture = isOnPicture(c)
+        if c.hasField("kind") and c.kind = "seeall"
+            v.seeAll = true
+            return v
+        end if
+        v.title = Util.toText(c.title)
+        p = 0.0
+        if c.hasField("progress") then p = Util.toNumber(c.progress)
+        hasProgress = p > 0.01 and p < 0.99
+        if c.hasField("resumable") then hasProgress = c.resumable = true and p > 0
+        if hasProgress then v.progress = p
+        wide = v.kind = "landscape"
+        isLib = c.hasField("kind") and c.kind = "library"
+        if wide and hasProgress then v.resume = p
+        if wide
+            ep = ""
+            if c.hasField("episode") then ep = Util.toText(c.episode)
+            if c.hasField("subline") and Util.toText(c.subline) <> ""
+                v.sub = Util.toText(c.subline)
+            else if c.hasField("airLabel")
+                ' (HomeTask's Upcoming cards carry "Tomorrow  ·  S1:E2  ·  Name" as their episode already)
+                air = Util.toText(c.airLabel)
+                parts = [air]
+                if ep = air or (air <> "" and ep.left(air.len() + 5) = air + "  ·  ") then parts = []
+                if ep <> "" then parts.push(ep)
+                v.sub = Util.join(parts, "  ·  ")
+            else if not isLib
+                parts = []
+                if ep <> "" then parts.push(seasonEpisode(ep))
+                if hasProgress and c.hasField("timeLeft") and Util.toText(c.timeLeft) <> "" then parts.push(Util.toText(c.timeLeft))
+                v.sub = Util.join(parts, "  ·  ")
+            end if
+        else if c.hasField("shortDescriptionLine2")
+            v.sub = Util.toText(c.shortDescriptionLine2)
+        end if
+        played = c.hasField("played") and c.played = true
+        v.dim = played and dimWatched
+        unplayed = 0
+        if c.hasField("unplayed") then unplayed = Int(Util.toNumber(c.unplayed))
+        if wide and not (c.hasField("showBadge") and c.showBadge = true)
+            played = false
+            unplayed = 0
+        end if
+        v.watched = played
+        if not played and unplayed > 99
+            v.badge = "99+"
+        else if not played and unplayed > 0
+            v.badge = unplayed.toStr()
+        end if
+        return v
+    end function
+end namespace

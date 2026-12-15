@@ -49,7 +49,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
     const scene = "components/MainScene.brs";
     const r = await runSceneHarness(t, {
         main: "shell-pages.brs",
-        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/common/ErrorPanel", "components/common/GlassButton"],
+        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/ui/UiHero", "components/common/ErrorPanel", "components/common/GlassButton"],
         components: [
             {
                 name: "ShellTestScene", stub: "shell-pages-scene.brs",

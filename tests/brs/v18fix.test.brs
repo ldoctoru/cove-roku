@@ -42,11 +42,8 @@ sub test_v18f_subline_parts()
     t_eq(sp.nameAt, -1, "no name: nothing to shorten")
 end sub
 
-' ---- 2. the banner block moves up when the first row has its text under the picture
-sub test_v18f_hero_lift()
-    t_eq(NavUtil_heroLift(true), 50, "Under Picture first row: 50 px up")
-    t_eq(NavUtil_heroLift(false), 0, "On Picture: unchanged")
-end sub
+' ---- 2. (review19 PR4: the banner block's lift for a first row with its text under the picture is now
+' HomeLook.heroPlace, from the first row's real height; tests/brs/home-look-rows.brs)
 
 ' ---- 3b. the Roku's declared ("Indicated") bitrate only when it isn't far below the real one
 sub test_v18f_show_indicated()

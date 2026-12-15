@@ -10,6 +10,8 @@ sub init()
     title = m.top.createChild("Label")
     title.id = "title"
     title.translation = [180, 40]
+    ' (held: the interpreter's findNode("title") can find another page's title, e.g. Home's UiHero)
+    m.titleLabel = title
     info = m.top.createChild("Label")
     info.id = "info"
     info.translation = [180, 96]
@@ -64,5 +66,5 @@ function probe(x = invalid as dynamic) as object
     ' body > base, iconImg, label, by position, the interpreter's findNode searching the whole tree)
     body = m.readAll.getChild(0)
     drawn = body.getChild(0).opacity = 1.0 and body.getChild(2).color = m.global.theme.onFocus
-    return { focus: f, inBar: m.inBar, readAllFocused: drawn, readAllShown: m.readAll.visible, rowsShown: m.rows.visible, translation: m.top.translation, titleY: m.top.findNode("title").translation[1], rowsY: m.rows.translation[1], readAllY: m.readAll.translation[1] }
+    return { focus: f, inBar: m.inBar, readAllFocused: drawn, readAllShown: m.readAll.visible, rowsShown: m.rows.visible, translation: m.top.translation, titleY: m.titleLabel.translation[1], rowsY: m.rows.translation[1], readAllY: m.readAll.translation[1] }
 end function

@@ -1,0 +1,94 @@
+// (review19 PR4) Home in the monochrome tvOS look, run on the deployed components (build/staging) through the
+// component harness with real SceneGraph nodes: the row cards (HomeCard around the PR2 UiCard), the rows' sizes
+// and the hero (the PR2 UiHero), and what OK and Play do on Home (OK opens the details page, never plays; Play
+// plays; the hero's Resume / Play pill plays). Other screens keep PosterItem.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const { runHarness } = require("./component-harness");
+
+const root = path.resolve(__dirname, "../..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const ui = ["UiCard", "UiHero", "UiPill"].map((n) => `components/ui/${n}`);
+
+test("home cards: content node to the monochrome card, focus, See All, live change", async (t) => {
+    const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "home-look-card.brs", nodes: ["components/home/HomeCard", ...ui] });
+    assert.equal(r.cases, 11);
+    assert.ok(r.checks >= 56, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("home rows: tile sizes, the first row fully visible under the hero, the hero under the bar", async (t) => {
+    const r = await runHarness(t, { component: "components/home/HomeScreen.brs", names: ["sizeRows", "placeRows"], stub: "home-look-rows.brs" });
+    assert.equal(r.cases, 5);
+    assert.ok(r.checks >= 19, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("home rows: the RowList in the monochrome look (80 px in, one focus cue, Inter row titles)", () => {
+    const x = read("src/components/home/HomeScreen.xml");
+    const rows = /<RowList id="rows"[^>]*>/.exec(x)[0];
+    assert.match(rows, /translation="\[60,/, "80 px inset less the tile's half gap");
+    assert.match(rows, /rowLabelOffset="\[\[20,0\]\]"/, "row titles over the first card's edge");
+    assert.match(rows, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
+    assert.match(rows, /rowItemSpacing="\[\[0,0\]\]"/, "the 40 px gap is inside the tiles");
+    assert.match(read("src/components/home/HomeScreen.bs"), /rowLabelFont = Theme\.monoFont\("semibold", mono\.type\.rowTitle\)/);
+});
+
+test("home hero: UiHero with eyebrow, title, meta, Resume pill, + / check, dots; lit only with the remote", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/home/HomeScreen.brs", names: ["showHero", "paintButtons", "placeRows", "clockText"],
+        stub: "home-look-hero.brs", nodes: ui,
+    });
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("home hero: the old Glass hero is gone (no logo, GlassButtons or own dots)", () => {
+    const x = read("src/components/home/HomeScreen.xml");
+    assert.match(x, /<Group id="hero"[^>]*>\s*<UiHero id="heroView" \/>/);
+    for (const id of ["heroLogo", "heroTitle", "btnPlay", "btnFav", "btnInfo", "dots", "chip"]) assert.doesNotMatch(x, new RegExp(`id="${id}"`), id);
+});
+
+test("home OK: every card and the hero's info open the details page; the Play key and the hero pill play", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/home/HomeScreen.brs",
+        names: ["onItemSelected", "openAction", "focusedItem", "isSeeAllCard", "isUpcomingCard", "onKeyEvent", "useButton"],
+        stub: "home-look-ok.brs",
+    });
+    assert.equal(r.cases, 11);
+    assert.ok(r.checks >= 40, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("home cards: only Home's rows use HomeCard; the other screens keep PosterItem", () => {
+    assert.match(read("src/components/home/HomeScreen.xml"), /<RowList id="rows"[^>]*itemComponentName="HomeCard"/);
+    for (const f of ["src/components/library/LibraryScreen.xml", "src/components/seeall/SeeAllScreen.xml", "src/components/search/SearchScreen.xml", "src/components/favorites/FavoritesScreen.xml"]) {
+        assert.doesNotMatch(read(f), /HomeCard/, `${f} unchanged`);
+    }
+});
+
+test("home hero: the banner title is the default focus stop; OK there opens details, the pills stay explicit", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/home/HomeScreen.brs", names: ["enterHero", "onKeyEvent", "useButton", "paintButtons"],
+        stub: "home-look-title.brs", nodes: ui,
+    });
+    assert.equal(r.cases, 7);
+    assert.ok(r.checks >= 45, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("home cards: Card Text On Picture puts the wide cards' caption on the art; Under Picture unchanged", async (t) => {
+    const r = await runHarness(t, {
+        parts: [
+            { component: "components/tasks/HomeTask.brs", names: ["addRow", "homeCardsUnder", "markTextUnder"] },
+            { component: "components/home/HomeScreen.brs", names: ["sizeRows", "placeRows"] },
+        ],
+        stub: "home-look-textlayout.brs", nodes: ["components/home/HomeCard", ...ui],
+    });
+    assert.equal(r.cases, 9);
+    assert.ok(r.checks >= 60, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
