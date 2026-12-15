@@ -5,7 +5,10 @@
 // last focused item; * reaches the skipped control (Home: * on the bar; library pills / Mark All: * in the page);
 // outside the shell Up keeps its local step; the library pages
 // make the bar's room themselves (second row's two-line titles action-safe, the shade full screen); New stays in
-// the bar after its count clears; Search's error panel comes back after Back to the bar then Down.
+// the bar after its count clears; Search's error panel comes back after Back to the bar then Down. (round 3) The
+// hero buttons, library pills and Mark All are drawn focused only while they have the remote (Up / Back to the bar:
+// none; Down: the same one again); a long library name's pills are clipped clear of the count; Settings → Remote
+// says so as displayed.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -15,7 +18,10 @@ const { runSceneHarness } = require("./component-harness");
 const root = path.resolve(__dirname, "../..");
 const staged = (p) => fs.readFileSync(path.join(root, "build/staging", p), "utf8");
 
-const layoutField = '<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
+// (round 3) the library pills' deployed renderer and count, run instead of fakes
+const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "shiftBar", "drawMorePill", "speakBar", "hasTabs", "canShuffle", "feed",
+    "sortLabel", "orderLabel", "sortDescending", "activeFilters", "groupingOn", "groupApplies", "updateInfo", "filterQuery"];
+const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
 const homeFields = '<field id="inShell" type="boolean" value="false" /><field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />';
 
 test("deployed pages declare the shell fields MainScene sets", () => {
@@ -43,7 +49,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
     const scene = "components/MainScene.brs";
     const r = await runSceneHarness(t, {
         main: "shell-pages.brs",
-        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/common/ErrorPanel"],
+        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/common/ErrorPanel", "components/common/GlassButton"],
         components: [
             {
                 name: "ShellTestScene", stub: "shell-pages-scene.brs",
@@ -53,12 +59,12 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
                 iface: '<field id="screenId" type="string" value="home" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows"], optional: ["onShellTop"] }],
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",
                 iface: '<field id="screenId" type="string" value="library" /><field id="library" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="probe" />' + layoutField,
-                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "overlayOpen", "layoutHeader"], optional: ["onShellLayout", "applyLayout"] }],
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "overlayOpen", "layoutHeader", ...libraryRenderer], optional: ["onShellLayout", "applyLayout", "paintBarFocus"] }],
             },
             {
                 name: "ShellTestNotices", stub: "shell-pages-notices.brs",
@@ -72,7 +78,31 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             },
         ],
     });
-    assert.equal(r.cases, 8);
-    assert.ok(r.checks >= 120, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 12);
+    assert.ok(r.checks >= 230, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (round 3) Settings → Remote as the Settings page draws it: the deployed SettingsPages rows (remoteRows) laid out by
+// the deployed SettingsScreen makeRow into Labels; the text on screen says Up from the first row reaches the top bar
+// even with Home's banner, * on the bar (Home) gives the banner, * on a tab-opened library or New gives its buttons,
+// and how a library opened from Home's rows differs
+test("Settings → Remote: the shell's keys as displayed", async (t) => {
+    const r = await runSceneHarness(t, {
+        main: "shell-help.brs",
+        nodes: [],
+        components: [
+            {
+                name: "ShellTestRemoteHelp", stub: "shell-help-settings.brs",
+                iface: '<function name="shown" />',
+                parts: [
+                    { component: "components/settings/SettingsPages.brs", names: ["remoteRows", "keyRows", "rHead"] },
+                    { component: "components/settings/SettingsScreen.brs", names: ["makeRow", "addLabel", "addPoster", "paintRow", "contentX", "contentW", "libColX"] },
+                ],
+            },
+        ],
+    });
+    assert.equal(r.cases, 1);
+    assert.ok(r.checks >= 14, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

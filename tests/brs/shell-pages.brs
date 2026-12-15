@@ -22,6 +22,14 @@ sub Main()
     t_sp_search_panel()
     t_case("search_error_panel_dismissed_meanwhile")
     t_sp_search_dismissed()
+    t_case("home_hero_drawn_unfocused_while_the_bar_has_the_focus")
+    t_sp_home_paint()
+    t_case("library_pills_drawn_unfocused_while_the_bar_has_the_focus")
+    t_sp_library_paint()
+    t_case("new_mark_all_drawn_unfocused_while_the_bar_has_the_focus")
+    t_sp_notices_paint()
+    t_case("library_long_name_pills_clipped_beside_the_count")
+    t_sp_library_strip()
     t_end()
 end sub
 
@@ -162,7 +170,8 @@ end sub
 
 sub t_sp_library()
     sp_scene(true, 0)
-    for each tab in [{ id: "lib:0", page: m.lib, what: "Movies" }, { id: "recent", page: m.recent, what: "Recently Added" }]
+    ' (first: the first pill as the real renderer draws them, the library's tab; Recently Added has no tabs or Shuffle)
+    for each tab in [{ id: "lib:0", page: m.lib, what: "Movies", first: "tab:main" }, { id: "recent", page: m.recent, what: "Recently Added", first: "sort" }]
         what = tab.what
         sp_open(tab.id)
         t_eq(sp_kinds(), "home,library", what + ": opened from the bar over Home")
@@ -180,7 +189,7 @@ sub t_sp_library()
         t_eq(p.focus, "pills", what + ": * reaches the pills")
         t_eq(p.inBar, true, what + ": the pills active")
         sp_key("OK")
-        t_eq(tab.page.callFunc("probe", {}).used.peek(), "shuffle", what + ": OK uses the pill")
+        t_eq(tab.page.callFunc("probe", {}).used.peek(), tab.first, what + ": OK uses the pill")
         sp_key("up")
         t_ok(sp_onBar(), what + ": Up from the pills: the bar")
         sp_key("down")
@@ -316,4 +325,135 @@ sub t_sp_search_dismissed()
     sp_key("back")
     sp_key("down")
     t_eq(m.search.callFunc("probe", {}).focus, "keyboard", "Back, Down: the keyboard again")
+end sub
+
+' ---------------------------------------------------------------- (round 3) drawn focus follows the actual focus
+
+' The ids of the pills drawn focused (solid white with dark content), as the real renderer painted them
+function sp_litPills(page as object) as string
+    lit = []
+    for each p in page.callFunc("probe", {}).pills
+        if p.op = 1.0 and p.color = Theme_get().onFocus then lit.push(p.id)
+    end for
+    return lit.join(",")
+end function
+
+sub t_sp_home_paint()
+    sp_scene(true, 0)
+    m.home.callFunc("prime", { state: "rows" })
+    sp_key("up")
+    sp_key("options")
+    p = m.home.callFunc("probe", {})
+    t_eq(p.focus, "hero", "* on the bar: the hero")
+    t_eq(p.lit, "btnPlay", "the hero: Play drawn focused")
+    sp_key("right")
+    t_eq(m.home.callFunc("probe", {}).lit, "btnFav", "Right: + drawn focused")
+    for each way in ["up", "back"]
+        sp_key(way)
+        t_ok(sp_onBar(), way + " from the hero: the bar")
+        t_eq(m.topBar.callFunc("paintState").focusId, "home", way + ": the bar shows the focus on Home")
+        p = m.home.callFunc("probe", {})
+        t_eq(p.lit, "", way + ": no hero button drawn focused while the bar has the focus")
+        t_eq(p.playRest, 0.22, way + ": Play back to its resting fill")
+        sp_key("down")
+        p = m.home.callFunc("probe", {})
+        t_eq(p.focus, "hero", way + ", Down: the hero")
+        t_eq(p.lit, "btnFav", way + ", Down: + drawn focused again (the same button)")
+    end for
+end sub
+
+sub t_sp_library_paint()
+    sp_scene(true, 0)
+    sp_open("lib:0")
+    t_eq(sp_litPills(m.lib), "", "the grid focused: no pill drawn focused")
+    sp_key("options")
+    t_eq(sp_litPills(m.lib), "tab:main", "*: the first pill drawn focused")
+    sp_key("right")
+    t_eq(sp_litPills(m.lib), "tab:collections", "Right: Collections drawn focused")
+    for each way in ["up", "back"]
+        sp_key(way)
+        t_ok(sp_onBar(), way + " from the pills: the bar")
+        t_eq(m.topBar.callFunc("paintState").focusId, "lib:0", way + ": the bar shows the focus on the library's tab")
+        t_eq(sp_litPills(m.lib), "", way + ": no pill drawn focused while the bar has the focus")
+        sp_key("down")
+        t_eq(m.lib.callFunc("probe", {}).focus, "pills", way + ", Down: the pills")
+        t_eq(sp_litPills(m.lib), "tab:collections", way + ", Down: Collections drawn focused again (the same pill)")
+    end for
+    sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).focus, "grid", "Down: the grid")
+    t_eq(sp_litPills(m.lib), "", "Down to the grid: no pill drawn focused")
+end sub
+
+sub t_sp_notices_paint()
+    sp_scene(true, 2)
+    sp_open("new")
+    t_eq(m.notices.callFunc("probe", {}).readAllFocused, false, "the rows focused: Mark All as Read drawn unfocused")
+    sp_key("options")
+    t_eq(m.notices.callFunc("probe", {}).readAllFocused, true, "*: Mark All as Read drawn focused")
+    for each way in ["up", "back"]
+        sp_key(way)
+        t_ok(sp_onBar(), way + " from Mark All as Read: the bar")
+        t_eq(m.topBar.callFunc("paintState").focusId, "new", way + ": the bar shows the focus on New")
+        t_eq(m.notices.callFunc("probe", {}).readAllFocused, false, way + ": Mark All as Read drawn unfocused while the bar has the focus")
+        sp_key("down")
+        p = m.notices.callFunc("probe", {})
+        t_eq(p.focus, "markAll", way + ", Down: Mark All as Read")
+        t_eq(p.readAllFocused, true, way + ", Down: drawn focused again")
+    end for
+end sub
+
+' The pills' viewport: from the pills' left inset, the capsule's height, ending before the count's range
+sub sp_checkStrip(p as object, what as string)
+    t_eq(p.clip.count(), 4, what + ": the pills' group has a clipping rectangle")
+    t_ok(p.clip[2] > 0 and p.clip[1] <= -6 and p.clip[1] + p.clip[3] >= 58, what + ": the viewport holds the pills and the tabs' capsule (" + formatJson(p.clip) + ")")
+    t_eq(p.viewLeft, 96, what + ": the viewport starts at the side inset")
+    t_ok(p.viewRight <= p.info[0], what + ": the viewport ends at x " + Util_toText(p.viewRight) + ", before the count from x " + Util_toText(p.info[0]))
+end sub
+
+' The focused pill drawn whole inside the viewport
+sub sp_checkLit(p as object, id as string, what as string)
+    for each pill in p.pills
+        if pill.id = id then t_ok(pill.x >= p.viewLeft and pill.x + pill.w <= p.viewRight, what + ": " + id + " (x " + Util_toText(pill.x) + " to " + Util_toText(pill.x + pill.w) + ") inside the viewport")
+    end for
+end sub
+
+sub t_sp_library_strip()
+    sp_scene(true, 0)
+    long = "The Complete Archive of Restored Feature Films, Director's Cuts and Festival Premieres 1920-2020"
+    m.lib.library = { id: "m1", title: long, collectionType: "movies" }
+    sp_open("lib:0")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.focus, "grid", "the grid focused")
+    t_eq(p.infoText, "412 titles", "the count")
+    t_eq([p.info[0], p.infoRight], [1424, 1824], "the count right-aligned in x 1424 to 1824")
+    ids = []
+    for each pill in p.pills
+        ids.push(pill.id)
+    end for
+    t_eq(ids.join(","), "tab:main,tab:collections,shuffle,sort,filters,more", "the library's tab, Collections and the buttons")
+    sp_checkStrip(p, "grid focused")
+    last = p.pills.peek()
+    t_ok(last.x + last.w > p.viewRight, "the long name runs the pills past the viewport (to x " + Util_toText(last.x + last.w) + "), clipped there")
+    sp_key("options")
+    for i = 0 to ids.count() - 1
+        p = m.lib.callFunc("probe", {})
+        t_eq(sp_litPills(m.lib), ids[i], "pill " + Util_toText(i) + " drawn focused")
+        sp_checkStrip(p, ids[i] + " focused")
+        sp_checkLit(p, ids[i], ids[i] + " focused")
+        if i < ids.count() - 1 then sp_key("right")
+    end for
+    sp_key("up")
+    t_ok(sp_onBar(), "Up from the last pill: the bar")
+    p = m.lib.callFunc("probe", {})
+    sp_checkStrip(p, "the bar focused")
+    sp_checkLit(p, "more", "the bar focused, the pills' place kept")
+    sp_key("down")
+    p = m.lib.callFunc("probe", {})
+    t_eq(sp_litPills(m.lib), "more", "Down: the last pill drawn focused again")
+    sp_checkLit(p, "more", "Down")
+    sp_key("down")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.focus, "grid", "Down: the grid")
+    sp_checkStrip(p, "the grid focused again")
+    sp_checkLit(p, "tab:main", "the grid focused: the strip from its start")
 end sub

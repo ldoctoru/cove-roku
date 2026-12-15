@@ -1,9 +1,10 @@
 ' (review19 PR3 round 1) New in tests/scripts/shell-pages.test.js (component ShellTestNotices): the deployed
 ' NoticesScreen onKeyEvent, onShellLayout, onFocusChanged, enterBar, leaveBar, showRows, runTask and loadList
-' run on this page; faked here: the page's nodes as NoticesScreen.xml places them (readAll: a Group with the
-' GlassButton's focused field; rows: a focusable Group standing for the RowList on its first row, one card).
+' run on this page; faked here: the page's nodes as NoticesScreen.xml places them (readAll: (round 3) the real
+' GlassButton; rows: a focusable Group standing for the RowList on its first row, one card).
 
 sub init()
+    if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
     m.top.createChild("Poster").id = "logo"
     m.top.findNode("logo").translation = [96, 48]
     title = m.top.createChild("Label")
@@ -12,10 +13,13 @@ sub init()
     info = m.top.createChild("Label")
     info.id = "info"
     info.translation = [180, 96]
-    m.readAll = m.top.createChild("Group")
+    m.readAll = m.top.createChild("GlassButton")
     m.readAll.id = "readAll"
     m.readAll.translation = [1500, 44]
-    m.readAll.addFields({ focused: false })
+    m.readAll.style = "glass"
+    m.readAll.text = "Mark All as Read"
+    m.readAll.height = 60
+    m.readAll.textSize = 26
     m.barKeys = m.top.createChild("Group")
     m.barKeys.id = "barKeys"
     m.barKeys.focusable = true
@@ -56,5 +60,9 @@ function probe(x = invalid as dynamic) as object
     if m.rows.hasFocus() then f = "rows"
     if m.barKeys.hasFocus() then f = "markAll"
     if m.top.hasFocus() then f = "page"
-    return { focus: f, inBar: m.inBar, readAllFocused: m.readAll.focused, readAllShown: m.readAll.visible, rowsShown: m.rows.visible, translation: m.top.translation, titleY: m.top.findNode("title").translation[1], rowsY: m.rows.translation[1], readAllY: m.readAll.translation[1] }
+    ' (drawn focused: the GlassButton's own fill and label as painted, solid white with dark text; GlassButton.xml:
+    ' body > base, iconImg, label, by position, the interpreter's findNode searching the whole tree)
+    body = m.readAll.getChild(0)
+    drawn = body.getChild(0).opacity = 1.0 and body.getChild(2).color = m.global.theme.onFocus
+    return { focus: f, inBar: m.inBar, readAllFocused: drawn, readAllShown: m.readAll.visible, rowsShown: m.rows.visible, translation: m.top.translation, titleY: m.top.findNode("title").translation[1], rowsY: m.rows.translation[1], readAllY: m.readAll.translation[1] }
 end function
