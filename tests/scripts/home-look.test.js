@@ -65,7 +65,7 @@ test("home rows: the RowList in the monochrome look (80 px in, one focus cue, In
 
 test("home hero: UiHero with eyebrow, title, meta, Resume pill, + / check, dots; lit only with the remote", async (t) => {
     const r = await runHarness(t, {
-        component: "components/home/HomeScreen.brs", names: ["showHero", "paintButtons", "placeRows", "clockText"],
+        component: "components/home/HomeScreen.brs", names: ["showHero", "paintButtons", "placeRows", "clockText", "showHeroLogo", "retireHeroLogo"],
         stub: "home-look-hero.brs", nodes: ui,
     });
     assert.equal(r.cases, 6);
@@ -73,10 +73,36 @@ test("home hero: UiHero with eyebrow, title, meta, Resume pill, + / check, dots;
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("home hero: the old Glass hero is gone (no logo, GlassButtons or own dots)", () => {
+test("home hero: the old Glass hero is gone (no fixed logo Poster, GlassButtons or own dots)", () => {
     const x = read("src/components/home/HomeScreen.xml");
     assert.match(x, /<Group id="hero"[^>]*>\s*<UiHero id="heroView" \/>/);
     for (const id of ["heroLogo", "heroTitle", "btnPlay", "btnFav", "btnInfo", "dots", "chip"]) assert.doesNotMatch(x, new RegExp(`id="${id}"`), id);
+});
+
+// The hero's logo in its own component (HomeLogoTestScreen) on a real UiHero: the deployed HomeScreen
+// hero subs and, when the build has them, the logo's own (so a build without them fails on behaviour)
+const logoScreen = [{
+    name: "HomeLogoTestScreen", stub: "home-logo-screen.brs",
+    iface: ["setup", "rotate", "toRows", "toHero", "heroNode", "deliver", "probe"].map((f) => `<function name="${f}" />`).join(""),
+    parts: [{
+        component: "components/home/HomeScreen.brs",
+        names: ["showHero", "paintButtons", "placeRows", "clockText", "onHeroTimer", "enterHero", "enterRows", "goTop"],
+        optional: ["showHeroLogo", "retireHeroLogo", "onHeroLogoStatus"],
+    }],
+}];
+
+test("home hero logo: blank title while loading, fitted 560 x 160 above the meta line, text fallback, rotation, stale loads, rows focus", async (t) => {
+    const r = await runSceneHarness(t, { main: "home-logo.brs", nodes: ui, components: logoScreen });
+    assert.equal(r.cases, 7);
+    assert.ok(r.checks >= 98, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("home hero logo: queued events of a retired load (same URI) reach the callback and change nothing", async (t) => {
+    const r = await runSceneHarness(t, { main: "home-logo-stale.brs", nodes: ui, components: logoScreen });
+    assert.equal(r.cases, 2);
+    assert.ok(r.checks >= 13, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
 });
 
 test("home OK: every card and the hero's info open the details page; the Play key and the hero pill play", async (t) => {

@@ -62,6 +62,9 @@ sub init()
     m.pending = []
     m.heroes = []
     m.heroIndex = 0
+    ' the banner title's logo Poster (loading or shown; invalid: none) and whether it is shown
+    m.heroLogo = invalid
+    m.heroLogoShown = false
     ' (review19 PR4) the hero's focus stop: -1 the banner title (OK: its details page), 0 Resume / Play, 1 +, 2 info
     m.btn = -1
     m.state = "loading"
@@ -590,7 +593,7 @@ end function
 ' ---------------------------------------------------------------- hero
 
 ' (review19 PR4) The hero is the PR2 UiHero (heroView, 88 px in): the eyebrow ("Continue Watching" for a resume
-' point, else the kind), the title in 84 px (two lines at most; the logo is no longer drawn), the meta line
+' point, else the kind), the title in 84 px (two lines at most; its logo instead once loaded), the meta line
 ' (Items.heroMeta without the kind the eyebrow already says), the overview (3 lines at most), the Resume 41:12 /
 ' Play pill, + (a check when in Favorites), info, and the dots banner (one dot per banner title, the current one
 ' wide). Rotation, the banner sources and what each button does are unchanged.
@@ -613,9 +616,74 @@ sub showHero(i as integer)
     m.hero.resumeText = resume
     m.hero.dotCount = dots
     m.hero.dotIndex = m.heroIndex
+    showHeroLogo(Util.toText(it.logo))
     placeRows()
     paintButtons()
     if m.state = "hero" then showBackdrop(it.backdrop)
+end sub
+
+' The banner title's logo (Items.logo) in place of its title: each load gets a Poster of its own in the
+' hero (the one before is retired: its observer and node removed), so a late result of a retired load, even for
+' the same URI, is told apart by its node and never shows. The title is blank while the logo loads, and comes back
+' when there is none or it fails.
+sub showHeroLogo(uri as string)
+    retireHeroLogo()
+    if uri = ""
+        m.hero.titleHidden = false
+        return
+    end if
+    p = m.hero.createChild("Poster")
+    p.id = "heroLogo"
+    p.visible = false
+    p.observeFieldScoped("loadStatus", "onHeroLogoStatus")
+    m.heroLogo = p
+    m.hero.titleHidden = true
+    p.uri = uri
+end sub
+
+sub retireHeroLogo()
+    p = m.heroLogo
+    if p = invalid then return
+    m.heroLogo = invalid
+    m.heroLogoShown = false
+    p.unobserveFieldScoped("loadStatus")
+    if m.hero.logo <> invalid then m.hero.logo = invalid
+    m.hero.removeChild(p)
+end sub
+
+' The current load finished: shown fitted into 560 x 160 (its proportions kept, never enlarged), bottom-anchored
+' above the meta line (UiHero), or retired with the title back. Another node's event is a retired load's: ignored.
+sub onHeroLogoStatus(ev as object)
+    p = ev.getRoSGNode()
+    if p = invalid or m.heroLogo = invalid or m.heroLogoShown or not p.isSameNode(m.heroLogo) then return
+    status = ev.getData()
+    if status <> "ready" and status <> "failed" then return
+    w = p.bitmapWidth
+    h = p.bitmapHeight
+    if status = "ready" and w > 0 and h > 0
+        if w > 560
+            h = h * 560 / w
+            w = 560
+        end if
+        if h > 160
+            w = w * 160 / h
+            h = 160
+        end if
+        w = Int(w + 0.5)
+        h = Int(h + 0.5)
+        if w < 1 then w = 1
+        if h < 1 then h = 1
+        p.unobserveFieldScoped("loadStatus")
+        p.width = w
+        p.height = h
+        m.heroLogoShown = true
+        m.hero.logo = p
+    else
+        if status = "failed" then PicMem.reportFail(p, "logo")
+        retireHeroLogo()
+    end if
+    m.hero.titleHidden = false
+    placeRows()
 end sub
 
 sub paintButtons()
@@ -1546,6 +1614,7 @@ sub onReleased()
     if m.global.hasField("liveOpen") then m.global.unobserveFieldScoped("liveOpen")
     if m.global.hasField("liveSessions") then m.global.unobserveFieldScoped("liveSessions")
     stopSessionsPush()
+    retireHeroLogo()
     m.timersPaused = true
     for each tm in [m.heroTimer, m.sessionsTimer, m.backdropTimer, m.watchdog, m.bannerTick]
         if tm <> invalid then tm.control = "stop"
