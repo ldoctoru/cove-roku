@@ -6,7 +6,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { runHarness } = require("./component-harness");
+const { runHarness, runSceneHarness } = require("./component-harness");
 
 const root = path.resolve(__dirname, "../..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -21,8 +21,35 @@ test("home cards: content node to the monochrome card, focus, See All, live chan
 
 test("home rows: tile sizes, the first row fully visible under the hero, the hero under the bar", async (t) => {
     const r = await runHarness(t, { component: "components/home/HomeScreen.brs", names: ["sizeRows", "placeRows"], stub: "home-look-rows.brs" });
-    assert.equal(r.cases, 5);
+    assert.equal(r.cases, 4);
     assert.ok(r.checks >= 19, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (round 1) The deployed load path in its own component with the real ErrorPanel and a stand-in HomeTask
+test("home load: no focusable rows while loading; empty and failed loads reach the panel; Try Again restores focus", async (t) => {
+    const home = "components/home/HomeScreen.brs";
+    const r = await runSceneHarness(t, {
+        main: "home-load.brs",
+        nodes: ["components/common/ErrorPanel"],
+        components: [
+            {
+                name: "HomeTask", stub: "home-load-task.brs",
+                iface: ["server:assocarray", "timing:boolean", "bannerSource:string", "becauseAge:integer", "becausePlayedId:string", "content:node",
+                    "rowsAdded:integer", "error:string", "authFailed:boolean", "heroItems:node", "libraries:array", "shownRows:array", "partial:boolean",
+                    "control:string", "state:string"].map((f) => `<field id="${f.split(":")[0]}" type="${f.split(":")[1]}" />`).join(""),
+            },
+            {
+                name: "HomeLoadTestScreen", stub: "home-load-screen.brs",
+                iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><function name="currentTask" /><function name="probe" />',
+                parts: [{ component: home, names: ["load", "showError", "hideError", "onErrorChosen", "onContent", "onError", "signalReady", "sizeRows", "placeRows",
+                    "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
+                    "rowTitlesOf", "bannerNowSecs"] }],
+            },
+        ],
+    });
+    assert.equal(r.cases, 5);
+    assert.ok(r.checks >= 48, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -77,6 +104,23 @@ test("home hero: the banner title is the default focus stop; OK there opens deta
     });
     assert.equal(r.cases, 7);
     assert.ok(r.checks >= 45, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (round 1) The device's text widths for the Inter weights (px a character = size x factor): the interpreter
+// measures nothing, so only this boundary is supplied; a wrong font (the 24 px title's) measures wider
+const interWidth = (text, size, uri) => {
+    const factor = [["Regular", 0.5], ["Medium", 0.54], ["SemiBold", 0.57], ["Bold", 0.6]].find(([w]) => uri.includes(`Inter-${w}.`));
+    return Math.ceil([...text].length * (size || 20) * (factor ? factor[1] : 0.55));
+};
+
+test("home cards: Under Picture keeps S:E and the time left on a long resumed episode (HomeTask to HomeCard)", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/tasks/HomeTask.brs", names: ["addRow", "homeCardsUnder", "markTextUnder"],
+        stub: "home-look-subline.brs", nodes: ["components/home/HomeCard", ...ui], measure: interWidth,
+    });
+    assert.equal(r.cases, 3);
+    assert.ok(r.checks >= 16, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

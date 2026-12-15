@@ -55,12 +55,45 @@ function deployedSources() {
 // .xml and .brs are copied into the package, with the deployed source/ beside them for their script imports
 // noHostObserve: observeField / unobserveField called from the stub's Main (no component host in the interpreter)
 // are no-ops there and their errors are ignored, as in address-move.test.js; the caller checks the wiring itself
-async function runHarness(t, { component, names, stub, parts, nodes, noHostObserve }) {
+// measure: (text, size, fontUri) => px, the device's text measurement for this run (measuringLabels)
+async function runHarness(t, { component, names, stub, parts, nodes, noHostObserve, measure }) {
     const pkg = newPackage(t, nodes && nodes.length ? nodes : null);
     const subs = deployedSubs(parts || [{ component, names }]);
     const main = path.join(pkg, path.basename(stub));
     fs.writeFileSync(main, [fs.readFileSync(path.join(root, "tests/brs", stub), "utf8"), ...subs].join("\n"));
+    if (measure) measuringLabels(t, measure);
     return execute(pkg, main, noHostObserve);
+}
+
+// (review19 PR4 round 1) The interpreter measures no text (a Label's boundingRect is always 0 wide), so code that
+// fits text by measuring can't be checked. measure(text, size, fontUri) stands in for the device's font metrics:
+// every Label created during the test reports boundingRect().width = measure(its text, its font's size and uri)
+// on one line (its own width when it wraps and is narrower). Only the device boundary changes; the deployed code
+// measures as on the device. Removed after the test.
+function measuringLabels(t, measure) {
+    const T = brs.types;
+    const str = (v) => new T.BrsString(v);
+    const make = (name) => {
+        const label = new T.Label([], name);
+        const rect = new T.Callable("boundingRect", {
+            signature: { args: [], returns: T.ValueKind.Dynamic },
+            impl: () => {
+                const font = label.get(str("font"));
+                const size = font instanceof T.RoSGNode ? Number(font.get(str("size")).getValue()) : 0;
+                const uri = font instanceof T.RoSGNode ? String(font.get(str("uri")).getValue()) : "";
+                const text = String(label.get(str("text")).getValue());
+                let w = text === "" ? 0 : measure(text, size, uri);
+                const box = Number(label.get(str("width")).getValue());
+                if (label.get(str("wrap")).toBoolean() && box > 0 && w > box) w = box;
+                return T.toAssociativeArray({ x: 0, y: 0, width: w, height: size });
+            },
+        });
+        label.boundingRect = rect;
+        label.methods.set("boundingrect", rect);
+        return label;
+    };
+    T.NodeFactory.addNodeTypes([["Label", make]]);
+    t.after(() => T.NodeFactory.additionalNodes.delete("label"));
 }
 
 // (review19 PR3 round 1) Test components made of deployed code: each of components = { name, extends, iface,

@@ -121,14 +121,16 @@ namespace HomeLook
         return episode
     end function
 
-    ' What a Home row card shows, from its content node: { seeAll, kind, title, sub, progress, resume, watched,
-    ' badge, dim, onPicture }. progress / resume -1: none. onPicture: the caption on the art (isOnPicture). Wide cards: the episode (S:E) and the time left under the title
-    ' (Card Text Under Picture: HomeTask's subline as is; Upcoming: when it airs first), the inset capsule and the
+    ' What a Home row card shows, from its content node: { seeAll, kind, title, sub, subParts, subNameAt, progress,
+    ' resume, watched, badge, dim, onPicture }. progress / resume -1: none. onPicture: the caption on the art
+    ' (isOnPicture). Wide cards: the episode (S:E) and the time left under the title
+    ' (Card Text Under Picture: HomeTask's subline, with its parts and the episode name's place for fitSub; Upcoming:
+    ' when it airs first), the inset capsule and the
     ' green resume ring for a resume point, no watched / count badge (as before, unless the row asks: showBadge).
     ' Posters: the year (shortDescriptionLine2), the capsule only. The resume rule is Items.showsResume's
     ' (resumable), the Dim Watched rule PosterItem's.
     function cardView(c as dynamic, dimWatched as boolean) as object
-        v = { seeAll: false, kind: "poster", title: "", sub: "", progress: -1.0, resume: -1.0, watched: false, badge: "", dim: false, onPicture: false }
+        v = { seeAll: false, kind: "poster", title: "", sub: "", subParts: invalid, subNameAt: -1, progress: -1.0, resume: -1.0, watched: false, badge: "", dim: false, onPicture: false }
         if c = invalid then return v
         if isLandscape(c) then v.kind = "landscape"
         v.onPicture = isOnPicture(c)
@@ -150,6 +152,10 @@ namespace HomeLook
             if c.hasField("episode") then ep = Util.toText(c.episode)
             if c.hasField("subline") and Util.toText(c.subline) <> ""
                 v.sub = Util.toText(c.subline)
+                if c.hasField("subParts") and c.hasField("subNameAt") and type(c.subParts) = "roArray"
+                    v.subParts = c.subParts
+                    v.subNameAt = Int(Util.toNumber(c.subNameAt))
+                end if
             else if c.hasField("airLabel")
                 ' (HomeTask's Upcoming cards carry "Tomorrow  ·  S1:E2  ·  Name" as their episode already)
                 air = Util.toText(c.airLabel)
@@ -181,5 +187,27 @@ namespace HomeLook
             v.badge = unplayed.toStr()
         end if
         return v
+    end function
+
+    ' (v1.8 fix 1, PosterItem.fitSubline on Home's cards) The grey line fitted to its caption Label by measuring
+    ' with the label's own font and width: only the episode name (parts[nameAt]) is shortened with "…"
+    ' (Util.fitLine), so "S7:E10  ·  The Luminous Fi…  ·  12m left" keeps its time left. The label shows the
+    ' result at its width again. No parts or no name: full as is.
+    function fitSub(label as object, parts as dynamic, nameAt as integer, full as string) as string
+        avail = label.width
+        if type(parts) <> "roArray" or nameAt < 0 or full = "" or avail <= 0 then return full
+        budget = full.len()
+        text = full
+        for attempt = 0 to 7
+            bw = UiKit.textWidth(label, text)
+            if bw <= avail then exit for
+            nextBudget = Int(budget * avail / bw) - 1
+            if nextBudget >= budget then nextBudget = budget - 2
+            budget = nextBudget
+            text = Util.fitLine(parts, nameAt, "  ·  ", budget)
+        end for
+        label.width = avail
+        label.text = text
+        return text
     end function
 end namespace

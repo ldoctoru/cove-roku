@@ -13,8 +13,6 @@ sub Main()
     t_hlr_tall()
     t_case("no_hero_rows_at_the_top")
     t_hlr_no_hero()
-    t_case("no_rows_nothing_sized_hero_still_placed")
-    t_hlr_empty()
     t_end()
 end sub
 
@@ -98,16 +96,6 @@ sub t_hlr_no_hero()
     t_hlr_page("rows", 442, 0)
     sizeRows(t_hlr_content())
     t_eq(m.rows.translation[1], 400, "on the rows: unchanged (the card details above them)")
-end sub
-
-' (a load with no rows ends on the error panel, onContent; sizing them must not fail on the way)
-sub t_hlr_empty()
-    t_hlr_page("loading", 442, 0)
-    sizeRows(createObject("roSGNode", "ContentNode"))
-    t_eq(m.rows.rowItemSize.count(), 0, "no tiles")
-    t_eq(m.firstTileH, 0, "no first row")
-    t_eq(m.rows.translation[1], 400, "rows not moved without a banner")
-    t_ok(m.heroGroup.translation[1] >= HomeLook_contentTop(), "the (hidden) hero still under the bar")
 end sub
 
 ' ---- fakes for what sizeRows / placeRows call
