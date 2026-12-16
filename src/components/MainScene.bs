@@ -72,6 +72,7 @@ sub init()
     m.pendingLinkServer = ""
     m.lastLinkId = ""           ' the last deep link and when it came (repeats within 2 s are dropped)
     m.lastLinkAt = 0
+    m.linkGen = 0               ' (Instant Resume) the deep links' generation: answers of an earlier one are dropped
     m.homeReady = false         ' Home is on screen with a signed-in server: deep links can be opened
     ' (v1.0 LAN discovery: servers that answered the UDP broadcast, and the task while it listens)
     m.found = []
@@ -94,12 +95,14 @@ sub init()
     m.probeGen = 0              ' (C2-10) the current server probe: answers of an earlier one are dropped
     m.moveSeq = 0               ' (v1.10.3 SE-01) the latest address-move check: answers of an earlier one are dropped
     m.suspendedAt = 0           ' (Instant Resume) when the app went to the background, in seconds
+    m.suspendReason = ""        ' (Instant Resume) why (lastSuspendOrResumeReason), read by the next resume only
     m.homeLoadedAt = 0          ' when Home last loaded its rows
     m.toastOnHome = invalid     ' a toast for the next Home (profile switch): { text, owner } (v1.8.3 A-4)
     ' (SC-3 / SC-4) MainScene's own requests for a screen: the answer is dropped when that screen is no longer on top
     m.reqSeq = 0
     m.seasonPending = invalid   ' { id, screen } while a season card asks for its series
     m.quickPending = invalid    ' (v1.1 U-1) { id, screen, at, title } while the Play key on a card looks up what to play
+    m.pinGen = 0                ' (Instant Resume) the PIN steps' generation: a result of an earlier one runs nothing
     ' (Instant Resume: the stop report and the end of a conversion still go out after the app is suspended)
     if m.top.hasField("allowBackgroundTask") then m.top.allowBackgroundTask = true
     ' (v1.6 Q-1) What's New once after an update (decided now, before a fresh install saves its first server)
@@ -252,23 +255,7 @@ sub pop()
     s = m.stack.pop()
     m.screens.removeChild(s)
     detachScreen(s)
-    ' screens under Settings were drawn with the old colours: start again from a fresh home (SC-14: only when
-    ' Settings itself closes, not a page opened from it such as Who's watching?)
-    ' (v1.5) also when the top bar's list or a Home row changed there (NavPrefs keys navtop, lib:<id>,
-    ' homeRows:<server>, ...), whether or not Settings flagged it
-    if Util.toText(s.screenId) = "settings" and m.server <> invalid and m.themeDirty <> true and Util.toText(m.navPrint) <> ""
-        if NavPrefs.fingerprint(Util.toText(m.server.id)) <> m.navPrint
-            Log.line("Cove: home rebuilt after Settings (menu or Home rows changed)")
-            m.themeDirty = true
-        end if
-    end if
-    if Util.toText(s.screenId) = "settings"
-        m.navPrint = ""
-        ' (v1.7 LIVE) Live Connection / New Episodes may have changed
-        liveAfterSettings()
-    end if
-    if m.themeDirty = true and m.server <> invalid and Util.toText(s.screenId) = "settings"
-        m.themeDirty = false
+    if settingsClosed(s)
         showHome(m.server)
         return
     end if
@@ -285,6 +272,29 @@ sub pop()
     end if
     syncTopBar()
 end sub
+
+' A page taken off the stack (Back, or the pages closed on an Instant Resume): when it is Settings itself, what
+' changed there takes effect. True when the screens under it must be drawn again from a fresh Home: they were drawn
+' with the old colours (SC-14: only when Settings itself closes, not a page opened from it such as Who's
+' watching?), or (v1.5) the top bar's list or a Home row changed there (NavPrefs keys navtop, lib:<id>,
+' homeRows:<server>, ...), whether or not Settings flagged it.
+function settingsClosed(s as dynamic) as boolean
+    if s = invalid or Util.toText(s.screenId) <> "settings" then return false
+    if m.server <> invalid and m.themeDirty <> true and Util.toText(m.navPrint) <> ""
+        if NavPrefs.fingerprint(Util.toText(m.server.id)) <> m.navPrint
+            Log.line("Cove: home rebuilt after Settings (menu or Home rows changed)")
+            m.themeDirty = true
+        end if
+    end if
+    m.navPrint = ""
+    ' (v1.7 LIVE) Live Connection / New Episodes may have changed
+    liveAfterSettings()
+    if m.themeDirty = true and m.server <> invalid
+        m.themeDirty = false
+        return true
+    end if
+    return false
+end function
 
 ' (SC-3) A removed screen can still answer (its tasks keep it alive): it may not start playback or open pages.
 ' Its "action" stays observed for "changed" (onHomeAction drops the rest from screens not on top).
@@ -533,7 +543,7 @@ sub showHome(server as object)
     h = createObject("roSGNode", "HomeScreen")
     Clock.startupMark("HomeScreen created")
     h.observeField("action", "onHomeAction")
-    ' (review19 PR3) this Home's entries are the top bar's; Home is in the shell (its first row's Up reaches the bar)
+    ' (review19 PR3) this Home's entries are the top bar's; Home is in the shell (Up from its first row: the banner, then the bar)
     m.topBar.items = []
     m.barRaw = []
     m.barSig = ""
@@ -608,8 +618,8 @@ sub onDeepLink()
     link = m.top.deepLink
     if link = invalid or Util.toText(link.contentId) = "" then return
     ' (from Roku Search / voice, or from any device on the network via ECP: only plain item ids go into the
-    ' request path, anything else is ignored)
-    if not Util.isSafeId(link.contentId, false) or not Util.isSafeId(link.mediaType, true)
+    ' request path, anything else is ignored; customResume decides with the same test, NavUtil.resumeHasLink)
+    if not NavUtil.deepLinkOpens(link)
         Log.line("Cove: ignored a deep link with an invalid contentId / mediaType")
         return
     end if
@@ -636,7 +646,7 @@ sub openDeepLink(link as object)
         closeDialog()
     end if
     stopPlayers()
-    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId) })
+    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId), linkGen: m.linkGen })
 end sub
 
 ' A link while a video plays: end that player properly (video, stop report, timers) before the new title,
@@ -662,6 +672,11 @@ sub stopPlayers()
 end sub
 
 sub onDeepLinkItem(r as object)
+    ' (Instant Resume) a link asked for before the app went to the Roku home screen opens nothing now
+    if Util.toNumber(Util.field(r.tag, "linkGen")) <> m.linkGen
+        Log.line("Cove: ignored a deep link answer from before the Roku home screen")
+        return
+    end if
     ' (v1.5.2 CS-6) a late answer for another server or profile (Who's watching? picked meanwhile) is dropped:
     ' its 401 must not clear the sign-in of the profile now on screen
     if m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or Util.toText(r.tag.userId) <> Util.toText(m.server.userId)
@@ -684,7 +699,7 @@ sub onDeepLinkItem(r as object)
     if Ratings.seriesUnknown(m.server, it)
         ' (v0.9.1: an episode without its own rating, under a limit: its series' rating decides)
         sid = Util.toText(it.SeriesId)
-        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "deeplinkSeries", seriesId: sid, serverId: Util.toText(m.server.id), link: r })
+        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "deeplinkSeries", seriesId: sid, serverId: Util.toText(m.server.id), linkGen: m.linkGen, link: r })
         return
     end if
     if not Ratings.allowed(m.server, it)
@@ -1457,7 +1472,7 @@ sub dispatchResponse(r as object)
         onValidate(r)
     else if kind = "deeplinkSeries"
         ' (v0.9.1) the series' rating of an unrated episode from a deep link
-        if m.server <> invalid and Util.toText(r.tag.serverId) = Util.toText(m.server.id)
+        if m.server <> invalid and Util.toText(r.tag.serverId) = Util.toText(m.server.id) and Util.toNumber(r.tag.linkGen) = m.linkGen
             if r.code = 200
                 Ratings.rememberSeries(m.server, [Util.toText(r.tag.seriesId)], r.json)
                 onDeepLinkItem(r.tag.link)
@@ -2231,8 +2246,12 @@ function profileLimited(srv as object, userId as string) as boolean
 end function
 
 ' The PIN steps (PinFlow); act runs when they succeed. On Who's watching? a wrong PIN shows in its status line.
+' (Instant Resume) The action (a copy) carries this generation of the steps: retireForHome moves on to the next.
 sub askPin(q as object, act as object)
-    q.tag = act
+    tag = {}
+    tag.append(act)
+    tag.pinGen = m.pinGen
+    q.tag = tag
     q.quiet = topIs("profiles")
     m.pinFlow.focusBack = top()
     m.pinFlow.request = q
@@ -2240,8 +2259,13 @@ end sub
 
 sub onPinResult(ev as object)
     r = ev.getData()
+    t = Util.field(r, "tag")
+    if Util.isAA(t) and Util.toNumber(t.pinGen) <> Util.toNumber(m.pinGen)
+        Log.line("Cove: ignored the result of PIN steps from before the Roku home screen")
+        return
+    end if
     if Util.flag(r, "ok")
-        if Util.isAA(r.tag) then runAct(r.tag)
+        if Util.isAA(t) then runAct(t)
     else if Util.toText(r.message) <> "" and topIs("profiles")
         top().status = Util.toText(r.message)
     end if
@@ -2342,7 +2366,11 @@ sub customSuspend(args as dynamic)
     if t <> invalid then where = Util.toText(t.screenId)
     Log.line("Cove: suspended (" + Util.toText(reason) + ") on " + Util.toText(where))
     m.suspendedAt = nowSecs()
+    m.suspendReason = reason
     try
+        ' (left for the Roku home screen: what was asked for on the way opens nothing, even when its answer is
+        ' delivered while the app is in the background)
+        if NavUtil.resumeToHome("", reason, false, homeIsBase()) then retireForHome("suspended")
         stopNextAsk()
         stopQuickConnect()
         ' (the player is taken off the stack: when the app comes back the user is on the page it was started from)
@@ -2357,16 +2385,26 @@ sub customSuspend(args as dynamic)
     end try
 end sub
 
-' The app is launched again from memory: the screens pick up their timers, the saved sign-in is checked
-' (it may have been revoked meanwhile), Home reloads its rows if they are older than a few minutes, and a
-' deep link that came with the launch is opened.
+' The app is launched again from memory: back from the Roku home screen (the resume's reason "home", or the
+' suspend's when the resume gives none) the pages over Home close (resumeHome: the same profile and server, nothing
+' resumes playing); after the screensaver, with a deep link or for any other reason they stay as they were. The
+' screens pick up their timers, the saved sign-in is checked (it may have been revoked meanwhile), Who's watching?
+' as before, Home reloads its rows if they are older than a few minutes, and a deep link that came with the launch
+' is opened.
 sub customResume(args as dynamic)
     away = 0
     if m.suspendedAt > 0 then away = nowSecs() - m.suspendedAt
     reason = ""
     if Util.isAA(args) then reason = Util.toText(args.lastSuspendOrResumeReason)
     Log.line("Cove: resumed (" + Util.toText(reason) + ") after " + Util.toText(away) + " s")
+    suspendReason = m.suspendReason
+    ' (one suspend's reason for its own resume only)
+    m.suspendReason = ""
     try
+        atHome = homeIsBase()
+        ' (back from the Roku home screen, a link with the launch or not: before anything new is asked for)
+        if NavUtil.resumeToHome(suspendReason, reason, false, atHome) then retireForHome("resumed")
+        if NavUtil.resumeToHome(suspendReason, reason, NavUtil.resumeHasLink(args), atHome) then resumeHome()
         ' (v1.9.2) a long time in the background: Home loads its pictures again once (a texture that failed
         ' meanwhile would otherwise stay blank until a restart)
         if PicMem.reloadOnResume(away) and m.homeReady then reloadHomePictures("resumed after " + Util.toText(Int(away / 60)) + " min")
@@ -2402,7 +2440,74 @@ sub customResume(args as dynamic)
         Log.line("Cove: resume failed: " + Util.redact(Util.toText(e.message)))
     end try
     ' (the screen is on and can be used: Roku measures the resume up to here)
+    resumeBeacon()
+end sub
+
+' (Instant Resume) Home is on screen at the bottom of the stack (not sign-in, the server list or Who's watching? as
+' the gate)
+function homeIsBase() as boolean
+    return m.homeReady and m.stack.count() > 0 and Util.toText(m.stack[0].screenId) = "home"
+end function
+
+' (Instant Resume) The app left for (or came back from) the Roku home screen on Home: what was under way before
+' is no longer what the user asks for. The Play key's and a season card's lookups, a deep link (held, or its answer
+' still to come) and the PIN steps (MainScene's PinFlow: its steps stop, a result already emitted runs nothing) are
+' dropped; a Play key, season card, PIN or deep link from now on (the resume's own launch link) works as before.
+sub retireForHome(why as string)
+    m.quickPending = invalid
+    m.seasonPending = invalid
+    m.pendingLink = invalid
+    ' (the resume's launch link is a new launch even for the same title as the one dropped: not a repeat of it;
+    ' lastLinkId is kept, What's New still waits for the next launch after a link)
+    m.lastLinkAt = 0
+    m.linkGen = m.linkGen + 1
+    m.pinGen = m.pinGen + 1
+    m.pinFlow.retire = true
+    Log.line("Cove: " + why + " for the Roku home screen: earlier Play, season, deep link and PIN steps dropped")
+end sub
+
+' (a sub of its own: the test scene, whose interpreter has no beacons, stands in for it)
+sub resumeBeacon()
     m.top.signalBeacon("AppResumeComplete")
+end sub
+
+' (Instant Resume) Back on Home after the Roku home screen: the pages over it close (a player left is ended as on
+' Back, never resumed), a dialog, What's New and the avatar menu close, Home gets the remote where its own focus
+' was, and a parent PIN's pass ends as on any return to Home. The profile and server stay; Home itself is kept,
+' unless Settings was among the pages and changed the colours, the top bar's list or Home's rows: then a fresh
+' Home, as when Settings closes with Back (its Live Connection changes apply either way).
+sub resumeHome()
+    closed = m.stack.count() - 1
+    if m.top.dialog <> invalid then closeDialog()
+    if m.whatsNewPanel <> invalid then closeWhatsNew(false)
+    if m.avatarMenu <> invalid and m.avatarMenu.visible
+        m.avatarMenu.visible = false
+        m.avatarMenu.focused = false
+    end if
+    rebuild = false
+    while m.stack.count() > 1
+        s = m.stack.peek()
+        dropTop()
+        if settingsClosed(s) then rebuild = true
+    end while
+    if rebuild
+        Log.line("Cove: resumed on a fresh Home (" + Util.toText(closed) + " pages closed, Settings changed)")
+        showHome(m.server)
+        return
+    end if
+    h = m.stack[0]
+    h.visible = true
+    ' (Home's own * menu, a Picker on Home, closes first: the remote goes to Home's rows or hero)
+    if h.hasField("dismissMenus") then h.dismissMenus = true
+    h.setFocus(true)
+    endLockPass("resumed on Home")
+    if m.homeStale
+        m.homeStale = false
+        h.reload = true
+        m.homeLoadedAt = nowSecs()
+    end if
+    syncTopBar()
+    Log.line("Cove: resumed on Home (" + Util.toText(closed) + " pages closed)")
 end sub
 
 sub stopNextAsk()
@@ -2618,7 +2723,13 @@ function topBarKey(key as string) as string
     if act = "bar"
         focusTopBar()
     else if act = "content"
-        leaveTopBar()
+        ' (Down: a page that takes it this way decides where the focus goes, e.g. Home from its rows: its hero)
+        if t <> invalid and t.hasField("shellDown")
+            t.shellDown = true
+            syncTopBar()
+        else
+            leaveTopBar()
+        end if
     else if act = "top"
         ' (* on the bar: the page's top control, when it takes one this way; else the key is kept)
         if t <> invalid and t.hasField("shellTop")

@@ -166,11 +166,13 @@ namespace UiKit
         return { x: w - mono.ring.inset - s, y: y, size: s }
     end function
 
-    ' The Poster layers a card draws for opts (art, progress, badge, watched, resume, focused), bottom to top
+    ' The Poster layers a card draws for opts (art, scrim, progress, badge, watched, resume, focused), bottom to
+    ' top; scrim: the caption on the art (captionOnArt)
     function cardLayers(opts as object) as object
         out = []
         if opts.focused = true then out.push("shadow")
         if opts.art = true then out.push("art")
+        if opts.scrim = true then out.push("scrim")
         out.push("mask")
         if opts.progress = true
             out.push("track")
@@ -188,6 +190,25 @@ namespace UiKit
         titleY = h + 18
         subY = titleY + 30 + 4
         return { titleY: titleY, subY: subY, total: subY + 26 }
+    end function
+
+    ' (review19 PR4) The caption on the art instead (Home's Card Text On Picture) for the (lifted) art rect r: the
+    ' scrim over the bottom 70 % of the art, the title (30 high) over the second line (26 high) 16 px in from the
+    ' left, ending 14 px above the art's bottom, or 8 px above the progress capsule when it shows; the text stops
+    ' 8 px short of the resume ring when there is one (else 16 px in from the right). No second line: the title
+    ' takes its place. { scrimY, scrimH, x, w, titleY, subY }
+    function captionOnArt(r as object, hasBar as boolean, hasRing as boolean, hasSub as boolean) as object
+        mono = Theme.mono()
+        bottom = 14
+        if hasBar then bottom = mono.progress.insetBottom + mono.progress.height + 8
+        padX = 16
+        w = r.w - padX * 2
+        if hasRing then w = r.w - mono.ring.inset - mono.ring.size - 8 - padX
+        subY = r.y + r.h - bottom - 26
+        titleY = subY - 30
+        if not hasSub then titleY = r.y + r.h - bottom - 30
+        scrimH = Int(r.h * 7 / 10)
+        return { scrimY: r.y + r.h - scrimH, scrimH: scrimH, x: r.x + padX, w: w, titleY: titleY, subY: subY }
     end function
 
     ' A badge chip's width: the text with badge.padX each side; none without text

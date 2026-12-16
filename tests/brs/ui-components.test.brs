@@ -134,6 +134,8 @@ sub test_uic_card_layers()
     all = UiKit_cardLayers({ art: true, progress: true, badge: true, watched: true, resume: true, focused: true })
     t_eq(all, ["shadow", "art", "mask", "track", "fill", "badge", "check", "ring", "outline"], "every adornment")
     t_eq(all.count(), 9, "9 Posters at most")
+    ' (review19 PR4) Home's Card Text On Picture: the scrim right over the art, under the corner mask
+    t_eq(UiKit_cardLayers({ art: true, scrim: true }), ["art", "scrim", "mask"], "caption on the art: + scrim")
 end sub
 
 sub test_uic_caption_and_badge()

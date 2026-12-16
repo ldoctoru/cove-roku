@@ -1,4 +1,53 @@
 ' NavUtil (source/NavUtil.bs): focus and layout helpers of the screens
+
+' (Instant Resume) Back from the Roku home screen (reason "home": the resume's, else the suspend's): the pages over
+' Home close; the screensaver, no reason, any other reason, a deep link, or no Home at the bottom (sign-in, server
+' list, Who's watching?) keep them
+sub test_resumeToHome()
+    t_eq(NavUtil_resumeToHome("", "home", false, true), true, "resumed for home: back to Home")
+    t_eq(NavUtil_resumeToHome("home", "", false, true), true, "no resume reason: the suspend's home")
+    t_eq(NavUtil_resumeToHome("home", "home", false, true), true, "both home")
+    t_eq(NavUtil_resumeToHome("", " Home ", false, true), true, "any case, spaces trimmed")
+    t_eq(NavUtil_resumeToHome("home", "screensaver", false, true), false, "the resume's screensaver wins over the suspend's home")
+    t_eq(NavUtil_resumeToHome("screensaver", "home", false, true), true, "the resume's home wins over the suspend's screensaver")
+    t_eq(NavUtil_resumeToHome("screensaver", "", false, true), false, "suspended for the screensaver: as it was")
+    t_eq(NavUtil_resumeToHome("", "ScreenSaver", false, true), false, "resumed from the screensaver (any case): as it was")
+    t_eq(NavUtil_resumeToHome("", "", false, true), false, "no reason at all: as it was")
+    t_eq(NavUtil_resumeToHome(invalid, invalid, false, true), false, "reasons missing: as it was")
+    t_eq(NavUtil_resumeToHome("home_button", "launch", false, true), false, "undocumented reasons: as it was")
+    t_eq(NavUtil_resumeToHome("", "homescreen", false, true), false, "not an exact home: as it was")
+    t_eq(NavUtil_resumeToHome("home", "home", true, true), false, "launchParams with a link: the link opens as before")
+    t_eq(NavUtil_resumeToHome("home", "home", false, false), false, "Home not at the bottom (sign-in, a gate): untouched")
+end sub
+
+sub test_resumeHasLink()
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "movie" } }), true, "contentId and mediaType")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "" } }), true, "an empty mediaType: onDeepLink opens it")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "", mediaType: "" } }), false, "an empty contentId: onDeepLink opens nothing")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "", mediaType: "movie" } }), false, "an empty contentId with a mediaType: nothing opens")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "../Users", mediaType: "movie" } }), false, "an unsafe contentId: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "mo vie" } }), false, "an unsafe mediaType: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: 12345, mediaType: "movie" } }), false, "a contentId that isn't text: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc" } }), false, "no mediaType")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { source: "homescreen" } }), false, "an ordinary launch")
+    t_eq(NavUtil_resumeHasLink({}), false, "no launchParams")
+    t_eq(NavUtil_resumeHasLink(invalid), false, "no args")
+end sub
+
+' (Instant Resume) The deep link test onDeepLink opens and customResume's decision share: a plain item id, a plain
+' (or no) media type
+sub test_deepLinkOpens()
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc123", mediaType: "movie" }), true, "a plain id and type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc-123", mediaType: "" }), true, "an empty type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc" }), true, "no type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "", mediaType: "movie" }), false, "an empty id")
+    t_eq(NavUtil_deepLinkOpens({ mediaType: "movie" }), false, "no id")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "a/b", mediaType: "movie" }), false, "an id with a slash")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc", mediaType: "movie?x=1" }), false, "an unsafe type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: 7, mediaType: "movie" }), false, "an id that isn't text")
+    t_eq(NavUtil_deepLinkOpens(invalid), false, "no link")
+end sub
+
 sub test_indexOfId()
     btns = [{ id: "play" }, { id: "fav" }, { id: "trailer" }, { id: "tracks" }]
     t_eq(NavUtil_indexOfId(btns, "tracks"), 3, "found")

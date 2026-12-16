@@ -179,13 +179,33 @@ namespace NavUtil
         return at
     end function
 
-    ' (v1.8 fix 2) How far the banner block and the rows peeking under it move up while the banner has the focus:
-    ' with Card Text = Under Picture the first row's cards carry a title and a grey line under the picture
-    ' (+70 px), which sat below the screen's bottom at the usual rows y 770. 50 px up keeps that text on screen
-    ' and the buttons / dots clear of the row title; On Picture rows (and pages without a banner) stay as they were.
-    function heroLift(firstRowUnder as boolean) as integer
-        if firstRowUnder then return 50
-        return 0
+    ' (Instant Resume) Cove brought back from memory after the Roku home screen: whether the pages over Home close,
+    ' so the user is on Home (the same profile and server) instead of the page left behind. Roku documents two
+    ' lastSuspendOrResumeReason values, "home" and "screensaver": only "home" closes them, read from the resume, or
+    ' from the suspend when the resume gives none. The screensaver (the user never left), no reason at all or any
+    ' other value keep the pages as they were. Never when Home isn't at the bottom of the stack (sign-in, server
+    ' list, Who's watching?, a PIN: those stay as they are) or with a deep link (it opens over the pages as before).
+    function resumeToHome(suspendReason as dynamic, resumeReason as dynamic, hasLink as boolean, homeAtBottom as boolean) as boolean
+        if not homeAtBottom or hasLink then return false
+        r = LCase(Util.toText(resumeReason).trim())
+        if r = "" then r = LCase(Util.toText(suspendReason).trim())
+        return r = "home"
+    end function
+
+    ' (Instant Resume) The resume's launch carries a deep link MainScene opens: launchParams with contentId and
+    ' mediaType (customResume's hand-over to onDeepLink) that onDeepLink accepts (deepLinkOpens). A malformed one
+    ' (an empty or unsafe id or type) opens nothing, so it doesn't keep the pages over Home either.
+    function resumeHasLink(args as dynamic) as boolean
+        if not Util.isAA(args) or not Util.isAA(args.launchParams) then return false
+        lp = args.launchParams
+        return lp.contentId <> invalid and lp.mediaType <> invalid and NavUtil.deepLinkOpens(lp)
+    end function
+
+    ' A deep link onDeepLink opens (from Roku Search / voice, or any device on the network via ECP): only a plain
+    ' item id (it goes into the request path) and a plain or no mediaType; anything else is ignored
+    function deepLinkOpens(link as dynamic) as boolean
+        if not Util.isAA(link) then return false
+        return Util.isSafeId(link.contentId, false) and Util.isSafeId(link.mediaType, true)
     end function
 
 end namespace

@@ -1,7 +1,8 @@
 // (review19 PR3 round 1) The tab pages under the top bar with their REAL key handlers: deployed HomeScreen,
 // LibraryScreen (a library and Recently Added), NoticesScreen and SearchScreen handlers run in test components
 // under a scene running MainScene's deployed shell routing with the real UiTopBar (tests/brs/shell-pages*.brs), keys
-// delivered through the focus chain. Up from a page's first row reaches the bar in one press; Down returns to the
+// delivered through the focus chain. Up from a page's first row reaches the bar in one press (Home with a banner:
+// its hero first, then the bar; without one, the bar); Down returns to the
 // last focused item; * reaches the skipped control (Home: * on the bar; library pills / Mark All: * in the page);
 // outside the shell Up keeps its local step; the library pages
 // make the bar's room themselves (second row's two-line titles action-safe, the shade full screen); New stays in
@@ -22,7 +23,8 @@ const staged = (p) => fs.readFileSync(path.join(root, "build/staging", p), "utf8
 const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "shiftBar", "drawMorePill", "speakBar", "hasTabs", "canShuffle", "feed",
     "sortLabel", "orderLabel", "sortDescending", "activeFilters", "groupingOn", "groupApplies", "updateInfo", "filterQuery"];
 const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
-const homeFields = '<field id="inShell" type="boolean" value="false" /><field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />';
+const homeFields = '<field id="inShell" type="boolean" value="false" /><field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />'
+    + '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
 
 test("deployed pages declare the shell fields MainScene sets", () => {
     for (const [xml, layout] of [["components/home/HomeScreen.xml", false], ["components/library/LibraryScreen.xml", true], ["components/notices/NoticesScreen.xml", true]]) {
@@ -32,6 +34,7 @@ test("deployed pages declare the shell fields MainScene sets", () => {
         assert.doesNotMatch(x, /id="shellFocus"/, `${xml}: Down keeps the page's own focus`);
     }
     assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" \/>/, "Home: * on the bar");
+    assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" \/>/, "Home: Down from the bar");
     for (const xml of ["components/search/SearchScreen.xml", "components/favorites/FavoritesScreen.xml", "components/nowplaying/NowPlayingScreen.xml"]) {
         assert.doesNotMatch(staged(xml), /id="inShell"/, `${xml}: moved down by MainScene as before`);
     }
@@ -49,7 +52,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
     const scene = "components/MainScene.brs";
     const r = await runSceneHarness(t, {
         main: "shell-pages.brs",
-        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/common/ErrorPanel", "components/common/GlassButton"],
+        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/ui/UiHero", "components/common/ErrorPanel", "components/common/GlassButton"],
         components: [
             {
                 name: "ShellTestScene", stub: "shell-pages-scene.brs",
@@ -59,7 +62,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
                 iface: '<field id="screenId" type="string" value="home" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop"] }],
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop", "onShellDown", "returnHeroLogo"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",
@@ -84,8 +87,8 @@ test("real page key handlers under the top bar and outside it", async (t) => {
 });
 
 // (round 3) Settings → Remote as the Settings page draws it: the deployed SettingsPages rows (remoteRows) laid out by
-// the deployed SettingsScreen makeRow into Labels; the text on screen says Up from the first row reaches the top bar
-// even with Home's banner, * on the bar (Home) gives the banner, * on a tab-opened library or New gives its buttons,
+// the deployed SettingsScreen makeRow into Labels; the text on screen says Up from Home's first row reaches the
+// banner, then the top bar (without a banner, the bar), * on the bar (Home) gives the banner, * on a tab-opened library or New gives its buttons,
 // and how a library opened from Home's rows differs
 test("Settings → Remote: the shell's keys as displayed", async (t) => {
     const r = await runSceneHarness(t, {

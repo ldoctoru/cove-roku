@@ -15,6 +15,7 @@ import "pkg:/source/Clock.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/HomeLive.bs"
 import "pkg:/source/PicMem.bs"
+import "pkg:/source/HomeLook.bs"
 
 sub init()
     Clock.startupMark("HomeScreen init")
@@ -30,10 +31,17 @@ sub init()
     m.hintShown = false
     ' (review19 PR3) the menu is MainScene's top bar: Home hands it its entries (navItems) and lets Up / Back go
     m.navLogged = ""
-    m.rowsX = 78
+    ' (review19 PR4) the rows 80 px in (HomeLook), Inter SemiBold row titles; the hero (UiHero) 88 px in
+    mono = Theme.mono()
+    m.rowsX = HomeLook.rowsX()
+    m.rows.rowLabelFont = Theme.monoFont("semibold", mono.type.rowTitle)
+    m.rows.rowLabelColor = mono.text
+    m.heroGroup = m.top.findNode("hero")
+    m.hero = m.top.findNode("heroView")
+    m.firstTileH = 0
+    m.rowsTop = 400
     m.bdA = m.top.findNode("bdA")
     m.bdB = m.top.findNode("bdB")
-    m.heroLogo = m.top.findNode("heroLogo")
     m.top.findNode("scrimBottom").uri = t.scrimBottom
     m.top.findNode("rowsFade").uri = t.fade
     m.top.findNode("rowsSolid").color = t.bg
@@ -47,16 +55,21 @@ sub init()
     m.watchdog.observeField("fire", "onWatchdog")
     m.bdA.observeField("loadStatus", "onBackdropLoaded")
     m.bdB.observeField("loadStatus", "onBackdropLoaded")
-    m.heroLogo.observeField("loadStatus", "onLogoLoaded")
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
     m.top.observeField("focusedChild", "onFocusChanged")
     m.task = invalid
     m.pending = []
     m.heroes = []
-    m.heroLift = 0           ' (v1.8 fix 2) NavUtil.heroLift of the first row
     m.heroIndex = 0
-    m.btn = 0
+    ' the banner title's logo Poster (loading or shown; invalid: none) and whether it is shown
+    m.heroLogo = invalid
+    m.heroLogoKey = ""        ' the banner title (itemId) the logo is for
+    m.heroLogoShown = false
+    m.heroLogoFit = invalid   ' its size in the hero once loaded: [w, h]
+    m.infoLogoOn = false      ' that loaded Poster is shown above the rows for now (lendHeroLogo)
+    ' (review19 PR4) the hero's focus stop: -1 the banner title (OK: its details page), 0 Resume / Play, 1 +, 2 info
+    m.btn = -1
     m.state = "loading"
     m.front = invalid         ' the backdrop Poster on screen
     m.backdropStyle = "dim"
@@ -491,9 +504,14 @@ sub applyHeroes(list as object)
     m.heroes = heroes
     m.heroIndex = 0
     if found >= 0 then m.heroIndex = found
-    buildDots()
     m.top.findNode("hero").visible = m.heroes.count() > 0
-    if m.heroes.count() > 0 then showHero(m.heroIndex)
+    if m.heroes.count() > 0
+        showHero(m.heroIndex)
+    else
+        ' (no banner title left: its logo, loaded or still loading, is retired wherever it is, in the hero or above
+        ' the rows on a card of the same title, and the text titles come back; a late event of it changes nothing)
+        showHeroLogo("")
+    end if
     ' (SC5-11) the banner emptied while it had the focus (a reload): the rows take over
     if m.heroes.count() = 0 and m.state = "hero" then enterRows(false, m.top.isInFocusChain())
 end sub
@@ -583,120 +601,192 @@ end function
 
 ' ---------------------------------------------------------------- hero
 
-sub buildDots()
-    dots = m.top.findNode("dots")
-    dots.removeChildrenIndex(dots.getChildCount(), 0)
-    n = m.heroes.count()
-    if n < 2 then return
-    ' centred on the screen
-    x = Int((1920 - (n * 10 + (n - 1) * 14)) / 2)
-    for i = 0 to n - 1
-        d = dots.createChild("Poster")
-        d.uri = "pkg:/images/ui/dot_10.png"
-        d.width = 10
-        d.height = 10
-        d.translation = [x + i * 24, 0]
-    end for
-end sub
-
+' (review19 PR4) The hero is the PR2 UiHero (heroView, 88 px in): the eyebrow ("Continue Watching" for a resume
+' point, else the kind), the title in 84 px (two lines at most; its logo instead once loaded), the meta line
+' (Items.heroMeta without the kind the eyebrow already says), the overview (3 lines at most), the Resume 41:12 /
+' Play pill, + (a check when in Favorites), info, and the dots banner (one dot per banner title, the current one
+' wide). Rotation, the banner sources and what each button does are unchanged.
 sub showHero(i as integer)
     n = m.heroes.count()
     if n = 0 then return
     m.heroIndex = (i + n) mod n
     it = m.heroes[m.heroIndex]
-    dots = m.top.findNode("dots")
-    for k = 0 to dots.getChildCount() - 1
-        dots.getChild(k).opacity = 0.4
-        if k = m.heroIndex then dots.getChild(k).opacity = 1.0
-    end for
-    m.top.findNode("heroTitle").text = it.title
-    m.top.findNode("heroMeta").text = it.heroMeta
-    lines = Util.wrapLines(it.overview, 58, 3)
-    for k = 0 to 2
-        line = ""
-        if k < lines.count() then line = lines[k]
-        m.top.findNode("hov" + k.toStr()).text = line
-    end for
-    m.lines = lines.count()
-    chip = m.top.findNode("chipText")
-    chip.text = it.chip
-    m.top.findNode("chipBg").width = Int(chip.boundingRect().width) + 28
-    ' (v1.2) the season and episode are on the meta line now (Items.heroMeta): no chip
-    m.top.findNode("chip").visible = false
-    ' (v1.4 H1) "Resume 24:10" with the restart arrow when there is a resume point (the Mac's "↻ 24:10"; the
-    ' word stays on TV, the arrow alone reads poorly from the sofa)
-    play = m.top.findNode("btnPlay")
-    if it.resumeAt > 30
-        play.icon = "pkg:/images/ui/icon_restart_28.png"
-        play.text = "Resume " + clockText(it.resumeAt)
-    else
-        play.icon = "pkg:/images/ui/icon_play_28.png"
-        play.text = "Play"
-    end if
-    ' title text until the logo has loaded
-    m.logoReady = false
-    m.heroLogo.visible = false
-    m.top.findNode("heroTitle").visible = true
-    m.heroLogo.uri = it.logo
-    layoutHero()
+    v = HomeLook.heroView(Util.toText(it.itemType), Util.toText(it.heroMeta), it.resumeAt > 30)
+    ' (v1.4 H1) "Resume 24:10" when there is a resume point
+    resume = "Play"
+    if it.resumeAt > 30 then resume = "Resume " + clockText(it.resumeAt)
+    dots = n
+    if n < 2 then dots = 0
+    ' (one field at a time: the brs test interpreter's setFields lowercases the names)
+    m.hero.eyebrow = v.eyebrow
+    m.hero.title = Util.toText(it.title)
+    m.hero.year = v.meta
+    m.hero.overview = Util.toText(it.overview)
+    m.hero.resumeText = resume
+    m.hero.dotCount = dots
+    m.hero.dotIndex = m.heroIndex
+    showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
+    placeRows()
     paintButtons()
     if m.state = "hero" then showBackdrop(it.backdrop)
 end sub
 
-' Bottom-anchored: buttons end at y=880, overview above them, then details, then logo or title, then the chip
-sub layoutHero()
-    btnY = 640 - m.heroLift
-    m.top.findNode("dots").translation = [0, 734 - m.heroLift]
-    m.top.findNode("buttons").translation = [96, btnY]
-    ovY = btnY - 30 - m.lines * 38
-    m.top.findNode("heroOv").translation = [96, ovY]
-    metaY = ovY - 50
-    m.top.findNode("heroMeta").translation = [96, metaY]
-    topY = metaY - 104
-    m.top.findNode("heroTitle").translation = [96, topY]
-    if m.logoReady
-        topY = metaY - 16 - m.heroLogo.height
-        m.heroLogo.translation = [96, topY]
+' The banner title's logo (Items.logo) in place of its title: each load gets a Poster of its own in the
+' hero (the one before is retired: its observer and node removed), so a late result of a retired load, even for
+' the same URI, is told apart by its node and never shows. The title is blank while the logo loads, and comes back
+' when there is none or it fails. The same banner title shown again with the same logo (new nodes from a reload, the
+' banner's own titles, a refresh keeping it; the hero lowered under the rows and back) keeps its load, loaded or
+' still loading: no new request, no blank title in between. Another title (the rotation) always loads its own.
+sub showHeroLogo(uri as string, key = "" as string)
+    if uri <> "" and key <> "" and m.heroLogo <> invalid and m.heroLogoKey = key and m.heroLogo.uri = uri then return
+    retireHeroLogo()
+    if uri = ""
+        m.hero.titleHidden = false
+        return
     end if
-    m.top.findNode("chip").translation = [96, topY - 50]
+    p = m.hero.createChild("Poster")
+    p.id = "heroLogo"
+    p.visible = false
+    p.observeFieldScoped("loadStatus", "onHeroLogoStatus")
+    m.heroLogo = p
+    m.heroLogoKey = key
+    m.hero.titleHidden = true
+    p.uri = uri
 end sub
 
-' Fit the logo into 630 x 135, keeping its proportions, aligned bottom-left
-sub onLogoLoaded()
-    if m.heroLogo.loadStatus = "failed" then PicMem.reportFail(m.heroLogo, "logo")
-    if m.heroLogo.loadStatus <> "ready" then return
-    bw = m.heroLogo.bitmapWidth
-    bh = m.heroLogo.bitmapHeight
-    if bw <= 0 or bh <= 0 then return
-    s = 630 / bw
-    if 135 / bh < s then s = 135 / bh
-    m.heroLogo.width = Int(bw * s)
-    m.heroLogo.height = Int(bh * s)
-    m.logoReady = true
-    m.heroLogo.visible = true
-    m.top.findNode("heroTitle").visible = false
-    layoutHero()
+sub retireHeroLogo()
+    p = m.heroLogo
+    if p = invalid then return
+    m.heroLogo = invalid
+    m.heroLogoKey = ""
+    m.heroLogoShown = false
+    m.heroLogoFit = invalid
+    p.unobserveFieldScoped("loadStatus")
+    if m.hero.logo <> invalid then m.hero.logo = invalid
+    m.hero.titleRoom = 0
+    ' (in the hero, or above the rows for now)
+    holder = p.getParent()
+    if holder <> invalid then holder.removeChild(p)
+    ' (above the rows: the text title there)
+    if m.infoLogoOn = true then showInfoTitle(invalid)
+end sub
+
+' (rows up) The focused card's title above the rows: the banner's logo in place of the text when the card is the
+' banner title's (the same logo URI: the same title, or another episode of the same series, whose logo is the
+' series') and that logo has loaded; any other card (another title, even with a logo of its own, which isn't
+' loaded here; a See All card; no logo; the banner's logo still loading or failed) keeps its text title. No load
+' of its own: the banner's loaded Poster itself is shown there (lendHeroLogo), back in the hero otherwise.
+sub showInfoTitle(it as dynamic)
+    p = m.heroLogo
+    uri = ""
+    if it <> invalid and not isSeeAllCard(it) then uri = Util.toText(it.logo)
+    if uri = "" or not m.heroLogoShown or p = invalid or p.uri <> uri
+        returnHeroLogo()
+        m.top.findNode("title").visible = true
+        return
+    end if
+    lendHeroLogo()
+    m.top.findNode("title").visible = false
+end sub
+
+' The banner's loaded logo Poster moved from the hero to the details above the rows: the same node, already
+' decoded (nothing asks for its URI again, so nothing shows blank meanwhile). Fitted into the 84 px title line (at
+' most its hero size, never enlarged), bottom-anchored on it, so the meta line and overview stay where they are.
+' The hero (fading out) keeps the title's room at the logo's height and shows no text title.
+sub lendHeroLogo()
+    p = m.heroLogo
+    fit = m.heroLogoFit
+    if not m.infoLogoOn
+        m.hero.titleRoom = fit[1]
+        m.hero.titleHidden = true
+        m.hero.logo = invalid
+        m.hero.removeChild(p)
+        m.top.findNode("info").appendChild(p)
+        m.infoLogoOn = true
+    end if
+    w = fit[0]
+    h = fit[1]
+    if h > 84
+        w = w * 84 / h
+        h = 84
+    end if
+    w = Int(w + 0.5)
+    h = Int(h + 0.5)
+    if w < 1 then w = 1
+    if h < 1 then h = 1
+    p.width = w
+    p.height = h
+    p.translation = [0, 84 - h]
+    p.visible = true
+end sub
+
+' The logo shown above the rows back in the hero, at its hero size (the same node: no load, no blank title)
+sub returnHeroLogo()
+    if m.infoLogoOn <> true then return
+    m.infoLogoOn = false
+    p = m.heroLogo
+    if p = invalid then return
+    m.top.findNode("info").removeChild(p)
+    m.hero.appendChild(p)
+    p.width = m.heroLogoFit[0]
+    p.height = m.heroLogoFit[1]
+    m.hero.logo = p
+    m.hero.titleHidden = false
+    m.hero.titleRoom = 0
+end sub
+
+' The current load finished: shown fitted into 560 x 160 (its proportions kept, never enlarged), bottom-anchored
+' above the meta line (UiHero), or retired with the title back. Another node's event is a retired load's: ignored.
+sub onHeroLogoStatus(ev as object)
+    p = ev.getRoSGNode()
+    if p = invalid or m.heroLogo = invalid or m.heroLogoShown or not p.isSameNode(m.heroLogo) then return
+    status = ev.getData()
+    if status <> "ready" and status <> "failed" then return
+    w = p.bitmapWidth
+    h = p.bitmapHeight
+    if status = "ready" and w > 0 and h > 0
+        if w > 560
+            h = h * 560 / w
+            w = 560
+        end if
+        if h > 160
+            w = w * 160 / h
+            h = 160
+        end if
+        w = Int(w + 0.5)
+        h = Int(h + 0.5)
+        if w < 1 then w = 1
+        if h < 1 then h = 1
+        p.unobserveFieldScoped("loadStatus")
+        p.width = w
+        p.height = h
+        m.heroLogoShown = true
+        m.heroLogoFit = [w, h]
+        m.hero.logo = p
+        ' (landed with the rows up: above them when the banner title's card has the focus)
+        if m.state = "rows" then showInfoTitle(focusedItem())
+    else
+        if status = "failed" then PicMem.reportFail(p, "logo")
+        retireHeroLogo()
+    end if
+    ' (shown above the rows: the hero keeps its title blank, at the logo's height)
+    if not m.infoLogoOn then m.hero.titleHidden = false
+    placeRows()
 end sub
 
 sub paintButtons()
     ' (review19 PR3 round 3) drawn focused only while the hero really has the remote: not while the top bar (or a
-    ' page over Home) has it; the same button again when the focus comes back (m.btn is kept)
+    ' page over Home) has it; the same button again when the focus comes back (m.btn is kept). (review19 PR4) m.btn
+    ' -1: the banner title is focused (its own cue, no button lit)
     focused = m.state = "hero" and m.top.findNode("heroKeys").isInFocusChain()
-    it = invalid
-    if m.heroes.count() > 0 then it = m.heroes[m.heroIndex]
-    play = m.top.findNode("btnPlay")
-    fav = m.top.findNode("btnFav")
-    info = m.top.findNode("btnInfo")
-    favIcon = "pkg:/images/ui/icon_plus_28.png"
-    if it <> invalid and it.favorite then favIcon = "pkg:/images/ui/icon_check_28.png"
-    if fav.icon <> favIcon then fav.icon = favIcon
-    ' (v1.4 VD-10) the circles follow the Play pill's measured width
-    x = play.buttonWidth + 21
-    fav.translation = [x, 0]
-    info.translation = [x + 90, 0]
-    play.focused = focused and m.btn = 0
-    fav.focused = focused and m.btn = 1
-    info.focused = focused and m.btn = 2
+    f = -1
+    if focused and m.btn >= 0 then f = m.btn
+    onTitle = focused and m.btn < 0
+    if m.hero.titleFocused <> onTitle then m.hero.titleFocused = onTitle
+    if m.hero.focusIndex <> f then m.hero.focusIndex = f
+    added = false
+    if m.heroes.count() > 0 and m.heroIndex < m.heroes.count() then added = m.heroes[m.heroIndex].favorite = true
+    if m.hero.added <> added then m.hero.added = added
 end sub
 
 sub onHeroTimer()
@@ -720,6 +810,12 @@ sub useButton()
     ' (SC5-11) no banner titles (left behind by a reload): nothing to act on
     if m.heroIndex < 0 or m.heroIndex >= m.heroes.count() then return
     it = m.heroes[m.heroIndex]
+    ' (review19 PR4) OK on the banner title: its details page, never playback (the Resume / Play pill and the Play
+    ' key are the play actions)
+    if m.btn < 0
+        m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title }
+        return
+    end if
     use = QuickPlay.heroUse(m.btn, Util.toText(it.itemType))
     ' (v1.10.4 UX-3) Play on a series plays it (next up / first unwatched) as the Play key does; its page only
     ' when there is nothing to play
@@ -838,8 +934,11 @@ sub enterHero(animate = true as boolean, takeFocus = true as boolean)
         enterRows(animate, takeFocus)
         return
     end if
+    ' (the banner's logo shown above the rows comes back to the hero, which fades in with it)
+    returnHeroLogo()
     m.state = "hero"
-    m.btn = 0
+    ' (review19 PR4) the banner title first: OK there opens its details page
+    m.btn = -1
     ' the first row (Continue Watching) under the hero again, as on the Mac
     f = m.rows.rowItemFocused
     if m.rows.content <> invalid and m.rows.content.getChildCount() > 0 and f <> invalid and f.count() >= 2 and f[0] <> 0 then m.rows.jumpToRowItem = [0, 0]
@@ -861,6 +960,11 @@ sub speakHero(withTitle as boolean)
     names = ["Play", "Add to Favorites", "More Information"]
     if QuickPlay.heroUse(0, Util.toText(it.itemType)) = "open" then names[0] = "Open"
     if it.favorite then names[1] = "Remove from Favorites"
+    ' (review19 PR4) the banner title focused: the title, then what OK does there
+    if m.btn < 0
+        Speak.say(Speak.clean(it.title + ", " + it.heroMeta) + ". OK for details")
+        return
+    end if
     text = Speak.button(names[m.btn]) + Speak.position(m.btn, 3)
     if withTitle then text = Speak.clean(it.title + ", " + it.heroMeta) + ". " + text
     Speak.say(text)
@@ -868,7 +972,7 @@ end sub
 
 ' The hero: rows peek at the bottom, full backdrop
 sub goTop(animate as boolean)
-    rowsY = 770 - m.heroLift
+    rowsY = m.rowsTop
     if m.heroes.count() = 0 then rowsY = 400
     if animate
         animateTo(rowsY, 1.0, 0.0, 1.0, 0.0)
@@ -927,6 +1031,8 @@ sub onItemFocused()
     if m.state <> "rows" then return
     it = focusedItem()
     if it = invalid then return
+    ' (the banner's logo for the banner title's card, else the text title: a See All card's too)
+    showInfoTitle(it)
     if isSeeAllCard(it)
         focusSeeAll()
         return
@@ -1063,6 +1169,14 @@ sub onSuspended()
     end if
 end sub
 
+' Instant Resume: back from the Roku home screen the * menu left open closes (as with Back), so the remote MainScene
+' gives Home goes to its rows or hero, not to that menu
+sub onDismissMenus()
+    if m.top.dismissMenus <> true or m.picker = invalid then return
+    m.menuItem = invalid
+    closeItemMenu()
+end sub
+
 ' U-5: the "* Options" hint the first time a card takes the focus, for a profile that has never pressed *
 sub maybeShowHint()
     if m.hintShown then return
@@ -1092,20 +1206,24 @@ function onKeyEvent(key as string, press as boolean) as boolean
         end if
         return true
     end if
-    ' (v1.1 U-1) Play on a card or the hero: play it (a series its next episode) without opening its page
+    ' (v1.1 U-1) Play on a card or the hero: play it (a series its next episode) without opening its page.
+    ' (review19 PR4) The Play key is how a card plays from Home: OK on a card opens its details page (the RowList's
+    ' rowItemSelected, onItemSelected), never playback; on the hero the Resume / Play pill plays too (useButton).
     if key = "play"
         card = invalid
         if m.state = "rows" then card = focusedItem()
         if m.state = "hero" and m.heroes.count() > 0 then card = m.heroes[m.heroIndex]
-        a = QuickPlay.cardAction(card)
+        a = quickAction(card)
         if a <> invalid then m.top.action = a
         ' (BG-6) an Upcoming card that hasn't aired: say why nothing plays, as the details page does
         if a = invalid and isUpcomingCard(card) then Toasts.notify("This episode hasn't aired yet", "info")
         return a <> invalid or isUpcomingCard(card)
     end if
     if m.state = "hero"
+        ' (review19 PR4) Left / Right along title, Resume / Play, +, info; Left from the title: the previous banner
+        ' title, Right from info: the next one, on its title
         if key = "left"
-            if m.btn > 0
+            if m.btn > -1
                 m.btn = m.btn - 1
                 paintButtons()
                 speakHero(false)
@@ -1128,7 +1246,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
                 paintButtons()
                 speakHero(false)
             else
-                m.btn = 0
+                m.btn = -1
                 showHero(m.heroIndex + 1)
                 paintButtons()
                 speakHero(true)
@@ -1150,21 +1268,32 @@ function onKeyEvent(key as string, press as boolean) as boolean
             pageRow(key = "fastforward")
             return true
         end if
-        if key = "up" and m.heroes.count() > 0 and not m.top.inShell
-            ' (Up from the first row outside the shell: the hero, then the scene)
+        if key = "up" and m.heroes.count() > 0
+            ' (Up from the first row: the hero on its banner title, then the top bar; without a banner the bar at once)
             enterHero()
             return true
         end if
     end if
-    ' (review19 PR3) Up from the top of the page (the hero, the first row in the shell or without a hero, the error
+    ' (review19 PR3) Up from the top of the page (the hero, the first row without a hero, the error
     ' panel, the loading page) and Back anywhere on Home: MainScene's top bar, on Home; Back on the bar leaves the app
     return false
 end function
 
-' (review19 PR3) * on the top bar (MainScene): the hero, which Up from the first row skips in the shell; without a
+' (review19 PR3) * on the top bar (MainScene): the hero (also Up from the first row's step); without a
 ' hero (or with a picker open), the page where its focus was
 sub onShellTop()
     if m.heroes.count() > 0 and m.picker = invalid and m.state <> "error" and m.state <> "loading"
+        enterHero()
+        return
+    end if
+    m.top.setFocus(true)
+end sub
+
+' Down from the top bar (MainScene): the hero on its banner title when the bar was reached from the rows (Back),
+' as Up from the first row would; the hero, a page without a banner, a picker, the error or loading page: where the
+' focus was (OK on the current tab doesn't come here: always where the focus was)
+sub onShellDown()
+    if m.state = "rows" and m.heroes.count() > 0 and m.picker = invalid and m.rows.visible
         enterHero()
         return
     end if
@@ -1441,44 +1570,51 @@ function clockText(secs as float) as string
     return out + Right("0" + ss.toStr(), 2)
 end function
 
-' Per row: 16:9 cards for Continue Watching / Next Up, My Media's library tiles, 2:3 posters with title and year otherwise
-' (tiles include an 18 px margin around each card for its focus zoom and ring: see PosterItem)
+' (review19 PR4) Per row, HomeCard tiles (HomeLook.tileSize): 360 x 200 landscape cards for Continue Watching, Next
+' Up, wide rows and My Media's library tiles (Card Text Under Picture, the default: the title and second line under
+' the picture; On Picture: on it, the tile without the caption's height, HomeLook.rowOnPicture), 176 x 264 posters
+' otherwise; then the hero and the rows are placed for the first row's height
 sub sizeRows(content as object)
     heights = []
     sizes = []
     for i = 0 to content.getChildCount() - 1
         row = content.getChild(i)
-        if row.hasField("myMedia") and row.myMedia
-            ' (v1.5) My Media: 360 x 202 library tiles with the name under them
-            sizes.push([396, 290])
-            heights.push(290)
-        else if row.landscape and row.hasField("textUnder") and row.textUnder
-            ' v1.8 cards: the same 360 x 210 picture, its title and grey line under it (+70)
-            sizes.push([396, 316])
-            heights.push(316)
-        else if row.landscape
-            sizes.push([396, 246])
-            heights.push(246)
-        else
-            sizes.push([276, 466])
-            heights.push(466)
-        end if
+        wide = (row.hasField("landscape") and row.landscape = true) or (row.hasField("myMedia") and row.myMedia = true)
+        s = HomeLook.tileSize(wide, HomeLook.rowOnPicture(row))
+        sizes.push([s.w, s.h])
+        heights.push(s.h)
     end for
     m.rows.rowHeights = heights
     m.rows.rowItemSize = sizes
-    ' (v1.8 fix 2) first row with its text under the picture: the banner block and the peeking rows move up
-    firstUnder = false
-    if content.getChildCount() > 0
-        r0 = content.getChild(0)
-        firstUnder = r0.landscape = true and r0.hasField("textUnder") and r0.textUnder = true
+    m.firstTileH = 0
+    if heights.count() > 0 then m.firstTileH = heights[0]
+    placeRows()
+end sub
+
+' (review19 PR4) The hero (its height as laid out) and, while the hero has the focus, the rows under it: the first
+' row fully on screen, the hero just above it and never under the top bar (HomeLook.heroPlace). m.rowsTop is where
+' goTop slides the rows back to. While the slide back up runs (its interpolator writes the rows' translation), a
+' new place (a logo landing mid slide) retargets the slide from where the rows are, keeping its fades' ends; the
+' same place leaves the slide running untouched. The focus stays where it is.
+sub placeRows()
+    p = HomeLook.heroPlace(m.hero.controlHeight, m.firstTileH)
+    m.rowsTop = p.rowsY
+    m.heroGroup.translation = [Theme.mono().inset.hero, p.heroY]
+    if m.state = "rows" or m.state = "error" or m.heroes.count() = 0 then return
+    if m.slide.state = "running"
+        if m.top.findNode("rowsMove").keyValue[1][1] <> p.rowsY then retargetSlide(p.rowsY)
+    else
+        m.rows.translation = [HomeLook.rowsX(), p.rowsY]
     end if
-    lift = NavUtil.heroLift(firstUnder)
-    if lift <> m.heroLift
-        m.heroLift = lift
-        Log.line("Cove: home banner lift " + lift.toStr())
-        if m.heroes.count() > 0 and m.lines <> invalid then layoutHero()
-        if m.state <> "rows" and m.state <> "error" and m.heroes.count() > 0 then m.rows.translation = [m.rowsX, 770 - m.heroLift]
-    end if
+end sub
+
+' The running slide sent to rowsY instead, its fades to the same ends (animateTo starts each from where it is)
+sub retargetSlide(rowsY as integer)
+    ends = []
+    for each id in ["heroFadeI", "infoFadeI", "bdDimI", "rowsBgI"]
+        ends.push(m.top.findNode(id).keyValue[1])
+    end for
+    animateTo(rowsY, ends[0], ends[1], ends[2], ends[3])
 end sub
 
 ' (v1.2) HomeTask put a late row (Upcoming) into the rows on screen (~0.2 s after them, while the banner
@@ -1605,6 +1741,7 @@ sub onReleased()
     if m.global.hasField("liveOpen") then m.global.unobserveFieldScoped("liveOpen")
     if m.global.hasField("liveSessions") then m.global.unobserveFieldScoped("liveSessions")
     stopSessionsPush()
+    retireHeroLogo()
     m.timersPaused = true
     for each tm in [m.heroTimer, m.sessionsTimer, m.backdropTimer, m.watchdog, m.bannerTick]
         if tm <> invalid then tm.control = "stop"
@@ -1641,13 +1778,13 @@ sub onReleased()
 end sub
 
 ' (v1.9.2) MainScene: the rows and the banner once more (a long resume, or failed pictures after a memory
-' warning). The banner's backdrop and logo that failed are requested again; the cards retry theirs as the
-' reloaded rows arrive (PosterItem)
+' warning). The banner's backdrop that failed is requested again; the cards retry theirs as the reloaded rows
+' arrive (HomeCard)
 sub onReloadPictures()
     if m.top.released = true then return
     m.wantBackdrop = ""
-    pictures = [m.heroLogo]
-    if m.global.backdropStyle <> "off" and m.top.visible then pictures = [m.bdA, m.bdB, m.heroLogo]
+    pictures = []
+    if m.global.backdropStyle <> "off" and m.top.visible then pictures = [m.bdA, m.bdB]
     for each p in pictures
         if p.loadStatus = "failed" and p.uri <> ""
             u = p.uri

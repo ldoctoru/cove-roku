@@ -1,6 +1,6 @@
 ' (review19 PR3 round 1) Home in tests/scripts/shell-pages.test.js (component ShellTestHome): the deployed
 ' HomeScreen onKeyEvent, onShellTop, onFocusChanged, enterHero, enterRows and (round 3) paintButtons run on this
-' page, with the hero's real GlassButtons; faked here: the page's other nodes (rows: a focusable Group standing for
+' page, with the hero's real UiHero (review19 PR4; GlassButtons before); faked here: the page's other nodes (rows: a focusable Group standing for
 ' the RowList on its first row, heroKeys, the timers) and what those handlers call for drawing, speech and timers.
 
 sub init()
@@ -10,20 +10,11 @@ sub init()
     m.rows.focusable = true
     m.rows.addFields({ rowItemFocused: [0, 0] })
     m.rows.addField("content", "node", false)
-    buttons = m.top.createChild("Group")
-    buttons.id = "buttons"
-    play = buttons.createChild("GlassButton")
-    play.id = "btnPlay"
-    play.style = "accent"
-    play.icon = "pkg:/images/ui/icon_play_28.png"
-    play.text = "Play"
-    play.minWidth = 220
-    for each id in ["btnFav", "btnInfo"]
-        b = buttons.createChild("GlassButton")
-        b.id = id
-        b.style = "circle"
-        b.icon = "pkg:/images/ui/icon_plus_28.png"
-    end for
+    ' (review19 PR4) the hero is the real UiHero (its UiPills: Resume / Play, +, info)
+    m.heroGroup = m.top.createChild("Group")
+    m.heroGroup.id = "hero"
+    m.hero = m.heroGroup.createChild("UiHero")
+    m.hero.id = "heroView"
     heroKeys = m.top.createChild("Group")
     heroKeys.id = "heroKeys"
     heroKeys.focusable = true
@@ -37,21 +28,24 @@ sub init()
     m.state = "rows"
     m.heroes = [{ title: "Hero", backdrop: "", favorite: false }]
     m.heroIndex = 0
-    m.btn = 0
+    ' (review19 PR4) as HomeScreen.init: -1, the banner title (the hero's default focus stop); Right: Play (0), then + (1)
+    m.btn = -1
     m.picker = invalid
     m.timersPaused = false
     m.heroHeld = false
-    m.heroLift = 0
     m.rowsX = 78
     m.spokenRow = -1
     m.wantHint = false
     m.used = []
+    m.spoken = 0
     m.top.observeField("focusedChild", "onFocusChanged")
 end sub
 
 ' Interface: the page on its first row (state "rows") or on the hero
 function prime(args as object) as boolean
     m.state = args.state
+    ' (noHero: Home without a banner, its rows alone)
+    if args.noHero = true then m.heroes = []
     if m.state = "hero"
         m.top.findNode("heroKeys").setFocus(true)
     else
@@ -60,21 +54,27 @@ function prime(args as object) as boolean
     return true
 end function
 
-' Interface: { state, focus: "rows" | "hero" | "page" | "" , used, lit }; lit: the hero buttons drawn focused (the
-' GlassButton's own fill and icon as painted: solid white with dark content)
+' Interface: { state, focus: "rows" | "hero" | "page" | "" , used, spoken (speakHero calls), lit, playRest }; lit: the hero buttons drawn
+' focused (each UiPill's fill as painted: the pure white focus capsule), named btnPlay / btnFav / btnInfo, and
+' "title" for the banner title's cue (review19 PR4: the hero's default focus stop);
+' playRest: the Resume / Play pill's fill as painted
 function probe(x = invalid as dynamic) as object
     f = ""
     if m.rows.hasFocus() then f = "rows"
     if m.top.findNode("heroKeys").hasFocus() then f = "hero"
     if m.top.hasFocus() then f = "page"
     lit = []
-    for each id in ["btnPlay", "btnFav", "btnInfo"]
-        ' (GlassButton.xml: body > base, iconImg, label; by position, the interpreter's findNode searching the
-        ' whole tree finds the first button's base)
-        body = m.top.findNode(id).getChild(0)
-        if body.getChild(0).opacity = 1.0 and body.getChild(1).blendColor = m.global.theme.onFocus then lit.push(id)
+    names = ["btnPlay", "btnFav", "btnInfo"]
+    focusFill = UiKit_pillPaint(true, false, true, "hero").fill
+    ' (UiHero > eyebrow, title, meta, overview, buttons; UiPill > body > fill: by position, the interpreter's
+    ' findNode searching the whole tree)
+    pills = m.hero.getChild(4)
+    ' (review19 PR4) the banner title's own focus stop: its cue (UiHero's last child) as painted
+    if m.hero.getChild(m.hero.getChildCount() - 1).visible then lit.push("title")
+    for i = 0 to pills.getChildCount() - 1
+        if pills.getChild(i).getChild(0).getChild(0).uri = focusFill then lit.push(names[i])
     end for
-    return { state: m.state, focus: f, used: m.used, lit: lit.join(","), playRest: m.top.findNode("btnPlay").getChild(0).getChild(0).opacity }
+    return { state: m.state, focus: f, used: m.used, spoken: m.spoken, lit: lit.join(","), playRest: pills.getChild(0).getChild(0).getChild(0).uri }
 end function
 
 sub holdHero()
@@ -95,7 +95,9 @@ end sub
 sub onItemFocused()
 end sub
 
+' (counted: the hero is said once when it is reached)
 sub speakHero(withTitle as boolean)
+    m.spoken = m.spoken + 1
 end sub
 
 sub goTop(animate as boolean)

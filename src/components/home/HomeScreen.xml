@@ -1,9 +1,13 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- The home screen in Cove's Glass style.
-     Under MainScene's top bar (review19 PR3: Up from the hero or the first row, and Back, reach it), the hero (a full-screen title with logo, details and Play / favourite /
-     info buttons, changing every 9 s) with the first row fully visible under it, and the rows of cards.
-     Moving down into the rows slides them up; the backdrop then follows the focused card and its details show at
-     the top. "action" reports what the user chose: { id: "open" | "play" | "search" | "switch" | "signout" ... }. -->
+<!-- The home screen in the monochrome tvOS look (review19 PR4).
+     Under MainScene's top bar (review19 PR3: Up from the hero or the first row, and Back, reach it), the hero (UiHero:
+     the title, its details and the Resume / Play pill, + and info, changing every 9 s) with the first row fully
+     visible under it, and the rows of HomeCards (UiCard: Continue Watching / Next Up landscape with the resume ring
+     and progress, posters otherwise). Moving down into the rows slides them up; the backdrop then follows the
+     focused card and its details show at the top. OK on a card opens its details page (never plays); the Play key
+     plays. The hero starts on its title (one cue: a bar beside it): OK there opens the details; Right goes on to
+     the Resume / Play pill (plays), + and info (the details), Left from the pill back to the title.
+     "action" reports what the user chose: { id: "open" | "play" | "quickplay" | "search" | "switch" | "signout" ... }. -->
 <component name="HomeScreen" extends="Group">
     <script type="text/brightscript" uri="HomeScreen.bs" />
     <interface>
@@ -20,15 +24,20 @@
         <field id="liveLibrary" type="boolean" alwaysNotify="true" onChange="onLiveLibrary" />
         <!-- Instant Resume: true while the app is in the background (no hero rotation, no session polling) -->
         <field id="suspended" type="boolean" onChange="onSuspended" />
+        <!-- Instant Resume: set by MainScene back from the Roku home screen, before Home gets the remote: Home's own
+             * menu (a Picker on Home) closes -->
+        <field id="dismissMenus" type="boolean" alwaysNotify="true" onChange="onDismissMenus" />
         <!-- (review19 PR3) the top bar's entries (ShellNav.barItems) for MainScene's bar, and the entry chosen
              there, opened over Home (openNavPage) -->
         <field id="navItems" type="array" />
         <field id="navOpen" type="string" alwaysNotify="true" onChange="onNavOpen" />
-        <!-- (review19 PR3) set by MainScene: Home is under the top bar, so Up from the first row goes to the bar in one
-             press (false: Up from the first row reaches the hero first, as before); shellTop: * on the bar, the
-             hero takes the focus (Down from the bar returns where the focus was) -->
+        <!-- (review19 PR3) set by MainScene: Home is under the top bar. Up from the first row reaches the hero (its
+             banner title) first, then the bar; without a banner the bar at once. shellTop: * on the bar, the
+             hero takes the focus. shellDown: Down from the bar, back where the focus was (the hero on its own
+             button); from the rows left with Back, the hero on its banner title when there is a banner -->
         <field id="inShell" type="boolean" value="false" />
         <field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />
+        <field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />
         <!-- (v1.7.1 CR-1) set by MainScene.detachScreen when this Home leaves the stack: the m.global observer,
              timers and tasks are released, so the replaced Home can be freed -->
         <field id="released" type="boolean" onChange="onReleased" />
@@ -51,37 +60,17 @@
             <Rectangle id="rowsSolid" width="1920" height="650" translation="[0,430]" />
         </Group>
 
-        <!-- hero text, bottom-left -->
-        <Group id="hero" translation="[0,0]">
-            <Group id="chip" translation="[96,0]" visible="false">
-                <Rectangle id="chipBg" height="36" color="0x0000008C" />
-                <Label id="chipText" height="36" vertAlign="center" translation="[12,0]" color="0xFFFFFFFF">
-                    <Font role="font" uri="font:BoldSystemFontFile" size="24" />
-                </Label>
-            </Group>
-            <Poster id="heroLogo" loadDisplayMode="scaleToFit" loadWidth="630" loadHeight="135" visible="false" />
-            <Label id="heroTitle" width="1100" height="100" color="0xFFFFFFFF">
-                <Font role="font" uri="font:BoldSystemFontFile" size="80" />
-            </Label>
-            <Label id="heroMeta" width="1200" height="40" translation="[96,0]" color="0xFFFFFFFF">
-                <Font role="font" uri="font:MediumSystemFontFile" size="26" />
-            </Label>
-            <Group id="heroOv" translation="[96,0]">
-                <Label id="hov0" width="760" height="38" color="0xFFFFFFCC"><Font role="font" uri="font:MediumSystemFontFile" size="26" /></Label>
-                <Label id="hov1" width="760" height="38" translation="[0,38]" color="0xFFFFFFCC"><Font role="font" uri="font:MediumSystemFontFile" size="26" /></Label>
-                <Label id="hov2" width="760" height="38" translation="[0,76]" color="0xFFFFFFCC"><Font role="font" uri="font:MediumSystemFontFile" size="26" /></Label>
-            </Group>
-            <Group id="buttons" translation="[96,0]">
-                <!-- (v1.5 flat) the Play pill (22 % white) and flat circles; focus = solid white with a dark icon / label -->
-                <GlassButton id="btnPlay" style="accent" icon="pkg:/images/ui/icon_play_28.png" text="Play" minWidth="220" />
-                <GlassButton id="btnFav" style="circle" icon="pkg:/images/ui/icon_plus_28.png" />
-                <GlassButton id="btnInfo" style="circle" icon="pkg:/images/ui/icon_info_28.png" />
-            </Group>
-            <Group id="dots" translation="[0,734]" />
+        <!-- (review19 PR4) the hero: the PR2 UiHero (eyebrow, 84 px title, meta line, overview, Resume / Play pill,
+             +, info, dots banner), 88 px in, placed above the first row by HomeScreen.placeRows; HomeScreen keeps
+             the keys (heroKeys) and sets its focusIndex -->
+        <Group id="hero" translation="[88,238]">
+            <UiHero id="heroView" />
         </Group>
 
-        <!-- details of the focused card (rows up), under the top bar (it ends at y 120) -->
-        <Group id="info" translation="[96,136]" opacity="0">
+        <!-- details of the focused card (rows up), under the top bar (it ends at y 120). On the banner title's card
+             the hero's loaded logo Poster is moved in here in place of the title, inside its 84 px line
+             (HomeScreen.showInfoTitle) -->
+        <Group id="info" translation="[88,136]" opacity="0">
             <Label id="title" width="1500" height="84" color="0xFFFFFFFF">
                 <Font role="font" uri="font:BoldSystemFontFile" size="64" />
             </Label>
@@ -93,13 +82,14 @@
             <Label id="ov2" width="1150" height="38" translation="[0,222]" color="0xFFFFFFCC"><Font role="font" uri="font:MediumSystemFontFile" size="26" /></Label>
         </Group>
 
-        <RowList id="rows" translation="[78,770]" itemComponentName="PosterItem" numRows="3"
-                 itemSize="[1842,466]" rowHeights="[466]" rowItemSize="[[276,466]]" rowItemSpacing="[[0,0]]"
-                 itemSpacing="[0,44]" showRowLabel="[true]" rowLabelOffset="[[18,0]]" rowLabelColor="0xFFFFFFFF"
+        <!-- (review19 PR4) HomeCard tiles (HomeLook.tileSize: the card, the 40 px gap, the lift room), the rows 80 px
+             in (60 + the tile's 20 px half gap), the row titles in Inter SemiBold 36 (HomeScreen init) over the
+             first card's edge; the card's lift is the only focus cue -->
+        <RowList id="rows" translation="[60,712]" itemComponentName="HomeCard" numRows="3"
+                 itemSize="[1860,300]" rowHeights="[300]" rowItemSize="[[400,300]]" rowItemSpacing="[[0,0]]"
+                 itemSpacing="[0,36]" showRowLabel="[true]" rowLabelOffset="[[20,0]]" rowLabelColor="0xEDEDEDFF"
                  focusXOffset="[0]" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus"
-                 drawFocusFeedback="false" visible="false">
-            <Font role="rowLabelFont" uri="font:BoldSystemFontFile" size="34" />
-        </RowList>
+                 drawFocusFeedback="false" visible="false" />
 
         <!-- Holds the focus while the hero buttons are active (keys reach HomeScreen.onKeyEvent) -->
         <Group id="heroKeys" focusable="true" />
