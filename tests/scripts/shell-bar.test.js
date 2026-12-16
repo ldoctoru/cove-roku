@@ -2,7 +2,8 @@
 // MainScene shows them (the sidebar and the old NavBar are gone, with the Menu Style choice in Settings), the tab
 // pages let Up and Back reach the scene, Home's content starts under the bar, and the deployed MainScene routing runs
 // with the real bar and menu: every bar entry opens its page, Back there returns to the bar, Back on the bar is the
-// app's usual exit, details / player / Settings keep their Back.
+// app's usual exit, details / player / Settings keep their Back. (review19 PR6) Up from the top of a details or
+// person page over Home summons the bar over it; Down / Back there give the page its focus back.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -94,11 +95,12 @@ test("deployed MainScene routing with the real bar and menu: every entry, Back t
         component: "components/MainScene.brs",
         names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar",
             "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu",
-            "onAvatarChosen", "top", "topIs"],
+            "onAvatarChosen", "top", "topIs", "barOverDetail", "barCurrent", "inStack", "dropTop", "detachScreen", "isTopScreen"],
         stub: "shell-bar-nav.brs",
-        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill"],
+        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill",
+            "components/details/DetailsMenu"],
     });
-    assert.equal(r.cases, 10);
-    assert.ok(r.checks >= 240, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 13);
+    assert.ok(r.checks >= 316, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

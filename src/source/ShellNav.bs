@@ -10,7 +10,9 @@ import "pkg:/source/Theme.bs"
 '   exit (as Back on Home always was)
 ' - a page in the shell (its inShell field set) makes room for the bar itself (its shade stays full screen); any
 '   other tab page is moved down by pageInset
-' - every other page (details, player, Settings, See All, pickers, dialogs) keeps its Back, and has no bar.
+' - every other page (details, player, Settings, See All, pickers, dialogs) keeps its Back, and has no bar; a
+'   details or person page over Home calls it with Up from its top stop (summons): Down / Back on it give the page
+'   its focus again, an entry takes the stack back to Home first.
 ' Kept pure so the brs tests check them (tests/brs/shellnav.test.brs).
 namespace ShellNav
 
@@ -105,8 +107,11 @@ namespace ShellNav
     ' What a key that reached the scene does with the shell. zone: "menu" (the avatar menu is open), "bar" (the bar
     ' has the focus) or "content" (a page has it); onBar: the bar shows over that page (barShown).
     ' "closeMenu" (back to the bar, on the avatar), "content" (back to the page), "bar" (to the bar, on the current
-    ' tab), "exit" (leave the key unhandled: the app's usual exit), "keep" (swallowed), "" (not the shell's)
-    function sceneKey(key as string, zone as string, onBar as boolean) as string
+    ' tab), "exit" (leave the key unhandled: the app's usual exit), "keep" (swallowed), "" (not the shell's).
+    ' summoned: a page the bar shows over only when Up from its top stop calls it (summons): Back stays the page's
+    ' (it closes as before) and Back on the bar gives the page its focus again, never the exit; onBar then says
+    ' whether the bar may come (the page has the focus, nothing of its own open)
+    function sceneKey(key as string, zone as string, onBar as boolean, summoned = false as boolean) as string
         if zone = "menu"
             if key = "back" then return "closeMenu"
             return "keep"
@@ -114,11 +119,25 @@ namespace ShellNav
         if zone = "bar"
             if key = "down" then return "content"
             if key = "options" then return "top"
-            if key = "back" then return "exit"
+            if key = "back"
+                if summoned then return "content"
+                return "exit"
+            end if
             return "keep"
+        end if
+        if summoned
+            if onBar and key = "up" then return "bar"
+            return ""
         end if
         if onBar and (key = "up" or key = "back") then return "bar"
         return ""
+    end function
+
+    ' Whether a page of this kind calls the bar over itself with Up from its top stop: details and person pages,
+    ' while Home is at the bottom of the stack (not a deep link opened before Home)
+    function summons(kind as string, homeAtBottom as boolean) as boolean
+        if not homeAtBottom then return false
+        return kind = "details" or kind = "person"
     end function
 
     ' Whether the bar shows: over Home alone, or over the page opened from the bar right over Home (the stack
