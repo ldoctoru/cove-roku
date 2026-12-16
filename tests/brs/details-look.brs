@@ -1,0 +1,477 @@
+' (review19 PR6) The details page in the monochrome look, run by tests/scripts/details-look.test.js on the DEPLOYED
+' DetailsScreen subs in test components (details-keys-page, details-logo-page, details-reply-page) and the real
+' DetailsCard (with the PR2 UiCard):
+' - the stops and keys: Play focused first, Up from the top stop is the scene's (the top bar), Down / Up through
+'   the media pills, season tabs, rows and About, Back from a lower stop to the buttons and from the buttons off;
+' - the choice lists: the monochrome DetailsMenu in place, captioned, the current choice checked; a choice made in
+'   a list of an earlier title or season is dropped;
+' - the logo over the title: loaded behind it, swapped in when ready, never flashing back to the title;
+' - a long description cut to three lines with MORE; an empty one without;
+' - answers of an earlier title, season or episode, or after the page left, are dropped;
+' - the rows: one row per episode (epIndex), titled rows for the rest, OK on any card opens its page, Play plays,
+'   the focus kept on the same episode across a rebuild, no rows: the buttons; the green line only on resume;
+' - the cards: an episode row without a still, long text, the person's initial, one focus cue.
+sub Main()
+    t_begin("details-look")
+    t_case("keys_play_first_up_to_the_bar_down_through_the_stops")
+    t_dl_keys()
+    t_case("up_to_the_scene_bar_and_shell_down_restore_the_stop")
+    t_dl_shell()
+    t_case("about_and_full_text_panels_monochrome")
+    t_dl_panels()
+    t_case("choice_lists_are_the_mono_menu_with_the_choice_checked")
+    t_dl_picker()
+    t_case("a_choice_from_a_list_of_an_earlier_title_or_season_is_dropped")
+    t_dl_stale_picker()
+    t_case("logo_loads_behind_the_title_and_never_flickers")
+    t_dl_logo()
+    t_case("long_and_empty_descriptions")
+    t_dl_overview()
+    t_case("answers_for_an_earlier_title_season_or_episode_are_dropped")
+    t_dl_replies()
+    t_case("rows_one_per_episode_ok_opens_play_plays_focus_kept_empty_rows")
+    t_dl_rows()
+    t_case("green_resume_line_only_when_play_resumes")
+    t_dl_resume()
+    t_case("cards_missing_art_long_text_one_focus_cue")
+    t_dl_cards()
+    t_end()
+end sub
+
+' (review19 PR6) Up from the top stop leaves the focus to the scene's bar: the theme song keeps playing; Down /
+' Back on the bar (shellDown) bring back the stop Up left (MORE stays MORE), never Play by default; back from
+' another page over it (covered): Play, as before
+sub t_dl_shell()
+    d = createObject("roSGNode", "DetailsKeysPage")
+    away = createObject("roSGNode", "Group")
+    away.focusable = true
+    d.callFunc("setup", t_dl_has({ ovMore: true, rows: true, state: "buttons" }))
+    d.setFocus(true)
+    d.callFunc("press", { key: "up" })
+    r = d.callFunc("press", { key: "up" })
+    t_ok(not r.used and r.state = "overview", "Up from MORE: the scene's")
+    away.setFocus(true)
+    r = d.callFunc("shell", {})
+    t_ok(not r.focused, "the bar has the focus")
+    t_ok(r.log.instr("theme:page left") < 0, "the theme song keeps playing under the summoned bar")
+    d.shellDown = true
+    t_ok(d.isInFocusChain(), "shellDown: the page takes the focus back")
+    r = d.callFunc("shell", {})
+    t_eq(r.state, "overview", "on MORE, where Up left")
+    t_ok(r.log.instr("buttons") < 0, "not moved to Play")
+    ' from Play (no MORE): Play again; then a page over it and back: Play, as before
+    d.callFunc("setup", t_dl_has({ rows: true, state: "buttons" }))
+    r = d.callFunc("press", { key: "up" })
+    t_ok(not r.used, "Up from Play: the scene's")
+    away.setFocus(true)
+    d.callFunc("shell", {})
+    d.shellDown = true
+    r = d.callFunc("shell", {})
+    t_eq(r.state, "buttons", "Play again")
+    d.callFunc("press", { key: "down" })
+    away.setFocus(true)
+    r = d.callFunc("shell", { covered: true })
+    t_ok(r.log.instr("theme:page left") >= 0, "another page over it: the theme song stops")
+    d.setFocus(true)
+    r = d.callFunc("shell", {})
+    t_eq(r.state, "buttons", "back from that page: Play (the rows left)")
+end sub
+
+' (review19 PR6) About and the full-text panel (the description, Playback Info) in the monochrome look: Inter, the
+' page's text colours, About's genre / studio pills as the PR2 small capsules (the focused one pure white with black
+' text), the full text on the raised surface
+sub t_dl_panels()
+    mono = Theme_mono()
+    a = createObject("roSGNode", "AboutPanel")
+    a.info = { left: [{ k: "", v: "2025 · 2h 8m" }, { k: "Tagline", v: "Under the ice" }, { k: "Genres", pills: ["Drama", "Thriller"] }], right: [{ k: "Video", v: "4K HDR" }] }
+    a.focusIndex = 1
+    t_eq(a.getChild(0).font.uri, Theme_monoFontUri("bold"), "About: Inter Bold")
+    t_eq(a.getChild(0).font.size, mono.type.section, "at the section size")
+    t_eq(a.getChild(0).color, mono.text, "in the page's white")
+    t_eq(a.getChild(2).font.uri, Theme_monoFontUri("semibold"), "Media Info: Inter SemiBold")
+    t_ok(a.getChild(2).visible, "Media Info shown with its rows")
+    col = a.getChild(1)
+    facts = col.getChild(0)
+    t_eq(facts.color, mono.text2, "the key-facts line: secondary text")
+    t_eq(facts.font.uri, Theme_monoFontUri("regular"), "Inter Regular")
+    head = col.getChild(1)
+    t_eq(head.text, "Tagline", "a row's name")
+    t_eq(head.color, mono.text, "the name in white")
+    t_eq(head.font.uri, Theme_monoFontUri("semibold"), "SemiBold")
+    t_eq(col.getChild(2).color, mono.text2, "its text secondary")
+    drama = col.getChild(4)
+    thriller = col.getChild(5)
+    t_eq(drama.getChild(0).uri, UiKit_capsule(56, "rest"), "a pill at rest: the rest capsule")
+    t_eq(drama.getChild(1).color, mono.text, "white text")
+    t_eq(thriller.getChild(0).uri, UiKit_capsule(56, "focus"), "the focused pill: the white capsule")
+    t_eq(thriller.getChild(1).color, mono.chrome.onFocus, "black text")
+    t_eq(thriller.getChild(0).height, 56, "56 high, as the page's small pills")
+    t_eq(thriller.getChild(1).font.uri, Theme_monoFontUri("medium"), "Inter Medium")
+    a.focusIndex = -1
+    t_eq(col.getChild(5).getChild(0).uri, UiKit_capsule(56, "rest"), "no focus: every pill at rest")
+    p = createObject("roSGNode", "TextPanel")
+    p.heading = "Northern Lights"
+    p.text = "A cartographer returns to a fishing village."
+    t_eq(p.getChild(1).uri, "pkg:/images/ui/white_r18.9.png", "the panel: the flyout shape")
+    t_eq(p.getChild(1).blendColor, mono.surfaceRaised, "on the raised surface")
+    t_eq(p.getChild(2).text, "Northern Lights", "its heading")
+    t_eq(p.getChild(2).font.uri, Theme_monoFontUri("bold"), "the heading in Inter Bold")
+    t_eq(p.getChild(2).color, mono.text, "white")
+    line = p.getChild(3).getChild(0)
+    t_eq(line.text, "A cartographer returns to a fishing village.", "the text")
+    t_eq(line.font.uri, Theme_monoFontUri("regular"), "in Inter Regular")
+    t_eq(line.color, mono.text, "the page's white")
+    t_eq(p.getChild(6).color, mono.text2, "the hint: secondary text")
+    t_eq(p.getChild(6).font.uri, Theme_monoFontUri("medium"), "Inter Medium")
+    t_eq(p.getChild(5).color, mono.text, "the scroll thumb white")
+end sub
+
+function t_dl_has(o as object) as object
+    return { ovMore: Util_flag(o, "ovMore"), media: Util_flag(o, "media"), season: Util_flag(o, "season"), rows: Util_flag(o, "rows"), about: Util_flag(o, "about"), state: o.state }
+end function
+
+sub t_dl_keys()
+    d = createObject("roSGNode", "DetailsKeysPage")
+    d.callFunc("setup", t_dl_has({ ovMore: true, media: true, season: true, rows: true, about: true, state: "buttons" }))
+    r = d.callFunc("press", { key: "OK" })
+    t_eq(r.log, "use:play", "OK on the page's first focus: Play")
+    r = d.callFunc("press", { key: "up" })
+    t_ok(r.used and r.state = "overview", "Up from Play: MORE (the cut description above)")
+    r = d.callFunc("press", { key: "up" })
+    t_ok(not r.used, "Up from MORE, the top stop: not the page's (the scene's top bar)")
+    t_eq(r.state, "overview", "the page's focus stays put")
+    r = d.callFunc("press", { key: "back" })
+    t_ok(r.used and r.state = "buttons", "Back from MORE: the buttons, the page stays")
+    r = d.callFunc("press", { key: "down" })
+    t_eq(r.state, "media", "Down from the buttons: the media pills")
+    r = d.callFunc("press", { key: "OK" })
+    t_eq(r.log, "track:audio", "OK on a pill: its list")
+    r = d.callFunc("press", { key: "down" })
+    t_eq(r.state, "season", "Down: the season tabs")
+    r = d.callFunc("press", { key: "right" })
+    t_eq(r.log, "bar:right", "Left / Right on the season bar: its tabs and pills")
+    r = d.callFunc("press", { key: "options" })
+    t_eq(r.log, "seasonMenu", "* on the season bar: mark the season")
+    r = d.callFunc("press", { key: "down" })
+    t_eq(r.state, "rows", "Down: the rows")
+    r = d.callFunc("press", { key: "play" })
+    t_ok(r.used and r.log = "playKey", "the Play key: the focused card plays")
+    r = d.callFunc("press", { key: "up" })
+    t_eq(r.state, "season", "Up from the first row: the season tabs")
+    d.callFunc("press", { key: "down" })
+    r = d.callFunc("press", { key: "down" })
+    t_eq(r.state, "about", "Down from the last row: About")
+    r = d.callFunc("press", { key: "back" })
+    t_ok(r.used and r.state = "buttons", "Back from About: the buttons")
+    r = d.callFunc("press", { key: "back" })
+    t_ok(not r.used, "Back on the buttons: the page goes (MainScene)")
+    t_eq(r.log, "theme:back", "its theme song stops")
+    ' a film without a cut description: Up from Play reaches the bar
+    d.callFunc("setup", t_dl_has({ media: true, rows: true, state: "buttons" }))
+    r = d.callFunc("press", { key: "up" })
+    t_ok(not r.used and r.state = "buttons" and r.log = "", "no MORE: Up from Play is the top bar's")
+    r = d.callFunc("press", { key: "down" })
+    t_eq(r.state, "media", "a film: Down to the pills")
+    r = d.callFunc("press", { key: "down" })
+    t_eq(r.state, "rows", "then the rows (no season tabs)")
+    r = d.callFunc("press", { key: "down" })
+    t_ok(r.used and r.state = "rows", "the last row without About keeps the focus")
+    ' a series: Down from Play to the tabs
+    d.callFunc("setup", t_dl_has({ season: true, rows: true, state: "buttons" }))
+    r = d.callFunc("press", { key: "down" })
+    t_eq(r.state, "season", "a series: Down from Play to the season tabs")
+    r = d.callFunc("press", { key: "up" })
+    t_eq(r.state, "buttons", "Up from the tabs: Play")
+    ' a page with no rows at all
+    d.callFunc("setup", t_dl_has({ state: "buttons" }))
+    r = d.callFunc("press", { key: "down" })
+    t_ok(r.used and r.state = "buttons", "no rows, no About: Down stays on the buttons")
+    r = d.callFunc("press", { key: "right" })
+    t_ok(r.used, "Right along the buttons is the page's")
+end sub
+
+sub t_dl_picker()
+    d = createObject("roSGNode", "DetailsKeysPage")
+    d.setFocus(true)
+    o = [{ id: "resume", label: "Resume from 10:00" }, { id: "start", label: "Play from the Beginning" }, { id: "page", label: "Episode Details" }]
+    r = d.callFunc("openList", { state: "rows", purpose: "epmenu", title: "S2:E2", options: o, selected: "" })
+    t_ok(r.open, "the list opens")
+    t_eq(r.subtype, "DetailsMenu", "in place, not the side Picker")
+    t_eq(r.look, "mono", "the monochrome panel")
+    t_eq(r.caption, "S2:E2", "captioned with what it is for")
+    t_eq(r.options.count(), 3, "every entry kept")
+    t_ok(not r.options[0].checked and not r.options[1].checked, "nothing chosen: nothing checked")
+    t_ok(r.focused, "the list has the remote")
+    t_ok(r.anchor[1] < 400, "over the rows, near the episode")
+    c = d.callFunc("choose", { id: "start" })
+    t_eq(c.log, "play:ep7@0", "Play from the Beginning plays the episode")
+    t_ok(not c.open and c.state = "rows", "the list closed, the rows keep the focus")
+    s = [{ id: "", label: "Automatic" }, { id: "off", label: "Off" }, { id: "ro", label: "Romanian" }]
+    r = d.callFunc("openList", { state: "season", purpose: "slang", title: "Subtitles for this series", options: s, selected: "" })
+    t_ok(r.options[0].checked, "the series' subtitles on Automatic: Automatic checked")
+    t_ok(not r.options[1].checked and not r.options[2].checked, "only that one")
+    c = d.callFunc("choose", { id: "ro" })
+    t_ok(not c.open and c.state = "season", "chosen: back on the season bar")
+    tr = [{ id: "0", label: "Trailer 1" }, { id: "1", label: "Teaser" }]
+    r = d.callFunc("openList", { state: "buttons", purpose: "trailer", title: "Trailers", options: tr, selected: "1" })
+    t_ok(r.options[1].checked and not r.options[0].checked, "the current choice checked")
+    t_ok(r.anchor[1] > 300, "under the buttons")
+    c = d.callFunc("choose", { id: "0" })
+    t_eq(c.log, "buttons,trailer:0", "a trailer: Play's row again, then it plays")
+    sm = [{ id: "swatched", label: "Mark Season as Watched" }]
+    d.callFunc("openList", { state: "season", purpose: "seasonmenu", title: "Season 2", options: sm, selected: "" })
+    c = d.callFunc("choose", { id: "swatched" })
+    t_eq(c.log, "season,season:swatched", "mark the season watched")
+end sub
+
+sub t_dl_stale_picker()
+    d = createObject("roSGNode", "DetailsKeysPage")
+    d.setFocus(true)
+    o = [{ id: "start", label: "Play from the Beginning" }]
+    d.callFunc("openList", { state: "rows", purpose: "epmenu", title: "S2:E2", options: o, selected: "" })
+    d.callFunc("bump", { page: true })
+    c = d.callFunc("choose", { id: "start" })
+    t_ok(c.log.instr("play:") < 0, "a list of the earlier title: its choice dropped")
+    t_ok(not c.open, "and the list closed")
+    d.callFunc("openList", { state: "rows", purpose: "epmenu", title: "S2:E2", options: o, selected: "" })
+    d.callFunc("bump", { season: true })
+    c = d.callFunc("choose", { id: "start" })
+    t_ok(c.log.instr("play:") < 0, "a list of another season: dropped")
+    d.callFunc("openList", { state: "rows", purpose: "epmenu", title: "S2:E2", options: o, selected: "" })
+    c = d.callFunc("choose", { id: "start" })
+    t_eq(c.log, "play:ep7@0", "a list of the page as it is: its choice counts")
+end sub
+
+sub t_dl_logo()
+    p = createObject("roSGNode", "DetailsLogoPage")
+    r = p.callFunc("logo", { uri: "u1" })
+    t_ok(r.titleVisible, "the logo loading: the title in its place")
+    t_eq(r.spare, "u1", "loaded into the spare logo")
+    t_ok(not r.shownVisible, "nothing drawn yet")
+    r = p.callFunc("deliver", { which: "spare", status: "ready", w: 1400, h: 300 })
+    t_eq(r.shown, "u1", "ready: it becomes the drawn logo")
+    t_ok(r.shownVisible and not r.titleVisible, "the logo replaces the title")
+    t_eq(r.w * 1000 + r.h, 620132, "fitted into 620 x 150, aspect kept")
+    r = p.callFunc("logo", { uri: "u1" })
+    t_ok(r.shownVisible and r.spare = "", "the item answers with the same logo: nothing reloads")
+    r = p.callFunc("logo", { uri: "" })
+    t_ok(r.shownVisible and not r.titleVisible, "an answer without a logo: the drawn one stays (no flash)")
+    r = p.callFunc("logo", { uri: "u2" })
+    t_eq(r.spare, "u2", "another logo loads behind")
+    t_ok(r.shownVisible and r.shown = "u1" and not r.titleVisible, "the drawn one stays meanwhile")
+    r = p.callFunc("deliver", { which: "spare", status: "failed", w: 0, h: 0 })
+    t_ok(r.shownVisible and r.shown = "u1" and not r.titleVisible, "it failed: the drawn one still stays")
+    p.callFunc("logo", { uri: "u3" })
+    r = p.callFunc("deliver", { which: "spare", status: "ready", w: 400, h: 400 })
+    t_eq(r.shown, "u3", "the new logo swapped in")
+    t_eq(r.w * 1000 + r.h, 150150, "a square logo fills the height")
+    t_ok(not r.spareVisible and r.spare = "", "the old one hidden, its picture let go")
+    r = p.callFunc("deliverOld", invalid)
+    t_eq(r.shown, "u3", "a late ready of the let-go node changes nothing")
+    r = p.callFunc("clear", invalid)
+    t_ok(r.titleVisible and r.shown = "" and not r.ready, "another title on the page: back to its title")
+    p.callFunc("logo", { uri: "u9" })
+    p.callFunc("deliver", { which: "spare", status: "failed", w: 0, h: 0 })
+    r = p.callFunc("logo", { uri: "" })
+    t_ok(r.titleVisible and r.spare = "", "the preview's guess failed and the item has no logo: the title")
+end sub
+
+sub t_dl_overview()
+    p = createObject("roSGNode", "DetailsLogoPage")
+    long = ""
+    for i = 1 to 40
+        long = long + "The crew of the station receives a transmission. "
+    end for
+    r = p.callFunc("overview", { text: long })
+    t_eq(r.lines.count(), 3, "a long description: three lines")
+    t_eq(Right(r.lines[2], 3), "...", "the last one cut with ...")
+    t_ok(r.more and r.moreVisible, "MORE after it")
+    t_eq(r.moreY, 72, "on the third line")
+    t_ok(r.moreW > 0, "MORE measured for its focus capsule")
+    r = p.callFunc("overview", { text: "A short one." })
+    t_eq(r.lines.count(), 1, "a short description: one line")
+    t_ok(not r.more and not r.moreVisible, "no MORE")
+    r = p.callFunc("overview", { text: "" })
+    t_eq(r.lines.count(), 0, "no description: no lines")
+    t_ok(not r.more, "no MORE")
+end sub
+
+function t_dl_reply_page() as object
+    c = createObject("roSGNode", "DetailsReplyPage")
+    c.server = { id: "s1", url: "http://srv", userId: "u1", type: "emby" }
+    return c
+end function
+
+sub t_dl_replies()
+    c = t_dl_reply_page()
+    sim = [{ Id: "m1", Type: "Movie", Name: "Heat" }]
+    r = c.callFunc("answer", { kind: "similar", pg: 3, json: sim })
+    t_ok(r.log.instr("rows:similar:1") >= 0, "More Like This of the title on the page: shown")
+    r = c.callFunc("answer", { kind: "similar", pg: 2, json: sim })
+    t_eq(r.log, "", "More Like This of the earlier title: dropped")
+    r = c.callFunc("answer", { kind: "similar", json: sim })
+    t_eq(r.log, "", "an answer without a generation: dropped")
+    eps = { Items: [{ Id: "e1", Type: "Episode", Name: "Pilot" }] }
+    r = c.callFunc("answer", { kind: "episodes", pg: 3, gen: 3, seasonId: "sA", start: 0, json: eps })
+    t_eq(r.log, "", "the episodes of the season shown before: dropped")
+    r = c.callFunc("answer", { kind: "episodes", pg: 3, gen: 4, seasonId: "sA", start: 0, json: eps })
+    t_eq(r.log, "", "the newest request but another season's id: dropped")
+    r = c.callFunc("answer", { kind: "episodes", pg: 3, gen: 4, seasonId: "sB", start: 0, json: eps })
+    t_eq(r.log, "episodes:1", "the shown season's episodes: taken")
+    r = c.callFunc("answer", { kind: "episodes", pg: 3, gen: 3, seasonId: "sA", start: 0, code: 500 })
+    t_ok(r.log.instr("episodesFailed") < 0, "an old season's failure: no error row")
+    r = c.callFunc("answer", { kind: "episodes", pg: 3, gen: 4, seasonId: "sB", start: 0, code: 500 })
+    t_ok(r.log.instr("episodesFailed") >= 0, "the shown season's failure: the error row")
+    r = c.callFunc("answer", { kind: "episodes", pg: 2, gen: 4, seasonId: "sB", start: 0, json: eps })
+    t_eq(r.log, "", "the right season id but the earlier title: dropped")
+    r = c.callFunc("answer", { kind: "epStreams", pg: 3, epId: "ep1", json: {} })
+    t_eq(r.log, "", "the subtitle languages of an episode no longer asked: dropped")
+    r = c.callFunc("answer", { kind: "epStreams", pg: 3, epId: "ep2", json: {} })
+    t_eq(r.log, "streams", "the episode asked last: taken")
+    r = c.callFunc("answer", { kind: "item", pg: 2, json: { Id: "old" } })
+    t_eq(r.log, "", "the earlier title's item: dropped")
+    r = c.callFunc("release", invalid)
+    t_ok(r.released, "the page left the stack")
+    r = c.callFunc("answer", { kind: "similar", pg: 3, json: sim })
+    t_eq(r.log, "", "an answer after the page left: dropped")
+end sub
+
+function t_dl_eps() as object
+    return [
+        { Id: "ep1", Type: "Episode", Name: "Departures", SeriesId: "ser1", IndexNumber: 1, ParentIndexNumber: 1, RunTimeTicks: 28800000000, UserData: { Played: false } },
+        { Id: "ep2", Type: "Episode", Name: "Static", SeriesId: "ser1", IndexNumber: 2, ParentIndexNumber: 1, RunTimeTicks: 31200000000, UserData: { Played: false, PlaybackPositionTicks: 12000000000 } },
+        { Id: "ep3", Type: "Episode", Name: "The Long Table", SeriesId: "ser1", IndexNumber: 3, ParentIndexNumber: 1, RunTimeTicks: 28200000000, UserData: { Played: false } }
+    ]
+end function
+
+sub t_dl_rows()
+    c = t_dl_reply_page()
+    cast = [{ Id: "p1", Name: "Mara Voss", Role: "Ingrid", Type: "Actor" }, { Id: "p2", Name: "Tomas Reed", Role: "Captain Holt", Type: "Actor" }]
+    c.callFunc("lists", { episodes: t_dl_eps(), cast: cast, similar: [{ Id: "m1", Type: "Movie", Name: "Heat" }] })
+    b = c.callFunc("build", invalid)
+    t_ok(b.visible, "the rows show")
+    t_eq(b.rows, 5, "three episode rows, Cast & Crew, More Like This")
+    t_eq(Util_join(b.kinds, ","), "episodes,episodes,episodes,cast,similar", "episodes first, one row each")
+    t_eq(b.epIndex[2], 2, "each episode row knows its episode")
+    t_eq(b.children[0], 1, "one card in an episode row")
+    t_eq(b.sizes[0][0] * 1000 + b.sizes[0][1], 1340209, "the episode row's tile")
+    t_eq(b.sizes[3][0] * 1000 + b.sizes[3][1], 190234, "the cast tile")
+    t_eq(b.sizes[4][0], 216, "More Like This: the library's poster tile")
+    t_ok(not b.labels[0] and b.labels[3] and b.labels[4], "no title over the episodes, titled rows below")
+    r = c.callFunc("ref", { row: 2, col: 0 })
+    t_ok(r.found and r.kind = "episodes" and r.index = 2, "an episode row: its episode")
+    r = c.callFunc("ref", { row: 3, col: 1 })
+    t_ok(r.found and r.kind = "cast" and r.index = 1, "a card in a row: its column")
+    o = c.callFunc("choose", { row: 1, col: 0 })
+    t_ok(o.open <> invalid and o.open.itemId = "ep2" and o.open.itemType = "Episode", "OK on an episode: its details page")
+    t_eq(o.log, "", "never playback")
+    o = c.callFunc("choose", { row: 3, col: 0 })
+    t_ok(o.open <> invalid and o.open.itemType = "Person" and o.open.itemId = "p1", "OK on a person: their page")
+    o = c.callFunc("choose", { row: 4, col: 0 })
+    t_ok(o.open <> invalid and o.open.itemId = "m1", "OK on More Like This: its page")
+    p = c.callFunc("playOn", { row: 1, col: 0 })
+    t_eq(p.log, "play:ep2@1200", "the Play key on an episode: plays from its resume point")
+    p = c.callFunc("playOn", { row: 0, col: 0 })
+    t_eq(p.log, "play:ep1@0", "an episode not started: from the start")
+    ' a rebuild (new answers) keeps the focus on the same episode
+    c.callFunc("focusAt", { row: 2, col: 0 })
+    c.callFunc("lists", { episodes: t_dl_eps(), cast: cast })
+    b = c.callFunc("build", invalid)
+    t_eq(b.jump[0] * 10 + b.jump[1], 20, "the same episode keeps the focus")
+    ' a film with nothing below: no rows, the focus back on the buttons
+    e = t_dl_reply_page()
+    e.callFunc("setPage", { item: { Id: "mv1", Type: "Movie", Name: "Alone" }, state: "rows" })
+    e.callFunc("lists", {})
+    b = e.callFunc("build", invalid)
+    t_ok(not b.visible, "no lists: no rows")
+    t_eq(b.log, "enterButtons", "the focus goes back to the buttons")
+end sub
+
+sub t_dl_resume()
+    c = t_dl_reply_page()
+    c.callFunc("setPage", { item: { Id: "mv1", Type: "Movie", Name: "Northern Lights", RunTimeTicks: 36000000000, UserData: { PlaybackPositionTicks: 6000000000 } } })
+    r = c.callFunc("buttons", invalid)
+    t_eq(r.focused, "play", "Play focused first")
+    t_eq(r.label, "Resume", "a resume point: Resume")
+    t_ok(r.progress, "the green line under the buttons")
+    t_eq(r.remain, "50m remaining", "and the time left")
+    c.callFunc("setPage", { item: { Id: "mv2", Type: "Movie", Name: "Short Look", RunTimeTicks: 36000000000, UserData: { PlaybackPositionTicks: 200000000 } } })
+    r = c.callFunc("buttons", invalid)
+    t_eq(r.label, "Play", "20 s in: Play, from the start")
+    t_ok(not r.progress, "no green line when Play doesn't resume")
+    c.callFunc("setPage", { item: { Id: "mv3", Type: "Movie", Name: "Seen", RunTimeTicks: 36000000000, UserData: { Played: true } } })
+    r = c.callFunc("buttons", invalid)
+    t_ok(not r.progress and r.focused = "play", "watched: Play focused, no line")
+    s = t_dl_reply_page()
+    nu = { Id: "ep2", Type: "Episode", Name: "Static", SeriesId: "ser1", ParentIndexNumber: 1, IndexNumber: 2, RunTimeTicks: 31200000000, UserData: { PlaybackPositionTicks: 12000000000 } }
+    s.callFunc("setPage", { item: { Id: "ser1", Type: "Series", Name: "Station Eleven Nine", UserData: {} }, nextUp: nu })
+    r = s.callFunc("buttons", invalid)
+    t_eq(r.focused, "play", "a series: Play focused")
+    t_ok(r.label.instr("Resume") = 0, "Resume the next episode")
+    t_ok(r.progress, "its green line")
+end sub
+
+sub t_dl_cards()
+    mono = Theme_mono()
+    c = createObject("roSGNode", "DetailsCard")
+    c.width = 1340
+    c.height = 209
+    n = createObject("roSGNode", "ContentNode")
+    n.addFields({ epRow: true, epSub: "48m · In progress", overview: "", progress: 0.4, resumable: true, played: false })
+    longTitle = "12. A very long episode title that goes on and on past the width of the row and then some more"
+    n.title = longTitle
+    ov = ""
+    for i = 1 to 20
+        ov = ov + "A long description of the episode. "
+    end for
+    n.overview = ov
+    n.hdPosterUrl = ""
+    c.itemContent = n
+    t_eq(c.look, "episode", "an episode row")
+    ep = c.getChild(2)
+    t_ok(ep.visible, "drawn as the episode row")
+    ph = ep.getChild(1)
+    still = ep.getChild(2)
+    t_ok(ph.visible and still.uri = "", "no still: the raised placeholder, no picture")
+    t_eq(ph.color, mono.surfaceRaised, "the raised surface")
+    title = ep.getChild(7)
+    ovl = ep.getChild(9)
+    t_eq(title.text, longTitle, "the long title kept (the Label cuts it)")
+    t_ok(title.width > 0 and title.translation[0] + title.width <= 1300, "inside the row")
+    t_eq(ovl.maxLines, 2, "the description at most two lines")
+    t_ok(ep.getChild(5).visible, "in progress: the inset bar on the still's place")
+    t_ok(not ep.getChild(6).visible, "not watched: no check")
+    ring = ep.getChild(10)
+    t_ok(not ring.visible, "the rows without the remote: no focus cue")
+    c.rowListHasFocus = true
+    c.focusPercent = 1.0
+    t_ok(ring.visible and ep.getChild(0).visible, "the focused row: the white outline and fill")
+    c.focusPercent = 0.3
+    t_ok(not ring.visible, "half way while the list moves: not lit")
+    st = createObject("roSGNode", "ContentNode")
+    st.addFields({ epRow: true, statusCard: true, epSub: "" })
+    st.title = "Loading episodes..."
+    c.itemContent = st
+    t_ok(not ep.getChild(2).visible and not ep.getChild(1).visible, "the loading row: no still")
+    pc = createObject("roSGNode", "DetailsCard")
+    pc.width = 190
+    pc.height = 234
+    pn = createObject("roSGNode", "ContentNode")
+    pn.addFields({ kind: "person" })
+    pn.title = "Mara Voss"
+    pn.shortDescriptionLine2 = "Ingrid"
+    pn.hdPosterUrl = ""
+    pc.itemContent = pn
+    t_eq(pc.look, "person", "a person")
+    person = pc.getChild(1)
+    t_ok(person.getChild(1).visible, "no photo: the initial on the raised disc")
+    t_eq(person.getChild(1).text, "M", "the name's initial")
+    t_eq(person.getChild(0).width, 150, "the 150 px photo")
+    pc.rowListHasFocus = true
+    pc.focusPercent = 1.0
+    t_ok(person.getChild(4).visible, "focused: the white ring")
+    big = createObject("roSGNode", "DetailsCard")
+    big.width = 230
+    big.itemContent = pn
+    t_eq(big.getChild(1).getChild(0).width, 190, "Cast & Crew Large: the 190 px photo")
+end sub

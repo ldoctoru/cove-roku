@@ -19,6 +19,7 @@ import "pkg:/source/ThemeMusic.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/PicMem.bs"
 import "pkg:/source/Bazarr.bs"
+import "pkg:/source/DetailsLook.bs"
 
 sub init()
     ' (v1.2) "Cove: details <ms> header / item answered / rows ready": from the screen's creation (MainScene
@@ -47,7 +48,27 @@ sub init()
     m.subLangs = []         ' [{ code, label }] subtitle languages of the series (from one episode)
     m.streamsFor = ""
     m.status = m.top.findNode("status")
+    ' (review19 PR6) the logo drawn and its spare (DetailsLook.logoStep): m.logo is always the one shown
     m.logo = m.top.findNode("logo")
+    m.logoNext = m.top.findNode("logoNext")
+    m.logoWant = ""
+    ' (review19 PR6) the title the page shows: every request carries it (pg), answers for an earlier one are dropped
+    m.pageGen = 0
+    m.loadedId = ""
+    m.isReleased = false
+    m.seasonTabs = m.top.findNode("seasonTabs")
+    m.barPills = m.top.findNode("barPills")
+    m.tabSig = ""
+    m.pillSig = ""
+    m.tabXs = []
+    m.tabWs = []
+    m.tabsViewW = 1000      ' the season tabs' room before the pills (more tabs move along)
+    m.top.findNode("tabMeasure").font = Theme.monoFont("semibold", 24)
+    m.moreW = 0
+    ' (review19 PR6) a menu's / list's title and season when it opened (DetailsLook.stamp)
+    m.menuStamp = invalid
+    m.pickerStamp = invalid
+    styleText()
     m.btnGroup = m.top.findNode("buttons")
     m.btnKeys = m.top.findNode("btnKeys")
     ' (SC-9) a failed page load: the message with Try Again, as on the other screens
@@ -59,6 +80,7 @@ sub init()
     m.top.findNode("rowsFade").uri = t.fade
     m.top.findNode("rowsSolid").color = t.bg
     m.logo.observeField("loadStatus", "onLogoLoaded")
+    m.logoNext.observeField("loadStatus", "onLogoLoaded")
     ' (v1.9.2) "Cove: image failed details backdrop ..."
     m.top.findNode("backdrop").observeField("loadStatus", "onDetailsPicStatus")
     m.rows.observeField("rowItemSelected", "onRowSelected")
@@ -108,6 +130,7 @@ sub init()
     m.ovWidth = 0
     m.textPanel = invalid   ' the whole description, while open
     m.covered = false       ' (SC5-12) hidden under another screen since the last focus
+    m.barUp = false         ' (review19 PR6) Up from the top stop went to the scene's top bar
     m.trailers = []         ' trailers stored on the server with this title (LocalTrailers)
     m.extrasList = []       ' (v1.0 F-9) extras / special features (behind the scenes, deleted scenes, ...)
     m.seriesPlay = invalid  ' (v1.0 F-17) the Play All / Shuffle request waiting for its episodes
@@ -142,10 +165,10 @@ sub init()
     m.col = m.top.findNode("col")
     m.artImg = m.top.findNode("artImg")
     m.artLow = m.top.findNode("artLow")
-    m.top.findNode("artBg").blendColor = skeletonColor()
-    m.top.findNode("artMask").uri = t.maskPoster
+    m.top.findNode("artBg").color = Theme.mono().surfaceRaised
     m.previewArt = ""
-    m.restY = 900           ' where the rows below rest while the header has the focus
+    m.rows.rowLabelFont = Theme.monoFont("semibold", Theme.mono().type.rowTitle)
+    m.restY = 900           ' where the rows below rest while the header has the focus (DetailsLook.restY)
     m.headType = ""
     setGeometry("Movie")
     m.hasMedia = false
@@ -164,43 +187,58 @@ sub init()
     initThemeSong()
 end sub
 
-' (v1.5 details) Artwork and column sizes for a kind of title: films, series and collections show the tall
-' poster (420 x 630), episodes their 16:9 still (640 x 360); the column starts 56 px right of it
+' (review19 PR6) Artwork and column for a kind of title (DetailsLook.art): films, series and collections show the
+' 2:3 poster, episodes their 16:9 still (18 px corners), 100 px in; the column 56 px right of it
 sub setGeometry(t as string)
+    a = DetailsLook.art(t)
     m.headType = t
-    m.wideArt = t = "Episode"
-    if m.wideArt
-        m.artW = 640
-        m.artH = 360
-        m.logoH = 120
-    else
-        m.artW = 420
-        m.artH = 630
-        m.logoH = 150
-    end if
-    m.colX = 96 + m.artW + 56
-    ' (v1.5, Liviu) no small poster or still on any details page, only the big backdrop behind it; the text
-    ' column starts at the safe edge
-    ' (episodes too, after Liviu's second photo: no still either)
-    m.top.findNode("art").visible = false
-    m.colX = 96
-    m.colW = 1824 - m.colX
+    m.wideArt = a.wide
+    m.artW = a.w
+    m.artH = a.h
+    m.logoH = a.logoH
+    m.colX = a.colX
+    m.colW = a.colW
     m.ovLimit = m.colW - 40
     if m.ovLimit > 1200 then m.ovLimit = 1200
+    art = m.top.findNode("art")
+    art.visible = true
+    art.translation = [DetailsLook.inset(), DetailsLook.top()]
     for each n in ["artBg", "artLow", "artImg", "artMask"]
         p = m.top.findNode(n)
         p.width = m.artW
         p.height = m.artH
     end for
+    th = m.global.theme
+    mask = th.maskPoster
+    if m.wideArt then mask = th.maskCard
+    m.top.findNode("artMask").uri = mask
     m.artImg.loadWidth = m.artW
     m.artImg.loadHeight = m.artH
-    m.col.translation = [m.colX, 110]
+    m.col.translation = [m.colX, DetailsLook.top()]
     m.top.findNode("title").width = m.colW
     m.top.findNode("title").height = m.logoH
     m.top.findNode("epLine").width = m.colW
     m.top.findNode("tagline").width = m.colW
     for i = 0 to 2
         m.top.findNode("ov" + i.toStr()).width = m.ovLimit + 20
+    end for
+end sub
+
+' (review19 PR6) The column's type (Inter, the mockup's sizes): title Bold 72, episode line SemiBold 30,
+' tagline SemiBold 26, description Regular 26 at white 62 %, Director Regular / SemiBold 23, the mini title Bold 48
+sub styleText()
+    mono = Theme.mono()
+    styles = [
+        ["title", "bold", 72, "0xFFFFFFFF"], ["epLine", "semibold", 30, mono.text], ["tagline", "semibold", 26, mono.text],
+        ["ovMeasure", "regular", 26, "0xFFFFFF9E"], ["ov0", "regular", 26, "0xFFFFFF9E"], ["ov1", "regular", 26, "0xFFFFFF9E"],
+        ["ov2", "regular", 26, "0xFFFFFF9E"], ["ovMore", "bold", 22, "0xFFFFFFCC"], ["creditKey", "regular", 23, "0xFFFFFF99"],
+        ["creditName", "semibold", 23, mono.text], ["progText", "medium", 22, "0xFFFFFF9E"], ["miniTitle", "bold", 48, "0xFFFFFFFF"],
+        ["status", "medium", 28, "0xFFFFFFCC"]
+    ]
+    for each s in styles
+        l = m.top.findNode(s[0])
+        l.font = Theme.monoFont(s[1], s[2])
+        l.color = s[3]
     end for
 end sub
 
@@ -226,10 +264,119 @@ function itemPath() as string
 end function
 
 sub load()
+    if m.isReleased then return
+    ' (review19 PR6) another title on this page (A, then B before A answered): a new generation; A's answers,
+    ' lists, pictures and menus go
+    id = Util.toText(m.top.itemId)
+    if id <> m.loadedId
+        if m.loadedId <> "" then beginItem()
+        m.loadedId = id
+        m.pageGen = m.pageGen + 1
+    end if
     m.status.text = "Loading..."
     ' (v1.2 SP-12) the card's preview: the header at once, the buttons as placeholder pills
     if m.item = invalid and not m.previewShown and Util.isAA(m.top.preview) then showPreview(m.top.preview)
     get(itemPath(), { kind: "item" })
+end sub
+
+' (review19 PR6) Another title on this page: the previous one's requests are let go (their answers are dropped by
+' the generation anyway), its lists, rows, menus, pictures and theme song go, and the header starts over
+sub beginItem()
+    dropPending()
+    closeMenu()
+    closePicker()
+    stopThemeSong("another title")
+    for each tm in [m.rowsTimer, m.seasonWait]
+        tm.control = "stop"
+    end for
+    m.item = invalid
+    m.previewShown = false
+    m.previewBackdrop = ""
+    m.previewLogo = ""
+    m.previewArt = ""
+    m.tracks = invalid
+    m.versions = invalid
+    m.opts = Playback.options()
+    m.seasonList = []
+    m.seasonIndex = -1
+    m.seasonByUser = false
+    m.seasonWaiting = false
+    m.seasonsAnswered = false
+    m.episodeList = []
+    m.shownEps = []
+    m.showAllEps = false
+    m.episodesSeason = -1
+    m.epState = ""
+    m.epTotal = 0
+    m.epFetched = 0
+    m.epMoreLoading = false
+    m.seasonGen = m.seasonGen + 1
+    m.castList = []
+    m.similarList = []
+    m.nextUp = invalid
+    m.nextUpPending = false
+    m.firstEpisode = invalid
+    m.firstEpDone = false
+    m.firstEpAsked = false
+    m.boxAnswered = false
+    m.trailers = []
+    m.extrasList = []
+    m.seriesPlay = invalid
+    m.boxList = []
+    m.includedList = []
+    m.tags = []
+    m.tagIdx = 0
+    m.subLangs = []
+    m.streamsFor = ""
+    m.rowNodes = {}
+    m.rowGens = {}
+    m.rowsSig = ""
+    m.epNodeById = {}
+    m.rowWait = {}
+    m.rows.visible = false
+    m.rows.content = createObject("roSGNode", "ContentNode")
+    m.seasonBar.visible = false
+    m.tabSig = ""
+    m.pillSig = ""
+    m.barIdx = 0
+    m.btns = []
+    m.btn = 0
+    m.btnSig = ""
+    m.focusPlay = true
+    m.mediaPills = []
+    m.mediaIdx = 0
+    m.state = "buttons"
+    m.tmFor = ""
+    m.tmSong = ""
+    m.tmDone = false
+    m.tmAsked = false
+    clearLogo()
+    m.artSource = ""
+    m.artLowSource = ""
+    renderHeaderArt()
+end sub
+
+' The requests still on their way: no longer observed (their answers would be dropped)
+sub dropPending()
+    for each t in m.pending
+        t.unobserveField("response")
+    end for
+    m.pending = []
+end sub
+
+' (review19 PR6) MainScene let the page go (Back, a reset to Home, the oldest page closed): nothing it still waits
+' for reaches the screen (no toast, play, page or menu from it)
+sub onReleased()
+    if m.top.released <> true or m.isReleased then return
+    m.isReleased = true
+    m.pageGen = m.pageGen + 1
+    dropPending()
+    for each tm in [m.rowsTimer, m.seasonWait, m.kbTimer]
+        tm.control = "stop"
+    end for
+    stopThemeSong("released")
+    closeMenu()
+    closePicker()
 end sub
 
 ' (v1.2) one "Cove: details <ms> <what>" line, ms since the screen was created
@@ -277,18 +424,14 @@ sub showPreview(p as object)
     title = Util.toText(p.title)
     if t = "Episode" and Util.toText(p.seriesName) <> "" then title = Util.toText(p.seriesName)
     m.top.findNode("title").text = title
-    m.top.findNode("title").visible = true
     m.top.findNode("miniTitle").text = Util.toText(p.title)
-    m.logoReady = false
-    m.logo.visible = false
-    m.logo.uri = lg
+    applyLogo(lg)
     m.top.findNode("epLine").text = Util.toText(p.epLine)
     ' the meta line where the info line goes (an episode's card line repeats "S4:E2 · Name": nothing until the item
     ' answers, the line above has them)
     metaText = Util.toText(p.meta)
     if t = "Episode" then metaText = ""
     drawInfoRow([{ kind: "text", text: metaText }])
-    drawBadges([])
     drawMediaSkeleton()
     ov = Util.toText(p.overview)
     lines = wrapOverview(ov, 3)
@@ -308,8 +451,9 @@ sub showPreview(p as object)
     m.top.findNode("ovMore").visible = false
     m.ovWidth = 0
     m.top.findNode("tagline").text = ""
-    ' (the card's progress: the line under the buttons is there at once)
-    showProgress(Util.toNumber(p.progress), "")
+    ' (the card's progress: a card with a resume point, so the line under the buttons is there at once)
+    pp = Util.toNumber(p.progress)
+    showProgress(DetailsLook.showsProgress(pp > 0, pp), pp, "")
     setCredit("")
     layoutHeader()
     drawButtons()
@@ -333,7 +477,7 @@ sub drawOverviewSkeleton(count as integer)
         bar.blendColor = skeletonColor()
         bar.width = widths[i]
         bar.height = 22
-        bar.translation = [0, i * 38 + 8]
+        bar.translation = [0, i * DetailsLook.lineH() + 7]
     end for
 end sub
 
@@ -343,28 +487,30 @@ function skeletonColor() as string
     return c
 end function
 
-' (SP-12) The button row before the item answers: the Play pill and three round buttons as plain shapes
+' (SP-12) The button row before the item answers: the Play capsule and three round buttons as plain shapes, the
+' sizes of the real ones (76 high, 18 apart)
 sub drawButtonSkeleton()
     m.btnGroup.removeChildrenIndex(m.btnGroup.getChildCount(), 0)
     m.btnSig = ""
     m.btnGroup.translation = [0, m.btnY]
     if not m.previewShown then return
     col = skeletonColor()
+    h = UiKit.pillSize("hero").h
     pill = m.btnGroup.createChild("Poster")
     pill.uri = "pkg:/images/ui/white_pill.9.png"
     pill.blendColor = col
-    pill.width = 255
-    pill.height = 69
-    x = 255 + 21
-    ' (v1.5 details: Watched, Favorite, More)
+    pill.width = 236
+    pill.height = h
+    x = 236 + 18
+    ' (Watched, Favorite, More)
     for i = 0 to 2
         c = m.btnGroup.createChild("Poster")
-        c.uri = "pkg:/images/ui/white_circle_69.png"
+        c.uri = "pkg:/images/ui/white_circle_70.png"
         c.blendColor = col
-        c.width = 69
-        c.height = 69
+        c.width = h
+        c.height = h
         c.translation = [x, 0]
-        x = x + 69 + 18
+        x = x + h + 18
     end for
 end sub
 
@@ -398,6 +544,9 @@ sub get(path as string, tag as object)
 end sub
 
 sub send(method as string, path as string, tag as object)
+    if m.isReleased then return
+    ' (review19 PR6) the page's generation: onResponse drops an answer for an earlier title
+    if tag.pg = invalid then tag.pg = m.pageGen
     t = createObject("roSGNode", "ApiTask")
     t.request = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: 20000 }
     t.observeField("response", "onResponse")
@@ -415,6 +564,11 @@ sub onResponse(ev as object)
     end for
     r = ev.getData()
     k = r.tag.kind
+    ' (review19 PR6) an answer for an earlier title on this page, or for a page that left the stack: dropped
+    if m.isReleased or not DetailsLook.isCurrent(r.tag, m.pageGen)
+        Log.line("Cove: details dropped a late " + Util.toText(k) + " answer")
+        return
+    end if
     ' (v1.11) a reload after Bazarr added a subtitle, for a title no longer shown: dropped
     bzFor = Util.toText(Util.field(r.tag, "bazarrFor"))
     if bzFor <> "" and (m.item = invalid or bzFor <> Util.toText(m.item.Id)) then return
@@ -503,7 +657,8 @@ sub onResponse(ev as object)
     else if k = "nextUp" and r.tag.gen = m.nextUpGen
         ' (v1.8.6 D-10: an older Next Up answer, e.g. a LIVE refresh racing the one after playback, is dropped)
         onNextUp(r.json)
-    else if k = "epStreams"
+    else if k = "epStreams" and Util.toText(r.tag.epId) = m.streamsFor
+        ' (review19 PR6: only the answer for the episode asked last)
         onEpisodeStreams(r.json)
     else if k = "similar"
         m.similarList = Ratings.keep(m.top.server, listOf(r.json))
@@ -608,15 +763,9 @@ sub showItem(it as object)
     m.top.findNode("miniTitle").text = Util.toText(it.Name)
     m.top.findNode("epLine").text = ""
     if t = "Episode" then m.top.findNode("epLine").text = DetailsHead.episodeLine(it)
-    if logoUrl <> m.logo.uri
-        m.logoReady = false
-        m.logo.visible = false
-        m.top.findNode("title").visible = true
-        m.logo.uri = logoUrl
-    end if
+    applyLogo(logoUrl)
     segs = DetailsHead.infoSegments(it, Items.endsAt(it), MediaInfo.dateText(it.PremiereDate, false))
     drawInfoRow(segs)
-    drawBadges(segs)
     m.top.findNode("tagline").text = DetailsHead.taglineOf(it)
     lines = wrapOverview(Util.toText(it.Overview), 3)
     ' Settings → Hide spoilers: no description until the episode is watched
@@ -653,7 +802,6 @@ sub showItem(it as object)
         end if
     end if
     buildMediaRow()
-    showProgress(DetailsHead.playedPart(it), DetailsHead.remainingLabel(it))
     if first
         m.castList = []
         if type(it.People) = "roArray"
@@ -699,8 +847,9 @@ sub showItem(it as object)
     if first then queueThemeSong()
 end sub
 
-' (v1.5 details) The info line, left to right with 24 px gaps: ★ 8.4, tomato 96%, year (episodes: air date),
-' runtime, the rating in an outlined box, genres, "Ends at 12:53 AM" (DetailsHead.infoSegments)
+' (review19 PR6) The info line (mockup .meta), left to right 16 px apart in Inter Medium 24 at white 62 %: ★ 8.4,
+' tomato 96%, year (episodes: air date), runtime, the rating in an outlined chip, genres, "Ends at 12:53 AM"
+' (DetailsHead.infoSegments)
 sub drawInfoRow(segs as object)
     g = m.top.findNode("infoRow")
     g.removeChildrenIndex(g.getChildCount(), 0)
@@ -709,49 +858,47 @@ sub drawInfoRow(segs as object)
         if s.kind = "star"
             ic = g.createChild("Poster")
             ic.uri = "pkg:/images/ui/icon_star_28.png"
-            ic.width = 24
-            ic.height = 24
-            ic.translation = [x, 8]
-            ic.blendColor = "0xFFD60AFF"
-            x = x + 30
+            ic.width = 22
+            ic.height = 22
+            ic.translation = [x, 7]
+            ic.blendColor = "0xFFFFFF9E"
+            x = x + 28
         else if s.kind = "critic"
             ic = g.createChild("Poster")
             ic.uri = criticIcon(Util.flag(s, "fresh"))
-            ic.width = 28
-            ic.height = 28
-            ic.translation = [x, 6]
-            x = x + 34
+            ic.width = 26
+            ic.height = 26
+            ic.translation = [x, 5]
+            x = x + 32
         end if
         lbl = infoLabel(g, Util.toText(s.text), s.kind = "rating")
         w = Int(lbl.boundingRect().width)
         if s.kind = "rating"
             frame = g.createChild("Poster")
             frame.uri = "pkg:/images/ui/outline_box_r6.9.png"
-            frame.width = w + 20
-            frame.height = 32
-            frame.translation = [x, 4]
-            lbl.translation = [x + 10, 0]
-            x = x + w + 20 + 24
+            frame.width = w + 18
+            frame.height = 30
+            frame.translation = [x, 3]
+            lbl.translation = [x + 9, 0]
+            x = x + w + 18 + 16
         else
             lbl.translation = [x, 0]
-            x = x + w + 24
+            x = x + w + 16
         end if
     end for
 end sub
 
-function infoLabel(g as object, text as string, bold as boolean) as object
+function infoLabel(g as object, text as string, chip as boolean) as object
     lbl = g.createChild("Label")
-    f = createObject("roSGNode", "Font")
-    f.uri = "font:MediumSystemFontFile"
-    f.size = 26
-    if bold
-        f.uri = "font:BoldSystemFontFile"
-        f.size = 22
+    if chip
+        lbl.font = Theme.monoFont("semibold", 19)
+        lbl.color = "0xFFFFFFED"
+    else
+        lbl.font = Theme.monoFont("medium", Theme.mono().type.detailMeta)
+        lbl.color = "0xFFFFFF9E"
     end if
-    lbl.font = f
-    lbl.height = 40
+    lbl.height = 36
     lbl.vertAlign = "center"
-    lbl.color = "0xFFFFFFEB"
     lbl.text = text
     return lbl
 end function
@@ -761,57 +908,10 @@ function criticIcon(fresh as boolean) as string
     return "pkg:/images/ui/icon_critic_rotten_56.png"
 end function
 
-' (v1.5 details) Emby's score badges down the poster's right edge (films and series): a dark capsule per score
-' the server gives (★ community rating, the critics' tomato), the icon over the number
-sub drawBadges(segs as object)
-    g = m.top.findNode("badges")
-    g.removeChildrenIndex(g.getChildCount(), 0)
-    if m.wideArt or (m.headType <> "Movie" and m.headType <> "Series") then return
-    bw = 66
-    bh = 94
-    x = m.artW - 14 - bw
-    y = 14
-    for each s in segs
-        if s.kind = "star" or s.kind = "critic"
-            cap = g.createChild("Poster")
-            cap.uri = "pkg:/images/ui/white_rr12.9.png"
-            cap.blendColor = "0x000000FF"
-            cap.opacity = 0.62
-            cap.width = bw
-            cap.height = bh
-            cap.translation = [x, y]
-            ic = g.createChild("Poster")
-            ic.width = 32
-            ic.height = 32
-            ic.translation = [x + 17, y + 12]
-            if s.kind = "star"
-                ic.uri = "pkg:/images/ui/icon_star_28.png"
-                ic.blendColor = "0xFFD60AFF"
-            else
-                ic.uri = criticIcon(Util.flag(s, "fresh"))
-            end if
-            num = g.createChild("Label")
-            f = createObject("roSGNode", "Font")
-            f.uri = "font:BoldSystemFontFile"
-            f.size = 26
-            num.font = f
-            num.text = Util.toText(s.text).replace("%", "")
-            num.color = "0xFFFFFFFF"
-            num.width = bw
-            num.height = 40
-            num.horizAlign = "center"
-            num.vertAlign = "center"
-            num.translation = [x, y + 48]
-            y = y + bh + 12
-        end if
-    end for
-end sub
-
-' (v1.5 details) The progress line under the buttons when started: the played part green (as the Continue
-' Watching ring), the rest 25 % white, then "2h 27m remaining"
-sub showProgress(part as float, remainText as string)
+' (review19 PR6) The progress line under the buttons, only when Play resumes (on: DetailsLook.showsProgress): the
+' played part in the accent green on a white 20 % track, then "2h 27m remaining"
+sub showProgress(on as boolean, part as float, remainText as string)
     row = m.top.findNode("progressRow")
-    on = part > 0.005 and part < 0.995
     row.visible = on
     if not on then return
     m.top.findNode("progFill").width = Int(320 * part + 0.5)
@@ -833,48 +933,40 @@ sub setCredit(text as string)
     n.translation = [Int(k.boundingRect().width) + 10, 0]
 end sub
 
-' (v1.5 details) The right column, top to bottom (Emby): the logo box (logo or title, bottom-aligned), the
-' episode's "S2:E7 - Name", the info line, the media line (playable titles), the buttons, the progress line (when
-' started), the bold tagline, the description and Director. The logo box and the media line keep their height
-' while their content loads, so the preview's header doesn't move when the item answers.
+' (review19 PR6) The column, top to bottom (DetailsLook.stack, mockup 05 / 06): the logo box (logo or title,
+' bottom-aligned), the episode's "S2:E7 - Name", the info line, the tagline, the description, Director, the
+' buttons, the progress line (Play resumes) and the media pills. The logo box and the media pills keep their
+' height while their content loads, so the preview's header doesn't move when the item answers. The rows below
+' rest under the header (DetailsLook.restY) while it has the focus.
 sub layoutHeader()
     m.top.findNode("title").translation = [0, 0]
     if m.logoReady then m.logo.translation = [0, m.logoH - m.logo.height]
-    y = m.logoH + 8
     ep = m.top.findNode("epLine")
-    ep.visible = m.wideArt
-    if m.wideArt
-        ep.translation = [0, y]
-        y = y + 50
-    end if
-    m.top.findNode("infoRow").translation = [0, y]
-    y = y + 54
+    ep.visible = m.wideArt and ep.text <> ""
+    tl = m.top.findNode("tagline")
+    tl.visible = tl.text <> ""
+    pr = m.top.findNode("progressRow")
     mr = m.top.findNode("mediaRow")
     mr.visible = m.hasMedia
-    if m.hasMedia
-        mr.translation = [0, y]
-        y = y + 52 + 20
-    end if
-    m.btnY = y
-    m.btnGroup.translation = [m.btnGroup.translation[0], y]
-    y = y + 69 + 24
-    pr = m.top.findNode("progressRow")
-    if pr.visible
-        pr.translation = [0, y]
-        y = y + 28 + 18
-    end if
-    tl = m.top.findNode("tagline")
-    if tl.text <> ""
-        tl.translation = [0, y]
-        y = y + 46
-    end if
-    m.top.findNode("ov").translation = [0, y]
+    st = DetailsLook.stack({ logoH: m.logoH, epLine: ep.visible, tagline: tl.visible, ovLines: m.lines, credit: m.top.findNode("creditKey").text <> "", progress: pr.visible, media: m.hasMedia })
+    ep.translation = [0, st.epY]
+    m.top.findNode("infoRow").translation = [0, st.infoY]
+    tl.translation = [0, st.taglineY]
+    m.top.findNode("ov").translation = [0, st.ovY]
+    m.top.findNode("credit").translation = [0, st.creditY]
+    m.btnY = st.buttonsY
+    m.btnGroup.translation = [m.btnGroup.translation[0], st.buttonsY]
+    pr.translation = [0, st.progressY]
+    mr.translation = [0, st.mediaY]
+    ' MORE's focus: a white capsule behind the word only
+    more = m.top.findNode("ovMore")
     hl = m.top.findNode("ovFocus")
-    hl.translation = [-24, y - 12]
-    hl.width = m.ovWidth + 48
-    hl.height = m.lines * 38 + 22
-    y = y + m.lines * 38 + 14
-    m.top.findNode("credit").translation = [0, y]
+    hl.translation = [more.translation[0] - 14, st.ovY + more.translation[1]]
+    hl.width = m.moreW + 28
+    hl.height = DetailsLook.lineH()
+    m.restY = DetailsLook.restY(st.bottom)
+    ' (the header has the focus: the rows follow its height at once; an animation on its way ends there anyway)
+    if (m.state = "buttons" or m.state = "overview" or m.state = "media") and m.slide.state <> "running" then m.lower.translation = [DetailsLook.rowsX(), m.restY]
 end sub
 
 ' ---------------------------------------------------------------- the whole description
@@ -940,14 +1032,16 @@ sub placeMore(it as object, lines as object)
     if m.ovMore
         x = Int(meas.boundingRect().width) + 14
         if x > m.ovLimit then x = m.ovLimit
-        more.translation = [x, 76 + 2]
-        if x + 76 > m.ovWidth then m.ovWidth = x + 76
+        more.translation = [x, 2 * DetailsLook.lineH()]
+        m.moreW = UiKit.textWidth(more, "MORE")
+        if x + m.moreW > m.ovWidth then m.ovWidth = x + m.moreW
     end if
     if not m.ovMore and m.state = "overview" then m.state = "buttons"
 end sub
 
+' MORE focused: the white capsule behind it, the word black (the page's one focus cue)
 sub drawOverviewFocus()
-    on = m.state = "overview" and m.textPanel = invalid
+    on = m.state = "overview" and m.textPanel = invalid and m.picker = invalid and m.menu = invalid
     m.top.findNode("ovFocus").visible = on
     if on and m.spokenKey <> "overview"
         m.spokenKey = "overview"
@@ -955,7 +1049,7 @@ sub drawOverviewFocus()
     end if
     more = m.top.findNode("ovMore")
     if on
-        more.color = "0xFFFFFFFF"
+        more.color = Theme.mono().chrome.onFocus
     else
         more.color = "0xFFFFFFCC"
     end if
@@ -988,18 +1082,76 @@ sub onTextClosed()
     enterOverview()
 end sub
 
-sub onLogoLoaded()
-    if m.logo.loadStatus = "failed" then PicMem.reportFail(m.logo, "logo")
-    if m.logo.loadStatus <> "ready" then return
-    bw = m.logo.bitmapWidth
-    bh = m.logo.bitmapHeight
-    if bw <= 0 or bh <= 0 then return
-    s = 620 / bw
-    if m.logoH / bh < s then s = m.logoH / bh
-    m.logo.width = Int(bw * s)
-    m.logo.height = Int(bh * s)
+' (review19 PR6) The logo for an answer (DetailsLook.logoStep): the same picture stays as it is; another picture
+' loads into the spare logo while the drawn one (or the title) stays, and swaps in once it is ready (onLogoLoaded);
+' none wanted: a drawn logo stays (the title never flashes back over it), else the title shows. No flicker either way.
+sub applyLogo(uri as string)
+    m.logoWant = uri
+    what = DetailsLook.logoStep(Util.toText(m.logo.uri), m.logoReady, uri)
+    title = m.top.findNode("title")
+    if what = "keep"
+        if uri <> "" and m.logoNext.uri <> "" then m.logoNext.uri = ""
+        if uri = "" then m.logoWant = Util.toText(m.logo.uri)
+        return
+    end if
+    if what = "title"
+        m.logoNext.uri = ""
+        m.logo.uri = ""
+        m.logo.visible = false
+        m.logoReady = false
+        title.visible = true
+        return
+    end if
+    ' (the drawn logo, or the title, stays until the new picture is ready)
+    title.visible = not m.logoReady
+    if m.logoNext.uri = uri and m.logoNext.loadStatus = "ready"
+        swapLogo()
+    else
+        m.logoNext.uri = uri
+    end if
+end sub
+
+' A new title on this page: no logo, the title shows (applyLogo then loads the new one, if any)
+sub clearLogo()
+    m.logoWant = ""
+    m.logoNext.uri = ""
+    m.logo.uri = ""
+    m.logo.visible = false
+    m.logoReady = false
+    m.top.findNode("title").visible = true
+end sub
+
+sub onLogoLoaded(ev as object)
+    p = ev.getRoSGNode()
+    st = p.loadStatus
+    if st = "failed" then PicMem.reportFail(p, "logo")
+    if st <> "ready" then return
+    ' (a picture this page no longer wants: an earlier title's, or one replaced while it loaded)
+    if Util.toText(p.uri) = "" or Util.toText(p.uri) <> m.logoWant then return
+    if p.isSameNode(m.logoNext)
+        swapLogo()
+    else
+        showLogo(m.logo)
+    end if
+end sub
+
+' The spare logo (its picture ready) becomes the drawn one; the old one lets its picture go
+sub swapLogo()
+    old = m.logo
+    m.logo = m.logoNext
+    m.logoNext = old
+    old.visible = false
+    old.uri = ""
+    showLogo(m.logo)
+end sub
+
+sub showLogo(p as object)
+    f = DetailsLook.logoFit(Int(p.bitmapWidth), Int(p.bitmapHeight), 620, m.logoH)
+    if f.w <= 0 then return
+    p.width = f.w
+    p.height = f.h
     m.logoReady = true
-    m.logo.visible = true
+    p.visible = true
     m.top.findNode("title").visible = false
     layoutHeader()
 end sub
@@ -1037,29 +1189,21 @@ sub buildButtons()
     ' focus (✓ Watched must never be the first focus: an early OK would mark the whole series watched)
     pending = target = invalid and targetPending()
     for each id in DetailsHead.headerButtonIds(t, started, target <> invalid, m.trailers.count(), pending)
+        ' (the look of each: DetailsLook.buttonLook; text: what the Audio Guide says)
         if id = "play" and target = invalid
-            btns.push({ id: id, pill: true, label: "Play", wait: true })
+            btns.push({ id: id, label: "Play", wait: true })
         else if id = "play"
-            btns.push({ id: id, pill: true, label: label })
+            btns.push({ id: id, label: label })
         else if id = "restart"
-            btns.push({ id: id, text: "From Beginning", icon: "play" })
+            btns.push({ id: id, text: "From Beginning" })
         else if id = "trailer"
-            btns.push({ id: id, text: "Trailer", icon: "film" })
+            btns.push({ id: id, text: "Trailer" })
         else if id = "playall"
             btns.push({ id: id, text: "Play All" })
         else if id = "shuffle"
             btns.push({ id: id, text: "Shuffle" })
-        else if id = "watched"
-            ' a check; filled (a white disc with the check cut out) once watched (a series: every episode)
-            watchIcon = "check"
-            if Util.flag(it.UserData, "Played") then watchIcon = "checkcf"
-            btns.push({ id: id, icon: watchIcon })
-        else if id = "fav"
-            favIcon = "hearto"
-            if m.isFav then favIcon = "heart"
-            btns.push({ id: id, icon: favIcon })
-        else if id = "more"
-            btns.push({ id: id, icon: "dt_more" })
+        else
+            btns.push({ id: id })
         end if
     end for
     m.btns = btns
@@ -1076,7 +1220,16 @@ sub buildButtons()
     else if m.btn >= btns.count()
         m.btn = 0
     end if
+    ' (review19 PR6) the green line and the time left only when Play resumes (the Play target's resume point)
+    part = 0.0
+    remain = ""
+    if target <> invalid
+        part = DetailsHead.playedPart(target)
+        remain = DetailsHead.remainingLabel(target)
+    end if
+    showProgress(DetailsLook.showsProgress(started, part), part, remain)
     drawButtons()
+    layoutHeader()
 end sub
 
 ' (v1.8.6 D-2) A series / collection still waiting for what Play will act on (Next Up, the first episodes, the
@@ -1150,60 +1303,52 @@ sub drawButtons()
         drawButtonSkeleton()
         return
     end if
-    ' (v1.4 VD-18) the Glass3D buttons are built once per button set; a focus change only repaints them
-    sig = ""
+    ' (v1.4 VD-18) the buttons are built once per button set; a focus change only repaints them
+    played = Util.flag(m.item.UserData, "Played")
+    sig = Util.toText(played) + Util.toText(m.isFav) + ";"
     for each b in m.btns
-        sig = sig + Util.toText(b.id) + "|" + Util.toText(b.label) + "|" + Util.toText(b.icon) + "|" + Util.toText(b.text) + "|" + Util.toText(b.wait) + ";"
+        sig = sig + Util.toText(b.id) + "|" + Util.toText(b.label) + "|" + Util.toText(b.wait) + ";"
     end for
     if sig <> m.btnSig or m.btnGroup.getChildCount() <> m.btns.count()
         m.btnSig = sig
-        buildButtonNodes()
+        buildButtonNodes(played)
     end if
     focused = m.state = "buttons" and m.picker = invalid and m.menu = invalid
     focusLeft = 0
     focusRight = 0
     for i = 0 to m.btns.count() - 1
         g = m.btnGroup.getChild(i)
-        g.focused = focused and i = m.btn
+        on = focused and i = m.btn
+        if g.focused <> on then g.focused = on
         if i = m.btn
             focusLeft = g.translation[0]
-            focusRight = focusLeft + g.buttonWidth + 18
+            focusRight = focusLeft + g.controlWidth + 18
         end if
     end for
-    ' (SC-17) a long row moves left so the focused button stays on screen (the column's width, safe edge 1824)
+    ' (SC-17) a long row moves left so the focused button stays on screen (the column's width)
     m.btnGroup.translation = [NavUtil.buttonShift(focusLeft, focusRight, m.colW), m.btnY]
     drawOverviewFocus()
     paintMedia()
     if focused then speakButton()
 end sub
 
-' Play / Resume (the stronger flat pill, VD-10 measured width), text pills and flat circles, 18 px apart (21 after Play)
-sub buildButtonNodes()
+' (review19 PR6) The buttons as UiPill (DetailsLook.buttonLook): the white Resume / Play capsule (76 high), Play All /
+' Shuffle text capsules, the rest round 76 px buttons, 18 px apart; focused: pure white, black glyph and label
+sub buildButtonNodes(played as boolean)
     m.btnGroup.removeChildrenIndex(m.btnGroup.getChildCount(), 0)
     x = 0
     for i = 0 to m.btns.count() - 1
-        b = m.btns[i]
-        g = m.btnGroup.createChild("GlassButton")
-        if b.pill <> invalid
-            g.style = "accent"
-            g.icon = "pkg:/images/ui/icon_play_28.png"
-            g.minWidth = 220
-            g.text = b.label
-            ' (v1.8.6 D-2) the placeholder: drawn faded, OK does nothing until the real Play replaces it
-            if Util.flag(b, "wait") then g.opacity = 0.5
-        else if b.text <> invalid
-            g.style = "glass"
-            g.textSize = 26
-            if b.icon <> invalid then g.icon = "pkg:/images/ui/icon_" + b.icon + "_28.png"
-            g.text = b.text
-        else
-            g.style = "circle"
-            g.icon = "pkg:/images/ui/icon_" + b.icon + "_28.png"
-        end if
+        look = DetailsLook.buttonLook(m.btns[i], played, m.isFav)
+        g = m.btnGroup.createChild("UiPill")
+        g.size = "hero"
+        g.variant = look.variant
+        g.glyph = look.glyph
+        g.text = look.text
+        ' (v1.8.6 D-2) the placeholder: drawn faded (it keeps the focus cue), OK does nothing until the real Play
+        ' replaces it
+        if not look.enabled then g.opacity = 0.5
         g.translation = [x, 0]
-        gap = 18
-        if b.pill <> invalid then gap = 21
-        x = x + g.buttonWidth + gap
+        x = x + g.controlWidth + 18
     end for
 end sub
 
@@ -1242,18 +1387,17 @@ end sub
 sub onRowFocusedSpeak()
     if m.state <> "rows" or not Speak.isOn() then return
     f = m.rows.rowItemFocused
-    if f = invalid or f.count() < 2 or m.rows.content = invalid then return
-    row = m.rows.content.getChild(f[0])
-    if row = invalid then return
-    c = row.getChild(f[1])
-    if c = invalid then return
+    if f = invalid or f.count() < 2 then return
+    ref = cardRef(f[0], f[1])
+    if ref = invalid or ref.node = invalid then return
     m.spokenKey = "rows"
-    text = Speak.card(c)
-    if f[0] <> m.spokenRow
-        m.spokenRow = f[0]
-        text = Util.toText(row.title) + ". " + text
-    end if
-    Speak.say(text + Speak.position(f[1], row.getChildCount()))
+    text = Speak.card(ref.node)
+    ' (an episode row: its place among the season's episodes; the row's title once per row)
+    count = ref.row.getChildCount()
+    if ref.kind = "episodes" then count = m.shownEps.count()
+    if ref.kind <> "episodes" and f[0] <> m.spokenRow then text = Util.toText(ref.row.title) + ". " + text
+    m.spokenRow = f[0]
+    Speak.say(text + Speak.position(ref.index, count))
 end sub
 
 sub useButton()
@@ -1473,8 +1617,7 @@ sub playAllMenu()
         se = Items.episodeShort(nu)
         if se <> "" then nextLabel = nextLabel + " (" + se + ")"
         o.push({ id: "next", label: nextLabel })
-        openPicker("playall", "Play All", o, "")
-        m.picker.wide = true
+        openPicker("playall", "Play All", o, "", 760)
         return
     end if
     loadSeriesPlay("first")
@@ -1581,10 +1724,10 @@ end sub
 ' * on an episode card: resume / from the beginning / watched / its own page
 sub episodeMenu()
     f = m.rows.rowItemFocused
-    if f = invalid or f.count() < 2 or m.rows.content = invalid then return
-    row = m.rows.content.getChild(f[0])
-    if row = invalid or row.rowKind <> "episodes" or f[1] >= m.shownEps.count() then return
-    e = m.shownEps[f[1]]
+    if f = invalid or f.count() < 2 then return
+    ref = cardRef(f[0], f[1])
+    if ref = invalid or ref.kind <> "episodes" or ref.index >= m.shownEps.count() then return
+    e = m.shownEps[ref.index]
     m.menuEp = e
     o = []
     at = Items.resumeAt(e)
@@ -1681,30 +1824,29 @@ function startAudioHere() as integer
     return pick.index
 end function
 
-' ---------------------------------------------------------------- (v1.5 details) the media line
+' ---------------------------------------------------------------- (review19 PR6) the media pills
 
-' Placeholder pills where the media line goes, until the item answers (playable titles only)
+' Placeholder capsules where the media pills go, until the item answers (playable titles only)
 sub drawMediaSkeleton()
     g = m.top.findNode("mediaRow")
     g.removeChildrenIndex(g.getChildCount(), 0)
     m.mediaPills = []
     if not m.hasMedia then return
     x = 0
-    for each w in [220, 360, 300]
+    for each w in [300, 340, 280]
         bar = g.createChild("Poster")
         bar.uri = "pkg:/images/ui/white_pill.9.png"
         bar.blendColor = skeletonColor()
         bar.width = w
-        bar.height = 40
-        bar.translation = [x, 6]
-        x = x + w + 28
+        bar.height = UiKit.pillSize("small").h
+        bar.translation = [x, 0]
+        x = x + w + 18
     end for
 end sub
 
-' "Video 1080p H264   Audio [English EAC3 5.1 (Default) ⌄]   Subtitles [Romanian (SRT) ⌄]": a grey name, then the
-' value as plain text or, when there is a choice, a flat pill with a chevron (OK opens the list in place). Audio is a
-' pill with two or more tracks, Subtitles whenever the file has any (Off is a choice), Video when there are several
-' versions (files). Track names are shortened until the line fits the column.
+' (mockup .picks) "AUDIO English · Atmos 7.1 ⌄", "SUBTITLES Romanian ⌄", "QUALITY 1080p H264 · Auto ⌄" (and "VERSION
+' 4K ⌄" with several files): 56 px capsules (DetailsLook.mediaIds), a grey caps caption then the value, OK opens the
+' list in place. Track names are shortened until the pills fit the column.
 sub buildMediaRow()
     g = m.top.findNode("mediaRow")
     g.removeChildrenIndex(g.getChildCount(), 0)
@@ -1721,84 +1863,74 @@ sub buildMediaRow()
     paintMedia()
 end sub
 
-' Builds the line's parts into g; returns its width
+' Builds the pills into g; returns their width
 function mediaParts(g as object, maxChars as integer) as integer
     x = 0
-    src = MediaInfo.findSource(m.item, Util.toText(m.opts.sourceId))
-    vt = DetailsHead.videoLabel(src)
-    multiVersion = m.versions <> invalid and m.versions.count() > 1
-    if vt = "" and multiVersion then vt = Tracks.versionLabel(m.versions, m.opts.sourceId)
-    if vt <> "" then x = mediaPart(g, x, "video", "Video", vt, multiVersion)
-    if m.tracks.audio.count() > 0
-        at = DetailsHead.trackPill(Tracks.audioLabel(m.tracks, effectiveAudio()), maxChars)
-        x = mediaPart(g, x, "audio", "Audio", at, m.tracks.audio.count() > 1)
-    end if
-    if m.tracks.subs.count() > 0
-        st = DetailsHead.trackPill(Tracks.subLabel(m.tracks, m.opts.sub), maxChars)
-        x = mediaPart(g, x, "subs", "Subtitles", st, true)
-    end if
-    return x - 36
+    for each id in DetailsLook.mediaIds(m.tracks.audio.count(), m.tracks.subs.count(), versionCount())
+        x = mediaPill(g, x, id, mediaValue(id, maxChars)) + 18
+    end for
+    return x - 18
 end function
 
-function mediaPart(g as object, x as integer, id as string, name as string, value as string, isPill as boolean) as integer
-    nameLbl = g.createChild("Label")
-    nameLbl.font = mediaFont()
-    nameLbl.text = name
-    nameLbl.color = "0xFFFFFF9E"
-    nameLbl.height = 52
-    nameLbl.vertAlign = "center"
-    nameLbl.translation = [x, 0]
-    x = x + Int(nameLbl.boundingRect().width) + 14
-    valueLbl = g.createChild("Label")
-    valueLbl.font = mediaFont()
-    valueLbl.text = value
-    valueLbl.color = "0xFFFFFFEB"
-    valueLbl.height = 52
-    valueLbl.vertAlign = "center"
-    tw = Int(valueLbl.boundingRect().width)
-    if not isPill
-        valueLbl.translation = [x, 0]
-        return x + tw + 36
-    end if
-    w = 22 + tw + 12 + 24 + 18
-    ' (the pill goes under the text: inserted just before it)
-    bg = createObject("roSGNode", "Poster")
-    bg.uri = "pkg:/images/ui/flat_pill_52.9.png"
-    bg.width = w
-    bg.height = 52
-    bg.translation = [x, 0]
-    g.insertChild(bg, g.getChildCount() - 1)
-    valueLbl.translation = [x + 22, 0]
-    chev = g.createChild("Poster")
+' A pill's value: the track the player will start with, the quality (after the file's video, e.g. "1080p H264 ·
+' Auto"), the file
+function mediaValue(id as string, maxChars as integer) as string
+    if id = "audio" then return DetailsHead.trackPill(Tracks.audioLabel(m.tracks, effectiveAudio()), maxChars)
+    if id = "subs" then return DetailsHead.trackPill(Tracks.subLabel(m.tracks, m.opts.sub), maxChars)
+    if id = "version" then return DetailsHead.trackPill(Tracks.versionLabel(m.versions, m.opts.sourceId), maxChars)
+    q = Tracks.qualityLabel(m.opts.maxBitrate)
+    vt = DetailsHead.videoLabel(MediaInfo.findSource(m.item, Util.toText(m.opts.sourceId)))
+    if vt <> "" then q = vt + " · " + q
+    return q
+end function
+
+function mediaPill(g as object, x as integer, id as string, value as string) as integer
+    h = UiKit.pillSize("small").h
+    p = g.createChild("Group")
+    p.translation = [x, 0]
+    bg = p.createChild("Poster")
+    cap = p.createChild("Label")
+    cap.font = Theme.monoFont("semibold", 16)
+    cap.height = h
+    cap.vertAlign = "center"
+    capText = DetailsLook.mediaCaption(id)
+    capW = UiKit.textWidth(cap, capText)
+    cap.translation = [24, 0]
+    lbl = p.createChild("Label")
+    lbl.font = Theme.monoFont("semibold", 24)
+    lbl.height = h
+    lbl.vertAlign = "center"
+    tw = UiKit.textWidth(lbl, value)
+    lbl.translation = [24 + capW + 12, 0]
+    chev = p.createChild("Poster")
     chev.uri = "pkg:/images/ui/icon_chevron_28.png"
-    chev.width = 24
-    chev.height = 24
-    chev.translation = [x + 22 + tw + 12, 14]
-    m.mediaPills.push({ id: id, bg: bg, lbl: valueLbl, chev: chev, x: x, w: w, speech: name + ", " + value })
-    return x + w + 36
+    chev.width = 20
+    chev.height = 20
+    chev.translation = [24 + capW + 12 + tw + 10, Int((h - 20) / 2)]
+    w = 24 + capW + 12 + tw + 10 + 20 + 22
+    bg.width = w
+    bg.height = h
+    m.mediaPills.push({ id: id, bg: bg, cap: cap, lbl: lbl, chev: chev, x: x, w: w, speech: LCase(capText) + ", " + value })
+    return x + w
 end function
 
-function mediaFont() as object
-    f = createObject("roSGNode", "Font")
-    f.uri = "font:MediumSystemFontFile"
-    f.size = 24
-    return f
-end function
-
-' Focus on the media line: the focused pill solid white with dark text and chevron, the others the faint fill
+' The focused pill pure white with black caption, value and chevron; the others the mono rest capsule
 sub paintMedia()
     focused = m.state = "media" and m.picker = invalid and m.menu = invalid
+    mono = Theme.mono()
     for i = 0 to m.mediaPills.count() - 1
         p = m.mediaPills[i]
         on = focused and i = m.mediaIdx
         if on
-            p.bg.opacity = 1.0
-            p.lbl.color = m.global.theme.onFocus
-            p.chev.blendColor = m.global.theme.onFocus
+            p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
+            p.cap.color = mono.chrome.onFocus
+            p.lbl.color = mono.chrome.onFocus
+            p.chev.blendColor = mono.chrome.onFocus
         else
-            p.bg.opacity = 0.12
-            p.lbl.color = "0xFFFFFFEB"
-            p.chev.blendColor = "0xFFFFFFFF"
+            p.bg.uri = UiKit.capsule(Int(p.bg.height), "rest")
+            p.cap.color = "0xFFFFFF80"
+            p.lbl.color = mono.text
+            p.chev.blendColor = mono.text
         end if
     end for
     if focused and m.mediaIdx < m.mediaPills.count() and Speak.isOn()
@@ -1820,9 +1952,9 @@ end sub
 
 ' OK on a pill: its list in place, under the pill
 sub openTrackList(id as string)
-    anchor = [m.colX, 110]
+    anchor = [m.colX, DetailsLook.top()]
     for each p in m.mediaPills
-        if p.id = id then anchor = [m.colX + p.x, 110 + m.top.findNode("mediaRow").translation[1] + 60]
+        if p.id = id then anchor = [m.colX + p.x, DetailsLook.top() + m.top.findNode("mediaRow").translation[1] + UiKit.pillSize("small").h + 8]
     end for
     m.menuBack = "media"
     if id = "audio"
@@ -1838,8 +1970,10 @@ sub openTrackList(id as string)
             o.push({ id: s.index.toStr(), label: s.label, checked: s.index = m.opts.sub })
         end for
         openMenu("subs", "Subtitles", o, m.opts.sub.toStr(), anchor, invalid, 720)
-    else if id = "video"
+    else if id = "version"
         openVersionList(anchor)
+    else if id = "quality"
+        openQualityList(anchor)
     end if
 end sub
 
@@ -1917,6 +2051,9 @@ end sub
 sub openMenu(purpose as string, title as string, options as object, selectedId as string, anchor as object, heading as dynamic, width as integer)
     closeMenu()
     p = createObject("roSGNode", "DetailsMenu")
+    ' (review19 PR6) the monochrome panel; its choice counts only for this title and season (menuFits)
+    p.look = "mono"
+    m.menuStamp = DetailsLook.stamp(m.pageGen, m.seasonIndex)
     p.purpose = purpose
     p.title = title
     p.panelWidth = width
@@ -1961,6 +2098,12 @@ sub onMenuChosen(ev as object)
     c = ev.getData()
     purpose = Util.toText(c.purpose)
     id = Util.toText(c.id)
+    ' (review19 PR6) a menu of an earlier title or season: closed, its choice dropped
+    if not DetailsLook.stampFits(m.menuStamp, m.pageGen, m.seasonIndex) or m.isReleased
+        Log.line("Cove: details dropped a stale " + purpose + " choice")
+        leaveMenu()
+        return
+    end if
     if purpose = "audio" or purpose = "subs" or purpose = "version" or purpose = "quality"
         leaveMenu()
         applyTrackChoice(purpose, id)
@@ -2031,7 +2174,7 @@ function moreAnchor() as object
     i = NavUtil.indexOfId(m.btns, "more")
     x = m.colX
     if i >= 0 and i < m.btnGroup.getChildCount() then x = m.colX + m.btnGroup.translation[0] + m.btnGroup.getChild(i).translation[0]
-    return [x, 110 + m.btnY + 69 + 12]
+    return [x, DetailsLook.top() + m.btnY + UiKit.pillSize("hero").h + 12]
 end function
 
 sub useMore(id as string)
@@ -2277,19 +2420,44 @@ sub onInfoClosed()
     enterButtons(false)
 end sub
 
-sub openPicker(purpose as string, title as string, options as object, selectedId as string)
+' (review19 PR6) A choice list (episode, season, trailers, Play All, the series' subtitles) as the monochrome panel
+' in place (DetailsMenu, look "mono"), under its caption, near what opened it; the current choice checked. Its
+' choice counts only for this title and season (onPicked).
+sub openPicker(purpose as string, title as string, options as object, selectedId as string, width = 620 as integer)
     closePicker()
-    p = createObject("roSGNode", "Picker")
+    p = createObject("roSGNode", "DetailsMenu")
+    p.look = "mono"
     p.purpose = purpose
     p.title = title
+    p.caption = title
+    p.panelWidth = width
+    p.anchor = pickerAnchor()
     p.selectedId = selectedId
-    p.options = options
+    o = []
+    for each x in options
+        ' ("" is a choice only for the series' subtitles: Automatic)
+        e = { id: Util.toText(x.id), label: Util.toText(x.label), checked: (selectedId <> "" or purpose = "slang") and Util.toText(x.id) = selectedId }
+        if x.icon <> invalid then e.icon = x.icon
+        o.push(e)
+    end for
+    p.options = o
+    m.pickerStamp = DetailsLook.stamp(m.pageGen, m.seasonIndex)
     p.observeField("chosen", "onPicked")
     p.observeField("cancelled", "onPickerCancelled")
     m.top.appendChild(p)
     m.picker = p
+    drawButtons()
+    if m.seasonBar.visible then drawSeasonBar()
     p.setFocus(true)
 end sub
+
+' Where a choice list opens: under the season tabs (series lists), over the rows (an episode), else under the buttons
+function pickerAnchor() as object
+    x = DetailsLook.inset()
+    if m.state = "season" then return [x + 20, m.lower.translation[1] + 70]
+    if m.state = "rows" then return [x + 20, 260]
+    return moreAnchor()
+end function
 
 sub closePicker()
     if m.picker <> invalid
@@ -2305,7 +2473,7 @@ end sub
 sub onPickerCancelled()
     p = m.picker
     closePicker()
-    if p <> invalid and (p.purpose = "season" or p.purpose = "slang" or p.purpose = "seasonmenu")
+    if p <> invalid and (p.purpose = "slang" or p.purpose = "seasonmenu")
         enterSeason()
     else if p <> invalid and p.purpose = "epmenu"
         m.state = "rows"
@@ -2317,6 +2485,12 @@ end sub
 
 sub onPicked(ev as object)
     c = ev.getData()
+    ' (review19 PR6) a list opened for an earlier title or season: closed, its choice dropped
+    if not DetailsLook.stampFits(m.pickerStamp, m.pageGen, m.seasonIndex) or m.isReleased
+        Log.line("Cove: details dropped a stale " + Util.toText(c.purpose) + " choice")
+        onPickerCancelled()
+        return
+    end if
     if c.purpose = "epmenu"
         e = m.menuEp
         closePicker()
@@ -2359,12 +2533,7 @@ sub onPicked(ev as object)
         useSeasonMenu(c.id)
         return
     end if
-    if c.purpose = "season"
-        closePicker()
-        selectSeason(c.id.toInt(), true)
-        m.jumpToEpisodes = false
-        enterSeason()
-    else if c.purpose = "slang"
+    if c.purpose = "slang"
         Prefs.setSeriesSubLang(subPrefKey(), c.id)
         closePicker()
         enterSeason()
@@ -2519,10 +2688,10 @@ end sub
 sub onRowFocusedMore()
     if m.epState <> "ok" or m.epMoreLoading or m.epFetched >= m.epTotal then return
     f = m.rows.rowItemFocused
-    if f = invalid or f.count() < 2 or m.rows.content = invalid then return
-    row = m.rows.content.getChild(f[0])
-    if row = invalid or row.rowKind <> "episodes" then return
-    if not DetailsHead.needsNextPage(f[1], row.getChildCount(), m.epFetched, m.epTotal) then return
+    if f = invalid or f.count() < 2 then return
+    ref = cardRef(f[0], f[1])
+    if ref = invalid or ref.kind <> "episodes" then return
+    if not DetailsHead.needsNextPage(ref.index, m.shownEps.count(), m.epFetched, m.epTotal) then return
     if m.seasonIndex < 0 or m.seasonIndex >= m.seasonList.count() then return
     m.epMoreLoading = true
     Log.line("Cove: details episodes page from " + m.epFetched.toStr() + " of " + m.epTotal.toStr())
@@ -2558,7 +2727,7 @@ end sub
 ' (v1.8.6 D-1) The one card of the episode row while it has no episodes: loading, or the error with its retry
 function episodeStatusNode() as object
     n = Items.node(m.top.server, { Type: "Episode", Name: "" }, true)
-    n.addFields({ kind: "episode", runtime: "", statusCard: true })
+    n.addFields({ kind: "episode", runtime: "", statusCard: true, epRow: true, epSub: "" })
     n.episode = ""
     n.hdPosterUrl = ""
     if m.epState = "error"
@@ -2654,10 +2823,15 @@ sub appendEpisodeNodes(list as object)
     srv = m.top.server
     for each e in list
         n = Items.node(srv, e, true)
-        n.title = Util.toText(e.Name)
+        ' (review19 PR6) the episode row (DetailsCard): "1. Departures", "48m · In progress"
+        n.title = DetailsLook.episodeTitle(e)
+        air = MediaInfo.dateText(e.PremiereDate, false)
         ' (v1.8.6 D-3) "Episode 1-2"; no number: the air date, never a bare "Episode "; no "0m" runtime
-        n.episode = DetailsHead.episodeCardLabel(e, MediaInfo.dateText(e.PremiereDate, false))
-        n.addFields({ kind: "episode", runtime: DetailsHead.runtimeLabel(e.RunTimeTicks) })
+        n.episode = DetailsHead.episodeCardLabel(e, air)
+        runtime = DetailsHead.runtimeLabel(e.RunTimeTicks)
+        if Util.field(e, "IndexNumber") <> invalid then air = ""
+        played = Util.flag(e.UserData, "Played")
+        n.addFields({ kind: "episode", runtime: runtime, epRow: true, epSub: DetailsLook.episodeSub(runtime, played, n.resumable = true, air) })
         ' Settings → Libraries → Show episode descriptions
         if not m.epDesc then n.overview = ""
         m.epNodeById[Util.toText(e.Id)] = n
@@ -2689,11 +2863,11 @@ sub buildRowsContent()
     keepItem = 0
     f = m.rows.rowItemFocused
     ' (rowItemFocused is an empty array until the list has content)
-    if f <> invalid and f.count() >= 2 and m.rows.content <> invalid
-        r = m.rows.content.getChild(f[0])
-        if r <> invalid
-            keepKind = r.rowKind
-            keepItem = f[1]
+    if f <> invalid and f.count() >= 2
+        ref = cardRef(f[0], f[1])
+        if ref <> invalid
+            keepKind = ref.kind
+            keepItem = ref.index
         end if
     end if
     if m.epDesc <> invalid and m.epDesc <> Prefs.showEpisodeDescription()
@@ -2702,29 +2876,26 @@ sub buildRowsContent()
         if m.epDesc and m.episodesSeason >= 0 then loadEpisodes(m.episodesSeason)
     end if
     m.shownEps = shownEpisodes()
+    castLarge = Prefs.castLarge()
+    epTile = DetailsLook.rowTile("episodes", castLarge)
     specs = []
+    ' (review19 PR6, mockup 06) the season's episodes one under another: a row of its own each (no title), so Up /
+    ' Down walk the episodes; epIndex: its place in m.shownEps
     if m.shownEps.count() > 0
-        eps = []
-        for each e in m.shownEps
-            n = m.epNodeById[Util.toText(e.Id)]
-            if n <> invalid then eps.push(n)
+        for i = 0 to m.shownEps.count() - 1
+            n = m.epNodeById[Util.toText(m.shownEps[i].Id)]
+            if n <> invalid then specs.push({ kind: "episodes", title: "", nodes: [n], size: epTile, label: false, epIndex: i })
         end for
-        if eps.count() > 0 then specs.push({ kind: "episodes", title: "", nodes: eps, size: [516, 426], label: false })
     else if Util.toText(m.item.Type) = "Series" and m.seasonList.count() > 0 and (m.epState = "loading" or m.epState = "error")
-        ' (v1.8.6 D-1) the season's episodes on their way, or failed: one card saying so
-        specs.push({ kind: "episodes", title: "", nodes: [episodeStatusNode()], size: [516, 426], label: false })
+        ' (v1.8.6 D-1) the season's episodes on their way, or failed: one row saying so
+        specs.push({ kind: "episodes", title: "", nodes: [episodeStatusNode()], size: epTile, label: false, epIndex: 0 })
     end if
-    ' a collection: its titles, in release order
-    addRowSpec(specs, "box", "In This Collection", [276, 466])
-    ' (v1.0 F-9) extras, as landscape cards like the episodes
-    addRowSpec(specs, "extras", "Extras", [516, 426])
-    ' Settings → Libraries → Cast & Crew: Normal / Large
-    castSize = [180, 296]
-    if Prefs.castLarge() then castSize = [236, 356]
-    addRowSpec(specs, "cast", "Cast & Crew", castSize)
-    addRowSpec(specs, "included", "Included In", [276, 466])
-    addRowSpec(specs, "similar", "More Like This", [276, 466])
-    ' the season / subtitle pills sit above the episodes, like the Mac's "Season 1 ⌃" header
+    ' a collection: its titles, in release order; (v1.0 F-9) extras as landscape cards; Settings → Libraries → Cast
+    ' & Crew: Normal / Large
+    for each k in ["box", "extras", "cast", "included", "similar"]
+        addRowSpec(specs, k, DetailsLook.rowTitle(k), DetailsLook.rowTile(k, castLarge))
+    end for
+    ' the season tabs and pills sit above the episodes
     hasBar = Util.toText(m.item.Type) = "Series" and m.seasonList.count() > 0
     m.seasonBar.visible = hasBar
     if hasBar
@@ -2736,6 +2907,7 @@ sub buildRowsContent()
     if specs.count() = 0
         m.rows.visible = false
         m.rowsSig = ""
+        if m.state = "rows" then enterButtons()
         return
     end if
     ' (SP-9) the same rows with the same cards: nothing to rebuild (the focus stays where it is)
@@ -2760,30 +2932,41 @@ sub buildRowsContent()
     sizes = []
     heights = []
     labels = []
-    for each sp in specs
+    spacings = []
+    for i = 0 to specs.count() - 1
+        sp = specs[i]
         row = newRow(root, sp.title, sp.kind)
+        if sp.epIndex <> invalid then row.addFields({ epIndex: sp.epIndex })
         row.appendChildren(sp.nodes)
         sizes.push(sp.size)
         heights.push(sp.size[1])
         labels.push(sp.label)
+        ' (episode rows hold their own 16 px gap; a titled row gets room for its title above it)
+        gap = 0
+        if i + 1 < specs.count() and specs[i + 1].label then gap = 56
+        spacings.push(gap)
     end for
     m.rows.rowItemSize = sizes
     m.rows.rowHeights = heights
     m.rows.showRowLabel = labels
+    m.rows.rowSpacings = spacings
     m.rows.content = root
     m.rows.visible = true
-    ' keep the place, or go to the first episode after a season was chosen
+    ' keep the place (the same episode, or the same card of a row), or go to the first episode after a season was
+    ' chosen
     target = -1
     item = 0
     for i = 0 to root.getChildCount() - 1
-        k = root.getChild(i).rowKind
+        row = root.getChild(i)
+        k = row.rowKind
         if m.jumpToEpisodes and k = "episodes"
-            target = i
-            item = 0
+            if target < 0 then target = i
+        else if not m.jumpToEpisodes and k = keepKind and k = "episodes"
+            if target < 0 or row.epIndex <= keepItem then target = i
         else if not m.jumpToEpisodes and k = keepKind and target < 0
             target = i
             item = keepItem
-            if item >= root.getChild(i).getChildCount() then item = root.getChild(i).getChildCount() - 1
+            if item >= row.getChildCount() then item = row.getChildCount() - 1
         end if
     end for
     if m.jumpToEpisodes and target >= 0 then m.jumpToEpisodes = false
@@ -2816,8 +2999,7 @@ end sub
 ' ---------------------------------------------------------------- season / subtitle pills (series)
 
 function seasonName() as string
-    if m.seasonIndex >= 0 and m.seasonIndex < m.seasonList.count() then return Util.toText(m.seasonList[m.seasonIndex].Name)
-    return "Season"
+    return seasonNameOf(m.seasonIndex)
 end function
 
 function subPrefKey() as string
@@ -2846,92 +3028,120 @@ function subPrefLabel() as string
     return UCase(pref)
 end function
 
-' "Season 6  v" on the left; "Subtitles  Romanian  v" on the right (when the episodes have subtitles)
+' (review19 PR6, mockup 06) The season tabs (UiSegTabs: "Season 2 · 3", the unwatched count, DetailsLook.seasonTabLabel),
+' the shown season on the selected capsule, then the pills (DetailsLook.seasonPills): Show All / Hide Watched, Mark
+' Season Watched / Unwatched and the series' subtitles. Focus (state "season"): barIdx 0 the tabs (their cursor
+' pure white), 1.. a pill; one cue at a time. Many seasons: the tabs move so the cursor tab stays in view.
 sub drawSeasonBar()
-    b = m.seasonBar
-    b.removeChildrenIndex(b.getChildCount(), 0)
-    ids = ["season"]
-    texts = [seasonName()]
-    if canFilterWatched()
-        ids.push("filter")
-        if m.showAllEps
-            texts.push("Hide Watched")
-        else
-            texts.push("Show All")
-        end if
+    labels = []
+    for i = 0 to m.seasonList.count() - 1
+        labels.push(DetailsLook.seasonTabLabel(seasonNameOf(i), unwatchedIn(i)))
+    end for
+    sig = Util.join(labels, "|")
+    if sig <> m.tabSig
+        m.tabSig = sig
+        m.seasonTabs.items = labels
+        measureTabs(labels)
     end if
-    if m.subLangs.count() > 0
-        ids.push("slang")
-        texts.push("Subtitles:  " + subPrefLabel())
-    end if
+    if m.seasonTabs.index <> m.seasonIndex and m.seasonIndex >= 0 then m.seasonTabs.index = m.seasonIndex
+    slang = ""
+    if m.subLangs.count() > 0 then slang = subPrefLabel()
+    pills = DetailsLook.seasonPills({ canFilter: canFilterWatched(), showAll: m.showAllEps, unwatched: unwatchedIn(m.seasonIndex), slang: slang })
+    ids = ["tabs"]
+    for each p in pills
+        ids.push(p.id)
+    end for
     m.barIds = ids
     if m.barIdx >= ids.count() then m.barIdx = 0
-    focused = m.state = "season" and m.picker = invalid
-    leftX = 0
-    for i = 0 to ids.count() - 1
-        isFocus = focused and i = m.barIdx
-        g = b.createChild("Group")
-        bold = i = 0
-        isFilter = ids[i] = "filter"
-        size = 36
-        if not bold then size = 26
-        l = g.createChild("Label")
-        f = createObject("roSGNode", "Font")
-        f.uri = "font:BoldSystemFontFile"
-        if not bold then f.uri = "font:MediumSystemFontFile"
-        f.size = size
-        l.font = f
-        l.text = texts[i]
-        l.height = 60
-        l.vertAlign = "center"
-        tw = l.boundingRect().width
-        w = tw + 80
-        if isFilter then w = tw + 52
-        bg = createObject("roSGNode", "Poster")
-        bg.width = w
-        bg.height = 60
-        ' (v1.5 flat) a flat pill (controlFill); focused = solid white with dark text (no fog, ring or zoom)
-        bg.uri = "pkg:/images/ui/flat_pill_60.9.png"
-        bg.opacity = 0.12
-        l.color = "0xFFFFFFFF"
-        if not bold and not isFocus then l.color = "0xFFFFFFD9"
-        if isFocus
-            bg.opacity = 1.0
-            l.color = m.global.theme.onFocus
-        end if
-        g.insertChild(bg, 0)
-        l.translation = [26, 0]
-        if ids[i] = "season" then w = addSeasonBadge(g, tw, w)
-        bg.width = w
-        if not isFilter
-            ch = g.createChild("Poster")
-            ch.uri = "pkg:/images/ui/icon_chevron_28.png"
-            ch.width = 24
-            ch.height = 24
-            ch.translation = [w - 46, 18]
-            ch.blendColor = l.color
-        end if
-        ' the season (and the watched filter) from the left, the subtitle language on the right
-        if ids[i] = "slang"
-            g.translation = [1806 - w, 0]
-        else
-            g.translation = [leftX, 0]
-            leftX = leftX + w + 18
-        end if
+    focused = m.state = "season" and m.picker = invalid and m.menu = invalid
+    tabsOn = focused and m.barIdx = 0
+    if not tabsOn and m.seasonTabs.cursorIndex <> m.seasonIndex and m.seasonIndex >= 0 then m.seasonTabs.cursorIndex = m.seasonIndex
+    if m.seasonTabs.focused <> tabsOn then m.seasonTabs.focused = tabsOn
+    ' the tabs up to tabsViewW, then the pills
+    viewW = m.tabsViewW
+    tabsW = m.seasonTabs.controlWidth
+    if tabsW > viewW then tabsW = viewW
+    m.top.findNode("tabsClip").clippingRect = [0, -8, viewW, 72]
+    m.seasonTabs.translation = [DetailsLook.tabsShift(m.tabXs, m.tabWs, m.seasonTabs.cursorIndex, viewW), 0]
+    pg = m.barPills
+    psig = ""
+    for each p in pills
+        psig = psig + p.text + "|"
+    end for
+    if psig <> m.pillSig or pg.getChildCount() <> pills.count()
+        m.pillSig = psig
+        pg.removeChildrenIndex(pg.getChildCount(), 0)
+        x = 0
+        for each p in pills
+            u = pg.createChild("UiPill")
+            u.size = "small"
+            u.text = p.text
+            u.translation = [x, 0]
+            x = x + u.controlWidth + 14
+        end for
+    end if
+    pg.translation = [tabsW + 24, 0]
+    for i = 0 to pg.getChildCount() - 1
+        on = focused and m.barIdx = i + 1
+        u = pg.getChild(i)
+        if u.focused <> on then u.focused = on
     end for
     if focused and Speak.isOn()
-        text = texts[m.barIdx]
-        if ids[m.barIdx] = "season"
-            text = Speak.clean(text + unwatchedSuffix(m.seasonIndex)) + ", choose a season"
-        else if ids[m.barIdx] = "slang"
-            text = "Subtitles for this series: " + subPrefLabel() + ", menu"
+        if m.barIdx = 0
+            text = Speak.button(Speak.clean(labels[m.seasonTabs.cursorIndex]) + ", choose a season") + Speak.position(m.seasonTabs.cursorIndex, labels.count())
+        else
+            text = Speak.button(Speak.clean(pills[m.barIdx - 1].text)) + Speak.position(m.barIdx - 1, pills.count())
         end if
         key = "s" + m.barIdx.toStr() + text
         if key <> m.spokenKey
             m.spokenKey = key
-            Speak.say(Speak.button(text) + Speak.position(m.barIdx, ids.count()))
+            Speak.say(text)
         end if
     end if
+end sub
+
+' The tabs' places (UiKit.segLayout from their measured labels), for the shift that keeps the cursor tab in view
+sub measureTabs(labels as object)
+    meas = m.top.findNode("tabMeasure")
+    widths = []
+    for each t in labels
+        widths.push(UiKit.textWidth(meas, t))
+    end for
+    seg = UiKit.segLayout(widths)
+    m.tabXs = seg.xs
+    m.tabWs = seg.widths
+end sub
+
+function seasonNameOf(i as integer) as string
+    if i < 0 or i >= m.seasonList.count() then return "Season"
+    n = Util.toText(m.seasonList[i].Name)
+    if n = "" then n = "Season " + Util.toText(m.seasonList[i].IndexNumber)
+    return n
+end function
+
+' Keys on the season bar (state "season"): Left / Right through the tabs and on to the pills; OK on a tab shows
+' that season, on a pill does what it says
+sub seasonBarKey(key as string)
+    if m.barIdx = 0
+        if key = "OK"
+            m.seasonTabs.callFunc("handleKey", key)
+            k = m.seasonTabs.index
+            if k <> m.seasonIndex and k >= 0 and k < m.seasonList.count()
+                selectSeason(k, true)
+                m.jumpToEpisodes = false
+            end if
+        else if not m.seasonTabs.callFunc("handleKey", key) and key = "right" and m.barIds.count() > 1
+            m.barIdx = 1
+        end if
+    else if key = "left"
+        m.barIdx = m.barIdx - 1
+    else if key = "right" and m.barIdx < m.barIds.count() - 1
+        m.barIdx = m.barIdx + 1
+    else if key = "OK"
+        useBar()
+        return
+    end if
+    drawSeasonBar()
 end sub
 
 sub useBar()
@@ -2940,15 +3150,15 @@ sub useBar()
         m.showAllEps = not m.showAllEps
         Log.line("Cove: season episodes, show all = " + Util.toText(m.showAllEps))
         rebuildRowsNow()
-        return
-    end if
-    if id = "season"
-        o = []
-        for i = 0 to m.seasonList.count() - 1
-            o.push({ id: i.toStr(), label: Util.toText(m.seasonList[i].Name) + unwatchedSuffix(i) })
-        end for
-        openPicker("season", "Seasons", o, m.seasonIndex.toStr())
-    else
+        drawSeasonBar()
+    else if id = "markseason"
+        ' (the whole season: Played on the season id, as * → Mark Season as Watched)
+        if unwatchedIn(m.seasonIndex) = 0
+            useSeasonMenu("sunwatched")
+        else
+            useSeasonMenu("swatched")
+        end if
+    else if id = "slang"
         pref = Prefs.seriesSubLang(subPrefKey())
         ' (v1.9.0 JF-2) what Automatic does now: Settings, the account's subtitle mode, the Roku's captions
         rokuLang = ""
@@ -2958,9 +3168,8 @@ sub useBar()
         for each l in m.subLangs
             o.push({ id: l.code, label: l.label })
         end for
-        openPicker("slang", "Subtitles for this series", o, pref)
         ' (SC-16: "Automatic (Portuguese (Brazil), Roku captions on)" needs the wide panel)
-        m.picker.wide = true
+        openPicker("slang", "Subtitles for this series", o, pref, 900)
     end if
 end sub
 
@@ -2968,7 +3177,7 @@ end sub
 sub loadEpisodeStreams(ep as dynamic)
     if ep = invalid or Util.toText(ep.Id) = m.streamsFor then return
     m.streamsFor = Util.toText(ep.Id)
-    get("/Users/" + Util.toText(m.top.server.userId) + "/Items/" + m.streamsFor + "?Fields=MediaStreams,MediaSources", { kind: "epStreams" })
+    get("/Users/" + Util.toText(m.top.server.userId) + "/Items/" + m.streamsFor + "?Fields=MediaStreams,MediaSources", { kind: "epStreams", epId: m.streamsFor })
 end sub
 
 sub onEpisodeStreams(json as object)
@@ -3007,57 +3216,6 @@ function unwatchedIn(index as integer) as integer
     ud = m.seasonList[index].UserData
     if ud = invalid or ud.UnplayedItemCount = invalid then return -1
     return Int(ud.UnplayedItemCount)
-end function
-
-function unwatchedSuffix(index as integer) as string
-    n = unwatchedIn(index)
-    if n < 0 then return ""
-    if n = 0 then return "  ·  watched"
-    return "  ·  " + n.toStr() + " unwatched"
-end function
-
-' The Mac's CountBadge after the season name: the unwatched count in a capsule, a check when all are watched.
-' Widens the pill (returns the new width).
-function addSeasonBadge(g as object, textW as integer, w as integer) as integer
-    n = unwatchedIn(m.seasonIndex)
-    if n < 0 then return w
-    x = 26 + textW + 14
-    if n = 0
-        bg = g.createChild("Poster")
-        bg.uri = "pkg:/images/ui/badge_circle.png"
-        bg.width = 36
-        bg.height = 36
-        bg.translation = [x, 12]
-        ic = g.createChild("Poster")
-        ic.uri = "pkg:/images/ui/icon_check_28.png"
-        ic.width = 22
-        ic.height = 22
-        ic.translation = [x + 7, 19]
-        return w + 50
-    end if
-    t = n.toStr()
-    if n > 99 then t = "99+"
-    bw = 36 + (t.len() - 1) * 15
-    bg = g.createChild("Poster")
-    bg.uri = "pkg:/images/ui/badge_capsule.9.png"
-    bg.width = bw
-    bg.height = 36
-    bg.translation = [x, 12]
-    lab = g.createChild("Label")
-    f = createObject("roSGNode", "Font")
-    f.uri = "font:BoldSystemFontFile"
-    f.size = 24
-    lab.font = f
-    lab.text = t
-    lab.color = "0xFFFFFFFF"
-    lab.width = bw
-    lab.height = 36
-    lab.horizAlign = "center"
-    lab.vertAlign = "center"
-    lab.translation = [x, 12]
-    ' the pill's background is the first child: widen it too
-    g.getChild(0).width = w + bw + 14
-    return w + bw + 14
 end function
 
 ' After a change (or playback): the seasons again, only for their counts
@@ -3125,13 +3283,24 @@ function newRow(root as object, title as string, kind as string) as object
     return row
 end function
 
+' (review19 PR6) The card at a RowList place: { kind (rowKind), index (in its list: an episode row's epIndex, else
+' the column), row, node }, or invalid
+function cardRef(rowIdx as integer, col as integer) as dynamic
+    if m.rows.content = invalid then return invalid
+    row = m.rows.content.getChild(rowIdx)
+    if row = invalid then return invalid
+    i = col
+    if row.hasField("epIndex") then i = row.epIndex
+    return { kind: Util.toText(row.rowKind), index: i, row: row, node: row.getChild(col) }
+end function
+
 sub onRowSelected()
     s = m.rows.rowItemSelected
-    if s = invalid or s.count() < 2 or m.rows.content = invalid then return
-    row = m.rows.content.getChild(s[0])
-    if row = invalid then return
-    k = row.rowKind
-    i = s[1]
+    if s = invalid or s.count() < 2 then return
+    ref = cardRef(s[0], s[1])
+    if ref = invalid then return
+    k = ref.kind
+    i = ref.index
     if k = "episodes" and m.shownEps.count() = 0
         ' (v1.8.6 D-1) the status card: OK retries a failed load; while loading it does nothing
         if m.epState = "error" then retryEpisodes()
@@ -3152,11 +3321,11 @@ sub onRowSelected()
         else
             b = m.includedList[i]
         end if
-        m.top.openItem = { id: "open", itemId: Util.toText(b.Id), itemType: Util.toText(b.Type), collectionType: "", title: Util.toText(b.Name), seriesId: Util.toText(b.SeriesId), seriesName: Util.toText(b.SeriesName), preview: QuickPlay.previewOfCard(row.getChild(i), true) }
+        m.top.openItem = { id: "open", itemId: Util.toText(b.Id), itemType: Util.toText(b.Type), collectionType: "", title: Util.toText(b.Name), seriesId: Util.toText(b.SeriesId), seriesName: Util.toText(b.SeriesName), preview: QuickPlay.previewOfCard(ref.node, true) }
     else if k = "similar" and i < m.similarList.count()
         it = m.similarList[i]
         ' (v1.2 SP-12) the card's preview: the next page's header at once
-        m.top.openItem = { id: "open", itemId: Util.toText(it.Id), itemType: Util.toText(it.Type), collectionType: "", title: Util.toText(it.Name), preview: QuickPlay.previewOfCard(row.getChild(i), true) }
+        m.top.openItem = { id: "open", itemId: Util.toText(it.Id), itemType: Util.toText(it.Type), collectionType: "", title: Util.toText(it.Name), preview: QuickPlay.previewOfCard(ref.node, true) }
     end if
 end sub
 
@@ -3172,7 +3341,7 @@ end function
 
 sub animate(rowsY as integer, headerOp as float, miniOp as float, bgOp as float)
     m.slide.control = "stop"
-    m.top.findNode("rowsMove").keyValue = [m.lower.translation, [78, rowsY]]
+    m.top.findNode("rowsMove").keyValue = [m.lower.translation, [DetailsLook.rowsX(), rowsY]]
     m.top.findNode("headerFade").keyValue = [m.top.findNode("header").opacity, headerOp]
     m.top.findNode("miniFade").keyValue = [m.top.findNode("miniTitle").opacity, miniOp]
     m.top.findNode("bgFade").keyValue = [m.top.findNode("rowsBg").opacity, bgOp]
@@ -3186,17 +3355,6 @@ sub enterButtons(slideBack = true as boolean)
     if slideBack then animate(m.restY, 1.0, 0.0, 0.0)
     drawButtons()
     if m.seasonBar.visible then drawSeasonBar()
-end sub
-
-' Down from the header (buttons, or the description under them): the season pills, the rows, or About
-sub leaveHeaderDown()
-    if m.seasonBar.visible
-        enterSeason()
-    else if m.rows.visible
-        enterRows()
-    else
-        enterAbout()
-    end if
 end sub
 
 sub enterSeason()
@@ -3220,6 +3378,10 @@ sub enterRows()
     onRowFocusedSpeak()
 end sub
 
+' (review19 PR6) The page's stops top to bottom (DetailsLook.nextStop): MORE (a cut description), the buttons
+' (Play focused first), the media pills, the season tabs and pills, the rows, About. Up from the top stop is not
+' the page's: it bubbles to MainScene (its top bar, where the page shows one). Back from a lower stop returns to
+' the buttons; Back on the buttons (or MORE) leaves the page, as before.
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press or m.picker <> invalid or m.menu <> invalid or m.textPanel <> invalid then return false
     ' (v1.1 U-1) Play: the focused card below, or this title's Play button anywhere else on the page
@@ -3227,19 +3389,52 @@ function onKeyEvent(key as string, press as boolean) as boolean
         playKey()
         return true
     end if
-    ' (v1.5 details) the description sits under the buttons: Down from them reaches "More" when it is cut
-    if m.state = "overview"
-        if key = "OK"
-            openFullText()
-        else if key = "up" or key = "back"
-            enterButtons(false)
-        else if key = "down"
-            leaveHeaderDown()
-        end if
+    st = m.state
+    if st = "error" then return false
+    ' (About: Up / Down move between its genre and studio pills first)
+    if st = "about" and key = "down" and tagGroupStart(1) >= 0
+        m.tagIdx = tagGroupStart(1)
+        drawTags()
+        return true
+    else if st = "about" and key = "up" and tagGroupStart(-1) >= 0
+        m.tagIdx = tagGroupStart(-1)
+        drawTags()
         return true
     end if
-    ' (v1.5 details) the media line above the buttons: Left / Right along its pills, OK opens the list in place
-    if m.state = "media"
+    if key = "up" or key = "down"
+        nx = DetailsLook.nextStop(st, key, stopsHave())
+        if nx = "bar"
+            ' (the scene's top bar, when it summons one here: Down / Back there bring this stop back, shellDown)
+            m.barUp = true
+            return false
+        end if
+        if nx <> "" then goStop(nx)
+        return true
+    end if
+    if key = "back"
+        if st = "buttons"
+            ' (v1.7 DIAG M-7) Back leaves the page
+            stopThemeSong("back")
+            return false
+        end if
+        enterButtons(st <> "media" and st <> "overview")
+        return true
+    end if
+    if st = "overview"
+        if key = "OK" then openFullText()
+        return true
+    else if st = "buttons"
+        if key = "left" and m.btn > 0
+            m.btn = m.btn - 1
+            drawButtons()
+        else if key = "right" and m.btn < m.btns.count() - 1
+            m.btn = m.btn + 1
+            drawButtons()
+        else if key = "OK"
+            useButton()
+        end if
+        return key = "left" or key = "right" or key = "OK"
+    else if st = "media"
         if key = "left" and m.mediaIdx > 0
             m.mediaIdx = m.mediaIdx - 1
             paintMedia()
@@ -3248,59 +3443,16 @@ function onKeyEvent(key as string, press as boolean) as boolean
             paintMedia()
         else if key = "OK" and m.mediaIdx < m.mediaPills.count()
             openTrackList(m.mediaPills[m.mediaIdx].id)
-        else if key = "down" or key = "back"
-            enterButtons(false)
         end if
         return true
-    end if
-    if m.state = "buttons"
-        if key = "up"
-            enterMedia()
-            return true
-        end if
-        if key = "down" and m.ovMore
-            enterOverview()
-            return true
-        end if
-        if key = "left" and m.btn > 0
-            m.btn = m.btn - 1
-            drawButtons()
-            return true
-        else if key = "right" and m.btn < m.btns.count() - 1
-            m.btn = m.btn + 1
-            drawButtons()
-            return true
-        else if key = "OK"
-            useButton()
-            return true
-        else if key = "down"
-            leaveHeaderDown()
-            return true
-        else if key = "left" or key = "right" or key = "up"
-            return true
-        end if
-    else if m.state = "season"
-        if key = "left" and m.barIdx > 0
-            m.barIdx = m.barIdx - 1
-            drawSeasonBar()
-        else if key = "right" and m.barIdx < m.barIds.count() - 1
-            m.barIdx = m.barIdx + 1
-            drawSeasonBar()
-        else if key = "OK"
-            useBar()
-        else if key = "options"
+    else if st = "season"
+        if key = "options"
             seasonMenu()
-        else if key = "down"
-            if m.rows.visible
-                enterRows()
-            else
-                enterAbout()
-            end if
-        else if key = "up" or key = "back"
-            enterButtons()
+        else if key = "left" or key = "right" or key = "OK"
+            seasonBarKey(key)
         end if
         return true
-    else if m.state = "about"
+    else if st = "about"
         if key = "left" and m.tagIdx > 0
             m.tagIdx = m.tagIdx - 1
             drawTags()
@@ -3309,54 +3461,59 @@ function onKeyEvent(key as string, press as boolean) as boolean
             drawTags()
         else if key = "OK"
             openTag()
-        else if key = "down" and tagGroupStart(1) >= 0
-            m.tagIdx = tagGroupStart(1)
-            drawTags()
-        else if key = "up" and tagGroupStart(-1) >= 0
-            m.tagIdx = tagGroupStart(-1)
-            drawTags()
-        else if key = "up"
-            leaveAbout()
-        else if key = "back"
-            enterButtons()
         end if
         return true
-    else if m.state = "rows"
+    else if st = "rows"
         if key = "options"
             episodeMenu()
             return true
         end if
-        ' (v1.1.1 NV-13) Rewind / Fast Forward: one screen of cards back / on along the row
+        ' (v1.1.1 NV-13) Rewind / Fast Forward: one screen of cards back / on along the row (episodes: down the list)
         if key = "rewind" or key = "fastforward"
             pageRow(key = "fastforward")
             return true
         end if
-        if key = "down"
-            ' (reaches here only from the last row)
-            enterAbout()
-            return true
-        else if key = "up" and m.seasonBar.visible
-            enterSeason()
-            return true
-        else if key = "up" or key = "back"
-            enterButtons()
-            return true
-        end if
     end if
-    ' (v1.7 DIAG M-7) Back leaves the page
-    if key = "back" then stopThemeSong("back")
     return false
 end function
+
+' What the page has to stop on below / above the buttons (DetailsLook.nextStop)
+function stopsHave() as object
+    return { more: m.ovMore, media: m.hasMedia and m.mediaPills.count() > 0, season: m.seasonBar.visible, rows: m.rows.visible, about: m.hasAbout }
+end function
+
+sub goStop(target as string)
+    if target = "overview"
+        enterOverview()
+    else if target = "buttons"
+        enterButtons(m.state = "season" or m.state = "rows" or m.state = "about")
+    else if target = "media"
+        enterMedia()
+    else if target = "season"
+        enterSeason()
+    else if target = "rows"
+        enterRows()
+    else if target = "about"
+        enterAbout()
+    end if
+end sub
 
 ' (NV-13) Jump one screen of cards along the focused row
 sub pageRow(forward as boolean)
     f = m.rows.rowItemFocused
-    if f = invalid or f.count() < 2 or m.rows.content = invalid then return
-    row = m.rows.content.getChild(f[0])
-    if row = invalid then return
+    if f = invalid or f.count() < 2 then return
+    ref = cardRef(f[0], f[1])
+    if ref = invalid then return
     dir = -1
     if forward then dir = 1
-    col = NavUtil.pageColumn(f[1], row.getChildCount(), Int(m.rows.itemSize[0]), NavUtil.rowCardWidth(m.rows.rowItemSize, f[0]), dir)
+    if ref.kind = "episodes"
+        ' (the episodes are rows: four of them on, or back, within the season)
+        first = f[0] - ref.index
+        at = UiKit.stepIndex(ref.index, dir * 4, m.shownEps.count())
+        if at <> ref.index then m.rows.jumpToRowItem = [first + at, 0]
+        return
+    end if
+    col = NavUtil.pageColumn(f[1], ref.row.getChildCount(), Int(m.rows.itemSize[0]), NavUtil.rowCardWidth(m.rows.rowItemSize, f[0]), dir)
     if col >= 0 and col <> f[1] then m.rows.jumpToRowItem = [f[0], col]
 end sub
 
@@ -3366,11 +3523,11 @@ sub playKey()
     if m.item = invalid or m.state = "error" then return
     if m.state = "rows"
         f = m.rows.rowItemFocused
-        if f = invalid or f.count() < 2 or m.rows.content = invalid then return
-        row = m.rows.content.getChild(f[0])
-        if row = invalid then return
-        k = row.rowKind
-        i = f[1]
+        if f = invalid or f.count() < 2 then return
+        ref = cardRef(f[0], f[1])
+        if ref = invalid then return
+        k = ref.kind
+        i = ref.index
         if k = "episodes" and i < m.shownEps.count()
             e = m.shownEps[i]
             start = Items.resumeAt(e)
@@ -3379,7 +3536,7 @@ sub playKey()
         else if k = "extras"
             playExtra(i)
         else if k = "box" or k = "included" or k = "similar"
-            a = QuickPlay.cardAction(row.getChild(i))
+            a = QuickPlay.cardAction(ref.node)
             if a <> invalid then m.top.openItem = a
         end if
         return
@@ -3397,12 +3554,22 @@ sub playKey()
     end if
 end sub
 
+' (review19 PR6) Down / Back on the top bar summoned over this page (MainScene): the focus back on the stop Up left
+sub onShellDown()
+    if m.top.shellDown <> true then return
+    m.top.setFocus(true)
+end sub
+
 sub onFocusChanged()
     ' (SC5-12) covered by another screen (MainScene hides a page before it pushes the next one)
     if not m.top.visible and not m.top.isInFocusChain() then m.covered = true
-    ' (v1.7 DIAG M-7) the page left (popped, covered, a dialog over it): the theme song stops
-    if not m.top.isInFocusChain() then stopThemeSong("page left")
+    ' (v1.7 DIAG M-7) the page left (popped, covered, a dialog over it): the theme song stops. (review19 PR6) not
+    ' for the top bar summoned over it (an entry chosen there drops the page: released stops it)
+    if not m.top.isInFocusChain() and not (m.barUp and m.top.visible) then stopThemeSong("page left")
     if not m.top.hasFocus() then return
+    ' (review19 PR6) back from the top bar (Down / Back there, shellDown): the stop Up left, not Play
+    barBack = m.barUp and m.covered <> true
+    m.barUp = false
     ' (SC5-12) back from another screen: a menu or picker left open under it is stale, Play gets the focus
     if m.covered = true
         m.covered = false
@@ -3427,6 +3594,8 @@ sub onFocusChanged()
         m.textPanel.setFocus(true)
     else if m.state = "error" and m.errorPanel.visible
         m.errorPanel.setFocus(true)
+    else if barBack and (m.state = "overview" or m.state = "buttons")
+        goStop(m.state)
     else
         ' (v1.5, Liviu: "always focus on Play") back on this page from the player, a title, a person or a
         ' library: the buttons, with Play focused (the rows slide back down)
@@ -3441,7 +3610,6 @@ sub refreshEndsAt()
     if m.item = invalid then return
     segs = DetailsHead.infoSegments(m.item, Items.endsAt(m.item), MediaInfo.dateText(m.item.PremiereDate, false))
     drawInfoRow(segs)
-    drawBadges(segs)
 end sub
 
 sub focusPlayButton()
@@ -3641,16 +3809,6 @@ sub enterAbout()
     end if
     ' (the first genre pill takes the focus; its speech follows the About text)
     drawTags(true)
-end sub
-
-sub leaveAbout()
-    if m.rows.visible
-        enterRows()
-    else if m.seasonBar.visible
-        enterSeason()
-    else
-        enterButtons()
-    end if
 end sub
 
 sub hideAbout()
@@ -3885,7 +4043,7 @@ sub onBazarrClosed(ev as object)
     if m.item = invalid or not Util.flag(r, "changed") or Util.toText(r.itemId) <> Util.toText(m.item.Id) then return
     for each delayMs in [3000, 12000]
         t = createObject("roSGNode", "ApiTask")
-        t.request = { method: "GET", url: Util.toText(m.top.server.url) + itemPath(), headers: Api.headers(m.top.server, true), body: "", tag: { kind: "item", bazarrFor: Util.toText(m.item.Id) }, timeout: 20000, delay: delayMs }
+        t.request = { method: "GET", url: Util.toText(m.top.server.url) + itemPath(), headers: Api.headers(m.top.server, true), body: "", tag: { kind: "item", bazarrFor: Util.toText(m.item.Id), pg: m.pageGen }, timeout: 20000, delay: delayMs }
         t.observeField("response", "onResponse")
         m.pending.push(t)
         t.control = "RUN"

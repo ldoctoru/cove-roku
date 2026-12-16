@@ -45,7 +45,8 @@ test("OK on every card list opens the details page, never playback; the Play key
             {
                 name: "OkDetails", stub: "ok-detailspage.brs",
                 iface: '<field id="openItem" type="assocarray" alwaysNotify="true" /><field id="play" type="assocarray" alwaysNotify="true" /><function name="choose" /><function name="press" />',
-                parts: [{ component: "components/details/DetailsScreen.brs", names: ["onRowSelected", "playKey", "episodeOpenAction"] }],
+                // (review19 PR6) cardRef: an episode row's card is its own row (epIndex), the rest by column
+                parts: [{ component: "components/details/DetailsScreen.brs", names: ["onRowSelected", "playKey", "episodeOpenAction"], optional: ["cardRef"] }],
             },
             lists("OkSearch", "components/search/SearchScreen.brs", ["onSelected"]),
             lists("OkFavorites", "components/favorites/FavoritesScreen.brs", ["onSelected"]),
