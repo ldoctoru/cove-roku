@@ -10,6 +10,7 @@ import "pkg:/source/MissingArt.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/HomeLive.bs"
 import "pkg:/source/PicMem.bs"
+import "pkg:/source/BrowseLook.bs"
 
 sub init()
     m.grid = m.top.findNode("grid")
@@ -44,8 +45,41 @@ sub init()
     m.defShow = "all"
     m.genres = []
     m.inBar = false
+    ' (review19 PR5) the Recommended / Browse / Collections tabs (Movies, Series): m.inSeg while they have the
+    ' remote; m.view "grid" (Browse, Collections: m.tab) or "recommended" (the shelves)
+    m.seg = m.top.findNode("seg")
+    m.segIds = []
+    m.inSeg = false
+    m.view = "grid"
+    m.shelves = m.top.findNode("shelves")
+    m.shelves.rowLabelFont = Theme.monoFont("semibold", Theme.mono().type.rowTitle)
+    m.shelves.observeField("rowItemSelected", "onShelfSelected")
+    m.shelves.observeField("rowItemFocused", "onShelfFocused")
+    m.shelfTasks = []
+    m.shelfGen = 0
+    m.shelfAnswers = []
+    m.shelvesState = ""
+    m.panelView = ""
+    ' (round 4) the view generation: one more on every actual tab switch (selectSeg). Everything that finishes later
+    ' (a shelf's answer, a grid page or refresh, the backdrop's rest wait and its picture, a choice on the panel)
+    ' counts only in the generation it was started in (BrowseLook.isCurrent, the generation captured on the task /
+    ' the wait / the panel), plus its own request generation for a shelf or a grid page. Work still out at a switch
+    ' is abandoned (abandonViewWork) and asked for again when its view comes back (loadShelves, resumeGridWork);
+    ' only what had completed (built shelves, loaded grid pages) is kept
+    m.viewGen = 0
+    m.panelViewGen = 0
+    m.bdPendingGen = 0
+    m.bdLoadGen = 0
+    ' (round 4) the grid's request abandoned at a switch, asked for again on the grid's view: "" none, "reload" (its
+    ' first page; gridResumeRestore: back on a remembered card), "refresh", "more" (the next page)
+    m.gridResume = ""
+    m.gridResumeRestore = false
+    m.rail = m.top.findNode("rail")
+    buildRail()
+    m.top.findNode("title").font = Theme.monoFont("semibold", 44)
+    m.top.findNode("info").font = Theme.monoFont("medium", 24)
     ' (review19 PR3) full screen until MainScene puts the page under the top bar (inShell)
-    m.lay = LibGrid.layout(false)
+    m.lay = LibGrid.layout(false, false)
     m.barIdx = 0
     m.barIds = []
     m.barTexts = []
@@ -92,7 +126,7 @@ sub init()
     m.grid.content = createObject("roSGNode", "ContentNode")
     ' Audio Guide: Cove says the cards and the pills itself (the last pill said, so a redraw stays quiet)
     m.spokenKey = ""
-    Speak.mute([m.grid, m.top.findNode("barKeys")])
+    Speak.mute([m.grid, m.shelves, m.top.findNode("barKeys")])
 end sub
 
 sub onLibrary()
@@ -125,6 +159,7 @@ sub onLibrary()
         end if
     end if
     checkAdmin()
+    setupSeg()
     drawBar()
     m.restoreClock.Mark()
     findPosition()
@@ -136,7 +171,12 @@ end sub
 ' (review19 PR3) Under the top bar (MainScene sets inShell): the parts move into the shell layout (LibGrid.layout),
 ' the page itself and its full-screen backdrop and shade stay where they are
 sub onShellLayout()
-    m.lay = LibGrid.layout(m.top.inShell)
+    relayout()
+end sub
+
+' (review19 PR5) The layout for where the page is (full screen or under the top bar) and whether it has the tabs
+sub relayout()
+    m.lay = LibGrid.layout(m.top.inShell, hasSeg())
     applyLayout()
 end sub
 
@@ -153,17 +193,21 @@ sub applyLayout()
         layoutHeader()
     else
         ' (the count at the right end of the pills' row)
-        info.height = 52
+        info.height = 56
         info.vertAlign = "center"
         info.horizAlign = "right"
         info.translation = [lay.infoX, lay.barY]
     end if
+    m.seg.translation = [lay.barX, lay.segY]
     b = m.top.findNode("bar")
-    b.translation = [b.translation[0], lay.barY]
-    m.grid.translation = [78, lay.gridY]
-    m.grid.itemSize = [232, lay.tileH]
-    m.skeleton.translation = [96, lay.skeletonY]
-    m.skeleton.stepY = lay.tileH
+    b.translation = [lay.barX, lay.barY]
+    tile = BrowseLook.tileSize("browse")
+    m.grid.translation = [BrowseLook.gridX(), lay.gridY]
+    m.grid.itemSize = [tile.w, tile.h]
+    m.skeleton.translation = [lay.barX, lay.skeletonY]
+    m.skeleton.stepY = tile.h
+    m.shelves.translation = [HomeLook.rowsX(), lay.shelvesY]
+    m.rail.translation = [lay.railX, lay.railY]
     ' (the pills' room changed: drawn again once there are pills)
     if m.barIds.count() > 0 then drawBar()
 end sub
@@ -177,7 +221,7 @@ sub layoutHeader()
     if w > 1000 then w = 1000
     ' (a fixed width and height, so vertAlign="bottom" lines the title up with the info line)
     t.width = w
-    m.top.findNode("info").translation = [172 + Int(w) + 28, 30]
+    m.top.findNode("info").translation = [Int(t.translation[0]) + Int(w) + 28, 30]
 end sub
 
 ' ---------------------------------------------------------------- (v1.2 NV-14) position for the session
@@ -265,6 +309,8 @@ end sub
 
 sub reload(restore = false as boolean)
     m.gen = m.gen + 1
+    ' (round 4) a new first page: no abandoned request left to ask for again
+    m.gridResume = ""
     m.refreshHold = invalid
     firstLimit = LibGrid.firstPage()
     ' (v1.2 NV-14) back on a remembered card: one request that reaches it (36 + 96 ..., at most restoreCap);
@@ -282,10 +328,10 @@ sub reload(restore = false as boolean)
     m.lastFocus = 0
     hideLetter()
     m.status.text = "Loading..."
-    ' (U-7: placeholder cards instead of the text)
-    m.status.visible = false
-    m.skeleton.active = true
-    hidePanel()
+    ' (U-7: placeholder cards instead of the text; (review19 PR5) on the grid's view only)
+    paintStatus()
+    m.skeleton.active = m.view = "grid"
+    if m.view = "grid" then hidePanel()
     ' (v1.1.1 SP-6: a small first page paints sooner; the next 96 are asked for as soon as it is in)
     loadPage(0, firstLimit)
 end sub
@@ -295,6 +341,8 @@ end sub
 sub onRefresh()
     if m.top.library = invalid or m.top.server = invalid then return
     m.gen = m.gen + 1
+    ' (round 4) the refresh replaces any abandoned request
+    m.gridResume = ""
     m.keepIndex = m.grid.itemFocused
     ' (v1.10.4 UX-1) the usual page sizes up to the focused card (the first at most restoreCap, then 96 at a
     ' time, at most refreshCap in all), collected off screen and shown together, not one request that large
@@ -534,7 +582,7 @@ sub openBarMenu(purpose as string, caption as string, options as object, selecte
     d.purpose = purpose
     d.panelWidth = width
     d.selectedId = selectedId
-    d.anchor = [barPillX(m.barIdx), 116 + 64]
+    d.anchor = [barPillX(m.barIdx), m.lay.barY + 64]
     d.options = options
     d.observeField("chosen", "onBarMenuChosen")
     d.observeField("cancelled", "closeBarMenu")
@@ -657,7 +705,7 @@ sub openFilterPanel()
     if m.filterPanel <> invalid then return
     p = createObject("roSGNode", "FilterPanel")
     p.panelWidth = 700
-    p.anchor = [barPillX(m.barIdx), 116 + 68]
+    p.anchor = [barPillX(m.barIdx), m.lay.barY + 68]
     p.focusId = "show"
     p.rows = filterRows()
     p.observeField("chosen", "onFilterChosen")
@@ -723,15 +771,18 @@ end function
 sub drawBar()
     b = m.top.findNode("bar")
     b.removeChildrenIndex(b.getChildCount(), 0)
+    ' (review19 PR5) Recommended has no buttons (its shelves are fixed lists)
+    b.visible = m.view = "grid"
+    if not b.visible
+        m.barIds = []
+        m.barTexts = []
+        m.barNodes = []
+        m.barLit = false
+        paintRail()
+        return
+    end if
     ids = []
     texts = []
-    ' Movie libraries: the Mac's tabs <library> | Collections (its box sets)
-    if hasTabs()
-        ids.push("tab:main")
-        texts.push(Util.toText(m.top.library.title))
-        ids.push("tab:collections")
-        texts.push("Collections")
-    end if
     ' Shuffle (Mac library controls): random unwatched titles / episodes, back to back
     if canShuffle()
         ids.push("shuffle")
@@ -739,7 +790,7 @@ sub drawBar()
     end if
     ' (v1.8.4) one Sort button: the sort's name and an arrow for the direction
     ids.push("sort")
-    texts.push(sortLabel())
+    texts.push("Sort: " + sortLabel())
     nActive = activeFilters()
     ids.push("filters")
     texts.push(LibGrid.filtersLabel(nActive))
@@ -756,25 +807,21 @@ sub drawBar()
     ' (the button whose menu or panel is open stays lit, as in the mockup)
     openIdx = -1
     if m.inBar and (m.menu <> invalid or m.filterPanel <> invalid) then openIdx = m.barIdx
+    padX = UiKit.pillSize("small").padX
     for i = 0 to ids.count() - 1
         isFocus = (focused and i = m.barIdx) or i = openIdx
         active = (ids[i] = "sort" and not LibGrid.sortIsDefault(m.sort, m.order, m.defSort)) or (ids[i] = "filters" and nActive > 0)
         g = b.createChild("Group")
         bg = g.createChild("Poster")
         lab = g.createChild("Label")
-        ' (v1.8.3 H-7) one Font node for every pill
-        if m.barFont = invalid
-            m.barFont = createObject("roSGNode", "Font")
-            m.barFont.uri = "font:MediumSystemFontFile"
-            m.barFont.size = 26
-        end if
+        ' (v1.8.3 H-7) one Font node for every pill; (review19 PR5) Inter SemiBold 24 on the 56 px capsules
+        if m.barFont = invalid then m.barFont = Theme.monoFont("semibold", 24)
         lab.font = m.barFont
         lab.text = texts[i]
-        lab.height = 52
+        lab.height = 56
         lab.vertAlign = "center"
-        lab.translation = [24, 0]
-        isTab = ids[i].startsWith("tab:")
-        pill = { id: ids[i], g: g, bg: bg, lab: lab, ch: invalid, dot: invalid, ic: invalid, isTab: isTab, active: active, x: 0, w: 0 }
+        lab.translation = [padX, 0]
+        pill = { id: ids[i], g: g, bg: bg, lab: lab, ch: invalid, dot: invalid, ic: invalid, active: active, x: 0, w: 0 }
         if ids[i] = "more"
             pill.ic = drawMorePill(g, bg, lab)
             g.translation = [x, 0]
@@ -788,86 +835,63 @@ sub drawBar()
         ' (v1.1.1 VD-23) an active choice: a white dot before the label (v1.5: no accent; the dot keeps its dark
         ' edge so it reads on the focused white pill too)
         dotW = 0
-        if active and not isTab then dotW = 16
+        if active then dotW = 16
         ' (Label.boundingRect gives the set width once it is non-zero: measure with width 0)
         lab.width = 0
         tw = pillTextWidth(lab)
-        ' (review19 PR3 round 3) a long library name: its tab cut (the Label adds the ellipsis), so a focused tab
-        ' still fits the pills' viewport whole
-        if isTab and tw > 560
-            tw = 560
-            lab.width = tw
-        end if
-        w = tw + 48 + dotW
+        w = tw + padX * 2 + dotW
         ' Sort: the direction arrow after the name (a generated icon, so no font glyph is needed)
         if ids[i] = "sort" then w = w + 34
         if dotW > 0
-            lab.translation = [24 + dotW, 0]
+            lab.translation = [padX + dotW, 0]
             edge = g.createChild("Poster")
             edge.uri = "pkg:/images/ui/dot_10.png"
             edge.blendColor = "0x000000CC"
             edge.width = 12
             edge.height = 12
-            edge.translation = [19, 20]
+            edge.translation = [padX - 5, 22]
             dot = g.createChild("Poster")
             dot.uri = "pkg:/images/ui/dot_10.png"
             dot.width = 8
             dot.height = 8
-            dot.translation = [21, 22]
+            dot.translation = [padX - 3, 24]
             pill.dot = dot
         end if
         bg.width = w
-        bg.height = 52
+        bg.height = 56
         ch = g.createChild("Poster")
         ch.uri = LibGrid.sortArrowIcon(m.sort, m.order)
         ch.width = 24
         ch.height = 24
-        ch.translation = [24 + dotW + Int(tw) + 10, 14]
+        ch.translation = [padX + dotW + Int(tw) + 10, 16]
         ch.visible = ids[i] = "sort"
         pill.ch = ch
         paintPill(pill, isFocus)
-        if isTab and x = 0 then x = 6
         g.translation = [x, 0]
         pill.x = x
         pill.w = w
         m.barNodes.push(pill)
         x = x + w + 16
-        if isTab
-            x = x - 12
-            if i + 1 >= ids.count() or not ids[i + 1].startsWith("tab:")
-                ' the capsule behind the tabs, then the usual gap
-                cap = createObject("roSGNode", "Poster")
-                cap.uri = "pkg:/images/ui/flat_pill_60.9.png"
-                cap.opacity = 0.08
-                cap.width = x + 2
-                cap.height = 64
-                cap.translation = [0, -6]
-                b.insertChild(cap, 0)
-                x = x + 2 + 22
-            end if
-        end if
     end for
     ' (v1.8.4) the active filters in grey after the buttons, cut to the room left (the Label adds the ellipsis)
     summary = LibGrid.filterSummary(m.show, m.genre, m.letter, groupingOn())
     room = m.lay.barRoom - x - 6
     if summary <> "" and room >= 80
         s = b.createChild("Label")
-        if m.sumFont = invalid
-            m.sumFont = createObject("roSGNode", "Font")
-            m.sumFont.uri = "font:MediumSystemFontFile"
-            m.sumFont.size = 24
-        end if
+        if m.sumFont = invalid then m.sumFont = Theme.monoFont("medium", 22)
         s.font = m.sumFont
         s.text = summary
-        s.color = "0xFFFFFF8C"
+        s.color = "0xFFFFFF99"
         s.width = room
-        s.height = 52
+        s.height = 56
         s.vertAlign = "center"
         s.translation = [x + 6, 0]
     end if
     m.barLit = focused
     shiftBar(m.inBar)
     if focused then speakBar(texts)
+    ' (review19 PR5) the rail follows the sort and the Letter filter
+    paintRail()
 end sub
 
 ' (review19 PR3 round 3) The pills' focus drawn from where the remote really is: the pill lit while the pills have
@@ -892,7 +916,7 @@ end function
 ' The bar shows a focused pill (the remote is on the bar, no menu open over it). (review19 PR3 round 3) The pills
 ' really have the focus: m.inBar alone is where Down comes back to
 function barFocused() as boolean
-    return m.inBar and m.menu = invalid and m.filterPanel = invalid and m.top.findNode("barKeys").hasFocus()
+    return m.inBar and not m.inSeg and m.menu = invalid and m.filterPanel = invalid and m.top.findNode("barKeys").hasFocus()
 end function
 
 ' (v1.8.3 H-7) Left / Right on the bar: only the old and the new pill are repainted, the bar shifts if needed
@@ -910,49 +934,25 @@ sub moveBarFocus(newIdx as integer)
     speakBar(m.barTexts)
 end sub
 
-' (v1.8.3 H-7) One pill's colours for its state (v1.5 flat: controlFill at rest, an active choice or the chosen
-' tab 22 %, focused = solid white with dark text; no glass, fog or ring)
+' (v1.8.3 H-7) One pill's look for its state: (review19 PR5) the monochrome capsules (UiKit.capsule 56: rest white
+' 7 % with its border, an active choice the selected 14 %, focused pure white with a black label and icons)
 sub paintPill(pill as object, isFocus as boolean)
-    onFocus = m.global.theme.onFocus
-    pillUri = "pkg:/images/ui/flat_pill_52.9.png"
-    if pill.id = "more"
-        pill.bg.opacity = 0.12
-        pill.ic.blendColor = "0xFFFFFFEB"
-        if isFocus
-            pill.bg.opacity = 1.0
-            pill.ic.blendColor = onFocus
-        end if
+    mono = Theme.mono()
+    state = "rest"
+    if pill.active then state = "sel"
+    if isFocus then state = "focus"
+    uri = UiKit.capsule(56, state)
+    if pill.bg.uri <> uri then pill.bg.uri = uri
+    pill.bg.opacity = 1.0
+    color = mono.text
+    if isFocus then color = mono.chrome.onFocus
+    if pill.ic <> invalid
+        pill.ic.blendColor = color
         return
     end if
-    uri = pillUri
-    op = 0.12
-    if isFocus
-        op = 1.0
-        color = onFocus
-    else if pill.isTab
-        ' tabs sit together in one faint capsule (drawn in drawBar), the chosen one lit as on the Mac
-        uri = ""
-        color = "0xFFFFFFCC"
-        if pill.id = "tab:" + m.tab
-            uri = pillUri
-            op = 0.22
-            color = "0xFFFFFFFF"
-        end if
-    else
-        color = "0xFFFFFFEB"
-        if pill.active
-            op = 0.22
-            color = "0xFFFFFFFF"
-        end if
-    end if
-    if pill.bg.uri <> uri then pill.bg.uri = uri
-    pill.bg.opacity = op
     pill.lab.color = color
     pill.ch.blendColor = color
-    if pill.dot <> invalid
-        pill.dot.blendColor = "0xFFFFFFFF"
-        if isFocus then pill.dot.blendColor = onFocus
-    end if
+    if pill.dot <> invalid then pill.dot.blendColor = color
 end sub
 
 ' (SC5-7) a long bar (tabs, long genre, Show, ⋯) would run off the right edge: shift it while a pill past the
@@ -969,25 +969,22 @@ sub shiftBar(focused as boolean)
     if focusRight > m.lay.barRoom then shift = m.lay.barRoom - focusRight
     if focusLeft + shift < 0 then shift = -focusLeft
     b = m.top.findNode("bar")
-    b.translation = [96 + shift, b.translation[1]]
-    ' (review19 PR3 round 3) the pills shown in their room only (x 96 to 96 + barRoom, the tabs' capsule's height):
+    b.translation = [m.lay.barX + shift, b.translation[1]]
+    ' (review19 PR3 round 3) the pills shown in their room only (x barX to barX + barRoom, the capsules' height):
     ' a long strip is cut there, clear of the count at the right end of the row (LibGrid.layout)
-    b.clippingRect = [-shift, -8, m.lay.barRoom, 68]
+    b.clippingRect = [-shift, -8, m.lay.barRoom, 72]
 end sub
 
-' The ••• pill: a flat round-ended pill with the More icon (white fill, dark icon when focused)
+' The ••• pill: a capsule with the More icon (painted by paintPill)
 function drawMorePill(g as object, bg as object, lab as object) as object
     lab.text = ""
-    bg.uri = "pkg:/images/ui/flat_pill_52.9.png"
     bg.width = 76
-    bg.height = 52
-    bg.opacity = 0.12
+    bg.height = 56
     ic = g.createChild("Poster")
     ic.uri = "pkg:/images/ui/icon_dt_more_28.png"
     ic.width = 28
     ic.height = 28
-    ic.translation = [24, 12]
-    ic.blendColor = "0xFFFFFFEB"
+    ic.translation = [24, 14]
     return ic
 end function
 
@@ -996,10 +993,7 @@ sub speakBar(texts as object)
     if not Speak.isOn() or m.barIdx >= texts.count() then return
     id = m.barIds[m.barIdx]
     text = texts[m.barIdx]
-    if id.startsWith("tab:")
-        text = text + ", tab"
-        if id = "tab:" + m.tab then text = text + ", selected"
-    else if id = "sort"
+    if id = "sort"
         text = "Sort: " + sortLabel() + ", " + LCase(orderLabel()) + ", menu"
     else if id = "filters"
         n = activeFilters()
@@ -1023,13 +1017,441 @@ function overlayOpen() as boolean
     return m.menu <> invalid or m.filterPanel <> invalid
 end function
 
-' Movie libraries have the Collections tab (the Mac's LibraryView tabs)
-function hasTabs() as boolean
-    return feed() = "" and LCase(Util.toText(m.top.library.collectionType)) = "movies"
+' ---------------------------------------------------------------- (review19 PR5) Recommended / Browse / Collections
+
+' Movies and Series have the tabs (BrowseLook.segTabs; Collections, the Mac's LibraryView tab, for movies only)
+function hasSeg() as boolean
+    return m.segIds.count() > 0
 end function
 
+' The tabs for this library, Browse selected, and the layout that makes room for them
+sub setupSeg()
+    lib = m.top.library
+    tabs = BrowseLook.segTabs(Util.toText(lib.collectionType), feed())
+    m.segIds = BrowseLook.segIds(tabs)
+    m.seg.items = BrowseLook.segLabels(tabs)
+    m.seg.index = BrowseLook.segIndex(tabs, m.view, m.tab)
+    m.seg.cursorIndex = m.seg.index
+    m.seg.visible = hasSeg()
+    relayout()
+    showView()
+end sub
+
+' The tabs get the remote: the white cursor on the selected tab, no button or card lit (one cue)
+sub enterSeg()
+    if not hasSeg() then return
+    m.inSeg = true
+    m.inBar = false
+    m.seg.cursorIndex = m.seg.index
+    m.spokenKey = ""
+    m.top.findNode("barKeys").setFocus(true)
+    paintSeg()
+    drawBar()
+    speakSeg()
+end sub
+
+' Down from the top bar (MainScene sets shellDown): Movies and Series their tabs, on the selected one; other
+' libraries where the focus was (the page's own restore, onFocusChanged)
+sub onShellDown()
+    if hasSeg() and not overlayOpen()
+        enterSeg()
+        return
+    end if
+    m.top.setFocus(true)
+end sub
+
+' The tabs' cursor drawn while they really have the remote (not while the top bar or a page over this one has it)
+sub paintSeg()
+    want = m.inSeg and not overlayOpen() and m.top.findNode("barKeys").hasFocus()
+    if m.seg.focused <> want then m.seg.focused = want
+end sub
+
+' Down from the tabs: the buttons under them (Browse, Collections) or the shelves (Recommended)
+sub leaveSegDown()
+    m.inSeg = false
+    paintSeg()
+    if m.view = "recommended"
+        focusContent()
+    else
+        enterBar()
+    end if
+end sub
+
+' OK on a tab: Recommended shows the shelves (loaded the first time); Browse / Collections the grid, loaded again
+' only when its tab changed (the grid is kept as it was meanwhile)
+sub selectSeg(id as string)
+    if id = "recommended"
+        if m.view = "recommended" then return
+        ' (round 4) an actual switch: what is still out is abandoned, then a new view generation (the shelves
+        ' asked for below capture it)
+        abandonViewWork()
+        m.viewGen = m.viewGen + 1
+        m.view = "recommended"
+        Log.line("Cove: library view recommended")
+        showView()
+        drawBar()
+        if m.shelvesState = "" then loadShelves()
+        bindViewBackdrop()
+        return
+    end if
+    ' (round 4) the tab already shown: no switch (its wait and picture kept)
+    if m.view = "grid" and id = m.tab
+        showView()
+        drawBar()
+        return
+    end if
+    wasGrid = m.view = "grid"
+    abandonViewWork()
+    m.viewGen = m.viewGen + 1
+    m.view = "grid"
+    showView()
+    if id <> m.tab
+        m.tab = id
+        Log.line("Cove: library view " + id)
+        drawBar()
+        reload()
+    else
+        drawBar()
+        ' (round 4) the grid's request abandoned at the last switch, asked for again in this generation
+        resumeGridWork()
+        if not wasGrid and realCount() = 0 and not m.loading then reload()
+    end if
+    bindViewBackdrop()
+end sub
+
+' (round 4) A tab switch: what is still out is abandoned, so nothing started before the switch completes after it
+' (any answer still arriving is also refused by its captured view generation). Shelves still loading are dropped
+' (Recommended asks again when shown, loadShelves); the grid's request (a first page, a refresh, the next page) is
+' stopped and remembered for resumeGridWork. Built shelves and loaded grid pages are kept.
+sub abandonViewWork()
+    if m.shelvesState = "loading" then dropShelves()
+    if not m.loading then return
+    if m.task <> invalid
+        m.task.unobserveField("result")
+        m.task.unobserveField("error")
+        m.task.control = "stop"
+        m.task = invalid
+    end if
+    m.gen = m.gen + 1
+    if m.refreshHold <> invalid
+        m.gridResume = "refresh"
+    else if realCount() = 0
+        m.gridResume = "reload"
+        m.gridResumeRestore = m.restoring
+    else
+        m.gridResume = "more"
+    end if
+    m.refreshHold = invalid
+    m.loading = false
+    m.skeleton.active = false
+    removePlaceholders()
+end sub
+
+' (round 4) Back on the grid's view: the request abandoned at a switch asked for again (the refresh from the
+' focused card, the first page (on the remembered card when it was restoring), or the next page)
+sub resumeGridWork()
+    r = Util.toText(m.gridResume)
+    m.gridResume = ""
+    if r = "refresh"
+        onRefresh()
+    else if r = "reload"
+        reload(m.gridResumeRestore = true)
+    else if r = "more" and m.nextStart < m.total
+        loadPage(m.nextStart, LibGrid.nextPage())
+    end if
+end sub
+
+' (review19 PR5 round 3) The view switched: the backdrop waiting from the other view is dropped and the card
+' focused in this one (kept from before: its focus doesn't move, so nothing else asks) is queued; none while it has
+' no card yet. (round 4) The rest timer is a new node from here on (a fire of the old one can't stand for this
+' view's wait) and a picture of the other view still loading is dropped (it can't fade in behind this one)
+sub bindViewBackdrop()
+    renewBackdropTimer()
+    cancelBackdropLoad()
+    m.bdPending = ""
+    c = invalid
+    if m.view = "recommended"
+        if m.shelvesState = "ready" then c = shelfCard(m.shelves.rowItemFocused)
+    else if m.grid.content <> invalid and realCount() > 0
+        c = m.grid.content.getChild(m.grid.itemFocused)
+        if isPlaceholder(c) then c = invalid
+    end if
+    if c <> invalid then queueCardBackdrop(c)
+end sub
+
+' (review19 PR5 round 3) The shared Loading... line: Recommended's while its shelves load and it is shown (the grid
+' has its loading cards), so a switch or the other view's answer never leaves it on the wrong view
+sub paintStatus()
+    m.status.visible = m.view = "recommended" and m.shelvesState = "loading"
+end sub
+
+' What the view shows: the grid with its buttons, count, rail and loading cards, or the shelves; the panel that
+' belongs to the other view is put away (shown again when its view comes back)
+sub showView()
+    rec = m.view = "recommended"
+    m.grid.visible = not rec
+    m.shelves.visible = rec
+    ' (round 4) hidden shelves never take the remote
+    m.shelves.focusable = rec
+    m.top.findNode("info").visible = not rec
+    if rec
+        m.skeleton.active = false
+        hidePanel()
+        if m.shelvesState = "error" or m.shelvesState = "empty" then showShelvesPanel()
+    else
+        if m.errorPanel.visible and m.panelView = "recommended" then hidePanel()
+        m.skeleton.active = m.loading and realCount() = 0
+    end if
+    paintStatus()
+    paintRail()
+end sub
+
+' Speaks the tab under the cursor: "Browse, tab, selected, 2 of 3"
+sub speakSeg()
+    if not Speak.isOn() or not hasSeg() then return
+    i = m.seg.cursorIndex
+    labels = m.seg.items
+    if i < 0 or i >= labels.count() then return
+    text = labels[i] + ", tab"
+    if i = m.seg.index then text = text + ", selected"
+    key = "seg" + i.toStr() + text
+    if key = m.spokenKey then return
+    m.spokenKey = key
+    Speak.say(text + Speak.position(i, labels.count()))
+end sub
+
+' The content of the view gets the remote: the shelves or the grid when they have cards, else the panel
+sub focusContent()
+    if m.view = "recommended" and m.shelvesState = "ready" and m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0
+        m.shelves.setFocus(true)
+    else if m.view = "grid" and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
+        m.grid.setFocus(true)
+    else if m.errorPanel.visible
+        m.errorPanel.setFocus(true)
+    else
+        m.top.setFocus(true)
+    end if
+end sub
+
+' ---------------------------------------------------------------- (review19 PR5) the alphabet rail
+
+sub buildRail()
+    m.railLabels = []
+    m.railFont = Theme.monoFont("medium", 20)
+    sel = m.rail.createChild("Poster")
+    sel.uri = UiKit.capsule(56, "sel")
+    sel.width = 56
+    sel.height = 26
+    sel.visible = false
+    m.railSel = sel
+    letters = BrowseLook.railLetters()
+    for i = 0 to letters.count() - 1
+        l = m.rail.createChild("Label")
+        l.font = m.railFont
+        l.text = letters[i]
+        l.width = 56
+        l.height = BrowseLook.railStep()
+        l.horizAlign = "center"
+        l.vertAlign = "center"
+        l.color = Theme.mono().tabRest
+        l.translation = [0, i * BrowseLook.railStep()]
+        m.railLabels.push(l)
+    end for
+end sub
+
+' The rail beside a Name-sorted or letter-filtered grid, the marked letter (BrowseLook.railIndex) white on the
+' selected capsule
+sub paintRail()
+    show = BrowseLook.railShown(m.view, m.sort, m.letter)
+    m.rail.visible = show
+    if not show then return
+    letter = ""
+    c = invalid
+    if m.grid.content <> invalid then c = m.grid.content.getChild(m.grid.itemFocused)
+    if c <> invalid and not isPlaceholder(c)
+        if c.hasField("letter") then letter = Util.toText(c.letter)
+        if letter = "" then letter = Items.letterOf("", Util.toText(c.title))
+    end if
+    at = BrowseLook.railIndex(m.letter, m.sort, letter)
+    for i = 0 to m.railLabels.count() - 1
+        col = Theme.mono().tabRest
+        if i = at then col = "0xFFFFFFFF"
+        m.railLabels[i].color = col
+    end for
+    m.railSel.visible = at >= 0
+    if at >= 0 then m.railSel.translation = [0, at * BrowseLook.railStep()]
+end sub
+
+' ---------------------------------------------------------------- (review19 PR5) Recommended's shelves
+
+' The library's Latest, Top Rated and Random lists (BrowseLook.shelves, the existing See All presets), 20 at most
+' each, asked for together; an earlier load's answers are ignored (m.shelfGen)
+sub loadShelves()
+    dropShelves()
+    lib = m.top.library
+    specs = BrowseLook.shelves(Util.toText(lib.id), Util.toText(lib.collectionType))
+    m.shelfSpecs = specs
+    m.shelvesState = "loading"
+    m.status.text = "Loading..."
+    paintStatus()
+    hidePanel()
+    for each s in specs
+        t = createObject("roSGNode", "SeeAllTask")
+        t.server = m.top.server
+        t.preset = s.preset
+        t.startIndex = 0
+        t.limit = BrowseLook.shelfMax()
+        t.gen = m.shelfGen
+        ' (round 4) the view generation it was asked for in (onShelf)
+        t.viewGen = m.viewGen
+        t.observeField("result", "onShelf")
+        t.observeField("error", "onShelfError")
+        m.shelfTasks.push(t)
+        m.shelfAnswers.push(invalid)
+        t.control = "RUN"
+    end for
+    if specs.count() = 0 then buildShelves()
+end sub
+
+' (review19 PR5 round 3) The shelves forgotten with their generation: the answers still out (any load's) are
+' dropped, so they can't build old shelves and keep Recommended from asking again. (round 4) Their cards go too
+' (back from a details page after a change: the old cards take no remote, OK or Play until the new ones are in), and
+' the requests still out are stopped
+sub dropShelves()
+    for each t in m.shelfTasks
+        t.unobserveField("result")
+        t.unobserveField("error")
+        t.control = "stop"
+    end for
+    m.shelfGen = m.shelfGen + 1
+    m.shelfTasks = []
+    m.shelfAnswers = []
+    m.shelvesState = ""
+    if m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0 then m.shelves.content = createObject("roSGNode", "ContentNode")
+    paintStatus()
+end sub
+
+' (round 4) A shelf's answer counts only from this load's task (its own gen; shelfAnswered matches the node) asked
+' for in the view generation still shown (its captured viewGen: a tab switch since drops it, A → B → A included)
+sub onShelf(ev as object)
+    t = ev.getRoSGNode()
+    r = ev.getData()
+    if not BrowseLook.isCurrent(true, Int(Util.toNumber(t.viewGen)), Int(Util.toNumber(m.viewGen)), t.gen, m.shelfGen) or not Util.isAA(r) then return
+    shelfAnswered(t, r.nodes)
+end sub
+
+sub onShelfError(ev as object)
+    t = ev.getRoSGNode()
+    if not BrowseLook.isCurrent(true, Int(Util.toNumber(t.viewGen)), Int(Util.toNumber(m.viewGen)), t.gen, m.shelfGen) then return
+    shelfAnswered(t, invalid)
+end sub
+
+' One shelf's answer (nodes: its cards; invalid: it failed), at most shelfMax kept; the shelves are built once
+' every shelf has answered
+sub shelfAnswered(t as object, nodes as dynamic)
+    at = -1
+    for i = 0 to m.shelfTasks.count() - 1
+        if m.shelfTasks[i].isSameNode(t) then at = i
+    end for
+    if at < 0 or m.shelfAnswers[at] <> invalid then return
+    kept = []
+    if nodes <> invalid
+        for i = 0 to nodes.getChildCount() - 1
+            if kept.count() >= BrowseLook.shelfMax() then exit for
+            kept.push(nodes.getChild(i))
+        end for
+    end if
+    m.shelfAnswers[at] = { failed: nodes = invalid, nodes: kept }
+    for each a in m.shelfAnswers
+        if a = invalid then return
+    end for
+    buildShelves()
+end sub
+
+' The shelves that have cards, in order (an empty one is left out); none: the empty panel (Browse), or the error
+' (Try Again, Browse) when every shelf failed
+sub buildShelves()
+    content = createObject("roSGNode", "ContentNode")
+    sizes = []
+    heights = []
+    tile = HomeLook.tileSize(false)
+    failed = 0
+    for i = 0 to m.shelfAnswers.count() - 1
+        a = m.shelfAnswers[i]
+        if a.failed then failed = failed + 1
+        if a.nodes.count() > 0
+            row = content.createChild("ContentNode")
+            row.title = m.shelfSpecs[i].title
+            row.appendChildren(a.nodes)
+            sizes.push([tile.w, tile.h])
+            heights.push(tile.h)
+        end if
+    end for
+    ' (round 4) the state first: the new content's focus reset already finds the shelves current (onShelfFocused)
+    if content.getChildCount() > 0
+        m.shelvesState = "ready"
+    else if failed > 0 and failed = m.shelfAnswers.count()
+        m.shelvesState = "error"
+    else
+        m.shelvesState = "empty"
+    end if
+    m.shelves.rowItemSize = sizes
+    m.shelves.rowHeights = heights
+    m.shelves.content = content
+    paintStatus()
+    ' (guard: never built behind Browse / Collections (a switch drops the load), the panel and focus there untouched)
+    if m.view <> "recommended" then return
+    if m.shelvesState = "ready"
+        hidePanel()
+        if not m.inSeg and not m.inBar and m.top.hasFocus() then m.shelves.setFocus(true)
+    else
+        showShelvesPanel()
+    end if
+end sub
+
+' Recommended's empty or error panel
+sub showShelvesPanel()
+    if m.shelvesState = "error"
+        showPanel("Couldn't load the recommendations.", "error", [{ id: "retry", label: "Try Again" }, { id: "browse", label: "Browse" }])
+    else
+        showEmpty("Nothing to recommend yet", "Browse shows every title in this library.", [{ id: "browse", label: "Browse" }])
+    end if
+end sub
+
+' OK on a shelf card: its details page (never playback)
+sub onShelfSelected()
+    ' (round 4) only the shown, current shelves' cards
+    if m.view <> "recommended" or m.shelvesState <> "ready" then return
+    it = shelfCard(m.shelves.rowItemSelected)
+    if it = invalid then return
+    m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title, preview: QuickPlay.previewOfCard(it, true) }
+end sub
+
+' The shelf card at sel ([row, card]), or invalid
+function shelfCard(sel as dynamic) as dynamic
+    if type(sel) <> "roArray" or sel.count() < 2 or m.shelves.content = invalid then return invalid
+    row = m.shelves.content.getChild(sel[0])
+    if row = invalid then return invalid
+    return row.getChild(sel[1])
+end function
+
+' The focused shelf card's backdrop, faint behind the shelves (as the grid's), and Audio Guide
+sub onShelfFocused()
+    ' (the hidden shelves' focus reset by a new content: not behind Browse; (round 4) nor the emptied old shelves')
+    if m.view <> "recommended" or m.shelvesState <> "ready" then return
+    c = shelfCard(m.shelves.rowItemFocused)
+    if c = invalid then return
+    queueCardBackdrop(c)
+    if m.shelves.isInFocusChain() and Speak.isOn() then Speak.say(Speak.card(c))
+end sub
+
+' ---------------------------------------------------------------- the buttons
+
 sub enterBar()
+    if m.view <> "grid" then return
     m.inBar = true
+    m.inSeg = false
+    paintSeg()
     m.spokenKey = ""
     m.top.findNode("barKeys").setFocus(true)
     drawBar()
@@ -1048,15 +1470,9 @@ sub leaveBar()
 end sub
 
 sub useBar()
+    if m.barIdx < 0 or m.barIdx >= m.barIds.count() then return
     id = m.barIds[m.barIdx]
-    if id.startsWith("tab:")
-        tabId = id.mid(4)
-        if tabId <> m.tab
-            m.tab = tabId
-            drawBar()
-            reload()
-        end if
-    else if id = "shuffle"
+    if id = "shuffle"
         startShuffle()
     else if id = "more"
         openMoreMenu()
@@ -1161,6 +1577,8 @@ sub loadPage(startIndex as integer, limit as integer)
     t.fallback = "/Items?userId=" + uid + "&" + q
     t.startIndex = startIndex
     t.gen = m.gen
+    ' (round 4) the view generation it was asked for in (echoed in its result: onPage; onError reads the task)
+    t.viewGen = m.viewGen
     t.observeField("result", "onPage")
     t.observeField("error", "onError")
     m.task = t
@@ -1200,7 +1618,10 @@ end sub
 
 sub onPage(ev as object)
     r = ev.getData()
-    if r.gen <> m.gen then return
+    ' (round 4) the answer's own generation and the view generation it was asked for in (both from the event's
+    ' data): a refresh asked for behind Recommended still fills the grid there, one asked for before a tab switch
+    ' fills nothing (abandonViewWork; resumeGridWork asks again)
+    if not BrowseLook.isCurrent(true, Int(Util.toNumber(r.viewGen)), Int(Util.toNumber(m.viewGen)), Int(Util.toNumber(r.gen)), m.gen) then return
     if m.refreshHold <> invalid
         r = refreshPage(r)
         if r = invalid then return
@@ -1248,13 +1669,13 @@ sub onPage(ev as object)
     if LibGrid.keepLooking(count, served, m.nextStart, m.total, m.autoPaged)
         m.autoPaged = m.autoPaged + 1
         Log.line("Cove: library page at " + Util.toText(r.startIndex) + " all hidden, next from " + Util.toText(m.nextStart) + " of " + Util.toText(m.total) + " (" + Util.toText(m.autoPaged) + "/" + Util.toText(LibGrid.autoPageMax()) + ")")
-        m.skeleton.active = true
+        m.skeleton.active = m.view = "grid"
         loadPage(m.nextStart, LibGrid.nextPage())
         return
     end if
     if count = 0 and served > 0 and m.nextStart < m.total
         Log.line("Cove: library " + Util.toText(m.nextStart) + " of " + Util.toText(m.total) + " looked at, all hidden: stopped")
-        showEmpty("Nothing to show yet", "The titles so far are above this profile's rating limit.", [{ id: "more", label: "Keep Looking" }, { id: "retry", label: "Try Again" }])
+        if m.view = "grid" then showEmpty("Nothing to show yet", "The titles so far are above this profile's rating limit.", [{ id: "more", label: "Keep Looking" }, { id: "retry", label: "Try Again" }])
         m.keepIndex = -1
         m.restoring = false
         updateInfo()
@@ -1284,11 +1705,12 @@ sub onPage(ev as object)
             end if
             buttons = [{ id: "clear", label: "Clear Filters" }, { id: "filters", label: "Change Filters" }]
         end if
-        showEmpty(title, detail, buttons)
+        ' (review19 PR5) the grid's panel only on its own view (Browse again loads it, selectSeg)
+        if m.view = "grid" then showEmpty(title, detail, buttons)
     else
-        m.status.visible = false
-        hidePanel()
-        if r.startIndex = 0 and m.top.isInFocusChain() and not m.inBar then m.grid.setFocus(true)
+        paintStatus()
+        if m.view = "grid" then hidePanel()
+        if r.startIndex = 0 and m.view = "grid" and m.top.isInFocusChain() and not m.inBar and not m.inSeg then m.grid.setFocus(true)
         if r.startIndex = 0 then m.lastFocus = 0
         if r.startIndex = 0 and m.keepIndex > 0
             k = m.keepIndex
@@ -1302,13 +1724,18 @@ sub onPage(ev as object)
     m.keepIndex = -1
     m.restoring = false
     updateInfo()
+    paintRail()
     ' (a page thinned out by the rating limit: keep going while the focus is still near the end)
     if count > 0 then pageMore(count)
 end sub
 
 sub onError(ev as object)
     ' (the answer to a page of an earlier sort / filter: the current request is still running)
-    if ev.getRoSGNode().gen <> m.gen then return
+    ' (round 4) nor of a request asked for before a tab switch (the task's captured view generation)
+    t = ev.getRoSGNode()
+    started = 0
+    if t.hasField("viewGen") then started = Int(Util.toNumber(t.viewGen))
+    if not BrowseLook.isCurrent(true, started, Int(Util.toNumber(m.viewGen)), Int(Util.toNumber(t.gen)), m.gen) then return
     ' (a refresh that fails part way keeps the grid as it was)
     m.refreshHold = invalid
     m.keepIndex = -1
@@ -1321,7 +1748,7 @@ sub onError(ev as object)
         if m.top.isInFocusChain() then Toasts.notify("Couldn't load more titles. " + Util.toText(ev.getData()), "info")
         return
     end if
-    showPanel(Util.toText(ev.getData()), "error", [{ id: "retry", label: "Try Again" }, { id: "switch", label: "Switch Server" }, { id: "settings", label: "Settings" }])
+    if m.view = "grid" then showPanel(Util.toText(ev.getData()), "error", [{ id: "retry", label: "Try Again" }, { id: "switch", label: "Switch Server" }, { id: "settings", label: "Settings" }])
 end sub
 
 ' ---------------------------------------------------------------- error / empty panel
@@ -1352,18 +1779,25 @@ sub showEmpty(title as string, detail as string, buttons as object)
 end sub
 
 sub showPanel(text as string, icon as string, buttons as object)
-    m.status.visible = false
+    paintStatus()
     ' (an error keeps the small icon; showEmpty sets the glyph after this reset)
     if icon = "error"
         m.errorPanel.glyph = ""
         m.errorPanel.detail = ""
     end if
     m.errorPanel.icon = icon
+    ' (round 4) each button carries the view generation it is shown in (ErrorPanel passes it back with the choice)
+    for each b in buttons
+        b.tag = m.viewGen
+    end for
     m.errorPanel.buttons = buttons
     m.errorPanel.message = text
     m.errorPanel.index = 0
     m.errorPanel.visible = true
-    if m.top.isInFocusChain() and not m.inBar and not overlayOpen() then m.errorPanel.setFocus(true)
+    ' (review19 PR5) whose panel it is: the grid's or Recommended's; (round 4) and in which view generation
+    m.panelView = m.view
+    m.panelViewGen = m.viewGen
+    if m.top.isInFocusChain() and not m.inBar and not m.inSeg and not overlayOpen() then m.errorPanel.setFocus(true)
 end sub
 
 sub hidePanel()
@@ -1374,9 +1808,22 @@ sub hidePanel()
 end sub
 
 sub onErrorChosen(ev as object)
-    id = ev.getData().id
-    if id = "retry"
+    ' (round 4) a choice on a panel shown before a tab switch (put away since) recovers nothing on this view: the
+    ' generation comes with the choice (its button's tag), else the panel's
+    d = ev.getData()
+    started = Util.toNumber(m.panelViewGen)
+    if Util.isAA(d) and d.tag <> invalid then started = Util.toNumber(d.tag)
+    if not BrowseLook.isCurrent(true, Int(started), Int(Util.toNumber(m.viewGen)), 0, 0) then return
+    id = d.id
+    if id = "retry" and m.view = "recommended"
+        loadShelves()
+    else if id = "retry"
         reload()
+    else if id = "browse"
+        ' (review19 PR5) Recommended's panel: Browse, the whole library
+        m.seg.index = BrowseLook.segIndex(BrowseLook.segTabs(Util.toText(m.top.library.collectionType), feed()), "grid", "main")
+        selectSeg("main")
+        focusContent()
     else if id = "more"
         ' (v1.10.4 AP-6) the next pages after the hidden ones, autoPageMax more at most
         m.autoPaged = 0
@@ -1403,13 +1850,12 @@ sub onErrorChosen(ev as object)
     end if
 end sub
 
+' The count in the library's own word: "412 movies", "1 show", "24 collections", "8 titles"
 sub updateInfo()
-    s = m.total.toStr() + " titles"
-    if m.total = 1 then s = "1 title"
-    if m.tab = "collections"
-        s = m.total.toStr() + " collections"
-        if m.total = 1 then s = "1 collection"
-    end if
+    noun = kindNoun()
+    one = { movies: "movie", shows: "show", collections: "collection", titles: "title" }
+    s = m.total.toStr() + " " + noun
+    if m.total = 1 then s = "1 " + one[noun]
     if filterQuery() <> "" and feed() = "" then s = s + "   ·   filtered"
     m.top.findNode("info").text = s
 end sub
@@ -1423,8 +1869,13 @@ sub onFocused()
     jump = f - m.lastFocus
     if jump < 0 then jump = -jump
     m.lastFocus = f
-    if jump >= LibGrid.cols() * 2 then showLetter(f)
-    queueBackdrop(f)
+    ' (review19 PR5 round 3) the letter and backdrop only while the grid is shown: a late refresh behind
+    ' Recommended moves its focus too (Browse binds its card again when it is shown, bindViewBackdrop)
+    if m.view = "grid"
+        if jump >= LibGrid.cols() * 2 then showLetter(f)
+        queueBackdrop(f)
+    end if
+    paintRail()
     ' (v1.2 NV-14) kept once the focus rests (a removed page's timer stops, so this also covers Back)
     if not m.restoring and m.grid.isInFocusChain()
         m.posTimer.control = "stop"
@@ -1459,8 +1910,24 @@ sub onSelected()
     if it <> invalid then m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title, preview: QuickPlay.previewOfCard(it, false) }
 end sub
 
+' Keys the grid, the shelves, the buttons and the tabs leave to the page. OK on a card is the grid's / RowList's own
+' (itemSelected, rowItemSelected: the details page, never playback); the Play key plays the focused card.
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press or overlayOpen() then return false
+    ' (review19 PR5) the tabs: Left / Right move the cursor, OK selects, Down the buttons (or the shelves); Up / Back:
+    ' the scene (the top bar over a page opened from it, else Back closes the page)
+    if m.inSeg
+        if key = "left" or key = "right"
+            if m.seg.callFunc("handleKey", key) then speakSeg()
+        else if key = "OK"
+            if m.seg.callFunc("handleKey", "OK") then selectSeg(m.segIds[m.seg.index])
+        else if key = "down"
+            leaveSegDown()
+        else if key = "up" or key = "back"
+            return false
+        end if
+        return true
+    end if
     if m.inBar
         if key = "left" and m.barIdx > 0
             moveBarFocus(m.barIdx - 1)
@@ -1470,6 +1937,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
             useBar()
         else if key = "down"
             leaveBar()
+        else if key = "up" and hasSeg() and not m.top.inShell
+            ' (review19 PR5) Up from the buttons, full screen: the tabs above them (under the top bar Up goes to the
+            ' bar, and Down from the bar reaches the tabs: onShellDown)
+            enterSeg()
         ' (review19 PR3) Up / Back on the filter pills: the scene (the top bar over a page opened from it, else Back
         ' closes the page)
         else if key = "up" or key = "back"
@@ -1479,24 +1950,47 @@ function onKeyEvent(key as string, press as boolean) as boolean
     end if
     ' (NV page keys) Rewind / Fast Forward: a screen back / on, faster while pressed again and again
     if key = "rewind" or key = "fastforward"
-        if m.grid.isInFocusChain() then pageJump(key = "fastforward")
+        if m.view = "grid" and m.grid.isInFocusChain() then pageJump(key = "fastforward")
         return true
     end if
     ' (v1.1 U-1) Play on a card: play it (a series its next episode) without opening its page
     if key = "play"
-        a = invalid
-        if m.grid.isInFocusChain() and m.grid.content <> invalid then a = QuickPlay.cardAction(m.grid.content.getChild(m.grid.itemFocused))
+        a = quickAction(playCard())
         if a <> invalid then m.top.action = a
         return a <> invalid
     end if
-    ' (review19 PR3) Up from the grid's top row under the top bar: the bar, in one press (the pills: *)
-    if key = "up" and m.top.inShell and m.grid.isInFocusChain() then return false
-    ' Up from the top row of the grid (or the error panel), or *: the filter pills
+    ' (review19 PR3) Up from the first row (the grid's, Recommended's first shelf) under the top bar: the bar, in one
+    ' press (the buttons and tabs: *)
+    if key = "up" and m.top.inShell and (m.grid.isInFocusChain() or m.shelves.isInFocusChain()) then return false
+    ' Up from the top row of the grid (or the error panel), or *: the filter pills; (review19 PR5) on Recommended,
+    ' which has no buttons, the tabs
     if key = "up" or key = "options"
-        enterBar()
+        if m.view = "recommended"
+            enterSeg()
+        else
+            enterBar()
+        end if
         return true
     end if
     return false
+end function
+
+' (review19 PR5) The card the Play key plays: the focused shelf card on Recommended, the focused grid card on
+' Browse / Collections (not a loading one); invalid when the cards don't have the remote
+function playCard() as dynamic
+    if m.view = "recommended"
+        if m.shelvesState = "ready" and m.shelves.isInFocusChain() then return shelfCard(m.shelves.rowItemFocused)
+        return invalid
+    end if
+    if not m.grid.isInFocusChain() or m.grid.content = invalid then return invalid
+    c = m.grid.content.getChild(m.grid.itemFocused)
+    if isPlaceholder(c) then return invalid
+    return c
+end function
+
+' What the Play key does on a card (also a seam for the harness test)
+function quickAction(card as dynamic) as dynamic
+    return QuickPlay.cardAction(card)
 end function
 
 ' A screen (14 cards) back or on in the same column; presses less than 0.45 s apart in the same direction
@@ -1537,15 +2031,25 @@ end sub
 
 ' (v1.5) The backdrop follows the focused card once the focus rests (no loads while scrolling fast)
 sub queueBackdrop(index as integer)
+    if m.grid.content = invalid or index < 0 or index >= m.grid.content.getChildCount() then return
+    c = m.grid.content.getChild(index)
+    if c <> invalid then queueCardBackdrop(c)
+end sub
+
+' (review19 PR5) A card's backdrop (a grid or shelf card), faint behind the page once the focus rests; Settings →
+' Backdrop Style Dim / Off as before
+sub queueCardBackdrop(c as object)
+    ' (round 4) the wait for an earlier card is dropped first: a card without art, or the one already shown, leaves
+    ' no other card's picture to load on the next rest
+    m.bdTimer.control = "stop"
+    m.bdPending = ""
     url = ""
-    if m.grid.content <> invalid and index >= 0 and index < m.grid.content.getChildCount()
-        c = m.grid.content.getChild(index)
-        if c <> invalid and c.hasField("backdrop") then url = Util.toText(c.backdrop)
-    end if
+    if c.hasField("backdrop") then url = Util.toText(c.backdrop)
     if url = "" then return
     style = m.global.backdropStyle
     if style <> "off" and Backdrop.request(url, style) = m.bdUrl then return
     m.bdPending = url
+    m.bdPendingGen = m.viewGen
     if not m.top.visible
         m.backdropDirty = true
         return
@@ -1576,7 +2080,44 @@ function syncBackdropStyle() as boolean
     return true
 end function
 
-sub onBackdropTimer()
+' (round 4) A tab switch's new rest timer (bindViewBackdrop): the old one stopped and no longer heard
+sub renewBackdropTimer()
+    old = m.bdTimer
+    old.control = "stop"
+    old.unobserveField("fire")
+    t = newBackdropTimer()
+    t.observeField("fire", "onBackdropTimer")
+    m.bdTimer = t
+end sub
+
+' The backdrop's rest timer (as bdTimer in LibraryScreen.xml; also a seam for the harness test)
+function newBackdropTimer() as object
+    t = createObject("roSGNode", "Timer")
+    t.duration = 0.45
+    t.repeat = false
+    return t
+end function
+
+' (round 4) The picture of the other view still loading when a tab is switched: dropped (it can't fade in behind
+' this view), and the one on screen (the back poster's, when it has one) is what the next card is compared with
+sub cancelBackdropLoad()
+    if not BrowseLook.posterInFlight(Util.toText(m.bdFront.uri), Util.toText(m.bdUrl), Util.toText(m.bdFront.loadStatus)) then return
+    m.bdFront.unobserveField("loadStatus")
+    m.bdFront.uri = ""
+    m.bdFront.observeField("loadStatus", "onBackdropLoaded")
+    shown = ""
+    if m.bdBack.loadStatus = "ready" then shown = Util.toText(m.bdBack.uri)
+    m.bdUrl = shown
+end sub
+
+' (round 4) Only the current rest timer's fire (ev: the event; none when called directly) for a card queued in this
+' view generation
+sub onBackdropTimer(ev = invalid as dynamic)
+    if ev <> invalid
+        src = ev.getRoSGNode()
+        if src = invalid or not src.isSameNode(m.bdTimer) then return
+    end if
+    if not BrowseLook.isCurrent(true, m.bdPendingGen, m.viewGen, 0, 0) then return
     if not m.top.visible
         if Backdrop.request(m.bdPending, m.global.backdropStyle) <> m.bdUrl then m.backdropDirty = true
         return
@@ -1595,15 +2136,27 @@ sub onBackdropTimer()
     m.bdBack.unobserveField("loadStatus")
     m.bdFront.observeField("loadStatus", "onBackdropLoaded")
     m.bdUrl = uri
+    m.bdLoadGen = m.viewGen
     m.bdFront.uri = m.bdUrl
     if m.bdFront.loadStatus = "ready" then onBackdropLoaded()
 end sub
 
-sub onBackdropLoaded()
+' (round 4) ev: the front poster's loadStatus event; none when called directly. A late event of the other poster,
+' or of a picture asked for before a tab switch, fades nothing in; nor does a late event of the picture this same
+' (reused) poster held before it was pointed at the newer url: the event's status must be the poster's actual
+' loadStatus now, so the replacement fades in only once it is itself ready
+sub onBackdropLoaded(ev = invalid as dynamic)
+    status = Util.toText(m.bdFront.loadStatus)
+    if ev <> invalid
+        src = ev.getRoSGNode()
+        if src = invalid or not src.isSameNode(m.bdFront) then return
+        if Util.toText(ev.getData()) <> status then return
+    end if
+    if not BrowseLook.isCurrent(true, m.bdLoadGen, m.viewGen, 0, 0) then return
     ' (v1.9.2) "Cove: image failed ... backdrop"
     if not m.top.visible or m.global.backdropStyle = "off" or m.bdFront.uri = "" or m.bdFront.uri <> m.bdUrl then return
-    if m.bdFront.loadStatus = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
-    if m.bdFront.loadStatus <> "ready" then return
+    if status = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
+    if status <> "ready" then return
     a = m.top.findNode("bdFade")
     a.control = "stop"
     m.top.findNode("bdIn").fieldToInterp = m.bdFront.id + ".opacity"
@@ -1621,23 +2174,31 @@ sub onFocusChanged()
     if m.top.stale and m.top.isInFocusChain()
         m.top.stale = false
         onRefresh()
+        ' (review19 PR5) Recommended's shelves too: loaded again now on its view, else when it is shown next
+        ' (round 3: with the answers still out dropped, dropShelves)
+        dropShelves()
+        if m.view = "recommended" then loadShelves()
     end if
-    ' (review19 PR3 round 3) the pills' look follows the focus: none lit once the top bar has it
+    ' (review19 PR3 round 3) the pills' look follows the focus: none lit once the top bar has it; (PR5) the tabs too
     paintBarFocus()
+    paintSeg()
     if not m.top.hasFocus() then return
     if m.filterPanel <> invalid
         m.filterPanel.setFocus(true)
     else if m.menu <> invalid
         m.menu.setFocus(true)
-    else if m.inBar
+    else if m.inSeg or m.inBar
         m.top.findNode("barKeys").setFocus(true)
-        ' (Down from the top bar: the same pill lit again)
+        ' (Down from the top bar: the same pill or tab lit again)
         paintBarFocus()
-    else if not m.inBar and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
+        paintSeg()
+    else if m.view = "recommended" and m.shelvesState = "ready" and m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0
+        m.shelves.setFocus(true)
+    else if m.view = "grid" and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
         m.grid.setFocus(true)
         ' (back on this page: the focused card again)
         onFocused()
-    else if not m.inBar and m.errorPanel.visible
+    else if m.errorPanel.visible
         m.errorPanel.setFocus(true)
     end if
 end sub
@@ -1656,11 +2217,12 @@ sub onLiveUserData()
     shown = Util.toText(m.show)
     filtered = shown = "unwatched" or shown = "watched" or shown = "favourites" or feed() = "favorites"
     if HomeLive.inPlaceOk(ids, data) and not filtered
-        k = HomeLive.patchCards(m.grid.content, data, false)
+        ' (review19 PR5) Recommended's shelf cards too
+        k = HomeLive.patchCards(m.grid.content, data, false) + HomeLive.patchCards(m.shelves.content, data, true)
         Log.line(HomeLive.userDataLine(ids.count(), k, []) + " (library)")
         return
     end if
     Log.line("Cove: live userdata " + Util.toText(ids.count()) + " items: library reloads")
     m.top.stale = true
-    if m.filterPanel = invalid and m.menu = invalid and m.grid.isInFocusChain() then m.top.setFocus(true)
+    if m.filterPanel = invalid and m.menu = invalid and (m.grid.isInFocusChain() or m.shelves.isInFocusChain()) then m.top.setFocus(true)
 end sub

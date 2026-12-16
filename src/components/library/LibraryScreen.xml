@@ -1,10 +1,16 @@
 <?xml version="1.0" encoding="utf-8" ?>
-<!-- A whole library (or a collection / folder) as a poster grid, 7 x 2 cards on screen (v1.1.1 VD-1), loaded
-     36 first and then 96 at a time as you scroll (SP-6). Rewind / Fast Forward jump a screen (NV page keys).
-     A bar above it (Up from the top row, or *), v1.8.4: the tabs (movie libraries), Shuffle, one Sort button
-     (the sort's name + a direction arrow; OK lists the sorts, the current one again flips the direction), Filters
-     (· N when set; OK opens FilterPanel: Show, Genre, Letter, Group Into Collections, Clear All Filters), •••
-     (Refresh; administrators: Items without Poster / Backdrop), then a grey line of the active filters.
+<!-- A whole library (or a collection / folder) in the monochrome tvOS look (review19 PR5, mockup 03-movies /
+     04-browse): Movies and Series get the Recommended / Browse / Collections tabs (UiSegTabs; Series has no
+     Collections), other libraries and Recently Added the buttons only. Browse (and Collections): the grid of
+     BrowseCards, 260 x 390 Browse cards 40 px apart from x 80, 5 across and 2 rows on screen (the MarkupGrid makes only
+     the tiles it shows, so a library of any size draws the same few cards), loaded 36 first and then 96 at a time as
+     you scroll (SP-6); Rewind / Fast Forward jump a screen (NV page keys) and show the letter. Above it (v1.8.4
+     behaviour kept): Shuffle, one Sort button (the sort's name + a direction arrow; OK lists the sorts, the current
+     one again flips the direction), Filters (· N when set; OK opens FilterPanel: Show, Genre, Letter, Group Into
+     Collections, Clear All Filters), ••• (Refresh; administrators: Items without Poster / Backdrop), then a grey line
+     of the active filters and the count. The alphabet rail at the right marks the focused title's letter (Name sort)
+     or the Letter filter. Recommended: shelves of Home's cards from the library's own Latest, Top Rated and Random
+     lists (20 at most each). One focus cue: the lifted card, the white button or the white tab cursor, never two.
      "action" = { id: "open", ... } like the home. -->
 <component name="LibraryScreen" extends="Group">
     <script type="text/brightscript" uri="LibraryScreen.bs" />
@@ -24,6 +30,10 @@
              (LibGrid.layout; the backdrop and shade stay full screen) and Up from the grid's first row goes to the bar
              (false: to the pills, as before; * reaches the pills either way) -->
         <field id="inShell" type="boolean" value="false" onChange="onShellLayout" />
+        <!-- (review19 PR5) Down from the top bar (MainScene): Movies and Series their Recommended / Browse /
+             Collections tabs (Up from the buttons and the first row go straight to the bar, so this is the way to
+             them); other libraries back where the focus was -->
+        <field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />
     </interface>
     <children>
         <!-- (v1.5) the focused title's backdrop behind the grid, faint and faded into the page so it blends with the
@@ -39,28 +49,37 @@
             <FloatFieldInterpolator id="bdOut" key="[0.0, 1.0]" keyValue="[0.4, 0.0]" fieldToInterp="bdB.opacity" />
         </Animation>
         <Timer id="bdTimer" duration="0.45" repeat="false" />
-        <!-- (VD-1) header in one line: logo, title, and the info line after the title on its baseline -->
-        <Poster id="logo" uri="pkg:/images/logo.png" width="56" height="56" translation="[96,36]" />
-        <Label id="title" height="60" translation="[172,34]" vertAlign="bottom" color="0xFFFFFFFF">
-            <Font role="font" uri="font:BoldSystemFontFile" size="44" />
-        </Label>
-        <Label id="info" width="900" height="60" translation="[600,30]" vertAlign="bottom" color="0xFFFFFFCC">
-            <Font role="font" uri="font:MediumSystemFontFile" size="26" />
-        </Label>
-        <Group id="bar" translation="[96,116]" />
-        <!-- holds the focus while the pills are active (the grid then drops its focus ring) -->
+        <!-- (VD-1) header in one line, full screen only: logo, title, and the info line after the title on its
+             baseline (Inter, LibraryScreen init) -->
+        <Poster id="logo" uri="pkg:/images/logo.png" width="56" height="56" translation="[80,36]" />
+        <Label id="title" height="60" translation="[156,34]" vertAlign="bottom" color="0xFFFFFFFF" />
+        <Label id="info" width="900" height="60" translation="[600,30]" vertAlign="bottom" color="0xFFFFFF99" />
+        <!-- (review19 PR5) Recommended / Browse / Collections (Movies, Series); its keys come from the page -->
+        <UiSegTabs id="seg" translation="[80,116]" visible="false" />
+        <Group id="bar" translation="[80,116]" />
+        <!-- holds the focus while the pills or the tabs are active (the grid then drops its lift) -->
         <Group id="barKeys" focusable="true" />
-        <!-- (VD-1, v1.1.2) cards 196 x 294 in 232 x 432 tiles (18 px pad for the focus zoom) 22 px apart: x 96
-             to 1816. Titles take up to two lines (PosterItem.placeText); the second row's year ends at y 1024 at
-             most (focused, two-line title), inside action-safe (1026) -->
-        <MarkupGrid id="grid" translation="[78,168]" itemComponentName="PosterItem" itemSize="[232,432]"
-                    itemSpacing="[22,0]" numColumns="7" numRows="2" vertFocusAnimationStyle="fixedFocus"
+        <!-- (review19 PR5) BrowseCard tiles 300 x 490 (BrowseLook.tileSize: the card, the 40 px gap, the lift room,
+             the two-line caption), the first card at x 80 (60 + the tile's 20 px half gap); the focused row stays
+             at the top (fixedFocus), whole on screen with its caption; the card's lift is the only focus cue -->
+        <MarkupGrid id="grid" translation="[60,256]" itemComponentName="BrowseCard" itemSize="[300,490]"
+                    itemSpacing="[0,0]" numColumns="5" numRows="2" vertFocusAnimationStyle="fixedFocus"
                     drawFocusFeedback="false" />
+        <!-- (review19 PR5) Recommended: rows of Home's cards (176 x 264 posters in HomeLook.tileSize tiles), titles
+             in Inter SemiBold 36 (LibraryScreen init) over the first card's edge, 80 px in -->
+        <RowList id="shelves" translation="[60,190]" itemComponentName="HomeCard" numRows="2"
+                 itemSize="[1800,364]" rowHeights="[364]" rowItemSize="[[216,364]]" rowItemSpacing="[[0,0]]"
+                 itemSpacing="[0,36]" showRowLabel="[true]" rowLabelOffset="[[20,0]]" rowLabelColor="0xEDEDEDFF"
+                 focusXOffset="[0]" rowFocusAnimationStyle="floatingFocus" vertFocusAnimationStyle="fixedFocus"
+                 drawFocusFeedback="false" visible="false" />
+        <!-- (review19 PR5) the alphabet rail: All, #, A to Z (BrowseLook.railLetters), the marked letter on the
+             selected capsule (white 14 %: a mark, not a focus cue); built in LibraryScreen init -->
+        <Group id="rail" translation="[1792,268]" visible="false" />
         <Label id="status" width="1728" height="44" translation="[96,520]" color="0xFFFFFFCC" text="Loading...">
             <Font role="font" uri="font:MediumSystemFontFile" size="32" />
         </Label>
         <!-- placeholder cards while the first page loads -->
-        <Skeleton id="skeleton" translation="[96,186]" rows="2" cols="7" cardW="196" cardH="294" stepX="254" stepY="432" />
+        <Skeleton id="skeleton" translation="[80,268]" rows="2" cols="5" cardW="260" cardH="390" stepX="300" stepY="490" />
         <!-- (NV page keys) the first letter of the focused title after a page jump with the Name sort, for 1 s -->
         <Group id="letterBox" translation="[840,480]" visible="false">
             <Poster uri="pkg:/images/ui/panel_dark_r18.9.png" width="240" height="240" />
@@ -72,6 +91,6 @@
         <!-- (v1.2 NV-14) the focused card is kept for the session once the focus rests -->
         <Timer id="posTimer" duration="0.5" repeat="false" />
         <!-- the load failed or nothing to show: Try Again / Clear Filters / ... (Up still reaches the pills) -->
-        <ErrorPanel id="errorPanel" translation="[96,340]" width="1728" visible="false" />
+        <ErrorPanel id="errorPanel" translation="[80,340]" width="1728" visible="false" />
     </children>
 </component>

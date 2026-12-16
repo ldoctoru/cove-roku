@@ -30,6 +30,8 @@ sub Main()
     t_sp_notices_paint()
     t_case("library_long_name_pills_clipped_beside_the_count")
     t_sp_library_strip()
+    t_case("library_tabs_recommended_browse_collections_one_cue")
+    t_sp_library_seg()
     t_end()
 end sub
 
@@ -183,27 +185,35 @@ end sub
 
 ' ---------------------------------------------------------------- library and Recently Added
 
+' (review19 PR5) The parts under the bar: the tabs (Movies, Series), the buttons, the Browse grid whose focused row
+' (the lifted card and its two-line caption) ends inside action-safe
 sub sp_checkLayout(page as object, what as string)
     p = page.callFunc("probe", {})
     t_eq(p.translation, [0, 0], what + ": the page itself not moved")
     t_eq(p.bdTranslation, [0, 0], what + ": the backdrop and shade not moved")
     t_eq([p.shadeW, p.shadeH], [1920, 1080], what + ": the shade full screen")
     t_eq(p.header, false, what + ": no header of its own under the bar")
-    t_ok(p.barY >= ShellNav_barBottom(), what + ": the pills under the bar (y " + Util_toText(p.barY) + ")")
-    t_ok(p.barY + 52 <= p.gridY + 18 - 8, what + ": the pills above the first row's focus ring")
-    t_eq(p.info[1], p.barY, what + ": the count on the pills' row")
+    top = p.barY
+    if p.hasSeg
+        top = p.segY
+        t_eq(p.segX, 80, what + ": the tabs 80 px in")
+        t_ok(p.segY + 56 <= p.barY, what + ": the tabs above the buttons")
+    end if
+    t_ok(top >= ShellNav_barBottom(), what + ": under the bar (y " + Util_toText(top) + ")")
+    t_ok(p.barY + 56 <= p.gridY + BrowseLook_tilePadTop() - Theme_monoLift(390), what + ": the buttons above the first row's lifted card")
+    t_eq(p.info[1], p.barY, what + ": the count on the buttons' row")
     t_ok(p.infoRight <= 1824, what + ": the count inside the right margin")
-    bottom = p.gridY + p.tileH + 426
-    t_ok(bottom <= 1026, what + ": second row's focused two-line title and year end at " + Util_toText(bottom) + " (action-safe 1026)")
-    t_ok(p.tileH - 2 * 18 - 294 >= 100, what + ": tiles keep two-line titles (" + Util_toText(p.tileH) + ")")
-    t_eq(bottom, LibGrid_secondRowBottom(LibGrid_layout(true)), what + ": as LibGrid.layout says")
-    t_eq([p.skeletonY, p.stepY], [p.gridY + 18, p.tileH], what + ": the loading cards follow the grid")
+    t_eq([p.gridX, p.tileW, p.tileH], [60, 300, 490], what + ": Browse tiles, the first card 80 px in")
+    t_ok(p.gridY + p.tileH <= 1026, what + ": the focused row's caption ends at " + Util_toText(p.gridY + p.tileH) + " (action-safe 1026)")
+    t_eq(p.gridY, LibGrid_layout(true, p.hasSeg).gridY, what + ": as LibGrid.layout says")
+    t_eq([p.skeletonY, p.stepY], [p.gridY + BrowseLook_tilePadTop(), p.tileH], what + ": the loading cards follow the grid")
 end sub
 
 sub t_sp_library()
     sp_scene(true, 0)
-    ' (first: the first pill as the real renderer draws them, the library's tab; Recently Added has no tabs or Shuffle)
-    for each tab in [{ id: "lib:0", page: m.lib, what: "Movies", first: "tab:main" }, { id: "recent", page: m.recent, what: "Recently Added", first: "sort" }]
+    ' (first: the first pill as the real renderer draws them; (review19 PR5) the tabs have their own row above the
+    ' buttons, so a movie library's first button is Shuffle; Recently Added has no tabs or Shuffle)
+    for each tab in [{ id: "lib:0", page: m.lib, what: "Movies", first: "shuffle", seg: true }, { id: "recent", page: m.recent, what: "Recently Added", first: "sort", seg: false }]
         what = tab.what
         sp_open(tab.id)
         t_eq(sp_kinds(), "home,library", what + ": opened from the bar over Home")
@@ -214,8 +224,10 @@ sub t_sp_library()
         t_ok(sp_onBar(), what + ": one Up from the first row: the bar")
         t_eq(m.topBar.cursor, tab.id, what + ": on its tab")
         t_eq(tab.page.callFunc("probe", {}).inBar, false, what + ": the pills were skipped")
+        ' (review19 PR5) Down from the bar: Movies / Series its tabs (then the buttons, then the grid, where it was);
+        ' a library without tabs the last focused item
         sp_key("down")
-        t_eq(tab.page.callFunc("probe", {}).focus, "grid", what + ": Down after Up: the last focused item (the grid)")
+        sp_downToGrid(tab, "grid", what + ", Down after Up")
         sp_key("options")
         p = tab.page.callFunc("probe", {})
         t_eq(p.focus, "pills", what + ": * reaches the pills")
@@ -223,17 +235,31 @@ sub t_sp_library()
         sp_key("OK")
         t_eq(tab.page.callFunc("probe", {}).used.peek(), tab.first, what + ": OK uses the pill")
         sp_key("up")
-        t_ok(sp_onBar(), what + ": Up from the pills: the bar")
+        t_ok(sp_onBar(), what + ": Up from the pills: the bar in one press, tabs or not")
         sp_key("down")
-        t_eq(tab.page.callFunc("probe", {}).focus, "pills", what + ": Down: the pills again (last focused)")
-        sp_key("down")
-        t_eq(tab.page.callFunc("probe", {}).focus, "grid", what + ": Down: the grid")
+        sp_downToGrid(tab, "pills", what + ", Down after Up from the pills")
         sp_key("back")
         t_ok(sp_onBar(), what + ": Back from the grid: the bar")
         sp_key("down")
-        t_eq(tab.page.callFunc("probe", {}).focus, "grid", what + ": Down after Back: the grid, where it was")
+        sp_downToGrid(tab, "grid", what + ", Down after Back")
         sp_checkLayout(tab.page, what + " (after the keys)")
     end for
+end sub
+
+' Just after Down from the bar: with tabs, the tabs, then Down the buttons, then Down the grid on its card; without,
+' the last focused item (last: "grid" or "pills"), then on Down to the grid
+sub sp_downToGrid(tab as object, last as string, what as string)
+    if tab.seg
+        t_eq(tab.page.callFunc("probe", {}).focus, "seg", what + ": the tabs")
+        t_eq(tab.page.callFunc("probe", {}).segFocused, true, what + ": the tabs' cursor drawn")
+        sp_key("down")
+        t_eq(tab.page.callFunc("probe", {}).focus, "pills", what + ", Down: the buttons")
+        sp_key("down")
+    else
+        t_eq(tab.page.callFunc("probe", {}).focus, last, what + ": the last focused item")
+        if last = "pills" then sp_key("down")
+    end if
+    t_eq(tab.page.callFunc("probe", {}).focus, "grid", what + ": the grid")
 end sub
 
 sub t_sp_library_local()
@@ -243,13 +269,16 @@ sub t_sp_library_local()
     t_eq(m.lib.inShell, false, "a library opened from Home's content: not in the shell")
     t_eq(p.translation, [0, 0], "full screen")
     t_eq(p.header, true, "its own header")
-    t_eq([p.barY, p.gridY, p.tileH], [116, 168, 432], "the full-screen layout as before")
+    full = LibGrid_layout(false, true)
+    t_eq([p.segY, p.barY, p.gridY, p.tileH], [full.segY, full.barY, full.gridY, 490], "the full-screen layout under its header")
     t_eq(m.topBar.visible, false, "no bar over it")
     sp_key("up")
     p = m.lib.callFunc("probe", {})
     t_eq(p.focus, "pills", "Up from the first row: the pills (the local step)")
     sp_key("up")
-    t_eq(m.lib.callFunc("probe", {}).focus, "pills", "Up on the pills: nothing above")
+    t_eq(m.lib.callFunc("probe", {}).focus, "seg", "Up on the pills: the tabs")
+    sp_key("up")
+    t_eq(m.lib.callFunc("probe", {}).focus, "seg", "Up on the tabs: nothing above")
 end sub
 
 ' ---------------------------------------------------------------- New
@@ -362,10 +391,11 @@ end sub
 ' ---------------------------------------------------------------- (round 3) drawn focus follows the actual focus
 
 ' The ids of the pills drawn focused (solid white with dark content), as the real renderer painted them
+' (review19 PR5) The pills drawn focused: the white capsule with the black label (the monochrome buttons)
 function sp_litPills(page as object) as string
     lit = []
     for each p in page.callFunc("probe", {}).pills
-        if p.op = 1.0 and p.color = Theme_get().onFocus then lit.push(p.id)
+        if p.uri = UiKit_capsule(56, "focus") and p.color = Theme_mono().chrome.onFocus then lit.push(p.id)
     end for
     return lit.join(",")
 end function
@@ -403,19 +433,32 @@ sub t_sp_library_paint()
     sp_scene(true, 0)
     sp_open("lib:0")
     t_eq(sp_litPills(m.lib), "", "the grid focused: no pill drawn focused")
+    t_eq(m.lib.callFunc("probe", {}).segFocused, false, "nor the tabs")
     sp_key("options")
-    t_eq(sp_litPills(m.lib), "tab:main", "*: the first pill drawn focused")
+    t_eq(sp_litPills(m.lib), "shuffle", "*: the first pill drawn focused")
     sp_key("right")
-    t_eq(sp_litPills(m.lib), "tab:collections", "Right: Collections drawn focused")
+    t_eq(sp_litPills(m.lib), "sort", "Right: Sort drawn focused")
     for each way in ["up", "back"]
         sp_key(way)
         t_ok(sp_onBar(), way + " from the pills: the bar")
         t_eq(m.topBar.callFunc("paintState").focusId, "lib:0", way + ": the bar shows the focus on the library's tab")
         t_eq(sp_litPills(m.lib), "", way + ": no pill drawn focused while the bar has the focus")
+        t_eq(m.lib.callFunc("probe", {}).segFocused, false, way + ": nor the tabs")
         sp_key("down")
-        t_eq(m.lib.callFunc("probe", {}).focus, "pills", way + ", Down: the pills")
-        t_eq(sp_litPills(m.lib), "tab:collections", way + ", Down: Collections drawn focused again (the same pill)")
+        p = m.lib.callFunc("probe", {})
+        t_eq(p.focus, "seg", way + ", Down: the tabs")
+        t_eq(p.segFocused, true, way + ", Down: the tabs' white cursor drawn")
+        t_eq(sp_litPills(m.lib), "", way + ", Down: no pill drawn focused (one cue)")
+        sp_key("up")
+        t_ok(sp_onBar(), way + ", Up from the tabs: the bar")
+        t_eq(m.lib.callFunc("probe", {}).segFocused, false, way + ": the tabs drawn unfocused while the bar has the focus")
+        sp_key("down")
+        sp_key("down")
+        t_eq(m.lib.callFunc("probe", {}).focus, "pills", way + ", Down, Down: the pills")
+        t_eq(sp_litPills(m.lib), "sort", way + ": Sort drawn focused again (the same pill)")
+        t_eq(m.lib.callFunc("probe", {}).segFocused, false, way + ": the tabs unfocused")
     end for
+    t_eq(m.lib.callFunc("probe", {}).segFocused, false, "the tabs unfocused")
     sp_key("down")
     t_eq(m.lib.callFunc("probe", {}).focus, "grid", "Down: the grid")
     t_eq(sp_litPills(m.lib), "", "Down to the grid: no pill drawn focused")
@@ -442,8 +485,8 @@ end sub
 ' The pills' viewport: from the pills' left inset, the capsule's height, ending before the count's range
 sub sp_checkStrip(p as object, what as string)
     t_eq(p.clip.count(), 4, what + ": the pills' group has a clipping rectangle")
-    t_ok(p.clip[2] > 0 and p.clip[1] <= -6 and p.clip[1] + p.clip[3] >= 58, what + ": the viewport holds the pills and the tabs' capsule (" + formatJson(p.clip) + ")")
-    t_eq(p.viewLeft, 96, what + ": the viewport starts at the side inset")
+    t_ok(p.clip[2] > 0 and p.clip[1] <= -6 and p.clip[1] + p.clip[3] >= 62, what + ": the viewport holds the 56 px pills (" + formatJson(p.clip) + ")")
+    t_eq(p.viewLeft, 80, what + ": the viewport starts at the side inset")
     t_ok(p.viewRight <= p.info[0], what + ": the viewport ends at x " + Util_toText(p.viewRight) + ", before the count from x " + Util_toText(p.info[0]))
 end sub
 
@@ -461,16 +504,16 @@ sub t_sp_library_strip()
     sp_open("lib:0")
     p = m.lib.callFunc("probe", {})
     t_eq(p.focus, "grid", "the grid focused")
-    t_eq(p.infoText, "412 titles", "the count")
+    t_eq(p.infoText, "412 movies", "the count, in the library's own word")
     t_eq([p.info[0], p.infoRight], [1424, 1824], "the count right-aligned in x 1424 to 1824")
     ids = []
     for each pill in p.pills
         ids.push(pill.id)
     end for
-    t_eq(ids.join(","), "tab:main,tab:collections,shuffle,sort,filters,more", "the library's tab, Collections and the buttons")
+    ' (review19 PR5) the long name is the top bar's tab only: the tabs row says Recommended / Browse / Collections
+    t_eq(ids.join(","), "shuffle,sort,filters,more", "the buttons only (the tabs have their own row)")
+    t_eq(p.segItems.join(","), "Recommended,Browse,Collections", "the tabs, not the long name")
     sp_checkStrip(p, "grid focused")
-    last = p.pills.peek()
-    t_ok(last.x + last.w > p.viewRight, "the long name runs the pills past the viewport (to x " + Util_toText(last.x + last.w) + "), clipped there")
     sp_key("options")
     for i = 0 to ids.count() - 1
         p = m.lib.callFunc("probe", {})
@@ -479,18 +522,95 @@ sub t_sp_library_strip()
         sp_checkLit(p, ids[i], ids[i] + " focused")
         if i < ids.count() - 1 then sp_key("right")
     end for
-    sp_key("up")
-    t_ok(sp_onBar(), "Up from the last pill: the bar")
+    sp_key("back")
+    t_ok(sp_onBar(), "Back from the last pill: the bar")
     p = m.lib.callFunc("probe", {})
     sp_checkStrip(p, "the bar focused")
     sp_checkLit(p, "more", "the bar focused, the pills' place kept")
     sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).focus, "seg", "Down: the tabs first")
+    sp_key("down")
     p = m.lib.callFunc("probe", {})
-    t_eq(sp_litPills(m.lib), "more", "Down: the last pill drawn focused again")
+    t_eq(sp_litPills(m.lib), "more", "Down, Down: the last pill drawn focused again")
     sp_checkLit(p, "more", "Down")
     sp_key("down")
     p = m.lib.callFunc("probe", {})
     t_eq(p.focus, "grid", "Down: the grid")
     sp_checkStrip(p, "the grid focused again")
-    sp_checkLit(p, "tab:main", "the grid focused: the strip from its start")
+    sp_checkLit(p, "shuffle", "the grid focused: the strip from its start")
+end sub
+
+' (review19 PR5) Movies' tabs under the bar: Up from the first row reaches the bar, Down from the bar the tabs; Left /
+' Right move the white cursor (the only cue), OK on Recommended shows the shelves (no buttons, no grid, no rail), Down
+' reaches the shelves, Up from the first shelf is the bar, Back the bar, Down the tabs again; * from the shelves the
+' tabs; Browse again shows the grid kept as it was (no reload); Collections reachable
+sub t_sp_library_seg()
+    sp_scene(true, 0)
+    sp_open("lib:0")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.view, "grid", "Browse at first")
+    t_eq(p.segIndex, 1, "Browse selected")
+    t_ok(p.railShown, "the alphabet rail beside the Name-sorted grid")
+    sp_key("up")
+    t_ok(sp_onBar(), "Up from the first row: the bar")
+    sp_key("down")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.focus, "seg", "Down from the bar: the tabs")
+    t_eq(p.segCursor, 1, "the cursor on Browse")
+    sp_key("left")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.segCursor, 0, "Left: Recommended under the cursor")
+    t_eq(p.segIndex, 1, "still Browse until OK")
+    sp_key("left")
+    t_eq(m.lib.callFunc("probe", {}).focus, "seg", "Left at the first tab: stays")
+    sp_key("OK")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.view, "recommended", "OK: Recommended")
+    t_eq(p.segIndex, 0, "selected")
+    t_eq(p.shelvesLoads, 1, "the shelves asked for")
+    t_eq(p.gridVisible, false, "the grid hidden")
+    t_eq(p.barVisible, false, "no buttons on Recommended")
+    t_eq(p.railShown, false, "no rail")
+    t_eq(p.infoShown, false, "no count")
+    t_eq(p.shelvesVisible, true, "the shelves shown")
+    t_eq(p.shelvesY, LibGrid_layout(true, true).shelvesY, "where the buttons were")
+    sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).focus, "shelves", "Down: the shelves")
+    t_eq(m.lib.callFunc("probe", {}).segFocused, false, "the tabs unfocused (one cue)")
+    sp_key("up")
+    t_ok(sp_onBar(), "Up from the first shelf: the bar")
+    sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).focus, "seg", "Down from the bar: the tabs")
+    t_eq(m.lib.callFunc("probe", {}).segIndex, 0, "Recommended still selected")
+    sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).focus, "shelves", "Down: the shelves again")
+    sp_key("back")
+    t_ok(sp_onBar(), "Back from the shelves: the bar")
+    sp_key("down")
+    sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).focus, "shelves", "Down, Down: the shelves")
+    sp_key("options")
+    t_eq(m.lib.callFunc("probe", {}).focus, "seg", "* on the shelves: the tabs")
+    sp_key("right")
+    sp_key("OK")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.view, "grid", "OK on Browse: the grid")
+    t_eq(p.gridVisible, true, "shown")
+    t_eq(p.barVisible, true, "the buttons back")
+    t_eq(p.reloads, 0, "the grid kept as it was (no reload)")
+    sp_key("right")
+    sp_key("OK")
+    p = m.lib.callFunc("probe", {})
+    t_eq(p.segIndex, 2, "Collections")
+    t_eq(p.reloads, 1, "its grid loaded")
+    t_eq(p.railShown, true, "the rail on a Name-sorted Collections grid")
+    sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).focus, "pills", "Down from the tabs: the buttons")
+    sp_key("up")
+    t_ok(sp_onBar(), "Up from the buttons: the bar directly (tabs skipped)")
+    sp_key("down")
+    t_eq(m.lib.callFunc("probe", {}).segIndex, 2, "Down: the tabs, Collections still selected")
+    sp_key("down")
+    sp_key("back")
+    t_ok(sp_onBar(), "Back from the buttons: the bar (the scene's; Back there leaves as before)")
 end sub

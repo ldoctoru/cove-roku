@@ -20,9 +20,14 @@ const root = path.resolve(__dirname, "../..");
 const staged = (p) => fs.readFileSync(path.join(root, "build/staging", p), "utf8");
 
 // (round 3) the library pills' deployed renderer and count, run instead of fakes
-const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "shiftBar", "drawMorePill", "speakBar", "hasTabs", "canShuffle", "feed",
-    "sortLabel", "orderLabel", "sortDescending", "activeFilters", "groupingOn", "groupApplies", "updateInfo", "filterQuery"];
+const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "shiftBar", "drawMorePill", "speakBar", "canShuffle", "feed",
+    "sortLabel", "orderLabel", "sortDescending", "activeFilters", "groupingOn", "groupApplies", "updateInfo", "filterQuery", "kindNoun",
+    // (review19 PR5) the tabs, the views, the alphabet rail and the Play key's card
+    "hasSeg", "setupSeg", "relayout", "enterSeg", "paintSeg", "leaveSegDown", "selectSeg", "showView", "speakSeg", "focusContent",
+    "buildRail", "paintRail", "isPlaceholder", "realCount", "playCard", "shelfCard", "quickAction"];
 const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
+// (review19 PR5) Down from the bar on a library page: its tabs (Movies, Series), else where the focus was
+const libraryDown = '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
 const homeFields = '<field id="inShell" type="boolean" value="false" /><field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />'
     + '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
 
@@ -35,24 +40,26 @@ test("deployed pages declare the shell fields MainScene sets", () => {
     }
     assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" \/>/, "Home: * on the bar");
     assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" \/>/, "Home: Down from the bar");
+    assert.ok(staged("components/library/LibraryScreen.xml").includes(libraryDown), "library: Down from the bar (its tabs)");
     for (const xml of ["components/search/SearchScreen.xml", "components/favorites/FavoritesScreen.xml", "components/nowplaying/NowPlayingScreen.xml"]) {
         assert.doesNotMatch(staged(xml), /id="inShell"/, `${xml}: moved down by MainScene as before`);
     }
     // the library's full-screen parts as LibraryScreen.xml has them: the backdrop group unmoved, its pictures and
-    // shade 1920 x 1080; the grid and pills where LibGrid.layout(false) puts them
+    // shade 1920 x 1080; (review19 PR5) the tabs, pills and Browse grid where LibGrid.layout(false, true) puts them
     const lib = staged("components/library/LibraryScreen.xml");
     assert.match(lib, /<Group id="bdGroup">/);
     for (const id of ["bdA", "bdB", "bdScrim", "bdShade"]) assert.match(lib, new RegExp(`id="${id}" width="1920" height="1080"`), id);
-    assert.match(lib, /<Group id="bar" translation="\[96,116\]" \/>/);
-    assert.match(lib, /<MarkupGrid id="grid" translation="\[78,168\]" itemComponentName="PosterItem" itemSize="\[232,432\]"/);
-    assert.match(lib, /<Skeleton id="skeleton" translation="\[96,186\]"[^>]* stepY="432" \/>/);
+    assert.match(lib, /<UiSegTabs id="seg" translation="\[80,116\]" visible="false" \/>/);
+    assert.match(lib, /<Group id="bar" translation="\[80,116\]" \/>/);
+    assert.match(lib, /<MarkupGrid id="grid" translation="\[60,256\]" itemComponentName="BrowseCard" itemSize="\[300,490\]"/);
+    assert.match(lib, /<Skeleton id="skeleton" translation="\[80,268\]"[^>]* stepY="490" \/>/);
 });
 
 test("real page key handlers under the top bar and outside it", async (t) => {
     const scene = "components/MainScene.brs";
     const r = await runSceneHarness(t, {
         main: "shell-pages.brs",
-        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/ui/UiHero", "components/common/ErrorPanel", "components/common/GlassButton"],
+        nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill", "components/ui/UiHero", "components/ui/UiSegTabs", "components/common/ErrorPanel", "components/common/GlassButton"],
         components: [
             {
                 name: "ShellTestScene", stub: "shell-pages-scene.brs",
@@ -66,8 +73,8 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",
-                iface: '<field id="screenId" type="string" value="library" /><field id="library" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="probe" />' + layoutField,
-                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "overlayOpen", "layoutHeader", ...libraryRenderer], optional: ["onShellLayout", "applyLayout", "paintBarFocus"] }],
+                iface: '<field id="screenId" type="string" value="library" /><field id="library" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="probe" />' + layoutField + libraryDown,
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "overlayOpen", "layoutHeader", "onShellDown", ...libraryRenderer], optional: ["onShellLayout", "applyLayout", "paintBarFocus", "paintStatus", "dropShelves"] }],
             },
             {
                 name: "ShellTestNotices", stub: "shell-pages-notices.brs",
@@ -81,8 +88,8 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             },
         ],
     });
-    assert.equal(r.cases, 12);
-    assert.ok(r.checks >= 230, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 13);
+    assert.ok(r.checks >= 280, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

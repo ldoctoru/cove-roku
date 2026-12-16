@@ -1,0 +1,56 @@
+import "pkg:/source/BrowseLook.bs"
+import "pkg:/source/Backdrop.bs"
+import "pkg:/source/PicMem.bs"
+import "pkg:/source/Util.bs"
+
+sub init()
+    m.card = m.top.getChild(0)
+    ' (UiCard's art Poster: body > shadow, ph, art; for the failed-picture report)
+    m.art = m.card.getChild(0).getChild(2)
+    m.art.observeField("loadStatus", "onArtLoad")
+    m.placeholder = false
+    m.liveNode = invalid
+end sub
+
+sub onContent()
+    c = m.top.itemContent
+    if c = invalid then return
+    watchLiveRev(c)
+    v = BrowseLook.cardView(c, BrowseLook.dimWatched(m.global), BrowseLook.cardKind(Int(m.top.width)))
+    m.placeholder = v.placeholder
+    m.card.translation = [BrowseLook.tileCardX(), BrowseLook.tilePadTop()]
+    uri = ""
+    if not v.placeholder
+        style = ""
+        if m.global.hasField("backdropStyle") then style = Util.toText(m.global.backdropStyle)
+        fallback = ""
+        if c.hasField("nonBackdropArt") then fallback = Util.toText(c.nonBackdropArt)
+        uri = Backdrop.card(Util.toText(c.hdPosterUrl), fallback, style)
+    end if
+    ' (v1.9.2) the same picture again after a failed load: cleared first, or the Poster ignores it
+    if PicMem.needsRetry(m.art.uri, uri, m.art.loadStatus) then m.card.uri = ""
+    ' (lower-case keys: the brs test interpreter's setFields drops camelCase names)
+    m.card.setFields({ kind: v.kind, uri: uri, title: v.title, sub: v.sub, progress: v.progress, resume: v.resume, watched: v.watched, badge: v.badge, dim: v.dim })
+    onFocus()
+end sub
+
+' Lit while the grid has the remote and this tile is the focused one (no half-lit cards while the grid scrolls);
+' a loading card never
+sub onFocus()
+    lit = m.top.gridHasFocus and m.top.focusPercent > 0.5 and not m.placeholder
+    if m.card.focused <> lit then m.card.focused = lit
+end sub
+
+sub onArtLoad()
+    if m.art.loadStatus = "failed" then PicMem.reportFail(m.art, "card")
+end sub
+
+' (v1.9.0 JA-3) A live watched / favourite / progress change patches the card's node in place and bumps its liveRev:
+' the card on screen draws again. One observer, on the node this card shows now.
+sub watchLiveRev(c as object)
+    if m.liveNode <> invalid and m.liveNode.isSameNode(c) then return
+    if m.liveNode <> invalid then m.liveNode.unobserveFieldScoped("liveRev")
+    m.liveNode = c
+    if not c.hasField("liveRev") then c.addFields({ liveRev: 0 })
+    c.observeFieldScoped("liveRev", "onContent")
+end sub
