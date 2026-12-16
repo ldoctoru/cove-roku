@@ -74,7 +74,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",
                 iface: '<field id="screenId" type="string" value="library" /><field id="library" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="probe" />' + layoutField + libraryDown,
-                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "overlayOpen", "layoutHeader", "onShellDown", ...libraryRenderer], optional: ["onShellLayout", "applyLayout", "paintBarFocus"] }],
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "overlayOpen", "layoutHeader", "onShellDown", ...libraryRenderer], optional: ["onShellLayout", "applyLayout", "paintBarFocus", "paintStatus", "dropShelves"] }],
             },
             {
                 name: "ShellTestNotices", stub: "shell-pages-notices.brs",

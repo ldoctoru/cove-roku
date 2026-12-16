@@ -74,6 +74,9 @@ sub init()
     m.inSeg = false
     m.view = "grid"
     m.shelvesState = ""
+    m.shelfTasks = []
+    m.shelfGen = 0
+    m.shelfAnswers = []
     m.panelView = ""
     m.inBar = false
     m.menu = invalid
@@ -179,4 +182,8 @@ sub onRefresh()
 end sub
 
 sub onFocused()
+end sub
+
+' (review19 PR5 round 3) the backdrop isn't drawn on this page
+sub bindViewBackdrop()
 end sub

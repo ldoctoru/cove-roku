@@ -313,7 +313,7 @@ sub reload(restore = false as boolean)
     hideLetter()
     m.status.text = "Loading..."
     ' (U-7: placeholder cards instead of the text; (review19 PR5) on the grid's view only)
-    m.status.visible = false
+    paintStatus()
     m.skeleton.active = m.view = "grid"
     if m.view = "grid" then hidePanel()
     ' (v1.1.1 SP-6: a small first page paints sooner; the next 96 are asked for as soon as it is in)
@@ -1069,6 +1069,7 @@ sub selectSeg(id as string)
         showView()
         drawBar()
         if m.shelvesState = "" then loadShelves()
+        bindViewBackdrop()
         return
     end if
     wasGrid = m.view = "grid"
@@ -1083,6 +1084,29 @@ sub selectSeg(id as string)
         drawBar()
         if not wasGrid and realCount() = 0 and not m.loading then reload()
     end if
+    bindViewBackdrop()
+end sub
+
+' (review19 PR5 round 3) The view switched: the backdrop waiting from the other view is dropped and the card
+' focused in this one (kept from before: its focus doesn't move, so nothing else asks) is queued; none while it has
+' no card yet
+sub bindViewBackdrop()
+    m.bdTimer.control = "stop"
+    m.bdPending = ""
+    c = invalid
+    if m.view = "recommended"
+        c = shelfCard(m.shelves.rowItemFocused)
+    else if m.grid.content <> invalid and realCount() > 0
+        c = m.grid.content.getChild(m.grid.itemFocused)
+        if isPlaceholder(c) then c = invalid
+    end if
+    if c <> invalid then queueCardBackdrop(c)
+end sub
+
+' (review19 PR5 round 3) The shared Loading... line: Recommended's while its shelves load and it is shown (the grid
+' has its loading cards), so a switch or the other view's answer never leaves it on the wrong view
+sub paintStatus()
+    m.status.visible = m.view = "recommended" and m.shelvesState = "loading"
 end sub
 
 ' What the view shows: the grid with its buttons, count, rail and loading cards, or the shelves; the panel that
@@ -1100,6 +1124,7 @@ sub showView()
         if m.errorPanel.visible and m.panelView = "recommended" then hidePanel()
         m.skeleton.active = m.loading and realCount() = 0
     end if
+    paintStatus()
     paintRail()
 end sub
 
@@ -1184,19 +1209,13 @@ end sub
 ' The library's Latest, Top Rated and Random lists (BrowseLook.shelves, the existing See All presets), 20 at most
 ' each, asked for together; an earlier load's answers are ignored (m.shelfGen)
 sub loadShelves()
-    for each t in m.shelfTasks
-        t.unobserveField("result")
-        t.unobserveField("error")
-    end for
-    m.shelfGen = m.shelfGen + 1
+    dropShelves()
     lib = m.top.library
     specs = BrowseLook.shelves(Util.toText(lib.id), Util.toText(lib.collectionType))
     m.shelfSpecs = specs
-    m.shelfTasks = []
-    m.shelfAnswers = []
     m.shelvesState = "loading"
     m.status.text = "Loading..."
-    m.status.visible = true
+    paintStatus()
     hidePanel()
     for each s in specs
         t = createObject("roSGNode", "SeeAllTask")
@@ -1212,6 +1231,20 @@ sub loadShelves()
         t.control = "RUN"
     end for
     if specs.count() = 0 then buildShelves()
+end sub
+
+' (review19 PR5 round 3) The shelves forgotten with their generation: the answers still out (any load's) are
+' dropped, so they can't build old shelves and keep Recommended from asking again
+sub dropShelves()
+    for each t in m.shelfTasks
+        t.unobserveField("result")
+        t.unobserveField("error")
+    end for
+    m.shelfGen = m.shelfGen + 1
+    m.shelfTasks = []
+    m.shelfAnswers = []
+    m.shelvesState = ""
+    paintStatus()
 end sub
 
 sub onShelf(ev as object)
@@ -1252,7 +1285,6 @@ end sub
 ' The shelves that have cards, in order (an empty one is left out); none: the empty panel (Browse), or the error
 ' (Try Again, Browse) when every shelf failed
 sub buildShelves()
-    m.status.visible = false
     content = createObject("roSGNode", "ContentNode")
     sizes = []
     heights = []
@@ -1272,17 +1304,22 @@ sub buildShelves()
     m.shelves.rowItemSize = sizes
     m.shelves.rowHeights = heights
     m.shelves.content = content
-    ' (built on Browse / Collections: kept for Recommended; the panel and the focus there are left alone)
     if content.getChildCount() > 0
         m.shelvesState = "ready"
-        if m.view <> "recommended" then return
+    else if failed > 0 and failed = m.shelfAnswers.count()
+        m.shelvesState = "error"
+    else
+        m.shelvesState = "empty"
+    end if
+    paintStatus()
+    ' (built on Browse / Collections: kept for Recommended; the panel and the focus there are left alone)
+    if m.view <> "recommended" then return
+    if m.shelvesState = "ready"
         hidePanel()
         if not m.inSeg and not m.inBar and m.top.hasFocus() then m.shelves.setFocus(true)
-        return
+    else
+        showShelvesPanel()
     end if
-    m.shelvesState = "empty"
-    if failed > 0 and failed = m.shelfAnswers.count() then m.shelvesState = "error"
-    if m.view = "recommended" then showShelvesPanel()
 end sub
 
 ' Recommended's empty or error panel
@@ -1577,7 +1614,7 @@ sub onPage(ev as object)
         ' (review19 PR5) the grid's panel only on its own view (Browse again loads it, selectSeg)
         if m.view = "grid" then showEmpty(title, detail, buttons)
     else
-        m.status.visible = false
+        paintStatus()
         if m.view = "grid" then hidePanel()
         if r.startIndex = 0 and m.view = "grid" and m.top.isInFocusChain() and not m.inBar and not m.inSeg then m.grid.setFocus(true)
         if r.startIndex = 0 then m.lastFocus = 0
@@ -1644,7 +1681,7 @@ sub showEmpty(title as string, detail as string, buttons as object)
 end sub
 
 sub showPanel(text as string, icon as string, buttons as object)
-    m.status.visible = false
+    paintStatus()
     ' (an error keeps the small icon; showEmpty sets the glyph after this reset)
     if icon = "error"
         m.errorPanel.glyph = ""
@@ -1723,8 +1760,12 @@ sub onFocused()
     jump = f - m.lastFocus
     if jump < 0 then jump = -jump
     m.lastFocus = f
-    if jump >= LibGrid.cols() * 2 then showLetter(f)
-    queueBackdrop(f)
+    ' (review19 PR5 round 3) the letter and backdrop only while the grid is shown: a late refresh behind
+    ' Recommended moves its focus too (Browse binds its card again when it is shown, bindViewBackdrop)
+    if m.view = "grid"
+        if jump >= LibGrid.cols() * 2 then showLetter(f)
+        queueBackdrop(f)
+    end if
     paintRail()
     ' (v1.2 NV-14) kept once the focus rests (a removed page's timer stops, so this also covers Back)
     if not m.restoring and m.grid.isInFocusChain()
@@ -1971,7 +2012,8 @@ sub onFocusChanged()
         m.top.stale = false
         onRefresh()
         ' (review19 PR5) Recommended's shelves too: loaded again now on its view, else when it is shown next
-        m.shelvesState = ""
+        ' (round 3: with the answers still out dropped, dropShelves)
+        dropShelves()
         if m.view = "recommended" then loadShelves()
     end if
     ' (review19 PR3 round 3) the pills' look follows the focus: none lit once the top bar has it; (PR5) the tabs too

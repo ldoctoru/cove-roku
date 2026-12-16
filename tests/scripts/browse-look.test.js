@@ -58,7 +58,7 @@ test("OK on every card list opens the details page, never playback; the Play key
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("Recommended: three existing presets, 20 cards a shelf from a 412-title answer, loading / empty / error / stale", async (t) => {
+test("Recommended: three existing presets, 20 cards a shelf from a 412-title answer, loading / empty / error / stale, view switches", async (t) => {
     const taskFields = ["server:assocarray", "preset:assocarray", "startIndex:integer", "limit:integer", "gen:integer", "result:assocarray", "error:string", "control:string"];
     const r = await runSceneHarness(t, {
         main: "browse-shelves.brs",
@@ -67,17 +67,22 @@ test("Recommended: three existing presets, 20 cards a shelf from a 412-title ans
             {
                 name: "ShelfTestLibrary", stub: "browse-shelves-page.brs",
                 iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><function name="open" /><function name="deliver" /><function name="probe" />',
-                parts: [{ component: "components/library/LibraryScreen.brs", names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel"] }],
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel"], optional: ["dropShelves", "paintStatus"] }],
             },
             {
                 name: "ShelfSwitchLibrary", stub: "browse-shelves-switch.brs",
-                iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><field id="stale" type="boolean" /><function name="open" /><function name="pick" /><function name="deliver" /><function name="failPage" /><function name="press" /><function name="probe" />',
-                parts: [{ component: "components/library/LibraryScreen.brs", names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel", "selectSeg", "showView", "focusContent", "showPanel", "hidePanel", "onErrorChosen", "onError", "onShelfFocused", "shelfCard", "onFocusChanged"] }],
+                iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><field id="stale" type="boolean" /><function name="open" /><function name="pick" /><function name="deliver" /><function name="deliverPage" /><function name="failPage" /><function name="focusGrid" /><function name="focusShelf" /><function name="rest" /><function name="stale" /><function name="press" /><function name="probe" />',
+                parts: [{
+                    component: "components/library/LibraryScreen.brs",
+                    names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel", "selectSeg", "showView", "focusContent", "showPanel", "hidePanel", "onErrorChosen", "onError", "onShelfFocused", "shelfCard", "onFocusChanged", "reload", "onRefresh", "refreshPage", "onPage", "pageMore", "realCount", "removePlaceholders", "isPlaceholder", "onFocused", "queueBackdrop", "queueCardBackdrop", "onBackdropTimer"],
+                    // (round 3) helpers the fix adds: taken when deployed, so a run on the older build fails on behaviour
+                    optional: ["paintStatus", "bindViewBackdrop", "dropShelves"],
+                }],
             },
         ],
     });
-    assert.equal(r.cases, 8);
-    assert.ok(r.checks >= 47, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 14);
+    assert.ok(r.checks >= 160, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

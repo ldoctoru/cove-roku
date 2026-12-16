@@ -42,6 +42,7 @@ sub t_lp_page()
     m.inBar = false
     ' (review19 PR5) the Browse grid's view, the tabs without the remote
     m.view = "grid"
+    m.shelvesState = ""
     m.inSeg = false
     m.tab = "all"
     m.show = "all"

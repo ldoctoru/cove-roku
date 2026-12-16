@@ -49,6 +49,7 @@ sub t_lr_page(focused as integer, oldCards as integer)
     m.inBar = false
     ' (review19 PR5) the Browse grid's view, the tabs without the remote
     m.view = "grid"
+    m.shelvesState = ""
     m.inSeg = false
     m.tab = "all"
     m.show = "all"
