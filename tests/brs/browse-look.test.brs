@@ -174,3 +174,60 @@ sub test_browse_412_titles()
     t_eq(LibGrid_restoreLimit(411, LibGrid_restoreCap()), 420, "back on the last title: one request reaches it")
     t_eq(LibGrid_restoreTarget(411, total), 411, "landed on it")
 end sub
+
+' (review19 PR5 round 4) BrowseLook.isCurrent over the interleavings a library page sees, for each kind of late
+' arrival, with the arguments LibraryScreen passes: every kind by the view generation captured when it started (a
+' tab switch since drops it, shown or hidden), a shelf's answer and a grid page / refresh also by their own request
+' generation. Back on the first tab (A → B → A) revives nothing of A's: what was still out is asked for again
+sub test_browse_generation_matrix()
+    kinds = [
+        { id: "shelf answer", own: "shelf" },
+        { id: "grid page / refresh", own: "page" },
+        { id: "rest timer", own: "" },
+        { id: "backdrop picture", own: "" },
+        { id: "panel choice", own: "" },
+    ]
+    ' each interleaving since the start (tab switches, grid reloads / refreshes, shelf loads) and what stays current
+    steps = [
+        { id: "nothing", views: 0, page: 0, shelf: 0, current: "shelf answer,grid page / refresh,rest timer,backdrop picture,panel choice" },
+        { id: "a tab switch", views: 1, page: 0, shelf: 0, current: "" },
+        { id: "A to B to A", views: 2, page: 0, shelf: 0, current: "" },
+        { id: "a grid reload or refresh", views: 0, page: 1, shelf: 0, current: "shelf answer,rest timer,backdrop picture,panel choice" },
+        { id: "the shelves asked for again", views: 0, page: 0, shelf: 1, current: "grid page / refresh,rest timer,backdrop picture,panel choice" },
+        { id: "a switch, then a new tab's first page", views: 1, page: 1, shelf: 0, current: "" },
+        { id: "A to B to A, the shelves asked for again", views: 2, page: 0, shelf: 1, current: "" },
+        { id: "a stale page (refresh and shelves again)", views: 0, page: 1, shelf: 1, current: "rest timer,backdrop picture,panel choice" },
+    ]
+    for each k in kinds
+        for each s in steps
+            startedView = 3
+            nowView = startedView + s.views
+            startedGen = 0
+            nowGen = 0
+            if k.own = "page"
+                startedGen = 7
+                nowGen = 7 + s.page
+            else if k.own = "shelf"
+                startedGen = 4
+                nowGen = 4 + s.shelf
+            end if
+            want = Instr(1, "," + s.current + ",", "," + k.id + ",") > 0
+            t_eq(BrowseLook_isCurrent(true, startedView, nowView, startedGen, nowGen), want, k.id + " after " + s.id)
+            ' (another node: the timer a switch replaced, the other poster, an earlier load's task) never counts
+            t_ok(not BrowseLook_isCurrent(false, startedView, nowView, startedGen, nowGen), k.id + " from a replaced node after " + s.id)
+        end for
+    end for
+end sub
+
+' (round 4) The backdrop picture a tab switch drops: the one asked for last while the front poster still loads it
+' (just pointed at, loading, or failed: the back poster's is what is on screen); kept once loaded (cached or not),
+' and nothing to drop with no picture asked for or the front pointed elsewhere
+sub test_browse_poster_in_flight()
+    t_ok(BrowseLook_posterInFlight("http://x/a", "http://x/a", ""), "just pointed at: dropped")
+    t_ok(BrowseLook_posterInFlight("http://x/a", "http://x/a", "loading"), "loading: dropped")
+    t_ok(BrowseLook_posterInFlight("http://x/a", "http://x/a", "failed"), "failed: dropped (the back picture is on screen)")
+    t_ok(not BrowseLook_posterInFlight("http://x/a", "http://x/a", "ready"), "loaded (or cached): kept")
+    t_ok(not BrowseLook_posterInFlight("", "", ""), "no picture asked for: nothing")
+    t_ok(not BrowseLook_posterInFlight("", "http://x/a", "loading"), "front emptied: nothing")
+    t_ok(not BrowseLook_posterInFlight("http://x/a", "http://x/b", "loading"), "front pointed at another url: nothing")
+end sub

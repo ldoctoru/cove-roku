@@ -60,6 +60,20 @@ sub init()
     m.shelfAnswers = []
     m.shelvesState = ""
     m.panelView = ""
+    ' (round 4) the view generation: one more on every actual tab switch (selectSeg). Everything that finishes later
+    ' (a shelf's answer, a grid page or refresh, the backdrop's rest wait and its picture, a choice on the panel)
+    ' counts only in the generation it was started in (BrowseLook.isCurrent, the generation captured on the task /
+    ' the wait / the panel), plus its own request generation for a shelf or a grid page. Work still out at a switch
+    ' is abandoned (abandonViewWork) and asked for again when its view comes back (loadShelves, resumeGridWork);
+    ' only what had completed (built shelves, loaded grid pages) is kept
+    m.viewGen = 0
+    m.panelViewGen = 0
+    m.bdPendingGen = 0
+    m.bdLoadGen = 0
+    ' (round 4) the grid's request abandoned at a switch, asked for again on the grid's view: "" none, "reload" (its
+    ' first page; gridResumeRestore: back on a remembered card), "refresh", "more" (the next page)
+    m.gridResume = ""
+    m.gridResumeRestore = false
     m.rail = m.top.findNode("rail")
     buildRail()
     m.top.findNode("title").font = Theme.monoFont("semibold", 44)
@@ -295,6 +309,8 @@ end sub
 
 sub reload(restore = false as boolean)
     m.gen = m.gen + 1
+    ' (round 4) a new first page: no abandoned request left to ask for again
+    m.gridResume = ""
     m.refreshHold = invalid
     firstLimit = LibGrid.firstPage()
     ' (v1.2 NV-14) back on a remembered card: one request that reaches it (36 + 96 ..., at most restoreCap);
@@ -325,6 +341,8 @@ end sub
 sub onRefresh()
     if m.top.library = invalid or m.top.server = invalid then return
     m.gen = m.gen + 1
+    ' (round 4) the refresh replaces any abandoned request
+    m.gridResume = ""
     m.keepIndex = m.grid.itemFocused
     ' (v1.10.4 UX-1) the usual page sizes up to the focused card (the first at most restoreCap, then 96 at a
     ' time, at most refreshCap in all), collected off screen and shown together, not one request that large
@@ -1064,6 +1082,10 @@ end sub
 sub selectSeg(id as string)
     if id = "recommended"
         if m.view = "recommended" then return
+        ' (round 4) an actual switch: what is still out is abandoned, then a new view generation (the shelves
+        ' asked for below capture it)
+        abandonViewWork()
+        m.viewGen = m.viewGen + 1
         m.view = "recommended"
         Log.line("Cove: library view recommended")
         showView()
@@ -1072,7 +1094,15 @@ sub selectSeg(id as string)
         bindViewBackdrop()
         return
     end if
+    ' (round 4) the tab already shown: no switch (its wait and picture kept)
+    if m.view = "grid" and id = m.tab
+        showView()
+        drawBar()
+        return
+    end if
     wasGrid = m.view = "grid"
+    abandonViewWork()
+    m.viewGen = m.viewGen + 1
     m.view = "grid"
     showView()
     if id <> m.tab
@@ -1082,20 +1112,66 @@ sub selectSeg(id as string)
         reload()
     else
         drawBar()
+        ' (round 4) the grid's request abandoned at the last switch, asked for again in this generation
+        resumeGridWork()
         if not wasGrid and realCount() = 0 and not m.loading then reload()
     end if
     bindViewBackdrop()
 end sub
 
+' (round 4) A tab switch: what is still out is abandoned, so nothing started before the switch completes after it
+' (any answer still arriving is also refused by its captured view generation). Shelves still loading are dropped
+' (Recommended asks again when shown, loadShelves); the grid's request (a first page, a refresh, the next page) is
+' stopped and remembered for resumeGridWork. Built shelves and loaded grid pages are kept.
+sub abandonViewWork()
+    if m.shelvesState = "loading" then dropShelves()
+    if not m.loading then return
+    if m.task <> invalid
+        m.task.unobserveField("result")
+        m.task.unobserveField("error")
+        m.task.control = "stop"
+        m.task = invalid
+    end if
+    m.gen = m.gen + 1
+    if m.refreshHold <> invalid
+        m.gridResume = "refresh"
+    else if realCount() = 0
+        m.gridResume = "reload"
+        m.gridResumeRestore = m.restoring
+    else
+        m.gridResume = "more"
+    end if
+    m.refreshHold = invalid
+    m.loading = false
+    m.skeleton.active = false
+    removePlaceholders()
+end sub
+
+' (round 4) Back on the grid's view: the request abandoned at a switch asked for again (the refresh from the
+' focused card, the first page (on the remembered card when it was restoring), or the next page)
+sub resumeGridWork()
+    r = Util.toText(m.gridResume)
+    m.gridResume = ""
+    if r = "refresh"
+        onRefresh()
+    else if r = "reload"
+        reload(m.gridResumeRestore = true)
+    else if r = "more" and m.nextStart < m.total
+        loadPage(m.nextStart, LibGrid.nextPage())
+    end if
+end sub
+
 ' (review19 PR5 round 3) The view switched: the backdrop waiting from the other view is dropped and the card
 ' focused in this one (kept from before: its focus doesn't move, so nothing else asks) is queued; none while it has
-' no card yet
+' no card yet. (round 4) The rest timer is a new node from here on (a fire of the old one can't stand for this
+' view's wait) and a picture of the other view still loading is dropped (it can't fade in behind this one)
 sub bindViewBackdrop()
-    m.bdTimer.control = "stop"
+    renewBackdropTimer()
+    cancelBackdropLoad()
     m.bdPending = ""
     c = invalid
     if m.view = "recommended"
-        c = shelfCard(m.shelves.rowItemFocused)
+        if m.shelvesState = "ready" then c = shelfCard(m.shelves.rowItemFocused)
     else if m.grid.content <> invalid and realCount() > 0
         c = m.grid.content.getChild(m.grid.itemFocused)
         if isPlaceholder(c) then c = invalid
@@ -1115,6 +1191,8 @@ sub showView()
     rec = m.view = "recommended"
     m.grid.visible = not rec
     m.shelves.visible = rec
+    ' (round 4) hidden shelves never take the remote
+    m.shelves.focusable = rec
     m.top.findNode("info").visible = not rec
     if rec
         m.skeleton.active = false
@@ -1144,7 +1222,7 @@ end sub
 
 ' The content of the view gets the remote: the shelves or the grid when they have cards, else the panel
 sub focusContent()
-    if m.view = "recommended" and m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0
+    if m.view = "recommended" and m.shelvesState = "ready" and m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0
         m.shelves.setFocus(true)
     else if m.view = "grid" and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
         m.grid.setFocus(true)
@@ -1224,6 +1302,8 @@ sub loadShelves()
         t.startIndex = 0
         t.limit = BrowseLook.shelfMax()
         t.gen = m.shelfGen
+        ' (round 4) the view generation it was asked for in (onShelf)
+        t.viewGen = m.viewGen
         t.observeField("result", "onShelf")
         t.observeField("error", "onShelfError")
         m.shelfTasks.push(t)
@@ -1234,29 +1314,35 @@ sub loadShelves()
 end sub
 
 ' (review19 PR5 round 3) The shelves forgotten with their generation: the answers still out (any load's) are
-' dropped, so they can't build old shelves and keep Recommended from asking again
+' dropped, so they can't build old shelves and keep Recommended from asking again. (round 4) Their cards go too
+' (back from a details page after a change: the old cards take no remote, OK or Play until the new ones are in), and
+' the requests still out are stopped
 sub dropShelves()
     for each t in m.shelfTasks
         t.unobserveField("result")
         t.unobserveField("error")
+        t.control = "stop"
     end for
     m.shelfGen = m.shelfGen + 1
     m.shelfTasks = []
     m.shelfAnswers = []
     m.shelvesState = ""
+    if m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0 then m.shelves.content = createObject("roSGNode", "ContentNode")
     paintStatus()
 end sub
 
+' (round 4) A shelf's answer counts only from this load's task (its own gen; shelfAnswered matches the node) asked
+' for in the view generation still shown (its captured viewGen: a tab switch since drops it, A → B → A included)
 sub onShelf(ev as object)
     t = ev.getRoSGNode()
     r = ev.getData()
-    if t.gen <> m.shelfGen or not Util.isAA(r) then return
+    if not BrowseLook.isCurrent(true, Int(Util.toNumber(t.viewGen)), Int(Util.toNumber(m.viewGen)), t.gen, m.shelfGen) or not Util.isAA(r) then return
     shelfAnswered(t, r.nodes)
 end sub
 
 sub onShelfError(ev as object)
     t = ev.getRoSGNode()
-    if t.gen <> m.shelfGen then return
+    if not BrowseLook.isCurrent(true, Int(Util.toNumber(t.viewGen)), Int(Util.toNumber(m.viewGen)), t.gen, m.shelfGen) then return
     shelfAnswered(t, invalid)
 end sub
 
@@ -1301,9 +1387,7 @@ sub buildShelves()
             heights.push(tile.h)
         end if
     end for
-    m.shelves.rowItemSize = sizes
-    m.shelves.rowHeights = heights
-    m.shelves.content = content
+    ' (round 4) the state first: the new content's focus reset already finds the shelves current (onShelfFocused)
     if content.getChildCount() > 0
         m.shelvesState = "ready"
     else if failed > 0 and failed = m.shelfAnswers.count()
@@ -1311,8 +1395,11 @@ sub buildShelves()
     else
         m.shelvesState = "empty"
     end if
+    m.shelves.rowItemSize = sizes
+    m.shelves.rowHeights = heights
+    m.shelves.content = content
     paintStatus()
-    ' (built on Browse / Collections: kept for Recommended; the panel and the focus there are left alone)
+    ' (guard: never built behind Browse / Collections (a switch drops the load), the panel and focus there untouched)
     if m.view <> "recommended" then return
     if m.shelvesState = "ready"
         hidePanel()
@@ -1333,6 +1420,8 @@ end sub
 
 ' OK on a shelf card: its details page (never playback)
 sub onShelfSelected()
+    ' (round 4) only the shown, current shelves' cards
+    if m.view <> "recommended" or m.shelvesState <> "ready" then return
     it = shelfCard(m.shelves.rowItemSelected)
     if it = invalid then return
     m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title, preview: QuickPlay.previewOfCard(it, true) }
@@ -1348,8 +1437,8 @@ end function
 
 ' The focused shelf card's backdrop, faint behind the shelves (as the grid's), and Audio Guide
 sub onShelfFocused()
-    ' (the hidden shelves' focus reset by a new content: not behind Browse)
-    if m.view <> "recommended" then return
+    ' (the hidden shelves' focus reset by a new content: not behind Browse; (round 4) nor the emptied old shelves')
+    if m.view <> "recommended" or m.shelvesState <> "ready" then return
     c = shelfCard(m.shelves.rowItemFocused)
     if c = invalid then return
     queueCardBackdrop(c)
@@ -1488,6 +1577,8 @@ sub loadPage(startIndex as integer, limit as integer)
     t.fallback = "/Items?userId=" + uid + "&" + q
     t.startIndex = startIndex
     t.gen = m.gen
+    ' (round 4) the view generation it was asked for in (echoed in its result: onPage; onError reads the task)
+    t.viewGen = m.viewGen
     t.observeField("result", "onPage")
     t.observeField("error", "onError")
     m.task = t
@@ -1527,7 +1618,10 @@ end sub
 
 sub onPage(ev as object)
     r = ev.getData()
-    if r.gen <> m.gen then return
+    ' (round 4) the answer's own generation and the view generation it was asked for in (both from the event's
+    ' data): a refresh asked for behind Recommended still fills the grid there, one asked for before a tab switch
+    ' fills nothing (abandonViewWork; resumeGridWork asks again)
+    if not BrowseLook.isCurrent(true, Int(Util.toNumber(r.viewGen)), Int(Util.toNumber(m.viewGen)), Int(Util.toNumber(r.gen)), m.gen) then return
     if m.refreshHold <> invalid
         r = refreshPage(r)
         if r = invalid then return
@@ -1637,7 +1731,11 @@ end sub
 
 sub onError(ev as object)
     ' (the answer to a page of an earlier sort / filter: the current request is still running)
-    if ev.getRoSGNode().gen <> m.gen then return
+    ' (round 4) nor of a request asked for before a tab switch (the task's captured view generation)
+    t = ev.getRoSGNode()
+    started = 0
+    if t.hasField("viewGen") then started = Int(Util.toNumber(t.viewGen))
+    if not BrowseLook.isCurrent(true, started, Int(Util.toNumber(m.viewGen)), Int(Util.toNumber(t.gen)), m.gen) then return
     ' (a refresh that fails part way keeps the grid as it was)
     m.refreshHold = invalid
     m.keepIndex = -1
@@ -1688,12 +1786,17 @@ sub showPanel(text as string, icon as string, buttons as object)
         m.errorPanel.detail = ""
     end if
     m.errorPanel.icon = icon
+    ' (round 4) each button carries the view generation it is shown in (ErrorPanel passes it back with the choice)
+    for each b in buttons
+        b.tag = m.viewGen
+    end for
     m.errorPanel.buttons = buttons
     m.errorPanel.message = text
     m.errorPanel.index = 0
     m.errorPanel.visible = true
-    ' (review19 PR5) whose panel it is: the grid's or Recommended's
+    ' (review19 PR5) whose panel it is: the grid's or Recommended's; (round 4) and in which view generation
     m.panelView = m.view
+    m.panelViewGen = m.viewGen
     if m.top.isInFocusChain() and not m.inBar and not m.inSeg and not overlayOpen() then m.errorPanel.setFocus(true)
 end sub
 
@@ -1705,7 +1808,13 @@ sub hidePanel()
 end sub
 
 sub onErrorChosen(ev as object)
-    id = ev.getData().id
+    ' (round 4) a choice on a panel shown before a tab switch (put away since) recovers nothing on this view: the
+    ' generation comes with the choice (its button's tag), else the panel's
+    d = ev.getData()
+    started = Util.toNumber(m.panelViewGen)
+    if Util.isAA(d) and d.tag <> invalid then started = Util.toNumber(d.tag)
+    if not BrowseLook.isCurrent(true, Int(started), Int(Util.toNumber(m.viewGen)), 0, 0) then return
+    id = d.id
     if id = "retry" and m.view = "recommended"
         loadShelves()
     else if id = "retry"
@@ -1870,7 +1979,7 @@ end function
 ' Browse / Collections (not a loading one); invalid when the cards don't have the remote
 function playCard() as dynamic
     if m.view = "recommended"
-        if m.shelves.isInFocusChain() then return shelfCard(m.shelves.rowItemFocused)
+        if m.shelvesState = "ready" and m.shelves.isInFocusChain() then return shelfCard(m.shelves.rowItemFocused)
         return invalid
     end if
     if not m.grid.isInFocusChain() or m.grid.content = invalid then return invalid
@@ -1930,12 +2039,17 @@ end sub
 ' (review19 PR5) A card's backdrop (a grid or shelf card), faint behind the page once the focus rests; Settings →
 ' Backdrop Style Dim / Off as before
 sub queueCardBackdrop(c as object)
+    ' (round 4) the wait for an earlier card is dropped first: a card without art, or the one already shown, leaves
+    ' no other card's picture to load on the next rest
+    m.bdTimer.control = "stop"
+    m.bdPending = ""
     url = ""
     if c.hasField("backdrop") then url = Util.toText(c.backdrop)
     if url = "" then return
     style = m.global.backdropStyle
     if style <> "off" and Backdrop.request(url, style) = m.bdUrl then return
     m.bdPending = url
+    m.bdPendingGen = m.viewGen
     if not m.top.visible
         m.backdropDirty = true
         return
@@ -1966,7 +2080,44 @@ function syncBackdropStyle() as boolean
     return true
 end function
 
-sub onBackdropTimer()
+' (round 4) A tab switch's new rest timer (bindViewBackdrop): the old one stopped and no longer heard
+sub renewBackdropTimer()
+    old = m.bdTimer
+    old.control = "stop"
+    old.unobserveField("fire")
+    t = newBackdropTimer()
+    t.observeField("fire", "onBackdropTimer")
+    m.bdTimer = t
+end sub
+
+' The backdrop's rest timer (as bdTimer in LibraryScreen.xml; also a seam for the harness test)
+function newBackdropTimer() as object
+    t = createObject("roSGNode", "Timer")
+    t.duration = 0.45
+    t.repeat = false
+    return t
+end function
+
+' (round 4) The picture of the other view still loading when a tab is switched: dropped (it can't fade in behind
+' this view), and the one on screen (the back poster's, when it has one) is what the next card is compared with
+sub cancelBackdropLoad()
+    if not BrowseLook.posterInFlight(Util.toText(m.bdFront.uri), Util.toText(m.bdUrl), Util.toText(m.bdFront.loadStatus)) then return
+    m.bdFront.unobserveField("loadStatus")
+    m.bdFront.uri = ""
+    m.bdFront.observeField("loadStatus", "onBackdropLoaded")
+    shown = ""
+    if m.bdBack.loadStatus = "ready" then shown = Util.toText(m.bdBack.uri)
+    m.bdUrl = shown
+end sub
+
+' (round 4) Only the current rest timer's fire (ev: the event; none when called directly) for a card queued in this
+' view generation
+sub onBackdropTimer(ev = invalid as dynamic)
+    if ev <> invalid
+        src = ev.getRoSGNode()
+        if src = invalid or not src.isSameNode(m.bdTimer) then return
+    end if
+    if not BrowseLook.isCurrent(true, m.bdPendingGen, m.viewGen, 0, 0) then return
     if not m.top.visible
         if Backdrop.request(m.bdPending, m.global.backdropStyle) <> m.bdUrl then m.backdropDirty = true
         return
@@ -1985,15 +2136,27 @@ sub onBackdropTimer()
     m.bdBack.unobserveField("loadStatus")
     m.bdFront.observeField("loadStatus", "onBackdropLoaded")
     m.bdUrl = uri
+    m.bdLoadGen = m.viewGen
     m.bdFront.uri = m.bdUrl
     if m.bdFront.loadStatus = "ready" then onBackdropLoaded()
 end sub
 
-sub onBackdropLoaded()
+' (round 4) ev: the front poster's loadStatus event; none when called directly. A late event of the other poster,
+' or of a picture asked for before a tab switch, fades nothing in; nor does a late event of the picture this same
+' (reused) poster held before it was pointed at the newer url: the event's status must be the poster's actual
+' loadStatus now, so the replacement fades in only once it is itself ready
+sub onBackdropLoaded(ev = invalid as dynamic)
+    status = Util.toText(m.bdFront.loadStatus)
+    if ev <> invalid
+        src = ev.getRoSGNode()
+        if src = invalid or not src.isSameNode(m.bdFront) then return
+        if Util.toText(ev.getData()) <> status then return
+    end if
+    if not BrowseLook.isCurrent(true, m.bdLoadGen, m.viewGen, 0, 0) then return
     ' (v1.9.2) "Cove: image failed ... backdrop"
     if not m.top.visible or m.global.backdropStyle = "off" or m.bdFront.uri = "" or m.bdFront.uri <> m.bdUrl then return
-    if m.bdFront.loadStatus = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
-    if m.bdFront.loadStatus <> "ready" then return
+    if status = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
+    if status <> "ready" then return
     a = m.top.findNode("bdFade")
     a.control = "stop"
     m.top.findNode("bdIn").fieldToInterp = m.bdFront.id + ".opacity"
@@ -2029,7 +2192,7 @@ sub onFocusChanged()
         ' (Down from the top bar: the same pill or tab lit again)
         paintBarFocus()
         paintSeg()
-    else if m.view = "recommended" and m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0
+    else if m.view = "recommended" and m.shelvesState = "ready" and m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0
         m.shelves.setFocus(true)
     else if m.view = "grid" and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
         m.grid.setFocus(true)

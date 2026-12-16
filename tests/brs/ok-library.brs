@@ -58,6 +58,7 @@ function shelf(a as object) as dynamic
         end for
     end for
     m.shelves.content = root
+    m.shelvesState = "ready"
     m.view = "recommended"
     m.shelves.rowItemSelected = a.at
     m.shelves.rowItemFocused = a.at

@@ -105,6 +105,9 @@ sub init()
     m.used = []
     m.reloads = 0
     m.shelfLoads = 0
+    ' (round 4) LibraryScreen.init's view generation
+    m.viewGen = 0
+    m.gridResume = ""
     buildRail()
     m.top.observeField("focusedChild", "onFocusChanged")
     m.top.observeField("library", "onLib")
@@ -186,4 +189,11 @@ end sub
 
 ' (review19 PR5 round 3) the backdrop isn't drawn on this page
 sub bindViewBackdrop()
+end sub
+
+' (round 4) a tab switch's abandon / resume of the view's work (nothing is out on this page: no requests run)
+sub abandonViewWork()
+end sub
+
+sub resumeGridWork()
 end sub

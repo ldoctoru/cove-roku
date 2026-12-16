@@ -8,7 +8,8 @@
 ' Group with the RowList fields; a new content resets rowItemFocused as the RowList does), the panel (a focusable
 ' Group with the UiErrorPanel fields), the stand-in SeeAllTask, the grid's page request (loadPage: a Node whose
 ' result / error the test sets, observed by the real onPage / onError), the backdrop's rest timer (a Node: the test fires
-' it) and its two posters (Nodes that never finish loading: the newest url is just pointed at).
+' it) and its two posters (Nodes that finish loading only when the test says so: loaded). (regressions) The real
+' onBackdropLoaded (its crossfade a counted Node), onShelfSelected, playCard and onKeyEvent run here too.
 
 sub init()
     if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
@@ -44,9 +45,9 @@ sub init()
     m.errorPanel.observeField("chosen", "onErrorChosen")
     m.posTimer = m.top.createChild("Node")
     m.posTimer.addFields({ control: "" })
-    m.bdTimer = m.top.createChild("Node")
-    m.bdTimer.addFields({ control: "", running: false })
-    m.bdTimer.observeField("control", "sws_timer")
+    m.bdTimer = newBackdropTimer()
+    ' (as LibraryScreen.init observes its bdTimer)
+    m.bdTimer.observeField("fire", "onBackdropTimer")
     m.bdFront = m.top.createChild("Node")
     m.bdFront.id = "bdA"
     m.bdBack = m.top.createChild("Node")
@@ -54,6 +55,19 @@ sub init()
     for each p in [m.bdFront, m.bdBack]
         p.addFields({ uri: "", loadStatus: "", opacity: 0.0 })
     end for
+    ' (regressions) the crossfade the real onBackdropLoaded starts: its starts counted in m.global (findNode can
+    ' answer another page's bdFade in the interpreter, so a per-page count could miss one)
+    if not m.global.hasField("bdFades") then m.global.addFields({ bdFades: 0 })
+    fade = m.top.createChild("Node")
+    fade.id = "bdFade"
+    fade.addFields({ control: "" })
+    fade.observeField("control", "sws_fade")
+    for each id in ["bdIn", "bdOut"]
+        n = m.top.createChild("Node")
+        n.id = id
+        n.addFields({ fieldToInterp: "", keyValue: [] })
+    end for
+    m.shelves.addField("rowItemSelected", "array", true)
     m.bdUrl = ""
     m.bdPending = ""
     m.backdropDirty = false
@@ -87,7 +101,30 @@ sub init()
     m.reloads = 0
     m.pageRound = 0
     m.letters = 0
+    ' (round 4) LibraryScreen.init's view generation and what the backdrop's wait, its picture and the panel were
+    ' started in
+    m.viewGen = 0
+    m.panelViewGen = 0
+    m.bdPendingGen = 0
+    m.bdLoadGen = 0
+    ' (round 4) the rest timer of the page at each tab switch, for its late fire (fireOld)
+    m.switchTimers = []
+    ' (round 4) the grid request abandoned at a switch (abandonViewWork), asked again by resumeGridWork
+    m.gridResume = ""
+    m.gridResumeRestore = false
+    m.dropped = []
+    m.task = invalid
 end sub
+
+' (round 4) The rest timer (LibraryScreen.xml's bdTimer, then the seam the deployed renewBackdropTimer asks for a
+' new one): a Node whose fire the test sets (rest, fireOld)
+function newBackdropTimer() as object
+    t = m.top.createChild("Node")
+    t.addFields({ control: "", running: false })
+    t.addField("fire", "boolean", true)
+    t.observeField("control", "sws_timer")
+    return t
+end function
 
 ' Interface: { lib, style } opens the Recommended view on that library (the shelves asked for) with Settings →
 ' Backdrop Style style (default Dim)
@@ -104,6 +141,9 @@ end function
 
 ' OK on a tab (a.id: "main" Browse, "collections", "recommended"), then Down into its content as the remote does
 function pick(a as object) as object
+    m.switchTimers.push(m.bdTimer)
+    ' (round 4) the shelf requests out at the switch (a switch away drops them: their late answers reach these)
+    if m.shelfTasks.count() > 0 then m.dropped = m.shelfTasks
     selectSeg(a.id)
     focusContent()
     return probe()
@@ -113,6 +153,8 @@ end function
 function deliver(a as object) as object
     t = m.shelfTasks[a.i]
     if a.old = true then t = m.oldTasks[a.i]
+    ' (round 4) a request dropped at a tab switch: its late answer (unheard, builds nothing)
+    if t = invalid then t = m.dropped[a.i]
     if a.error = true
         t.error = "Couldn't load the list."
     else
@@ -131,12 +173,17 @@ end function
 function deliverPage(a as object) as object
     m.pageRound = m.pageRound + 1
     holder = createObject("roSGNode", "ContentNode")
+    bare = -1
+    if a.bare <> invalid then bare = a.bare
     for k = 0 to a.n - 1
         c = holder.createChild("ContentNode")
-        c.addFields({ itemId: "g" + Util_toText(k), itemType: "Movie", landscape: false, backdrop: "http://x/p" + Util_toText(m.pageRound) + "_" + Util_toText(k) })
+        bd = "http://x/p" + Util_toText(m.pageRound) + "_" + Util_toText(k)
+        ' (a.bare: the card with no backdrop art)
+        if k = bare then bd = ""
+        c.addFields({ itemId: "g" + Util_toText(k), itemType: "Movie", landscape: false, backdrop: bd })
         c.title = "Grid " + Util_toText(k)
     end for
-    m.pageTask.result = { nodes: holder, total: a.n, served: a.n, startIndex: m.pageTask.startIndex, gen: m.pageTask.gen }
+    m.pageTask.result = { nodes: holder, total: a.n, served: a.n, startIndex: m.pageTask.startIndex, gen: m.pageTask.gen, viewGen: m.pageTask.viewGen }
     return probe()
 end function
 
@@ -158,12 +205,23 @@ function focusShelf(a as object) as object
     return probe()
 end function
 
-' The focus rested: the backdrop's timer fires (when it was started and not stopped since)
+' The focus rested: the backdrop's timer fires (when it was started and not stopped since), heard as the real
+' Timer's fire is (the page's observer gets the event of that node)
 function rest(a as object) as object
     if m.bdTimer.running
         m.bdTimer.running = false
-        onBackdropTimer()
+        m.bdTimer.fire = true
     end if
+    return probe()
+end function
+
+' (round 4) A late fire of the rest timers the page had at each tab switch (a fire already queued when the tab
+' changed): only a timer still heard can act on it
+function fireOld(a as object) as object
+    for each t in m.switchTimers
+        t.running = false
+        t.fire = true
+    end for
     return probe()
 end function
 
@@ -179,6 +237,31 @@ end function
 function press(a as object) as object
     m.errorPanel.chosen = { id: a.id }
     return probe()
+end function
+
+' (regressions) The poster pointed at a.uri finishes loading (its loadStatus "ready", observed by the real
+' onBackdropLoaded when the page still waits for it)
+function loaded(a as object) as object
+    for each p in [m.bdFront, m.bdBack]
+        if p.uri = a.uri then p.loadStatus = "ready"
+    end for
+    return probe()
+end function
+
+' (regressions) OK on the shelves (taken only while they have the remote, as the RowList's itemSelected) and the
+' Play key on the page (the real onKeyEvent): { okId, playId } the item each opened / played ("" none)
+function keys(a as object) as object
+    m.top.action = {}
+    if m.shelves.isInFocusChain()
+        m.shelves.rowItemSelected = m.shelves.rowItemFocused
+        onShelfSelected()
+    end if
+    okId = ""
+    act = m.top.action
+    if Util_isAA(act) and act.itemId <> invalid then okId = act.itemId
+    m.quickAsked = ""
+    onKeyEvent("play", true)
+    return { okId: okId, playId: m.quickAsked }
 end function
 
 function probe(x = invalid as dynamic) as object
@@ -203,7 +286,7 @@ function probe(x = invalid as dynamic) as object
     if m.shelves.hasFocus() then f = "shelves"
     if m.grid.hasFocus() then f = "grid"
     if m.errorPanel.hasFocus() then f = "panel"
-    return { rows: rows, tasks: m.shelfTasks.count(), gen: m.shelfGen, panel: panel, panelView: m.panelView, state: m.shelvesState, focus: f, view: m.view, status: m.status.visible, shelvesShown: m.shelves.visible, gridShown: m.grid.visible, gridCards: m.grid.content.getChildCount(), gridFocus: m.grid.itemFocused, reloads: m.reloads, backdrops: m.bdStarts, pending: m.bdPending, timer: m.bdTimer.running, shown: m.bdUrl, letters: m.letters }
+    return { rows: rows, tasks: m.shelfTasks.count(), gen: m.shelfGen, panel: panel, panelView: m.panelView, state: m.shelvesState, focus: f, view: m.view, status: m.status.visible, shelvesShown: m.shelves.visible, gridShown: m.grid.visible, gridCards: m.grid.content.getChildCount(), gridFocus: m.grid.itemFocused, reloads: m.reloads, backdrops: m.bdStarts, pending: m.bdPending, timer: m.bdTimer.running, shown: m.bdUrl, letters: m.letters, fades: m.global.bdFades, posters: m.bdFront.uri + " " + m.bdBack.uri }
 end function
 
 ' A MarkupGrid given new content puts its focus back on the first card; jumpToItem moves it
@@ -220,13 +303,14 @@ sub sws_rowListReset()
     m.shelves.rowItemFocused = [0, 0]
 end sub
 
-' The backdrop's rest timer: started (counted) or stopped
-sub sws_timer()
-    if m.bdTimer.control = "start"
-        m.bdTimer.running = true
+' A backdrop rest timer (ev: its control's event): started (counted) or stopped
+sub sws_timer(ev as object)
+    t = ev.getRoSGNode()
+    if t.control = "start"
+        t.running = true
         m.bdStarts = m.bdStarts + 1
-    else if m.bdTimer.control = "stop"
-        m.bdTimer.running = false
+    else if t.control = "stop"
+        t.running = false
     end if
 end sub
 
@@ -236,10 +320,13 @@ sub loadPage(startIndex as integer, limit as integer)
     if startIndex = 0 and m.refreshHold = invalid then m.reloads = m.reloads + 1
     m.loading = true
     m.pageTask = createObject("roSGNode", "Node")
-    m.pageTask.addFields({ gen: m.gen, startIndex: startIndex, error: "" })
+    ' (round 4) the view generation it was asked for in (echoed in its result; onError reads the task), and the
+    ' request kept as m.task so a tab switch's abandonViewWork stops it
+    m.pageTask.addFields({ gen: m.gen, viewGen: m.viewGen, startIndex: startIndex, error: "", control: "" })
     m.pageTask.addField("result", "assocarray", false)
     m.pageTask.observeField("result", "onPage")
     m.pageTask.observeField("error", "onError")
+    m.task = m.pageTask
 end sub
 
 sub showLetter(index as integer)
@@ -249,8 +336,43 @@ end sub
 sub hideLetter()
 end sub
 
-sub onBackdropLoaded()
+' (regressions) a crossfade started (onBackdropLoaded's bdFade)
+sub sws_fade(ev as object)
+    if ev.getData() = "start" then m.global.bdFades = m.global.bdFades + 1
 end sub
+
+' (regressions) the Play key's action (QuickPlay.cardAction needs a device roSGNode, as in ok-library.brs) and
+' what else onKeyEvent calls
+function quickAction(card as dynamic) as dynamic
+    if card = invalid then return invalid
+    m.quickAsked = card.itemId
+    return { id: "quickplay", itemId: card.itemId }
+end function
+
+sub enterSeg()
+end sub
+
+sub leaveSegDown()
+end sub
+
+sub leaveBar()
+end sub
+
+sub moveBarFocus(i as integer)
+end sub
+
+sub useBar()
+end sub
+
+sub speakSeg()
+end sub
+
+sub pageJump(forward as boolean)
+end sub
+
+function hasSeg() as boolean
+    return false
+end function
 
 sub showEmpty(title as string, detail as string, buttons as object)
     m.errorPanel.detail = detail
