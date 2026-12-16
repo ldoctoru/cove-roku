@@ -16,6 +16,10 @@ sub Main()
     t_bs_partial()
     t_case("answers_of_an_earlier_load_are_ignored")
     t_bs_stale()
+    t_case("shelves_answered_on_browse_keep_its_failure_panel_and_focus")
+    t_bs_switch_ready()
+    t_case("shelves_failed_on_browse_keep_its_panel_recommended_error_on_return")
+    t_bs_switch_failed()
     t_end()
 end sub
 
@@ -117,4 +121,73 @@ sub t_bs_stale()
         r = p.callFunc("deliver", { i: i, n: 2 })
     end for
     t_eq(r.rows.count(), 3, "the current answers build the shelves")
+end sub
+
+' (rework) Recommended left for Browse before the shelves answered; Browse's first page fails; the shelves then
+' come back (the last answer a success): Browse keeps its error panel with the focus and Try Again; back on
+' Recommended the shelves already built show, nothing asked for again
+sub t_bs_switch_ready()
+    p = createObject("roSGNode", "ShelfSwitchLibrary")
+    r = p.callFunc("open", { lib: t_bs_lib() })
+    t_eq(r.tasks, 3, "three shelf requests")
+    t_eq(r.state, "loading", "shelves loading")
+    r = p.callFunc("pick",{ id: "main" })
+    t_eq(r.view, "grid", "Browse shown")
+    t_eq(r.reloads, 1, "Browse's first page asked for")
+    t_ok(not r.status, "no Loading... line over Browse")
+    r = p.callFunc("failPage", { message: "Couldn't reach the server." })
+    browseErr = "error:Couldn't reach the server.:retry,switch,settings"
+    t_eq(r.panel, browseErr, "Browse's error panel")
+    t_eq(r.focus, "panel", "the panel has the remote")
+    p.callFunc("deliver", { i: 0, error: true })
+    p.callFunc("deliver", { i: 1, n: 4 })
+    r = p.callFunc("deliver", { i: 2, n: 6 })
+    t_eq(r.state, "ready", "the shelves built meanwhile")
+    t_eq(r.rows.count(), 2, "two shelves kept")
+    t_eq(r.view, "grid", "still on Browse")
+    t_eq(r.panel, browseErr, "Browse's panel still shown")
+    t_eq(r.panelView, "grid", "it is still Browse's")
+    t_eq(r.focus, "panel", "the panel keeps the remote")
+    t_ok(not r.shelvesShown, "the shelves stay hidden")
+    t_ok(not r.status, "no Loading... line")
+    t_eq(r.backdrops, 0, "a hidden shelf's focus changes no backdrop")
+    r = p.callFunc("press", { id: "retry" })
+    t_eq(r.reloads, 2, "Try Again asks for Browse's first page again")
+    t_eq(r.panel, "", "the panel put away while it loads")
+    t_eq(r.view, "grid", "on Browse")
+    r = p.callFunc("pick",{ id: "recommended" })
+    t_eq(r.view, "recommended", "Recommended shown")
+    t_eq(r.tasks, 3, "no shelf asked for again")
+    t_eq(r.state, "ready", "the built shelves")
+    t_eq(r.rows.count(), 2, "their cards")
+    t_eq(r.rows[0].title, "Top Rated", "first shelf")
+    t_eq(r.rows[1].n, 6, "second shelf's cards")
+    t_ok(r.shelvesShown, "the shelves shown")
+    t_eq(r.panel, "", "no panel over them")
+    t_eq(r.focus, "shelves", "the shelves have the remote")
+end sub
+
+' (rework) The same with every shelf failing while Browse is shown (the last answer an error): Browse's panel and
+' focus are kept; back on Recommended its own error shows with Try Again, which asks again
+sub t_bs_switch_failed()
+    p = createObject("roSGNode", "ShelfSwitchLibrary")
+    p.callFunc("open", { lib: t_bs_lib() })
+    p.callFunc("pick",{ id: "main" })
+    r = p.callFunc("failPage", { message: "Couldn't reach the server." })
+    browseErr = "error:Couldn't reach the server.:retry,switch,settings"
+    t_eq(r.panel, browseErr, "Browse's error panel")
+    for i = 0 to 2
+        r = p.callFunc("deliver", { i: i, error: true })
+    end for
+    t_eq(r.state, "error", "every shelf failed")
+    t_eq(r.panel, browseErr, "Browse's panel kept")
+    t_eq(r.focus, "panel", "with the remote")
+    r = p.callFunc("pick",{ id: "recommended" })
+    t_eq(r.panel, "error:Couldn't load the recommendations.:retry,browse", "Recommended's own error")
+    t_eq(r.panelView, "recommended", "Recommended's panel")
+    t_eq(r.focus, "panel", "with the remote")
+    t_eq(r.tasks, 3, "nothing asked for on the way back")
+    r = p.callFunc("press", { id: "retry" })
+    t_eq(r.state, "loading", "Try Again asks for the shelves again")
+    t_eq(r.reloads, 1, "Browse not asked for again")
 end sub

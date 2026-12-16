@@ -69,9 +69,14 @@ test("Recommended: three existing presets, 20 cards a shelf from a 412-title ans
                 iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><function name="open" /><function name="deliver" /><function name="probe" />',
                 parts: [{ component: "components/library/LibraryScreen.brs", names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel"] }],
             },
+            {
+                name: "ShelfSwitchLibrary", stub: "browse-shelves-switch.brs",
+                iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><field id="stale" type="boolean" /><function name="open" /><function name="pick" /><function name="deliver" /><function name="failPage" /><function name="press" /><function name="probe" />',
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel", "selectSeg", "showView", "focusContent", "showPanel", "hidePanel", "onErrorChosen", "onError", "onShelfFocused", "shelfCard", "onFocusChanged"] }],
+            },
         ],
     });
-    assert.equal(r.cases, 6);
+    assert.equal(r.cases, 8);
     assert.ok(r.checks >= 47, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
