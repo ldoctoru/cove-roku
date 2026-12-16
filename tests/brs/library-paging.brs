@@ -40,6 +40,9 @@ sub t_lp_page()
     m.restoring = false
     m.lastFocus = 0
     m.inBar = false
+    ' (review19 PR5) the Browse grid's view, the tabs without the remote
+    m.view = "grid"
+    m.inSeg = false
     m.tab = "all"
     m.show = "all"
     m.genre = ""
@@ -67,6 +70,10 @@ sub hidePanel()
 end sub
 
 sub updateInfo()
+end sub
+
+' (review19 PR5) the alphabet rail follows the page; not under test here
+sub paintRail()
 end sub
 
 function kindNoun() as string

@@ -47,6 +47,9 @@ sub t_lr_page(focused as integer, oldCards as integer)
     m.refreshTotal = 0
     m.lastFocus = 0
     m.inBar = false
+    ' (review19 PR5) the Browse grid's view, the tabs without the remote
+    m.view = "grid"
+    m.inSeg = false
     m.tab = "all"
     m.show = "all"
     m.genre = ""
@@ -78,6 +81,10 @@ sub hidePanel()
 end sub
 
 sub updateInfo()
+end sub
+
+' (review19 PR5) the alphabet rail follows the page; not under test here
+sub paintRail()
 end sub
 
 function kindNoun() as string
@@ -191,11 +198,10 @@ sub t_lr_hidden()
     onRefresh()
     t_lr_serve(5000, 50, 0)
     t_eq(m.loads[0], "0:324", "first: restoreLimit for card 300")
-    t_eq(m.loads.count(), 6, "pages until 315 shown cards are in, then the usual next page")
-    if m.loads.count() = 6
-        t_eq(m.loads[4], "612:96", "the refresh's last page")
-        t_eq(m.loads[5], "708:96", "normal paging from the server offset")
-    end if
+    ' (review19 PR5) 5 across: card 300 of 354 shown is more than 8 rows (40 cards) from the end, so no next page yet
+    t_eq(m.loads.count(), 5, "pages until 315 shown cards are in")
+    if m.loads.count() = 5 then t_eq(m.loads[4], "612:96", "the refresh's last page")
+    t_ok(not LibGrid_needsMore(300, 354, LibGrid_cols()), "the usual next page waits for the focus to near the end")
     t_eq(m.grid.content.getChildCount(), 354, "324 + 4 x 96 served, half shown")
     t_eq(m.grid.jumpToItem, 300, "focus kept")
     t_eq(m.nextStart, 708, "the server offset, not the shown count")

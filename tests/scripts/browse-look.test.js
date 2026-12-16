@@ -1,0 +1,131 @@
+// (review19 PR5) Movies / Series / other libraries and See All in the monochrome look, run on the deployed
+// components (build/staging) through the component harness with real SceneGraph nodes:
+// - the grid card (BrowseCard around the PR2 UiCard: 260 x 390, whole-px lift with the outline, no blur, existing
+//   data only), the Recommended shelves (existing presets, capped, loading / empty / error), and
+// - the global rule: OK on every media card list opens the details page and never plays (library, shelves, See All,
+//   the series page's episode cards and extras, Search, Favorites, a person, New); the Play key still plays.
+// Plus the XML / .bs pairing and attributes of the screens that draw them (one focus cue: no list focus feedback).
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const { runHarness, runSceneHarness } = require("./component-harness");
+
+const root = path.resolve(__dirname, "../..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const noComments = (x) => x.replace(/<!--[\s\S]*?-->/g, "");
+
+test("browse card: content node to the 260 x 390 monochrome card, lift, long titles, placeholders, live change", async (t) => {
+    const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "browse-card.brs", nodes: ["components/library/BrowseCard", "components/ui/UiCard"] });
+    assert.equal(r.cases, 8);
+    assert.ok(r.checks >= 52, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+const lists = (name, component, names) => ({
+    name, stub: "ok-rowlists.brs",
+    iface: '<field id="action" type="assocarray" alwaysNotify="true" /><field id="server" type="assocarray" /><field id="ask" type="assocarray" alwaysNotify="true" /><function name="choose" />',
+    parts: [{ component, names }],
+});
+
+test("OK on every card list opens the details page, never playback; the Play key still plays", async (t) => {
+    const r = await runSceneHarness(t, {
+        main: "ok-cards.brs",
+        components: [
+            {
+                name: "OkLibrary", stub: "ok-library.brs",
+                iface: '<field id="action" type="assocarray" alwaysNotify="true" /><field id="inShell" type="boolean" value="true" /><function name="choose" /><function name="shelf" /><function name="press" />',
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onSelected", "onShelfSelected", "shelfCard", "playCard", "onKeyEvent", "isPlaceholder", "overlayOpen"] }],
+            },
+            {
+                name: "OkSeeAll", stub: "ok-seeall.brs",
+                iface: '<field id="action" type="assocarray" alwaysNotify="true" /><function name="choose" /><function name="press" />',
+                parts: [{ component: "components/seeall/SeeAllScreen.brs", names: ["onSelected", "isUnairedCard", "onKeyEvent"] }],
+            },
+            {
+                name: "OkDetails", stub: "ok-detailspage.brs",
+                iface: '<field id="openItem" type="assocarray" alwaysNotify="true" /><field id="play" type="assocarray" alwaysNotify="true" /><function name="choose" /><function name="press" />',
+                parts: [{ component: "components/details/DetailsScreen.brs", names: ["onRowSelected", "playKey", "episodeOpenAction"] }],
+            },
+            lists("OkSearch", "components/search/SearchScreen.brs", ["onSelected"]),
+            lists("OkFavorites", "components/favorites/FavoritesScreen.brs", ["onSelected"]),
+            lists("OkPerson", "components/person/PersonScreen.brs", ["onSelected"]),
+            lists("OkNotices", "components/notices/NoticesScreen.brs", ["onSelected", "markRead"]),
+        ],
+    });
+    assert.equal(r.cases, 8);
+    assert.ok(r.checks >= 120, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("Recommended: three existing presets, 20 cards a shelf from a 412-title answer, loading / empty / error / stale", async (t) => {
+    const taskFields = ["server:assocarray", "preset:assocarray", "startIndex:integer", "limit:integer", "gen:integer", "result:assocarray", "error:string", "control:string"];
+    const r = await runSceneHarness(t, {
+        main: "browse-shelves.brs",
+        components: [
+            { name: "SeeAllTask", stub: "browse-shelves-task.brs", iface: taskFields.map((f) => `<field id="${f.split(":")[0]}" type="${f.split(":")[1]}" />`).join("") },
+            {
+                name: "ShelfTestLibrary", stub: "browse-shelves-page.brs",
+                iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><function name="open" /><function name="deliver" /><function name="probe" />',
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel"] }],
+            },
+        ],
+    });
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 47, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("library and See All components: XML / .bs pairs named as their files", () => {
+    for (const dir of ["src/components/library", "src/components/seeall"]) {
+        const files = fs.readdirSync(path.join(root, dir));
+        const xmls = files.filter((f) => f.endsWith(".xml")).map((f) => f.slice(0, -4)).sort();
+        const bss = files.filter((f) => f.endsWith(".bs")).map((f) => f.slice(0, -3)).sort();
+        assert.deepEqual(bss, xmls, `${dir}: one .bs per XML`);
+        for (const n of xmls) {
+            const x = read(`${dir}/${n}.xml`);
+            assert.match(x, new RegExp(`<component name="${n}" extends="(Group|Task)">`), `${n}: component name`);
+            assert.match(x, new RegExp(`<script type="text/brightscript" uri="${n}.bs" />`), `${n}: its script`);
+        }
+    }
+    assert.ok(fs.existsSync(path.join(root, "src/source/BrowseLook.bs")), "the pure rules in source/BrowseLook.bs");
+});
+
+test("library and See All grids: BrowseCard tiles 300 x 490, 5 across, 80 px in, no list focus feedback", () => {
+    const lib = noComments(read("src/components/library/LibraryScreen.xml"));
+    const grid = /<MarkupGrid id="grid"[^>]*>/.exec(lib)[0];
+    assert.match(grid, /itemComponentName="BrowseCard"/);
+    assert.match(grid, /itemSize="\[300,490\]"/);
+    assert.match(grid, /itemSpacing="\[0,0\]"/);
+    assert.match(grid, /numColumns="5"/);
+    assert.match(grid, /translation="\[60,/);
+    assert.match(grid, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
+    assert.match(lib, /<UiSegTabs id="seg"/, "the Recommended / Browse / Collections tabs");
+    const shelves = /<RowList id="shelves"[^>]*>/.exec(lib)[0];
+    assert.match(shelves, /itemComponentName="HomeCard"/, "Recommended's shelves: Home's card");
+    assert.match(shelves, /drawFocusFeedback="false"/);
+    assert.match(shelves, /translation="\[60,/);
+    assert.match(lib, /<Group id="rail"/, "the alphabet rail");
+    for (const id of ["bdA", "bdB", "bdScrim", "bdShade"]) assert.match(lib, new RegExp(`id="${id}" width="1920" height="1080"`), `${id}: the faint backdrop kept`);
+    assert.match(lib, /<Animation id="bdFade"/, "its crossfade kept");
+    const sa = noComments(read("src/components/seeall/SeeAllScreen.xml"));
+    const sg = /<MarkupGrid id="grid"[^>]*>/.exec(sa)[0];
+    assert.match(sg, /itemComponentName="BrowseCard"/);
+    assert.match(sg, /itemSize="\[300,490\]"/);
+    assert.match(sg, /numColumns="5"/);
+    assert.match(sg, /drawFocusFeedback="false"/);
+    assert.match(sa, /<Animation id="bdFade"/, "See All's faint backdrop kept");
+    const card = read("src/components/library/BrowseCard.xml");
+    assert.match(noComments(card), /<UiCard id="card" \/>/, "BrowseCard draws the PR2 UiCard");
+    assert.match(card, /<field id="gridHasFocus" type="boolean" onChange="onFocus" \/>/);
+});
+
+test("library Back, Dim / Off backdrop and Play: the page keeps its rules", () => {
+    const bs = read("src/components/library/LibraryScreen.bs");
+    assert.match(bs, /function syncBackdropStyle\(\)/, "Settings → Backdrop Style still followed");
+    assert.match(bs, /m\.top\.findNode\("bdGroup"\)\.visible = style <> "off"/, "Off hides the backdrop");
+    for (const f of ["src/components/library/BrowseCard.bs", "src/components/library/BrowseCard.xml", "src/source/BrowseLook.bs"]) {
+        assert.doesNotMatch(read(f), /52B54B|30D158/i, `${f}: no green literal (green only inside UiCard)`);
+        assert.doesNotMatch(noComments(read(f)), /\.scale\s*=|scale="/, `${f}: nothing scales`);
+    }
+});

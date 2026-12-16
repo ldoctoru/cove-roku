@@ -3136,12 +3136,13 @@ sub onRowSelected()
         ' (v1.8.6 D-1) the status card: OK retries a failed load; while loading it does nothing
         if m.epState = "error" then retryEpisodes()
     else if k = "episodes" and i < m.shownEps.count()
-        e = m.shownEps[i]
-        start = Items.resumeAt(e)
-        if start <= 30 then start = 0
-        requestPlay(e, start)
+        ' (review19 PR5, Liviu) OK on an episode card opens the episode's details page, never playback; the Play key
+        ' (playKey) and the episode page's Play / Resume play it
+        m.top.openItem = episodeOpenAction(m.shownEps[i])
     else if k = "extras" and i < m.extrasList.count()
-        playExtra(i)
+        ' (review19 PR5) an extra (trailer, featurette) as any card: its page; the Play key plays it as a trailer
+        x = m.extrasList[i]
+        m.top.openItem = { id: "open", itemId: Util.toText(x.Id), itemType: Util.toText(x.Type), collectionType: "", title: Util.toText(x.Name) }
     else if k = "cast" and i < m.castList.count()
         pp = m.castList[i]
         m.top.openItem = { id: "open", itemId: Util.toText(pp.Id), itemType: "Person", collectionType: "", title: Util.toText(pp.Name) }
@@ -3158,6 +3159,14 @@ sub onRowSelected()
         m.top.openItem = { id: "open", itemId: Util.toText(it.Id), itemType: Util.toText(it.Type), collectionType: "", title: Util.toText(it.Name), preview: QuickPlay.previewOfCard(row.getChild(i), true) }
     end if
 end sub
+
+' (review19 PR5) The details page of episode e of this series' episode row: its own page, with the series it
+' belongs to (the server item; the card's node holds the episode's name as its title)
+function episodeOpenAction(e as object) as object
+    sid = Util.toText(e.SeriesId)
+    if sid = "" and m.item <> invalid and Util.toText(m.item.Type) = "Series" then sid = Util.toText(m.item.Id)
+    return { id: "open", itemId: Util.toText(e.Id), itemType: "Episode", collectionType: "", title: Util.toText(e.Name), seriesId: sid, seriesName: Util.toText(e.SeriesName) }
+end function
 
 ' ---------------------------------------------------------------- focus areas
 

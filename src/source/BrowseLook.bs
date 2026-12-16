@@ -1,0 +1,166 @@
+import "pkg:/source/Theme.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/HomeLook.bs"
+import "pkg:/source/Util.bs"
+
+' (review19 PR5) Movies / Series / other libraries and See All in the monochrome tvOS look: the Browse grid's tiles
+' and columns, what a grid card shows, the Recommended / Browse / Collections tabs a library gets, the Recommended
+' shelves and the alphabet rail, kept pure so the brs tests check them. Reimplemented from the review19 build plan
+' (sections 2 and 3, PR5) and the mockup (03-movies / 04-browse) with Cove's own pieces: Browse cards 260 x 390
+' (UiCard "browse"), 40 px apart, 80 px in; the data on the cards is Items.node's, unchanged.
+namespace BrowseLook
+
+    ' Above a card inside its grid tile: the focus lift (Theme.monoLift: at most 10 px on a Browse card) stays
+    ' inside the tile the grid clips to
+    function tilePadTop() as integer
+        return 12
+    end function
+
+    function tilePadBottom() as integer
+        return 10
+    end function
+
+    ' The card's x inside its tile: half the gap
+    function tileCardX() as integer
+        return Theme.mono().cardGap \ 2
+    end function
+
+    ' A grid tile (MarkupGrid itemSize) for a card kind ("browse" 260 x 390, "landscape" 360 x 200): the card, the
+    ' 40 px gap, the lift room and the two-line caption (UiKit.captionLayout)
+    function tileSize(kind as string) as object
+        s = UiKit.cardSize(kind)
+        return { w: s.w + Theme.mono().cardGap, h: tilePadTop() + UiKit.captionLayout(s.h).total + tilePadBottom(), cardW: s.w, cardH: s.h }
+    end function
+
+    ' Cards across: 5 Browse cards (the mockup's grid, the alphabet rail beside it), 4 wide ones
+    function columns(kind as string) as integer
+        if kind = "landscape" then return 4
+        return 5
+    end function
+
+    ' The grid's x: the 80 px Browse inset less the tile's half gap, so the first card starts at x 80
+    function gridX() as integer
+        return Theme.mono().inset.browse - tileCardX()
+    end function
+
+    ' The card kind a tile tileW wide holds: a wide See All list's tiles are the wide card's
+    function cardKind(tileW as integer) as string
+        if tileW >= tileSize("landscape").w then return "landscape"
+        return "browse"
+    end function
+
+    ' Settings → General → Dim Watched (on unless turned off), from the global theme
+    function dimWatched(g as dynamic) as boolean
+        if g = invalid or not g.hasField("theme") or g.theme = invalid then return true
+        dv = g.theme.dimWatched
+        return not (dv <> invalid and not dv)
+    end function
+
+    ' What a grid card shows, from its content node, as a card of the grid's kind: HomeLook.cardView's rules (the
+    ' inset resume capsule from the resume point, the resume ring on wide cards, the watched check, the unwatched
+    ' count, Dim Watched; no badge the data doesn't carry) plus { placeholder }: a loading card, drawn empty
+    function cardView(c as dynamic, dimOn as boolean, kind as string) as object
+        v = HomeLook.cardView(c, dimOn)
+        v.kind = kind
+        v.placeholder = c <> invalid and c.hasField("kind") and Util.toText(c.kind) = "placeholder"
+        if v.placeholder
+            v.title = ""
+            v.sub = ""
+            v.progress = -1.0
+            v.resume = -1.0
+            v.watched = false
+            v.badge = ""
+            v.dim = false
+        end if
+        if kind <> "landscape" then v.resume = -1.0
+        return v
+    end function
+
+    ' The tabs above a library's buttons (UiSegTabs): a movie library Recommended / Browse / Collections, a TV library
+    ' Recommended / Browse; none for other libraries, Favorites, Recently Added, genre / studio pages or folders.
+    ' [{ id, label }]; id "recommended" (the shelves) or the grid's tab ("main", "collections")
+    function segTabs(collectionType as string, feedId as string) as object
+        if feedId <> "" then return []
+        ct = LCase(collectionType)
+        if ct = "movies" then return [{ id: "recommended", label: "Recommended" }, { id: "main", label: "Browse" }, { id: "collections", label: "Collections" }]
+        if ct = "tvshows" then return [{ id: "recommended", label: "Recommended" }, { id: "main", label: "Browse" }]
+        return []
+    end function
+
+    function segIds(tabs as object) as object
+        out = []
+        for each t in tabs
+            out.push(t.id)
+        end for
+        return out
+    end function
+
+    function segLabels(tabs as object) as object
+        out = []
+        for each t in tabs
+            out.push(t.label)
+        end for
+        return out
+    end function
+
+    ' The selected tab for the page's view ("grid" / "recommended") and grid tab (0 without tabs)
+    function segIndex(tabs as object, view as string, gridTab as string) as integer
+        want = gridTab
+        if view = "recommended" then want = "recommended"
+        for i = 0 to tabs.count() - 1
+            if tabs[i].id = want then return i
+        end for
+        return 0
+    end function
+
+    ' Recommended: the library's own rows from the existing See All presets (SeeAll.request: Latest, Top Rated,
+    ' Random), in this order; none without a library id
+    function shelves(libId as string, collectionType as string) as object
+        if libId = "" then return []
+        out = []
+        for each s in [["Recently Added", "latest"], ["Top Rated", "top"], ["Picked at Random", "random"]]
+            out.push({ title: s[0], preset: { kind: "library", title: s[0], libId: libId, collectionType: collectionType, style: s[1], landscape: false } })
+        end for
+        return out
+    end function
+
+    ' The most cards a shelf keeps (and asks for): the rows stay bounded whatever the library's size
+    function shelfMax() as integer
+        return 20
+    end function
+
+    ' The alphabet rail: All, # and A to Z
+    function railLetters() as object
+        out = ["All", "#"]
+        for i = 65 to 90
+            out.push(chr(i))
+        end for
+        return out
+    end function
+
+    ' The rail's entries are railStep px apart
+    function railStep() as integer
+        return 26
+    end function
+
+    ' The rail entry marked: the Letter filter when set; else, sorted by Name, the focused title's letter (All when
+    ' not known); else none (-1)
+    function railIndex(letterFilter as string, sortId as string, focusedLetter as string) as integer
+        want = letterFilter
+        if want = "" and sortId = "name" then want = focusedLetter
+        if want = "" and sortId = "name" then return 0
+        if want = "" then return -1
+        letters = railLetters()
+        for i = 1 to letters.count() - 1
+            if letters[i] = UCase(want) then return i
+        end for
+        return -1
+    end function
+
+    ' The rail beside a grid sorted by Name or filtered by a letter
+    function railShown(view as string, sortId as string, letterFilter as string) as boolean
+        if view <> "grid" then return false
+        return sortId = "name" or letterFilter <> ""
+    end function
+
+end namespace

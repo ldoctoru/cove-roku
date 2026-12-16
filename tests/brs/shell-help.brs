@@ -48,4 +48,10 @@ sub t_sh_remote()
     otherStar = sh_text(rows, "OTHER PAGES", "*")
     t_ok(sh_has(otherStar, ["opened from the top bar", "Shuffle, Sort, Filters", "Mark All as Read"]), "Other pages, *: a tab-opened library or New, its buttons: " + otherStar)
     t_ok(sh_has(otherStar, ["Series page: options for the selected episode"]), "Other pages, *: the series page's options kept: " + otherStar)
+    ' (review19 PR5) OK on any card of any list opens its details page, an episode card too; never playback
+    otherOk = sh_text(rows, "OTHER PAGES", "OK")
+    t_ok(sh_has(otherOk, ["On any card: its details page", "an episode card on a series page too", "never starts playback", "Play / Resume on the details page plays"]), "Other pages, OK: details, never playback: " + otherOk)
+    otherPlay = sh_text(rows, "OTHER PAGES", "Play")
+    t_ok(sh_has(otherPlay, ["On any card: play it right away"]), "Other pages, Play: still plays: " + otherPlay)
+    t_ok(sh_has(otherUp, ["Movies and Series: Down from the top bar reaches the tabs", "from Home's rows: Up from the buttons"]), "Other pages, Up: the tabs reached with Down from the top bar: " + otherUp)
 end sub
