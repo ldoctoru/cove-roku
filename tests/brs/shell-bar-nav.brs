@@ -1,8 +1,9 @@
 ' (review19 PR3) The top bar shell, run by tests/scripts/shell-bar.test.js: initTopBar, syncTopBar, the key model
 ' (onKeyEvent, topBarKey, focusTopBar, leaveTopBar), onTopBarChosen, the avatar menu and the tab-page marks from the
-' deployed components/MainScene.brs, with the real UiTopBar and UiAvatarMenu. The stack is faked here: push / pop /
-' dropTop as MainScene's (without the cap, backdrops and Settings rebuild), pages are focusable Groups with a
-' screenId, Home's openNavPage (barOpen) pushes the page MainScene.onHomeAction would. A key goes to the focused
+' deployed components/MainScene.brs, with the real UiTopBar and UiAvatarMenu, and its dropTop / detachScreen (what a
+' page taken off the stack is told). The stack is faked here: push / pop as MainScene's (without the cap, backdrops
+' and Settings rebuild), pages are focusable Groups with a screenId, Home's openNavPage (barOpen) pushes the page
+' MainScene.onHomeAction would. (review19 PR6) Details and person pages summon the bar with Up from their top. A key goes to the focused
 ' node first (the bar's / menu's handleKey, a page that keeps nothing), then to the scene's onKeyEvent, as on the
 ' device; OK on the bar or the menu hands their chosen field to MainScene's observer by hand (no host here).
 sub Main()
@@ -15,6 +16,12 @@ sub Main()
     t_sb_down_and_exit()
     t_case("details_over_a_tab_page_keeps_back_as_before")
     t_sb_details()
+    t_case("details_and_person_up_summons_the_bar_down_and_back_return")
+    t_sb_summon()
+    t_case("details_bar_entries_reset_to_home_and_drop_the_pages")
+    t_sb_summon_reset()
+    t_case("details_menu_and_avatar_menu_over_details")
+    t_sb_summon_modal()
     t_case("pages_from_home_content_have_no_bar")
     t_sb_content_pages()
     t_case("avatar_menu_actions_and_back")
@@ -36,6 +43,9 @@ function sb_page(kind as string) as object
     p = createObject("roSGNode", "Group")
     p.addFields({ screenId: kind })
     p.focusable = true
+    ' (as the real pages: details takes Down from the bar itself and is told when it leaves; the player stops)
+    if kind = "details" then p.addFields({ shellDown: false, released: false })
+    if kind = "player" then p.addFields({ stopNow: false })
     return p
 end function
 
@@ -51,7 +61,7 @@ end sub
 sub pop()
     s = m.stack.pop()
     m.screens.removeChild(s)
-    forgetBarPage(s)
+    detachScreen(s)
     t = m.stack.peek()
     t.visible = true
     t.setFocus(true)
@@ -59,11 +69,11 @@ sub pop()
     syncTopBar()
 end sub
 
-sub dropTop()
-    s = m.stack.pop()
-    if s = invalid then return
-    m.screens.removeChild(s)
-    forgetBarPage(s)
+sub forgetHeldCards(s as dynamic)
+end sub
+
+sub markStale(except = invalid as dynamic, own = true as boolean)
+    m.stales = m.stales + 1
 end sub
 
 sub stopQuickConnect()
@@ -123,6 +133,7 @@ sub t_sb_scene(tokens as object)
     m.opened = []
     m.acts = []
     m.pops = 0
+    m.stales = 0
     m.homeStale = false
     m.server = { userName: "Liviu", name: "Kongflix" }
     initTopBar()
@@ -264,11 +275,12 @@ sub t_sb_details()
     sb_key("up")
     sb_walkTo("lib:0")
     sb_key("OK")
-    push(sb_page("details"))
-    t_eq(m.topBar.visible, false, "no bar over details")
-    t_eq(sb_key("up"), "unused", "Up on details isn't the shell's")
+    d = sb_page("details")
+    push(d)
+    t_eq(m.topBar.visible, false, "no bar over details while the page has the focus")
     t_eq(sb_key("back"), "used", "Back on details")
-    t_eq(m.pops, 1, "pops details as before")
+    t_eq(m.pops, 1, "pops details as before (not the bar)")
+    t_eq(d.released, true, "the page is told it left")
     t_eq(sb_kinds(), "home,library", "back on the tab page")
     t_eq(m.topBar.visible, true, "the bar again")
     t_eq(m.topBar.current, "lib:0", "on its tab")
@@ -281,6 +293,174 @@ sub t_sb_details()
     t_eq(sb_kinds(), "home,library", "Back chain unchanged")
     t_eq(sb_key("back"), "used", "then Back in the tab page")
     t_ok(m.topBar.hasFocus(), "the bar")
+end sub
+
+' (review19 PR6) Up from the top stop of details / person summons the bar over it (on the tab under it), Left /
+' Right move the cursor only, Down and Back on the bar give the page its focus back (details restores its own stop
+' through shellDown), the bar goes again; Back in the page closes it as before
+sub t_sb_summon()
+    t_sb_default()
+    d = sb_page("details")
+    push(d)
+    t_eq(m.topBar.visible, false, "details over Home: no bar at first")
+    t_eq(sb_key("up"), "used", "Up from the page's top stop reaches the scene")
+    t_eq(m.topBar.visible, true, "the bar over details")
+    t_ok(m.topBar.hasFocus(), "with the focus")
+    t_eq(m.topBar.current, "home", "Home, the tab under details")
+    t_eq(m.topBar.cursor, "home", "the cursor on it")
+    t_eq(m.topBar.dimmed, false, "not dimmed with the focus")
+    sb_key("right")
+    t_eq(m.topBar.cursor, "favorites", "Right moves the cursor only")
+    t_eq(sb_kinds(), "home,details", "nothing opened")
+    t_eq(sb_key("down"), "used", "Down from the bar")
+    t_eq(d.shellDown, true, "details told to take its own stop back")
+    ' (the page's onShellDown focuses its stop: here the page itself; the scene's focus observer runs syncTopBar)
+    d.setFocus(true)
+    syncTopBar()
+    t_eq(m.topBar.visible, false, "the bar goes with the focus")
+    t_eq(sb_kinds(), "home,details", "the same page")
+    d.shellDown = false
+    sb_key("up")
+    t_eq(m.topBar.cursor, "home", "Up again: on the current tab")
+    t_eq(sb_key("back"), "used", "Back on the bar")
+    t_eq(d.shellDown, true, "the page again, not the app's exit")
+    d.setFocus(true)
+    syncTopBar()
+    t_eq(m.topBar.visible, false, "the bar goes")
+    t_eq(m.pops, 0, "nothing closed")
+    t_eq(sb_key("back"), "used", "Back in the page")
+    t_eq(m.pops, 1, "closes it, as before")
+    t_eq(sb_kinds(), "home", "Home")
+    t_eq(m.topBar.visible, true, "the bar over Home")
+    t_ok(m.home.hasFocus(), "Home has the focus")
+    ' a person over a tab page: the tab's entry current; Down hands the page its focus (it keeps its own)
+    sb_key("up")
+    sb_walkTo("lib:1")
+    sb_key("OK")
+    lib = m.stack.peek()
+    p = sb_page("person")
+    push(p)
+    t_eq(m.topBar.visible, false, "person over a tab page: no bar at first")
+    t_eq(sb_key("up"), "used", "Up from the heart")
+    t_eq(m.topBar.visible, true, "the bar over the person")
+    t_eq(m.topBar.current, "lib:1", "the tab under it current")
+    t_eq(m.topBar.cursor, "lib:1", "the cursor on it")
+    t_eq(sb_key("down"), "used", "Down")
+    t_ok(p.hasFocus(), "the person page has the focus again")
+    t_eq(m.topBar.visible, false, "the bar goes")
+    sb_key("up")
+    sb_key("back")
+    t_ok(p.hasFocus(), "Back on the bar: the page again")
+    t_eq(sb_key("back"), "used", "Back in the person page")
+    t_eq(sb_kinds(), "home,library", "closes it, as before")
+    t_ok(lib.hasFocus(), "the tab page has the focus")
+    t_eq(m.topBar.visible, true, "its bar again")
+    t_eq(m.topBar.dimmed, true, "dimmed (the focus in the page)")
+    ' deeper: details over a person over details (each still over Home)
+    push(sb_page("details"))
+    push(sb_page("person"))
+    push(sb_page("details"))
+    t_eq(sb_key("up"), "used", "Up on a deeper details page")
+    t_eq(m.topBar.current, "lib:1", "the tab at the bottom current")
+    sb_key("down")
+    m.stack.peek().setFocus(true)
+    syncTopBar()
+    for n = 1 to 3
+        sb_key("back")
+    end for
+    t_eq(sb_kinds(), "home,library", "the Back chain unchanged")
+end sub
+
+' (review19 PR6) OK on an entry of the bar over details: the stack goes back to Home (every page over it dropped
+' and told it left, a player under it stopped), then the entry opens; the current tab over details keeps its page
+sub t_sb_summon_reset()
+    t_sb_default()
+    d = sb_page("details")
+    push(d)
+    p = sb_page("person")
+    push(p)
+    sb_key("up")
+    sb_walkTo("favorites")
+    sb_key("OK")
+    t_eq(sb_kinds(), "home,favorites", "Favorites right over Home")
+    t_eq(d.released, true, "the details page under it dropped and told")
+    t_ok(not isTopScreen(p) and not isTopScreen(d), "a late action of the dropped pages isn't the top screen's")
+    t_eq(m.topBar.current, "favorites", "Favorites current")
+    t_ok(m.stack.peek().hasFocus(), "its page has the focus")
+    ' Home from details: Home itself, not "the current tab, back to the page"
+    t_sb_default()
+    d = sb_page("details")
+    push(d)
+    sb_key("up")
+    t_eq(m.topBar.cursor, "home", "on Home")
+    sb_key("OK")
+    t_eq(sb_kinds(), "home", "OK on Home: back to Home")
+    t_eq(d.released, true, "details dropped and told")
+    t_ok(m.home.hasFocus(), "Home has the focus")
+    t_eq(m.topBar.visible, true, "the bar over Home")
+    ' the tab under details: its page kept as it was (not opened again), the pages over it dropped
+    t_sb_default()
+    sb_key("up")
+    sb_walkTo("lib:0")
+    sb_key("OK")
+    lib = m.stack.peek()
+    opened = m.opened.count()
+    pl = sb_page("player")
+    push(pl)
+    d = sb_page("details")
+    push(d)
+    sb_key("up")
+    t_eq(m.topBar.cursor, "lib:0", "on the tab under details")
+    sb_key("OK")
+    t_eq(sb_kinds(), "home,library", "back on the tab page")
+    t_ok(m.stack.peek().isSameNode(lib), "the same page")
+    t_eq(m.opened.count(), opened, "not opened again")
+    t_ok(lib.hasFocus(), "it has the focus")
+    t_eq(d.released, true, "details dropped and told")
+    t_eq(pl.stopNow, true, "the player under it stopped")
+    t_eq(m.topBar.current, "lib:0", "its tab current")
+    t_eq(m.topBar.dimmed, true, "the bar dimmed over it")
+    ' another tab from there: the tab page replaced, as from the tab page itself
+    push(sb_page("details"))
+    sb_key("up")
+    sb_walkTo("nowplaying")
+    sb_key("OK")
+    t_eq(sb_kinds(), "home,nowplaying", "the new tab right over Home")
+    t_eq(m.topBar.current, "nowplaying", "current")
+end sub
+
+' (review19 PR6) A choice list open on details blocks the bar (as a picker on a tab page); the avatar menu over
+' details keeps its actions and Back; Settings over details has no bar, Back returns to details without it
+sub t_sb_summon_modal()
+    t_sb_default()
+    d = sb_page("details")
+    push(d)
+    menu = d.createChild("DetailsMenu")
+    menu.focusable = true
+    menu.setFocus(true)
+    t_eq(sb_key("up"), "unused", "a choice list open: Up isn't the bar's")
+    t_eq(m.topBar.visible, false, "no bar over the list")
+    t_eq(sb_kinds(), "home,details", "nothing closed")
+    t_sb_default()
+    d = sb_page("details")
+    push(d)
+    sb_key("up")
+    sb_walkTo("profile")
+    sb_key("OK")
+    t_eq(m.avatarMenu.visible, true, "the avatar menu over details")
+    t_eq(m.topBar.visible, true, "the bar stays")
+    t_eq(sb_key("back"), "used", "Back in the menu")
+    t_eq(m.avatarMenu.visible, false, "closes it")
+    t_ok(m.topBar.hasFocus(), "the bar, on the avatar")
+    sb_key("OK")
+    sb_key("OK")
+    t_eq(m.acts.peek(), "settings", "Settings from the menu")
+    t_eq(sb_kinds(), "home,details,settings", "over details")
+    t_eq(m.topBar.visible, false, "no bar over Settings")
+    sb_key("back")
+    t_eq(sb_kinds(), "home,details", "Back: details")
+    t_ok(d.hasFocus(), "details has the focus")
+    t_eq(m.topBar.visible, false, "no bar until Up summons it")
 end sub
 
 sub t_sb_content_pages()

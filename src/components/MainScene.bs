@@ -2671,21 +2671,35 @@ function barTopIsTab(t as dynamic) as boolean
     return t <> invalid and m.barPage <> invalid and m.barPage.isSameNode(t)
 end function
 
+' (review19 PR6) The top page is a details or person page over Home (ShellNav.summons) with nothing of its own open:
+' Up from its top stop summons the bar over it
+function barOverDetail() as boolean
+    t = top()
+    if t = invalid or m.stack.count() < 2 then return false
+    if not ShellNav.summons(Util.toText(t.screenId), Util.toText(m.stack[0].screenId) = "home") then return false
+    return not barBlocked(t)
+end function
+
+' The entry the bar shows as current: the tab page right over Home while it is in the stack, else Home
+function barCurrent() as string
+    if m.barPage <> invalid and m.stack.count() > 1 and m.stack[1].isSameNode(m.barPage) then return m.barPageId
+    return "home"
+end function
+
 sub syncTopBar()
     if m.topBar = invalid then return
     t = top()
     want = false
     if t <> invalid then want = ShellNav.barShown(m.stack.count(), Util.toText(t.screenId) = "home", barTopIsTab(t), barBlocked(t))
+    ' (review19 PR6) over details / person: only while the bar (or its avatar menu) has the focus
+    if not want and (m.topBar.isInFocusChain() or m.avatarMenu.isInFocusChain()) then want = barOverDetail()
     ' (the avatar menu goes when the focus went elsewhere: a page pushed over it, a deep link)
     if m.avatarMenu.visible and (not want or not m.avatarMenu.isInFocusChain())
         m.avatarMenu.visible = false
         m.avatarMenu.focused = false
     end if
     cur = m.topBar.current
-    if want
-        cur = "home"
-        if barTopIsTab(t) then cur = m.barPageId
-    end if
+    if want then cur = barCurrent()
     ' (the current tab stays shown: New after its last unread one was read). (v1.7.1 NV6-15) the same entries
     ' again (the Now Playing badge or New count unchanged): no repaint
     items = ShellNav.withActive(m.barRaw, cur)
@@ -2718,8 +2732,10 @@ function topBarKey(key as string) as string
     end if
     ' (the page's own keys only: not What's New or another panel of the scene)
     t = top()
-    onBar = m.topBar.visible and t <> invalid and (zone <> "content" or t.isInFocusChain())
-    act = ShellNav.sceneKey(key, zone, onBar)
+    ' (review19 PR6) a details / person page over Home: the bar comes with Up from its top stop only
+    summoned = barOverDetail()
+    onBar = (m.topBar.visible or summoned) and t <> invalid and (zone <> "content" or t.isInFocusChain())
+    act = ShellNav.sceneKey(key, zone, onBar, summoned)
     if act = "bar"
         focusTopBar()
     else if act = "content"
@@ -2749,7 +2765,9 @@ end function
 ' The bar takes the focus on the current page's tab
 sub focusTopBar()
     syncTopBar()
-    m.topBar.cursor = m.topBar.current
+    cur = barCurrent()
+    if m.topBar.current <> cur then m.topBar.current = cur
+    m.topBar.cursor = cur
     m.topBar.setFocus(true)
     syncTopBar()
 end sub
@@ -2779,8 +2797,22 @@ sub onTopBarChosen(ev as object)
             exit for
         end if
     end for
-    if homeAt < 0 or (id = m.topBar.current and m.topBar.visible)
+    t = top()
+    overPage = t <> invalid and Util.toText(t.screenId) <> "home" and not barTopIsTab(t)
+    if homeAt < 0 or (id = m.topBar.current and m.topBar.visible and not overPage)
         leaveTopBar()
+        return
+    end if
+    ' (review19 PR6) the current tab, chosen on the bar over details / person: its page as it was, every page
+    ' over it dropped (each told it left, a player stopped)
+    if id <> "home" and id = m.topBar.current and m.barPage <> invalid and inStack(m.barPage)
+        Log.line(Util.toText("Cove: top bar back to " + id))
+        while m.stack.count() > 0 and not m.stack.peek().isSameNode(m.barPage)
+            dropTop()
+        end while
+        m.barPage.visible = true
+        m.barPage.setFocus(true)
+        syncTopBar()
         return
     end if
     Log.line(Util.toText("Cove: top bar chose " + id))

@@ -1,8 +1,17 @@
 import "pkg:/source/Util.bs"
+import "pkg:/source/UiKit.bs"
 
 sub init()
+    m.mono = Theme.mono()
     m.leftCol = m.top.findNode("leftCol")
     m.rightCol = m.top.findNode("rightCol")
+    ' (review19 PR6) Inter in the page's white: About at the section size, Media Info a step smaller
+    t = m.top.findNode("aboutTitle")
+    t.font = Theme.monoFont("bold", m.mono.type.section)
+    t.color = m.mono.text
+    mt = m.top.findNode("mediaTitle")
+    mt.font = Theme.monoFont("semibold", 28)
+    mt.color = m.mono.text
 end sub
 
 sub onInfo()
@@ -14,7 +23,7 @@ sub onInfo()
     m.top.findNode("mediaTitle").visible = type(inf.right) = "roArray" and inf.right.count() > 0
 end sub
 
-' Each row: its name in bold, the text under it in grey (as on the Mac), wrapped by hand
+' Each row: its name in white SemiBold, the text under it in the secondary grey, wrapped by hand
 sub fillColumn(col as object, rows as dynamic, w as integer)
     col.removeChildrenIndex(col.getChildCount(), 0)
     if type(rows) <> "roArray" then return
@@ -22,17 +31,15 @@ sub fillColumn(col as object, rows as dynamic, w as integer)
     y = 0
     for each r in rows
         ' (v1.8 #6) a row without a name (the key-facts line): one grey line, no heading
-        valueColor = "0xFFFFFFCC"
-        if Util.toText(r.k) = ""
-            valueColor = "0xFFFFFF99"
-        else
-            addText(col, Util.toText(r.k), 0, y, w, "0xFFFFFFFF", true)
+        valueColor = m.mono.text2
+        if Util.toText(r.k) <> ""
+            addText(col, Util.toText(r.k), 0, y, w, m.mono.text, true)
             y = y + 34
         end if
         if type(r.pills) = "roArray"
             ' (v1.1) genres / studios as pills: OK opens a page with that genre's or studio's titles
             ' (BG-2: an if/else, not `continue for`, which needs Roku OS 11.5+)
-            y = addPills(col, r.pills, y, w) + 18
+            y = addPills(col, r.pills, y, w) + 22
         else
             lines = []
             if type(r.v) = "roArray"
@@ -54,11 +61,9 @@ end sub
 
 sub addText(col as object, text as string, x as integer, y as integer, w as integer, color as string, bold as boolean)
     lab = col.createChild("Label")
-    f = createObject("roSGNode", "Font")
-    f.uri = "font:MediumSystemFontFile"
-    if bold then f.uri = "font:BoldSystemFontFile"
-    f.size = 24
-    lab.font = f
+    weight = "regular"
+    if bold then weight = "semibold"
+    lab.font = Theme.monoFont(weight, 24)
     lab.color = color
     lab.width = w
     lab.height = 32
@@ -67,41 +72,34 @@ sub addText(col as object, text as string, x as integer, y as integer, w as inte
 end sub
 
 ' A row of pills that wraps at w; the one at focusIndex (counted across all pill rows) is white. Returns the
-' y under the last line.
+' y under the last line. (review19 PR6) The PR2 small capsules (UiKit.pillPaint): rest white 7 %, focused pure
+' white with black text; never scaled.
 function addPills(col as object, names as object, y as integer, w as integer) as integer
     x = 0
     focusAt = Util.toNumber(m.top.focusIndex)
+    s = UiKit.pillSize("small")
     for each n in names
         g = col.createChild("Group")
         bg = g.createChild("Poster")
         lab = g.createChild("Label")
-        f = createObject("roSGNode", "Font")
-        f.uri = "font:MediumSystemFontFile"
-        f.size = 24
-        lab.font = f
+        lab.font = Theme.monoFont("medium", s.text)
         lab.text = Util.toText(n)
-        lab.height = 46
+        lab.height = s.h
         lab.vertAlign = "center"
-        lab.translation = [20, 0]
-        pw = lab.boundingRect().width + 40
+        lab.translation = [s.padX, 0]
+        pw = UiKit.pillWidth(Int(lab.boundingRect().width), false, "pill", "small")
         if x > 0 and x + pw > w
             x = 0
-            y = y + 58
+            y = y + s.h + 12
         end if
+        paint = UiKit.pillPaint(m.pillAt = focusAt, false, true, "small")
         bg.width = pw
-        bg.height = 46
-        ' (v1.5 flat) a flat pill (controlFill); focused = solid white with dark text
-        bg.uri = "pkg:/images/ui/flat_pill_44.9.png"
-        if m.pillAt = focusAt
-            bg.opacity = 1.0
-            lab.color = m.global.theme.onFocus
-        else
-            bg.opacity = 0.12
-            lab.color = "0xFFFFFFEB"
-        end if
+        bg.height = s.h
+        bg.uri = paint.fill
+        lab.color = paint.text
         g.translation = [x, y]
         x = x + pw + 12
         m.pillAt = m.pillAt + 1
     end for
-    return y + 46
+    return y + s.h
 end function

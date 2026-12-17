@@ -1,0 +1,143 @@
+// (review19 PR6) The details and person pages in the monochrome look, run on the deployed components
+// (build/staging) through the component harness with real SceneGraph nodes (tests/brs/details-look.brs and its
+// test pages): stops and keys, the choice lists, the logo, long text, stale answers, the rows, the resume line and
+// the cards. (fix round) The season bar's control kept by id, stale list events and choices, another title loaded
+// on the page, and the page's cue while the summoned top bar has the remote (Details and Person). (round 3) Up into the
+// header brings it back with one cue; the title's ⋯ More menu across seasons and replaced menus. Plus the XML / .bs pairing, the markup that makes one focus cue, and the licence rule (option A: the
+// look reimplemented from the build plan and the mockup, no ported code, no "silo" name).
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const { runSceneHarness } = require("./component-harness");
+
+const root = path.resolve(__dirname, "../..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const noComments = (x) => x.replace(/<!--[\s\S]*?-->/g, "");
+const details = "components/details/DetailsScreen.brs";
+
+test("details page: keys, choice lists, logo, long text, stale answers, rows, resume line, cards", async (t) => {
+    const r = await runSceneHarness(t, {
+        main: "details-look.brs",
+        nodes: ["components/details/DetailsMenu", "components/details/DetailsCard", "components/ui/UiCard",
+            "components/details/AboutPanel", "components/details/TextPanel", "components/ui/UiPill", "components/ui/UiSegTabs"],
+        // (the device's text widths: half the font size a character)
+        measure: (text, size) => Math.round(String(text).length * size * 0.5),
+        components: [
+            {
+                name: "DetailsKeysPage", stub: "details-keys-page.brs",
+                iface: '<field id="stale" type="boolean" /><field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />'
+                    + '<function name="setup" /><function name="press" /><function name="openList" /><function name="pickerInfo" /><function name="choose" /><function name="bump" /><function name="shell" />'
+                    + '<function name="pickerNode" /><function name="lateEvent" />'
+                    + '<function name="openMore" /><function name="menuInfo" /><function name="chooseMenu" /><function name="lateMenu" />',
+                parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "openPicker", "pickerAnchor", "onPicked", "onPickerCancelled", "closePicker", "moreAnchor", "onShellDown", "onFocusChanged",
+                    "isPickerEvent", "onPickerCancelEvent", "pickerChoiceFits",
+                    // (round 3) the title's ⋯ More menu
+                    "openMenu", "closeMenu", "leaveMenu", "onMenuChosen", "onMenuCancelled", "useMore"], optional: ["isMenuEvent"] }],
+            },
+            {
+                // (fix round) the season bar's control kept by id across redraws
+                name: "DetailsSeasonPage", stub: "details-season-page.brs",
+                iface: '<function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
+                parts: [{ component: details, names: ["drawSeasonBar", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "seasonBarKey", "useBar", "useSeasonMenu"] }],
+            },
+            {
+                // (fix round) the page's cue while the summoned top bar has the remote (a real focus move)
+                name: "DetailsCuePage", stub: "details-cue-page.brs",
+                iface: '<field id="stale" type="boolean" /><field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />'
+                    + '<function name="setup" /><function name="press" /><function name="cues" />',
+                parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "onFocusChanged", "onShellDown", "drawButtons", "buildButtonNodes", "drawOverviewFocus", "enterButtons", "enterOverview", "focusPlayButton",
+                    // (round 3) the stops below the buttons, the header's fade and About's
+                    "enterMedia", "enterSeason", "enterRows", "enterAbout", "animate", "hideAbout", "fadeAbout"] }],
+            },
+            {
+                name: "PersonCuePage", stub: "person-cue-page.brs",
+                iface: '<field id="person" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" />'
+                    + '<function name="addRows" /><function name="press" /><function name="heart" />',
+                parts: [{ component: "components/person/PersonScreen.brs", names: ["onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard"] }],
+            },
+            {
+                name: "DetailsLogoPage", stub: "details-logo-page.brs",
+                iface: '<function name="logo" /><function name="clear" /><function name="deliver" /><function name="deliverOld" /><function name="probe" /><function name="overview" />',
+                parts: [{ component: details, names: ["applyLogo", "clearLogo", "onLogoLoaded", "swapLogo", "showLogo", "wrapOverview", "placeMore"] }],
+            },
+            {
+                name: "DetailsReplyPage", stub: "details-reply-page.brs",
+                iface: '<field id="server" type="assocarray" /><field id="openItem" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" />'
+                    + '<field id="itemId" type="string" /><field id="preview" type="assocarray" />'
+                    + '<function name="answer" /><function name="setPage" /><function name="release" /><function name="lists" /><function name="build" /><function name="focusAt" /><function name="ref" /><function name="choose" /><function name="playOn" /><function name="buttons" />'
+                    + '<function name="openTitle" /><function name="dress" /><function name="snap" />',
+                parts: [{
+                    component: details,
+                    names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
+                        "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
+                        // (fix round) another title on the page
+                        "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
+                        "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
+                }],
+            },
+        ],
+    });
+    assert.equal(r.cases, 16);
+    assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("details and person components: XML / .bs pairs named as their files", () => {
+    for (const dir of ["src/components/details", "src/components/person"]) {
+        const files = fs.readdirSync(path.join(root, dir));
+        const xmls = files.filter((f) => f.endsWith(".xml")).map((f) => f.slice(0, -4)).sort();
+        const bss = files.filter((f) => f.endsWith(".bs")).map((f) => f.slice(0, -3)).sort();
+        assert.deepEqual(bss, xmls, `${dir}: one .bs per XML`);
+        for (const n of xmls) {
+            const x = read(`${dir}/${n}.xml`);
+            assert.match(x, new RegExp(`<component name="${n}" extends="Group">`), `${n}: component name`);
+            assert.match(x, new RegExp(`<script type="text/brightscript" uri="${n}.bs" />`), `${n}: its script`);
+        }
+    }
+    assert.ok(fs.existsSync(path.join(root, "src/source/DetailsLook.bs")), "the pure rules in source/DetailsLook.bs");
+});
+
+test("details and person markup: monochrome parts, one focus cue (no list focus feedback)", () => {
+    const d = noComments(read("src/components/details/DetailsScreen.xml"));
+    const rows = /<RowList id="rows"[^>]*>/.exec(d)[0];
+    assert.match(rows, /itemComponentName="DetailsCard"/, "the rows draw DetailsCard");
+    assert.match(rows, /drawFocusFeedback="false"/, "the card's own cue is the only one");
+    assert.match(d, /<UiSegTabs id="seasonTabs"/, "the season tabs");
+    assert.match(d, /<Poster id="logoNext"/, "the spare logo (no flicker)");
+    assert.match(d, /<field id="released" type="boolean" onChange="onReleased" \/>/, "MainScene's release reaches the page");
+    assert.match(d, /<Group id="art" translation="\[100,110\]">/, "the artwork 100 px in");
+    assert.doesNotMatch(d, /<Font role=/, "no system fonts: Inter from Theme.monoFont");
+    const bs = read("src/components/details/DetailsScreen.bs");
+    assert.match(bs, /createChild\("UiPill"\)/, "the buttons are UiPill capsules");
+    assert.doesNotMatch(bs, /GlassButton/, "no Glass3D buttons left");
+    assert.doesNotMatch(bs, /createObject\("roSGNode", "Picker"\)/, "choice lists in place, not the side Picker");
+    const card = noComments(read("src/components/details/DetailsCard.xml"));
+    assert.match(card, /<UiCard id="card" visible="false" \/>/, "title cards: the PR2 UiCard");
+    const p = noComments(read("src/components/person/PersonScreen.xml"));
+    const prow = /<RowList id="rows"[^>]*>/.exec(p)[0];
+    assert.match(prow, /itemComponentName="HomeCard"/, "the filmography in the library's cards");
+    assert.match(prow, /drawFocusFeedback="false"/);
+    assert.match(p, /<UiPill id="favBtn"/, "the heart a UiPill");
+    assert.doesNotMatch(p, /<Font role=/, "no system fonts");
+    for (const n of ["AboutPanel", "TextPanel"]) {
+        assert.doesNotMatch(noComments(read(`src/components/details/${n}.xml`)), /<Font role=/, `${n}: no system fonts`);
+        assert.doesNotMatch(read(`src/components/details/${n}.bs`), /SystemFontFile|m\.global\.theme/, `${n}: Inter and the mono tokens`);
+    }
+    const menu = read("src/components/details/DetailsMenu.xml");
+    assert.match(menu, /<field id="look" type="string" \/>/, "the menu's mono look is opt-in (library pages unchanged)");
+});
+
+test("details look: option A (reimplemented, no ported code, no trademark)", () => {
+    const files = ["src/source/DetailsLook.bs", "src/components/details/DetailsCard.xml", "src/components/details/DetailsCard.bs",
+        "src/components/details/DetailsScreen.xml", "src/components/details/DetailsScreen.bs", "src/components/details/DetailsMenu.bs",
+        "src/components/person/PersonScreen.xml", "src/components/person/PersonScreen.bs",
+        "src/components/details/AboutPanel.xml", "src/components/details/AboutPanel.bs",
+        "src/components/details/TextPanel.xml", "src/components/details/TextPanel.bs"];
+    for (const f of files) {
+        const x = read(f);
+        assert.doesNotMatch(x, /silo/i, `${f}: no "silo"`);
+        assert.doesNotMatch(x, /AGPL|Adapted from/, `${f}: original code, no ported (AGPL) header`);
+    }
+    assert.match(read("src/source/DetailsLook.bs"), /Reimplemented from the review19 build plan/, "says where the look comes from");
+});

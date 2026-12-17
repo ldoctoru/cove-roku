@@ -64,7 +64,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestScene", stub: "shell-pages-scene.brs",
                 iface: '<function name="start" /><function name="homeItems" /><function name="pushPage" /><function name="state" />',
-                parts: [{ component: scene, names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar", "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu", "onAvatarChosen", "top", "topIs"] }],
+                parts: [{ component: scene, names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar", "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu", "onAvatarChosen", "top", "topIs", "barOverDetail", "barCurrent"] }],
             },
             {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
