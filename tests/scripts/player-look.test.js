@@ -42,7 +42,8 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
                 iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
                     + '<function name="setup" /><function name="press" /><function name="overlay" /><function name="title" />'
                     + '<function name="bar" /><function name="card" /><function name="cardKey" /><function name="tick" /><function name="still" />'
-                    + '<function name="teardown" /><function name="titleJunk" />',
+                    + '<function name="teardown" /><function name="titleJunk" />'
+                    + '<function name="cardStill" /><function name="stillDone" /><function name="stillTeardown" />',
                 parts: [{
                     component: player,
                     names: [
@@ -57,8 +58,8 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
                         // Up Next and still watching
                         "setUpNextText", "collectionNext", "showUpNextStill", "placeUpNextCard", "drawUpNextCard", "drawEpisodeCard",
                         "paintCardButton", "paintFlat", "drawStill", "stillLabels", "seriesKey",
-                        // (ownership) the card's stills let go with their owner
-                        "releaseCardStills",
+                        // (ownership) the card's stills let go with their owner; (round 1) one Poster per card owner
+                        "releaseCardStills", "ownCardStill", "sizeCardStill", "onCardStill",
                     ],
                 }],
             },
@@ -72,8 +73,8 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
             },
         ],
     });
-    assert.equal(r.cases, 16);
-    assert.ok(r.checks >= 146, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 17);
+    assert.ok(r.checks >= 175, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -87,8 +88,14 @@ test("player overlay: late thumbnail answers and the preview's picture", async (
             {
                 name: "PlayerThumbPage", stub: "player-thumb-page.brs", children: groupXml(xml, "osd"),
                 iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
-                    + '<function name="load" /><function name="deliver" /><function name="state" /><function name="leave" /><function name="seek" />',
-                parts: [{ component: player, names: ["loadThumbs", "onResponse", "onBif", "clearThumbFiles", "showPreview", "releasePreview"] }],
+                    + '<function name="load" /><function name="deliver" /><function name="state" /><function name="leave" /><function name="seek" />'
+                    + '<function name="newTitle" /><function name="stream" /><function name="parsed" />',
+                parts: [{
+                    component: player,
+                    names: ["loadThumbs", "onResponse", "onBif", "clearThumbFiles", "showPreview", "releasePreview",
+                        // (round 1) the stream answer's thumbnail part: same title, another media source
+                        "thumbsForStream", "startDeferredThumbs"],
+                }],
             },
             // (a stand-in ApiTask: the fields only; the test sets response, as the task does when the server answers)
             {
@@ -97,9 +104,77 @@ test("player overlay: late thumbnail answers and the preview's picture", async (
             },
         ],
     });
-    assert.equal(r.cases, 4);
-    assert.ok(r.checks >= 17, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 8);
+    assert.ok(r.checks >= 43, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (review19 PR7 round 1) The scrubber's buffer from the Video node's downloadedSegment through the real observer (a
+// stand-in Video node whose field set fires it): units, failed / audio / incomplete segments, seeks and stream
+// replacement (HLS to Direct Play) with late segments, streamingSegment left to the subtitle diagnostics
+test("player overlay: the buffer follows downloaded segments of the stream and position in use", async (t) => {
+    const xml = read("build/staging/components/player/PlayerScreen.xml");
+    const r = await runSceneHarness(t, {
+        main: "player-buffer.brs",
+        components: [{
+            name: "PlayerBufferPage", stub: "player-buffer-page.brs", children: groupXml(xml, "osd"),
+            iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" /><function name="feed" />',
+            parts: [{
+                component: player,
+                names: ["watchBuffer", "onDownloadedSeg", "ownBuffer", "noteJump", "resetSubSync", "onStreamSeg", "videoNodeObject",
+                    "updateBar", "drawChapterTicks", "chapterEntries"],
+            }],
+        }],
+    });
+    assert.equal(r.cases, 4);
+    assert.ok(r.checks >= 27, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (review19 PR7 round 1) Chapter-bearing replies (the item's details) belong to the visit that asked: A, B, A again;
+// Cinema Mode's details asked before the intros; teardown. The real begin runs from the item field's onChange.
+test("player overlay: item details replies belong to their visit", async (t) => {
+    const r = await runSceneHarness(t, {
+        main: "player-visit.brs",
+        components: [
+            {
+                name: "PlayerVisitPage", stub: "player-visit-page.brs",
+                iface: '<field id="item" type="assocarray" onChange="begin" /><field id="server" type="assocarray" /><field id="info" type="assocarray" />'
+                    + '<function name="visit" /><function name="toFilm" /><function name="answer" /><function name="seen" /><function name="leave" />',
+                parts: [{
+                    component: player,
+                    names: ["begin", "requestInfo", "askIntros", "get", "onResponse", "startWhenReady", "takePreInfo", "onIntrosAnswer", "discardPending"],
+                }],
+            },
+            {
+                name: "ApiTask", stub: "player-look-scene.brs",
+                iface: '<field id="request" type="assocarray" /><field id="response" type="assocarray" /><field id="discard" type="boolean" /><field id="control" type="string" />',
+            },
+        ],
+    });
+    assert.equal(r.cases, 5);
+    assert.ok(r.checks >= 12, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (round 1) Who owns the buffer and the thumbnails: every new stream and every jump; the media source actually sent;
+// the visit generation on the item's details. The subtitle diagnostics on streamingSegment are as before PR7.
+test("player overlay: buffer, thumbnail and details owners are wired in the player", () => {
+    const bs = read("src/components/player/PlayerScreen.bs");
+    const body = (name) => bs.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"))[0];
+    assert.match(body("init"), /^\s+watchBuffer\(\)$/m, "init observes downloadedSegment");
+    assert.match(body("watchBuffer"), /observeField\("downloadedSegment", "onDownloadedSeg"\)/);
+    assert.match(body("resetState"), /ownBuffer\(0(\.0)?, false\)/, "a new title: no buffer");
+    assert.match(body("start"), /ownBuffer\(startSeconds, false\)/, "a stream asked for: the old one's buffer goes");
+    assert.match(body("onStream"), /ownBuffer\(m\.startAt, PlayerLook\.segmented\(Util\.toText\(s\.streamFormat\)\)\)/, "the new stream owns it");
+    assert.match(body("noteJump"), /m\.bufEnd = -1\.0\s+m\.bufFrom = t\n/, "a jump restarts it (for the stream in use)");
+    assert.ok(!/bufLive/.test(body("noteJump")), "a jump keeps the stream's own segmented / not");
+    assert.ok(!/bufEnd|PlayerLook/.test(body("onStreamSeg")), "streamingSegment draws nothing");
+    assert.match(body("onStream"), /^\s+thumbsForStream\(s\)$/m, "the stream's media source decides the thumbnails");
+    assert.match(body("resetState"), /m\.thumbSource = ""/);
+    assert.match(body("begin"), /m\.visitGen = m\.visitGen \+ 1/, "every visit its own generation");
+    assert.match(body("requestInfo"), /gen: m\.visitGen/, "the details request carries it");
+    assert.match(body("onIntrosAnswer"), /m\.preInfoGen = m\.visitGen/, "Cinema Mode: the film's visit");
 });
 
 // The card's stills go with their owner: a new title (resetState) and Back / a Home reset (close) both let them go;

@@ -329,6 +329,45 @@ function nodeOf(id as string) as object
     return m.top.findNode(id)
 end function
 
+' (round 1) The card's still Posters met so far (a reference is kept, so a Poster the card replaced can still finish
+' its load late); the index of the one in use
+function stillIndex() as integer
+    if m.stillNodes = invalid then m.stillNodes = []
+    cur = nodeOf("cardStill")
+    for i = 0 to m.stillNodes.count() - 1
+        if m.stillNodes[i].isSameNode(cur) then return i
+    end for
+    m.stillNodes.push(cur)
+    return m.stillNodes.count() - 1
+end function
+
+' (round 1) The card's still as the card shows it: which Poster, its picture, shown or not, the placeholder art
+function stillInfo() as object
+    st = nodeOf("cardStill")
+    return { index: stillIndex(), uri: st.uri, shown: st.visible, placeholder: nodeOf("cardArtBg").visible, look: m.cardLook }
+end function
+
+' (round 1) Poster index's load ends now (late or not): its loadStatus set as the Roku does, so the real observer runs
+' a = { index, status ("ready" / "failed") }
+function stillDone(a as object) as object
+    m.stillNodes[a.index].loadStatus = a.status
+    out = stillInfo()
+    out.doneUri = m.stillNodes[a.index].uri
+    return out
+end function
+
+' (round 1) A card shown for a = card's argument, then its still as shown
+function cardStill(a as object) as object
+    card(a)
+    return stillInfo()
+end function
+
+' (round 1) Its owner goes (releaseCardStills), then the still as shown
+function stillTeardown(a as object) as object
+    releaseCardStills()
+    return stillInfo()
+end function
+
 function still(a as object) as object
     m.top.item = { id: "e1", title: "Harbour Lights" }
     m.info = { SeriesId: "", SeriesName: "" }

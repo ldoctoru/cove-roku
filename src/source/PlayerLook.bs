@@ -45,16 +45,49 @@ namespace PlayerLook
         return barX(bufEnd, d)
     end function
 
-    ' Where the stream is downloaded to, from the Video node's streamingSegment: the picture segment's start (audio
-    ' and caption segments carry no picture time); -1 when unknown
-    function bufferEnd(seg as dynamic) as float
-        if not Util.isAA(seg) then return -1.0
-        kind = Util.toNumber(Util.field(seg, "segType"))
-        if kind = 1 or kind = 3 then return -1.0
-        v = Util.field(seg, "segStartTime")
-        if not isNum(v) then v = Util.field(seg, "segStart")
-        if not isNum(v) then return -1.0
-        return v * 1.0
+    ' (round 1) The part of the stream one finished download holds, from the Video node's downloadedSegment (Roku
+    ' docs: Status 0 = success; SegType 0 mux, 1 audio, 2 video, 3 captions; SegStart in seconds from the start of
+    ' the video, the position's timeline; SegDuration in milliseconds, typed as a string): { start, end } in seconds
+    ' for a successful video or mux segment, else invalid (unknown: draws nothing)
+    function downloadedRange(seg as dynamic) as dynamic
+        if not Util.isAA(seg) then return invalid
+        st = Util.field(seg, "Status")
+        if not isNum(st) then return invalid
+        if st <> 0 then return invalid
+        kind = Util.field(seg, "SegType")
+        if not isNum(kind) then return invalid
+        if kind <> 0 and kind <> 2 then return invalid
+        s = Util.field(seg, "SegStart")
+        if not isNum(s) then return invalid
+        if s < 0 then return invalid
+        ms = Util.field(seg, "SegDuration")
+        if GetInterface(ms, "ifString") <> invalid
+            if not CreateObject("roRegex", "^[0-9]+(\.[0-9]+)?$", "").isMatch(ms) then return invalid
+            ms = ms.toFloat()
+        end if
+        if not isNum(ms) then return invalid
+        if ms <= 0 then return invalid
+        return { start: s * 1.0, end: s + ms / 1000.0 }
+    end function
+
+    ' (round 1) The buffer's end after a downloaded range r, for the owner that starts at from (the stream's start or
+    ' the jump's target): the first range must hold from (or begin within 1 s after it), later ones continue the
+    ' buffer (begin at most 1 s after its end); anything else (the old position's or the old stream's late segments,
+    ' a range again at another bitrate) leaves it as it is (cur, -1 = unknown)
+    function bufferGrow(cur as float, from as float, r as dynamic) as float
+        if not Util.isAA(r) then return cur
+        if cur < 0
+            if r.start <= from + 1 and r.end > from then return r.end
+            return cur
+        end if
+        if r.start <= cur + 1 and r.end > cur then return r.end
+        return cur
+    end function
+
+    ' (round 1) A segmented stream (the Video node reports downloaded segments only for these): HLS, DASH
+    function segmented(streamFormat as string) as boolean
+        f = LCase(streamFormat)
+        return f = "hls" or f = "dash"
     end function
 
     ' The chapter gaps: 3 px wide, centred on each start, left x in ascending order; none within 1 s of either end,
@@ -165,13 +198,19 @@ namespace PlayerLook
         return "tmp:/cove-" + itemId + "-" + Util.toText(gen) + ".bif"
     end function
 
-    ' A thumbnail answer belongs to the load in use: the same item and the same load generation (an answer without
-    ' a generation never does)
-    function thumbAnswerFits(tag as dynamic, itemId as string, gen as integer) as boolean
+    ' (round 1) A reply belongs to its owner: the same item and the same generation (an answer without a generation
+    ' never does), so a late reply of the same title's earlier visit or load is told apart
+    function ownedAnswer(tag as dynamic, itemId as string, gen as integer) as boolean
         if not Util.isAA(tag) then return false
         g = Util.field(tag, "gen")
         if not isNum(g) then return false
         return Util.toText(Util.field(tag, "itemId")) = itemId and Int(g) = gen
+    end function
+
+    ' A thumbnail answer belongs to the load in use: the same item, load generation and (round 1) media source
+    function thumbAnswerFits(tag as dynamic, itemId as string, gen as integer, sourceId as string) as boolean
+        if not ownedAnswer(tag, itemId, gen) then return false
+        return Util.toText(Util.field(tag, "sourceId")) = sourceId
     end function
 
     ' The button row: the transport controls from the left inset, the tools ending on the right inset, 76 px

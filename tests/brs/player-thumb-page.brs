@@ -16,14 +16,63 @@ sub init()
     m.closing = false
     m.seekTarget = -1.0
     m.info = invalid
+    m.thumbStream = invalid
+    m.thumbSource = ""
+    m.thumbTimer = m.top.createChild("Group")
+    m.thumbTimer.addFields({ control: "" })
+    m.opts = { sourceId: "" }
 end sub
+
+' (round 1) The frames of the accepted BIF answer, read (a stand-in for Playback.readBif, whose partial read gives no
+' frames in the interpreter): the load in use now holds frames from its own file
+function parsed(a as object) as object
+    m.thumbs = { kind: "bif", path: m.bifPath, offsets: [0, 0], times: [0, -1] }
+    return state(m.bifPath)
+end function
+
+' (round 1) A title starts (resetState's thumbnail part): no thumbnails, no deferred download
+sub newTitle(id as string)
+    m.top.item = { id: id, title: "x" }
+    m.closing = false
+    clearThumbFiles()
+    m.thumbs = invalid
+    m.thumbStream = invalid
+    m.thumbSource = ""
+end sub
+
+' (round 1) A stream answer of the title playing (onStream's seek thumbnail part, thumbsForStream): a = { server
+' ("emby" / "jellyfin"), info, asked (the version asked for), source (the version the server sent), start (the
+' deferred BIF download starts now: the timer or the first seek) }
+function stream(a as object) as object
+    m.top.server = { url: "https://" + a.server + ".example.com", userId: "u1", token: "tk", type: a.server }
+    if a.info <> invalid then m.info = a.info
+    if a.asked <> invalid then m.opts.sourceId = a.asked
+    before = m.bifTask
+    thumbsForStream({ mediaSourceId: a.source })
+    if a.start = true then startDeferredThumbs()
+    out = state(m.bifPath)
+    out.newTask = false
+    if m.bifTask <> invalid
+        if before = invalid or not m.bifTask.isSameNode(before)
+            m.tasks.push(m.bifTask)
+            out.newTask = true
+        end if
+    end if
+    out.index = m.tasks.count() - 1
+    out.deferred = m.thumbStream <> invalid
+    out.tiles = ""
+    if m.thumbs <> invalid and m.thumbs.kind = "tiles" then out.tiles = Util_toText(m.thumbs.url) + "0" + Util_toText(m.thumbs.query)
+    return out
+end function
 
 ' A new title, or the same title started again (resetState: clearThumbFiles, no thumbnails), then its BIF request
 function load(a as object) as object
     m.top.item = { id: a.id, title: "x" }
+    m.top.server = { url: "https://emby.example.com", userId: "u1", token: "tk", type: "emby" }
     m.closing = false
     clearThumbFiles()
     m.thumbs = invalid
+    m.thumbStream = invalid
     loadThumbs({ mediaSourceId: "s1" })
     m.tasks.push(m.bifTask)
     return { path: m.bifPath, index: m.tasks.count() - 1, gen: m.thumbGen }

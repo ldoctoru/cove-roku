@@ -2,7 +2,8 @@
 ' DEPLOYED PlayerScreen subs (player-thumb-page.brs): an answer of an earlier load of the same title (the same item
 ' started again) is dropped and never deletes the newer load's file; another title's is dropped; one after Back /
 ' a Home reset is dropped and its file deleted; this load's is used. Rapid scrubs show the newest frame only, and
-' hiding lets the picture go.
+' hiding lets the picture go. (round 1) The same title switched to another media source (a version pick or a server
+' fallback): the old source's BIF frames / tiles go, its late answer is dropped; the same source keeps them.
 sub Main()
     t_begin("player-thumb")
     t_case("same_title_started_again_earlier_answer_dropped")
@@ -13,7 +14,90 @@ sub Main()
     t_pt_after_close()
     t_case("rapid_scrubs_and_hide_show_only_the_newest_frame")
     t_pt_rapid_seek()
+    t_case("same_title_version_switch_late_bif_of_the_old_version_dropped")
+    t_pt_version_late_bif()
+    t_case("same_title_version_switch_drops_loaded_bif")
+    t_pt_version_loaded_bif()
+    t_case("same_title_version_switch_jellyfin_tiles_follow_the_version")
+    t_pt_version_tiles()
+    t_case("same_version_restart_keeps_the_thumbnails")
+    t_pt_same_version()
     t_end()
+end sub
+
+' (round 1) Version A's BIF still downloading when the player switches to version B of the same title: its late answer
+' is dropped (and its file deleted); B gets its own download
+sub t_pt_version_late_bif()
+    p = t_pt_page()
+    p.callFunc("newTitle", "i1")
+    a = p.callFunc("stream", { server: "emby", asked: "sA", source: "sA", start: true })
+    t_ok(a.newTask, "version A's BIF download")
+    b = p.callFunc("stream", { server: "emby", asked: "sB", source: "sB" })
+    t_eq(b.kind, "unset", "version B: A's thumbnails no longer apply")
+    t_ok(b.deferred, "B's BIF waits for its video")
+    r = p.callFunc("deliver", { index: a.index, code: 200 })
+    t_ok(r.kind <> "bif", "A's late answer: not used for B")
+    t_ok(not r.exists, "its file deleted")
+    b = p.callFunc("stream", { server: "emby", asked: "sB", source: "sB", start: true })
+    t_ok(b.newTask, "B's own BIF download")
+    t_ok(b.current <> a.current, "to its own file")
+    r = p.callFunc("deliver", { index: b.index, code: 200 })
+    t_ok(r.exists, "B's answer is used: read from its file, which stays")
+    t_eq(p.callFunc("parsed", invalid).thumbPath, b.current, "B's frames from B's file")
+end sub
+
+' (round 1) A's BIF loaded, then a fallback: asked for A again, but the server sent B; A's frames go, B's load
+sub t_pt_version_loaded_bif()
+    p = t_pt_page()
+    p.callFunc("newTitle", "i1")
+    a = p.callFunc("stream", { server: "emby", asked: "sA", source: "sA", start: true })
+    r = p.callFunc("deliver", { index: a.index, code: 200 })
+    t_ok(r.exists, "version A's answer used")
+    r = p.callFunc("parsed", invalid)
+    t_eq(r.thumbPath, a.current, "version A's frames")
+    b = p.callFunc("stream", { server: "emby", asked: "sA", source: "sB", start: true })
+    t_ok(b.newTask, "the version actually sent (B) gets its own download")
+    t_ok(b.kind <> "bif", "A's frames are not B's")
+    t_eq(b.thumbPath, "", "none of A's frames left")
+    t_ok(not p.callFunc("state", a.current).exists, "A's file deleted")
+    r = p.callFunc("deliver", { index: a.index, code: 200 })
+    t_ok(r.kind <> "bif", "A's answer again (late): still not used")
+    t_ok(not r.exists, "and its file deleted again")
+    r = p.callFunc("deliver", { index: b.index, code: 200 })
+    t_ok(r.exists, "B's answer used")
+end sub
+
+' (round 1) Jellyfin: version A's tiles loaded, then version B of the same title (also a fallback B -> A)
+sub t_pt_version_tiles()
+    p = t_pt_page()
+    p.callFunc("newTitle", "i1")
+    tile = { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 500, Interval: 10000 }
+    info = { Id: "i1", Trickplay: { sA: { "320": tile }, sB: { "320": tile } } }
+    a = p.callFunc("stream", { server: "jellyfin", info: info, asked: "sA", source: "sA" })
+    t_ok(Instr(1, a.tiles, "MediaSourceId=sA") > 0, "version A's tiles")
+    b = p.callFunc("stream", { server: "jellyfin", asked: "sB", source: "sB" })
+    t_ok(Instr(1, b.tiles, "MediaSourceId=sB") > 0, "version B: B's tiles, not A's")
+    c = p.callFunc("stream", { server: "jellyfin", asked: "sB", source: "sA" })
+    t_ok(Instr(1, c.tiles, "MediaSourceId=sA") > 0, "the server sent A instead: A's tiles")
+end sub
+
+' (round 1) A restart of the same version (audio, quality, a retry): the thumbnails stay, nothing is downloaded again
+sub t_pt_same_version()
+    p = t_pt_page()
+    p.callFunc("newTitle", "i1")
+    a = p.callFunc("stream", { server: "emby", asked: "sA", source: "sA", start: true })
+    p.callFunc("deliver", { index: a.index, code: 200 })
+    r = p.callFunc("parsed", invalid)
+    t_eq(r.kind, "bif", "version A's frames")
+    b = p.callFunc("stream", { server: "emby", asked: "sA", source: "sA", start: true })
+    t_ok(not b.newTask, "no new download")
+    t_eq(b.thumbPath, a.current, "the same frames")
+    t_ok(b.exists, "their file kept")
+    p.callFunc("newTitle", "i1")
+    tile = { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 500, Interval: 10000 }
+    j = p.callFunc("stream", { server: "jellyfin", info: { Id: "i1", Trickplay: { sA: { "320": tile } } }, asked: "", source: "sA" })
+    k = p.callFunc("stream", { server: "jellyfin", asked: "", source: "sA" })
+    t_eq(k.tiles, j.tiles, "Jellyfin: the same tiles")
 end sub
 
 ' (the interpreter's BIF parse of this file gives no frames, so what shows is whose file an answer may touch: a

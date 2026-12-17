@@ -34,14 +34,47 @@ sub test_bufferX()
     t_eq(PlayerLook_bufferX(-1, 0, 100), 0, "unknown buffer: none")
 end sub
 
-sub test_bufferEnd_from_segment()
-    t_eq(PlayerLook_bufferEnd({ segStartTime: 120.5, segType: 2 }), 120.5, "a muxed segment's start")
-    t_eq(PlayerLook_bufferEnd({ segStartTime: 90, segType: 0 }), 90.0, "an unknown-kind segment counts")
-    t_eq(PlayerLook_bufferEnd({ segStart: 30, segType: 2 }), 30.0, "the short field name")
-    t_eq(PlayerLook_bufferEnd({ segStartTime: 120, segType: 1 }), -1.0, "audio segments carry no picture time")
-    t_eq(PlayerLook_bufferEnd({ segStartTime: 120, segType: 3 }), -1.0, "caption segments neither")
-    t_eq(PlayerLook_bufferEnd(invalid), -1.0, "no segment info")
-    t_eq(PlayerLook_bufferEnd({}), -1.0, "no start in it")
+' (round 1) The Video node's downloadedSegment (Roku docs: Status 0 = success, SegType 0 mux / 1 audio / 2 video /
+' 3 captions, SegStart in seconds from the start of the video, SegDuration in milliseconds, typed as a string)
+sub test_downloadedRange()
+    r = PlayerLook_downloadedRange({ Status: 0, SegType: 2, SegStart: 120.5, SegDuration: 6000 })
+    t_eq(r.start, 120.5, "a video segment's start (s)")
+    t_eq(r.end, 126.5, "its end: the start plus the duration in ms / 1000")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 0, SegStart: 90, SegDuration: 4000 }).end, 94.0, "a mux segment counts")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 2, SegStart: 10, SegDuration: "6006" }).end, 16.006, "the duration as text (its documented type)")
+    t_eq(PlayerLook_downloadedRange({ status: 0, segtype: 2, segstart: 30, segduration: 2000 }).end, 32.0, "keys in any case")
+    t_eq(PlayerLook_downloadedRange({ Status: 1, SegType: 2, SegStart: 120, SegDuration: 6000 }), invalid, "a failed download: unknown")
+    t_eq(PlayerLook_downloadedRange({ SegType: 2, SegStart: 120, SegDuration: 6000 }), invalid, "no status: unknown")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 1, SegStart: 120, SegDuration: 6000 }), invalid, "an audio segment: no picture")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 3, SegStart: 120, SegDuration: 6000 }), invalid, "captions neither")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegStart: 120, SegDuration: 6000 }), invalid, "no kind: unknown")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 2, SegDuration: 6000 }), invalid, "no start")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 2, SegStart: 120 }), invalid, "no duration")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 2, SegStart: 120, SegDuration: 0 }), invalid, "a zero duration")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 2, SegStart: -4, SegDuration: 6000 }), invalid, "a negative start")
+    t_eq(PlayerLook_downloadedRange({ Status: 0, SegType: 2, SegStart: 120, SegDuration: "x" }), invalid, "a duration that is no number")
+    t_eq(PlayerLook_downloadedRange(invalid), invalid, "no segment info")
+    t_eq(PlayerLook_downloadedRange({}), invalid, "an empty one")
+end sub
+
+' (round 1) The buffer grows only from where its owner (the stream, the jump) starts, segment after segment
+sub test_bufferGrow()
+    t_eq(PlayerLook_bufferGrow(-1, 100, { start: 98, end: 104 }), 104.0, "the first segment covers the start")
+    t_eq(PlayerLook_bufferGrow(-1, 100, { start: 100.5, end: 106 }), 106.0, "or begins just after it")
+    t_eq(PlayerLook_bufferGrow(-1, 100, { start: 140, end: 146 }), -1.0, "a segment far ahead of the start: not this owner's")
+    t_eq(PlayerLook_bufferGrow(-1, 100, { start: 20, end: 26 }), -1.0, "one before the start (the old position): not either")
+    t_eq(PlayerLook_bufferGrow(104, 100, { start: 104, end: 110 }), 110.0, "the next segment")
+    t_eq(PlayerLook_bufferGrow(110, 100, { start: 98, end: 104 }), 110.0, "a segment again (another bitrate): no shrink")
+    t_eq(PlayerLook_bufferGrow(110, 100, { start: 150, end: 156 }), 110.0, "a gap: not contiguous")
+    t_eq(PlayerLook_bufferGrow(110, 100, invalid), 110.0, "unknown: unchanged")
+end sub
+
+sub test_segmented()
+    t_ok(PlayerLook_segmented("hls"), "HLS has segments")
+    t_ok(PlayerLook_segmented("DASH"), "DASH too")
+    t_ok(not PlayerLook_segmented("mkv"), "Direct Play of a file: none")
+    t_ok(not PlayerLook_segmented("mp4"), "nor an MP4")
+    t_ok(not PlayerLook_segmented(""), "unknown")
 end sub
 
 sub test_chapterTicks_boundaries()
@@ -176,9 +209,20 @@ sub test_bifFile_per_load()
 end sub
 
 sub test_thumbAnswerFits()
-    t_ok(PlayerLook_thumbAnswerFits({ itemId: "i1", gen: 7 }, "i1", 7), "this load's answer")
-    t_ok(not PlayerLook_thumbAnswerFits({ itemId: "i1", gen: 6 }, "i1", 7), "the same title's earlier load")
-    t_ok(not PlayerLook_thumbAnswerFits({ itemId: "i0", gen: 7 }, "i1", 7), "another title")
-    t_ok(not PlayerLook_thumbAnswerFits({ itemId: "i1" }, "i1", 7), "no generation: never")
-    t_ok(not PlayerLook_thumbAnswerFits(invalid, "i1", 7), "no tag")
+    t_ok(PlayerLook_thumbAnswerFits({ itemId: "i1", gen: 7, sourceId: "s1" }, "i1", 7, "s1"), "this load's answer")
+    t_ok(not PlayerLook_thumbAnswerFits({ itemId: "i1", gen: 6, sourceId: "s1" }, "i1", 7, "s1"), "the same title's earlier load")
+    t_ok(not PlayerLook_thumbAnswerFits({ itemId: "i0", gen: 7, sourceId: "s1" }, "i1", 7, "s1"), "another title")
+    t_ok(not PlayerLook_thumbAnswerFits({ itemId: "i1", gen: 7, sourceId: "s0" }, "i1", 7, "s1"), "(round 1) another version of the title")
+    t_ok(not PlayerLook_thumbAnswerFits({ itemId: "i1", sourceId: "s1" }, "i1", 7, "s1"), "no generation: never")
+    t_ok(not PlayerLook_thumbAnswerFits(invalid, "i1", 7, "s1"), "no tag")
+end sub
+
+' (round 1) A reply belongs to the visit of the title that asked: the same item and the same visit generation
+sub test_ownedAnswer()
+    t_ok(PlayerLook_ownedAnswer({ itemId: "a", gen: 3 }, "a", 3), "this visit's reply")
+    t_ok(not PlayerLook_ownedAnswer({ itemId: "a", gen: 1 }, "a", 3), "the same title's earlier visit (A, B, A)")
+    t_ok(not PlayerLook_ownedAnswer({ itemId: "b", gen: 3 }, "a", 3), "another title")
+    t_ok(not PlayerLook_ownedAnswer({ itemId: "a" }, "a", 3), "no generation: never")
+    t_ok(not PlayerLook_ownedAnswer({ itemId: "a", gen: "3" }, "a", 3), "a generation that is no number")
+    t_ok(not PlayerLook_ownedAnswer(invalid, "a", 3), "no tag")
 end sub
