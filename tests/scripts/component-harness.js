@@ -105,6 +105,8 @@ function measuringLabels(t, measure) {
 // handlers run as on the device: in their own component (their own m), with focus, focusedChild and field
 // observers, and keys sent by Main through _brs_.triggerKeyEvent go to the focused node's onKeyEvent first, then
 // up its ancestors' (a page, then the scene). Main (main: tests/brs/<main>) holds the cases and the asserts.
+// (review19 PR7) children: optional XML for the test component's <children> (e.g. fragments of a deployed
+// component's XML, so the extracted subs find the real nodes by id)
 // measure: as runHarness's (measuringLabels)
 async function runSceneHarness(t, { main, components, nodes, measure }) {
     const pkg = newPackage(t, nodes || []);
@@ -116,7 +118,9 @@ async function runSceneHarness(t, { main, components, nodes, measure }) {
         fs.writeFileSync(path.join(pkg, "components/test", `${c.name}.brs`), code);
         const xml = ['<?xml version="1.0" encoding="utf-8" ?>', `<component name="${c.name}" extends="${c.extends || "Group"}">`]
             .concat([...scripts, `pkg:/components/test/${c.name}.brs`].map((u) => `    <script type="text/brightscript" uri="${u}" />`))
-            .concat(["    <interface>", c.iface || "", "    </interface>", "</component>", ""]);
+            .concat(["    <interface>", c.iface || "", "    </interface>"])
+            .concat(c.children ? ["    <children>", c.children, "    </children>"] : [])
+            .concat(["</component>", ""]);
         fs.writeFileSync(path.join(pkg, "components/test", `${c.name}.xml`), xml.join("\n"));
     }
     const mainFile = path.join(pkg, path.basename(main));

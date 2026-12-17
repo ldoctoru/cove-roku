@@ -160,6 +160,10 @@ end sub
 sub clearThumbFiles()
 end sub
 
+' (review19 PR7) the Up Next stills let go on close
+sub releaseCardStills()
+end sub
+
 ' (PL-2) the chapter tools' surroundings: every jump that really happens is recorded
 sub focusPlayer()
 end sub
