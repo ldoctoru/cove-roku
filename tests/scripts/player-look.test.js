@@ -1,0 +1,145 @@
+// (review19 PR7) The player overlay in the monochrome look, run on the deployed components (build/staging) through
+// the component harness: a test page made of the deployed PlayerScreen.xml groups (osd, action, Up Next, still) and
+// the deployed PlayerScreen subs (tests/brs/player-look.brs and player-look-page.brs), with the real UiPill,
+// SubtitlePanel and Picker. Golden keys (every key path unchanged), one focus cue on the row, the title block, the
+// scrubber, the Up Next card (episode vs collection / Shuffle, replaced, missing still), "Are you still watching?",
+// the subtitle panel and the Audio picker. Plus the XML / .bs pairing and the licence rule (option A: the look
+// reimplemented from the build plan and the mockup, no ported code, no upstream name).
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const { runSceneHarness } = require("./component-harness");
+
+const root = path.resolve(__dirname, "../..");
+const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
+const player = "components/player/PlayerScreen.brs";
+
+// The element <Group id="<id>" ...> ... </Group> of a deployed XML file, nested Groups included
+function groupXml(xml, id) {
+    const start = xml.indexOf(`<Group id="${id}"`);
+    assert.ok(start >= 0, `no <Group id="${id}"> in the deployed PlayerScreen.xml`);
+    const re = /<(\/?)Group\b[^>]*?(\/?)>/g;
+    re.lastIndex = start;
+    let depth = 0;
+    for (let m = re.exec(xml); m; m = re.exec(xml)) {
+        if (m[1]) depth--;
+        else if (!m[2]) depth++;
+        if (depth === 0) return xml.slice(start, re.lastIndex);
+    }
+    throw new Error(`unclosed <Group id="${id}">`);
+}
+
+test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watching, panels", async (t) => {
+    const xml = read("build/staging/components/player/PlayerScreen.xml");
+    const children = ["osd", "action", "upNext", "still"].map((id) => groupXml(xml, id)).join("\n");
+    const r = await runSceneHarness(t, {
+        main: "player-look.brs",
+        nodes: ["components/ui/UiPill", "components/player/SubtitlePanel", "components/common/Picker"],
+        components: [
+            {
+                name: "PlayerLookPage", stub: "player-look-page.brs", children,
+                iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
+                    + '<function name="setup" /><function name="press" /><function name="overlay" /><function name="title" />'
+                    + '<function name="bar" /><function name="card" /><function name="cardKey" /><function name="tick" /><function name="still" />'
+                    + '<function name="teardown" /><function name="titleJunk" />',
+                parts: [{
+                    component: player,
+                    names: [
+                        // the keys and the focus (unchanged)
+                        "onKeyEvent", "setArea", "areaSize", "playIndex", "centerIds", "hasEpisodes", "rowReturnIndex", "showOsd",
+                        "creditsCardKey", "stillKey",
+                        // the row
+                        "buildTools", "buildRow", "roundButton", "drawControls", "controlGlyph", "drawCaption", "toolIcon",
+                        "toolCaption", "captionWithValue", "effectiveAudio", "chapterEntries",
+                        // the title block and the scrubber
+                        "drawTitleMeta", "titleMetaParts", "updateBar", "drawChapterTicks",
+                        // Up Next and still watching
+                        "setUpNextText", "collectionNext", "showUpNextStill", "placeUpNextCard", "drawUpNextCard", "drawEpisodeCard",
+                        "paintCardButton", "paintFlat", "drawStill", "stillLabels", "seriesKey",
+                        // (ownership) the card's stills let go with their owner
+                        "releaseCardStills",
+                    ],
+                }],
+            },
+            { name: "PlayerLookScene", extends: "Scene", stub: "player-look-scene.brs" },
+            // (the interpreter has no LabelList: a stand-in with the fields the real Picker sets, as instant-resume)
+            {
+                name: "LabelList", stub: "labellist-stub.brs",
+                iface: ["itemSelected:integer", "itemFocused:integer", "jumpToItem:integer", "numRows:integer", "itemSize:array", "itemSpacing:array",
+                    "content:node", "font:node", "focusedFont:node", "focusBitmapUri:string", "color:string", "focusedColor:string"]
+                    .map((f) => `<field id="${f.split(":")[0]}" type="${f.split(":")[1]}" />`).join(""),
+            },
+        ],
+    });
+    assert.equal(r.cases, 16);
+    assert.ok(r.checks >= 146, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (review19 PR7) Late seek-thumbnail answers through the real response observer: an earlier load of the same title,
+// another title, after Back / a Home reset; rapid scrubs and hiding (tests/brs/player-thumb.brs)
+test("player overlay: late thumbnail answers and the preview's picture", async (t) => {
+    const xml = read("build/staging/components/player/PlayerScreen.xml");
+    const r = await runSceneHarness(t, {
+        main: "player-thumb.brs",
+        components: [
+            {
+                name: "PlayerThumbPage", stub: "player-thumb-page.brs", children: groupXml(xml, "osd"),
+                iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
+                    + '<function name="load" /><function name="deliver" /><function name="state" /><function name="leave" /><function name="seek" />',
+                parts: [{ component: player, names: ["loadThumbs", "onResponse", "onBif", "clearThumbFiles", "showPreview", "releasePreview"] }],
+            },
+            // (a stand-in ApiTask: the fields only; the test sets response, as the task does when the server answers)
+            {
+                name: "ApiTask", stub: "player-look-scene.brs",
+                iface: '<field id="request" type="assocarray" /><field id="response" type="assocarray" /><field id="discard" type="boolean" /><field id="control" type="string" />',
+            },
+        ],
+    });
+    assert.equal(r.cases, 4);
+    assert.ok(r.checks >= 17, `checks run: ${r.checks}`);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+// The card's stills go with their owner: a new title (resetState) and Back / a Home reset (close) both let them go;
+// the title block is the only drawing added to the stream / details callbacks
+test("player overlay: owners release the card stills; callbacks only add the title block", () => {
+    const bs = read("src/components/player/PlayerScreen.bs");
+    const body = (name) => bs.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"))[0];
+    for (const owner of ["resetState", "close"]) assert.ok(/releaseCardStills\(\)/.test(body(owner)), `${owner} lets the stills go`);
+    for (const cb of ["onStream", "onInfo", "onMethodInfo"]) assert.equal((body(cb).match(/drawTitleMeta\(\)/g) || []).length, 1, cb);
+});
+
+// Every node the player's code looks up by a literal id on m.top is in its own XML (the overlay restyle moved and renamed
+// nodes): PlayerScreen, SubtitlePanel and Picker
+test("player overlay: every findNode id is in the component's XML", () => {
+    for (const c of ["components/player/PlayerScreen", "components/player/SubtitlePanel", "components/common/Picker"]) {
+        const bs = read(`src/${c}.bs`);
+        const ids = new Set([...read(`src/${c}.xml`).matchAll(/\bid="([^"]+)"/g)].map((m) => m[1]));
+        const used = [...new Set([...bs.matchAll(/m\.top\.findNode\("([^"]+)"\)/g)].map((m) => m[1]))];
+        const missing = used.filter((id) => !ids.has(id));
+        assert.deepEqual(missing, [], `${c}: findNode ids without a node`);
+    }
+    // the list of ids the panel loop in init paints in the page colour
+    const init = read("src/components/player/PlayerScreen.bs").match(/^sub init\(\)[\s\S]*?^end sub/m)[0];
+    assert.ok(!/"stillPanel"/.test(init), "the still-watching panel keeps its own (monochrome) colour");
+    // the episode card and its legacy twin both live under upNext, so every Up Next key / focus path is unchanged
+    const xml = read("src/components/player/PlayerScreen.xml");
+    const upNext = groupXml(xml, "upNext");
+    assert.ok(upNext.includes('id="upNextLegacy"') && upNext.includes('id="upNextCard"'), "both cards under upNext");
+    assert.ok(!/<Label[^>]*\bid="episode"/.test(xml), "the old bottom episode line is gone (now the meta line)");
+});
+
+// Option A: reimplemented from the plan and the mockup; no upstream name and no adapted-from header in the files
+// this stage adds or rewrites (the repository-wide gate is tests/scripts/licence-gate.test.js)
+test("player overlay: licence rule for the files of this stage", () => {
+    const files = ["src/source/PlayerLook.bs", "src/components/player/PlayerScreen.bs", "src/components/player/PlayerScreen.xml",
+        "src/components/player/SubtitlePanel.bs", "src/components/player/SubtitlePanel.xml",
+        "src/components/common/Picker.bs", "src/components/common/Picker.xml"];
+    for (const f of files) {
+        const text = read(f);
+        assert.ok(!/silo/i.test(text), `${f}: no upstream name`);
+        assert.ok(!/Adapted from/i.test(text), `${f}: option A, nothing ported`);
+    }
+});

@@ -1,5 +1,6 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Speak.bs"
+import "pkg:/source/Theme.bs"
 
 ' The player's Subtitles menu: Language (left) and Style (right) side by side; see SubtitlePanel.xml.
 ' Focus is Cove's own (two drawn columns), so the Audio Guide is spoken here.
@@ -16,8 +17,6 @@ sub init()
     m.oi = 0
     m.left = []
     m.top.observeField("focusedChild", "onFocusChanged")
-    ' (v1.4) the panel in the page colour (Settings → Background)
-    m.top.findNode("bg").uri = "pkg:/images/ui/pl_panel_" + Util.toText(m.global.theme.bgName) + ".9.png"
 end sub
 
 sub onReady()
@@ -115,8 +114,8 @@ function moreText(first as integer, count as integer) as string
     return "Up for more"
 end function
 
-' One row (v1.5 flat): a faint r12 row (rowFill), the focused one solid white with dark text, an optional
-' check, the label and a value or a chevron on the right
+' One row (review19 PR7): an r12 row white 7 % at rest (the checked choice white 14 %), the focused one pure white
+' with black text; an optional check, the label (Inter) and a value or a chevron on the right
 sub addRow(g as object, slot as integer, w as integer, label as string, value as string, checked as boolean, focused as boolean, chevron as boolean)
     row = g.createChild("Group")
     row.translation = [0, slot * m.STEP]
@@ -124,11 +123,12 @@ sub addRow(g as object, slot as integer, w as integer, label as string, value as
     bg.width = w
     bg.height = 62
     bg.uri = "pkg:/images/ui/white_rr12.9.png"
-    bg.opacity = 0.08
-    textCol = "0xFFFFFFFF"
+    bg.opacity = 0.07
+    if checked then bg.opacity = 0.14
+    textCol = "0xEDEDEDFF"
     if focused
         bg.opacity = 1.0
-        textCol = "0x111111FF"
+        textCol = "0x000000FF"
     end if
     if checked
         ck = row.createChild("Poster")
@@ -160,8 +160,8 @@ sub addRow(g as object, slot as integer, w as integer, label as string, value as
         v.vertAlign = "center"
         v.translation = [rightX - valW, 0]
         v.color = textCol
-        if not focused then v.color = "0xFFFFFFCC"
-        v.font = mkFont("font:MediumSystemFontFile", 26)
+        if not focused then v.color = "0xFFFFFF9E"
+        v.font = mkFont("medium", 24)
     end if
     l = row.createChild("Label")
     l.text = label
@@ -170,20 +170,16 @@ sub addRow(g as object, slot as integer, w as integer, label as string, value as
     l.vertAlign = "center"
     l.translation = [x, 0]
     l.color = textCol
-    fu = "font:MediumSystemFontFile"
-    if focused or checked then fu = "font:BoldSystemFontFile"
-    l.font = mkFont(fu, 28)
+    weight = "medium"
+    if focused or checked then weight = "semibold"
+    l.font = mkFont(weight, 26)
 end sub
 
-function mkFont(uri as string, size as integer) as object
-    key = uri + size.toStr()
+' One Inter font per weight and size, shared by the rows
+function mkFont(weight as string, size as integer) as object
+    key = weight + size.toStr()
     if m.fonts = invalid then m.fonts = {}
-    if m.fonts[key] = invalid
-        f = createObject("roSGNode", "Font")
-        f.uri = uri
-        f.size = size
-        m.fonts[key] = f
-    end if
+    if m.fonts[key] = invalid then m.fonts[key] = Theme.monoFont(weight, size)
     return m.fonts[key]
 end function
 

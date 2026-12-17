@@ -14,6 +14,8 @@ import "pkg:/source/PlayerNav.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/SubSync.bs"
 import "pkg:/source/Bazarr.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/PlayerLook.bs"
 
 sub init()
     m.video = m.top.findNode("video")
@@ -105,15 +107,19 @@ sub init()
     m.rowIds = []
     m.rowSig = ""
     m.rowNodes = invalid
-    m.ctlEnd = 96
-    m.toolsX = 1824
+    m.ctlEnd = 88
+    m.toolsX = 1832
     m.lineH = 0
-    ' (v1.5 flat) no accent: the timeline's played part and the loading arc are white
-    m.top.findNode("fill").blendColor = "0xFFFFFFFF"
+    ' (review19 PR7) where the stream is downloaded to (PlayerLook.bufferEnd), for the scrubber's buffer
+    m.bufEnd = -1.0
+    ' (review19 PR7) the Up Next card's look: "episode" (the monochrome card) or "legacy" (setUpNextText)
+    m.cardLook = "legacy"
+    placeUpNextCard()
+    ' (v1.5 flat) no accent: the loading arc is white
     m.loaderArc.blendColor = "0xFFFFFFFF"
-    ' the flat panels in the page colour (Settings → Background)
+    ' the legacy Up Next card and the error panel in the page colour (Settings → Background)
     panelUri = "pkg:/images/ui/pl_panel_" + Util.toText(m.global.theme.bgName) + ".9.png"
-    for each id in ["upNextPanel", "stillPanel", "errorGlass"]
+    for each id in ["upNextPanel", "errorGlass"]
         m.top.findNode(id).uri = panelUri
     end for
     m.top.findNode("upNextFill").color = "0xFFFFFFFF"
@@ -259,6 +265,7 @@ sub resetState()
     m.watchAt = -1.0        ' (v1.1) where Watch Intro / Watch Recap goes back to
     m.noticeTimer.control = "stop"
     m.tickDur = -1.0        ' (v1.1) the duration the chapter ticks on the bar were drawn for
+    m.bufEnd = -1.0
     m.top.findNode("ticks").removeChildrenIndex(m.top.findNode("ticks").getChildCount(), 0)
     m.introDismissed = false
     m.creditsDismissed = false
@@ -269,6 +276,7 @@ sub resetState()
     m.playState = ""
     m.action.visible = false
     m.upNext.visible = false
+    releaseCardStills()
     m.countdown.control = "stop"
     ' (v1.3) the Up Next card: "credits" (over the playing credits) or "end" (after the end); the credits
     ' card's seconds left (kept while the controls hide it), its focused button (0 Play Now, 1 Back to
@@ -315,8 +323,7 @@ sub begin()
         Log.line("Cove: rewind on resume, starting at " + Util.toText(Int(m.startAt)) + " s")
     end if
     tasksHolder()
-    m.top.findNode("title").text = Util.toText(it.title)
-    m.top.findNode("episode").text = Util.toText(it.subtitle)
+    drawTitleMeta()
     if it.options <> invalid and it.options.audio <> invalid
         m.opts = it.options
     else if m.sessionMaxBitrate <> invalid
@@ -597,6 +604,7 @@ sub onInfo(r as object)
         m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
         chooseStartAudio()
         buildTools()
+        drawTitleMeta()
         ' (v1.7.3 T-1) The start subtitle, in the same order as the details page's pill (Tracks.startSub): the
         ' language chosen earlier in this session, the series' choice ("off" stays off), Settings → Always load,
         ' forced subtitles, the Roku's captions. A subtitle picked by hand on the details page wins.
@@ -708,6 +716,89 @@ sub setUpNextText(n as object)
         end if
     end if
     m.top.findNode("upNextHead").text = head
+    ' (review19 PR7) the series' next episode gets the monochrome card; a collection's film and a Shuffle film the
+    ' legacy one (the text above stays the spoken one for both)
+    ty = Util.toText(n.Type)
+    m.cardLook = PlayerLook.cardLook(ty = "Episode" or ty = "", collectionNext())
+    u = PlayerLook.upNextText(n)
+    m.top.findNode("cardTitle").text = u.title
+    m.top.findNode("cardMeta").text = u.meta
+    m.top.findNode("cardSeries").text = u.series
+    m.top.findNode("upNextLegacy").visible = m.cardLook = "legacy"
+    m.top.findNode("upNextCard").visible = m.cardLook = "episode"
+end sub
+
+' (review19 PR7) The next title's still on the card in use (setUpNextText chose it); the other one lets its picture
+' go, so a card shown earlier never keeps an older still
+sub showUpNextStill(n as object)
+    backdrops = m.global.backdropStyle <> "off"
+    legacy = m.top.findNode("upNextStill")
+    card = m.top.findNode("cardStill")
+    if m.cardLook = "episode"
+        legacy.uri = ""
+        card.uri = Items.landscape(m.top.server, n, PlayerLook.upNextLayout().artW, backdrops)
+    else
+        card.uri = ""
+        legacy.uri = Items.landscape(m.top.server, n, 240, backdrops)
+    end if
+end sub
+
+' (review19 PR7) The Up Next stills belong to the card shown for one title: a new title (resetState) and Back / a
+' Home reset (close) let them go, so no still of an earlier card loads or lingers under a later one
+sub releaseCardStills()
+    for each id in ["cardStill", "upNextStill"]
+        nd = m.top.findNode(id)
+        if nd.uri <> "" then nd.uri = ""
+    end for
+end sub
+
+' (review19 PR7) The episode card's boxes (PlayerLook.upNextLayout), once
+sub placeUpNextCard()
+    u = PlayerLook.upNextLayout()
+    m.top.findNode("upNextCard").translation = [u.x, u.y]
+    for each id in ["cardPanel", "cardBorder"]
+        nd = m.top.findNode(id)
+        nd.width = u.w
+        nd.height = u.h
+    end for
+    head = m.top.findNode("cardHead")
+    head.translation = [u.pad, u.headY]
+    head.width = u.artW
+    m.top.findNode("cardArt").translation = [u.pad, u.artY]
+    for each id in ["cardArtBg", "cardStill", "cardMask"]
+        nd = m.top.findNode(id)
+        nd.width = u.artW
+        nd.height = u.artH
+    end for
+    st = m.top.findNode("cardStill")
+    st.loadWidth = u.artW
+    st.loadHeight = u.artH
+    scrimH = Int(u.artH / 2)
+    sc = m.top.findNode("cardScrim")
+    sc.width = u.artW
+    sc.height = scrimH
+    sc.translation = [0, u.artH - scrimH]
+    se = m.top.findNode("cardSeries")
+    se.width = u.artW - 32
+    se.translation = [16, u.artH - 24 - 28]
+    for each id in ["cardTitle", "cardMeta"]
+        m.top.findNode(id).width = u.artW
+    end for
+    m.top.findNode("cardTitle").translation = [u.pad, u.titleY]
+    m.top.findNode("cardMeta").translation = [u.pad, u.metaY]
+    m.top.findNode("cardPlay").translation = [u.pad, u.btnY]
+    m.top.findNode("cardAlt").translation = [u.pad + u.playW + 12, u.btnY]
+    for each b in [["cardPlayBg", "cardPlayLabel", u.playW], ["cardAltBg", "cardAltLabel", u.altW]]
+        for each id in [b[0], b[1]]
+            nd = m.top.findNode(id)
+            nd.width = b[2]
+            nd.height = u.btnH
+        end for
+    end for
+    hint = m.top.findNode("cardHint")
+    hint.translation = [u.pad + u.playW + 12, u.btnY]
+    hint.width = u.altW
+    hint.height = u.btnH
 end sub
 
 ' Asks the server for a stream; forceTranscode after a playback error
@@ -846,6 +937,7 @@ sub onStream(ev as object)
     s.retry = m.retried
     Log.line("Cove: play stream " + Util.toText(s.method) + " " + Util.toText(s.streamFormat) + " (remux " + Util.toText(s.remux) + ", retry " + Util.toText(s.retry) + ", reasons " + MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons") + ")")
     m.session = s
+    drawTitleMeta()
     ' (v1.8.5 R-4) a new PlaySessionId: its Stopped report is still to come
     m.stopReported = false
     if m.tracks <> invalid and m.tracks.sourceId <> "" and Util.toText(s.mediaSourceId) <> "" and Util.toText(s.mediaSourceId) <> m.tracks.sourceId then Log.line("Cove: player stream version differs from the track list's")
@@ -1013,6 +1105,8 @@ end sub
 ' Every seek / skip / jump: its target, for "seek landed" and the clock's guard (SC-3)
 sub noteJump(t as float)
     m.subJump = { at: t, wall: m.sdWall.TotalMilliseconds(), playing: false, ignored: false }
+    ' (review19 PR7) the buffer drawn before the jump no longer applies
+    m.bufEnd = -1.0
     m.sd.rate0Wall = -1
     m.sd.lastRepWall = -1
     m.sd.segSince = 0
@@ -1080,6 +1174,9 @@ end sub
 ' the position; the first two after a start or jump, then only a > 0.5 s mismatch (once per 30 s)
 sub onStreamSeg()
     seg = videoNodeObject("streamingSegment")
+    ' (review19 PR7) the scrubber's buffer: where the picture is downloaded to (drawn only, nothing decides on it)
+    b = PlayerLook.bufferEnd(seg)
+    if b >= 0 then m.bufEnd = b
     if seg = invalid or m.sd = invalid then return
     ' (audio and caption segments don't carry the picture's time)
     kind = Util.toNumber(Util.field(seg, "segType"))
@@ -1129,8 +1226,8 @@ end sub
 ' Settings → Subtitles → Distance from bottom; above the controls while they show (as on the Mac)
 sub liftSubs(controlsShown as boolean)
     base = Int(1080 * m.pf.subBottom / 100)
-    ' (v1.4: above the whole bottom block, whose episode line starts at y 724)
-    if controlsShown and base < 380 then base = 380
+    ' (review19 PR7: above the bottom block, whose scrubber starts at y 858)
+    if controlsShown and base < 260 then base = 260
     m.subLayer.lift = base
     updateSubNote()
 end sub
@@ -1872,8 +1969,8 @@ sub placeAction()
     w = m.actionW
     if w = invalid then w = 270
     y = 880
-    if m.osdShown then y = 620
-    m.action.translation = [1824 - w, y]
+    if m.osdShown then y = 760
+    m.action.translation = [1832 - w, y]
     ' (v1.5 flat) solid white with dark text while it holds the remote (over the bare video), else a dark pill
     bg = m.top.findNode("actionBg")
     if m.osdShown
@@ -2049,7 +2146,7 @@ sub onFinished()
         m.cardTotal = secs
         m.cardBtn = 0
         drawUpNextCard()
-        m.top.findNode("upNextStill").uri = Items.landscape(m.top.server, m.next, 240, m.global.backdropStyle <> "off")
+        showUpNextStill(m.next)
         m.osdShown = false
         m.osd.opacity = 0
         liftSubs(false)
@@ -2108,7 +2205,7 @@ sub showCreditsCard(p as float)
     m.count = m.cardCount
     m.cardBtn = 0
     setUpNextText(n)
-    m.top.findNode("upNextStill").uri = Items.landscape(m.top.server, n, 240, m.global.backdropStyle <> "off")
+    showUpNextStill(n)
     drawUpNextCard()
     m.upNext.visible = true
     m.upNext.setFocus(true)
@@ -2139,6 +2236,36 @@ sub drawUpNextCard()
     dark = m.global.theme.onFocus
     paintFlat(m.top.findNode("upNextPlayBg"), m.top.findNode("upNextCount"), playFocused, 0.22, dark)
     paintFlat(m.top.findNode("upNextAltBg"), m.top.findNode("upNextAltLabel"), not playFocused, 0.12, dark)
+    if m.cardLook = "episode" then drawEpisodeCard(playFocused, inCredits, frac)
+end sub
+
+' (review19 PR7) The episode card: the seconds left in the head and as the capsule along the still's bottom; Play
+' Now and Back to Credits (credits) or the "Back: stop" hint (after the end); one white focus cue
+sub drawEpisodeCard(playFocused as boolean, inCredits as boolean, frac as float)
+    m.top.findNode("cardHead").text = PlayerLook.upNextHead(m.count)
+    paintCardButton("cardPlayBg", "cardPlayLabel", playFocused)
+    m.top.findNode("cardAlt").visible = inCredits
+    m.top.findNode("cardHint").visible = not inCredits
+    paintCardButton("cardAltBg", "cardAltLabel", inCredits and not playFocused)
+    u = PlayerLook.upNextLayout()
+    pr = UiKit.progressRect(u.artW, u.artH, frac * 100)
+    tr = m.top.findNode("cardTrack")
+    fl = m.top.findNode("cardFill")
+    tr.visible = pr.visible
+    fl.visible = pr.visible
+    tr.translation = [pr.x, pr.y]
+    tr.width = pr.trackW
+    tr.height = Theme.mono().progress.height
+    fl.translation = [pr.fillX, pr.fillY]
+    fl.width = pr.fillW
+    fl.height = pr.fillH
+end sub
+
+' A card button in the capsule look (UiKit.pillPaint, small): white with black text focused, else white 7 %
+sub paintCardButton(bgId as string, labelId as string, focused as boolean)
+    p = UiKit.pillPaint(focused, false, true, "small")
+    m.top.findNode(bgId).uri = p.fill
+    m.top.findNode(labelId).color = p.text
 end sub
 
 ' (v1.5 flat) A flat pill's look: focused = solid white with dark text, else white at rest with white text
@@ -2310,6 +2437,8 @@ sub openPicker(purpose as string, title as string, options as object, selectedId
     closePicker()
     if m.video.state = "playing" then m.video.control = "pause"
     p = createObject("roSGNode", "Picker")
+    ' (review19 PR7) the Audio menu in the monochrome side panel look (the other player menus as before)
+    if purpose = "audio" then p.look = "mono"
     p.purpose = purpose
     p.title = title
     p.selectedId = selectedId
@@ -2736,6 +2865,34 @@ end function
 
 ' ---------------------------------------------------------------- controls
 
+' (review19 PR7) The title block top left: the title, and under it the episode line, year, rating, the version's
+' resolution and range and the play method, as far as they are known (drawn again as the details and the stream come)
+' (drawn from the stream and details callbacks: every read is type-checked, so incomplete data draws less and never
+' stops playback)
+sub drawTitleMeta()
+    it = m.top.item
+    titleText = ""
+    if Util.isAA(it) then titleText = PlayerLook.plainText(Util.field(it, "title"))
+    m.top.findNode("title").text = titleText
+    m.top.findNode("meta").text = PlayerLook.metaLine(titleMetaParts())
+end sub
+
+function titleMetaParts() as object
+    it = m.top.item
+    p = { episode: "" }
+    if Util.isAA(it) then p.episode = PlayerLook.plainText(Util.field(it, "subtitle"))
+    sourceId = ""
+    if Util.isAA(m.opts) then sourceId = Util.toText(Util.field(m.opts, "sourceId"))
+    f = PlayerLook.titleFacts(m.info, sourceId)
+    p.year = f.year
+    p.rating = f.rating
+    p.resolution = f.resolution
+    p.range = f.range
+    if Util.isAA(m.session) then p.method = MediaInfo.methodLabel(PlayerLook.plainText(Util.field(m.session, "method")))
+    return p
+end function
+
+
 sub setArea(area as string, idx as integer)
     m.area = area
     m.idx = idx
@@ -2879,81 +3036,49 @@ sub buildTools()
     drawControls()
 end sub
 
-' The row's nodes, built once per set of buttons (VD-18): (v1.5 flat) each button is one flat white circle
-' (controlFill at rest, 22 % for play / pause, solid white while it has the focus) and its icon; drawControls
-' changes only those
+' The row's nodes, built once per set of buttons (VD-18): (review19 PR7) each button a 76 px UiPill circle (the
+' PR2 capsule: white 7 % at rest, white 14 % selected, pure white with a black glyph while focused), the transport
+' controls from the left inset, the tools ending on the right one (PlayerLook.rowXs); drawControls changes only
+' their state. The pills never take the Roku focus: the keys stay on m.keys (onKeyEvent, unchanged).
 sub buildRow()
     row = m.top.findNode("row")
     row.removeChildrenIndex(row.getChildCount(), 0)
-    m.rowNodes = []
-    ctl = centerIds()
-    xs = PlayerNav.controlXs(ctl, 96)
-    for i = 0 to ctl.count() - 1
-        id = ctl[i]
-        sz = PlayerNav.controlSize(id)
-        g = row.createChild("Group")
-        g.translation = [xs[i], 966 - sz \ 2]
-        disc = g.createChild("Poster")
-        disc.uri = flatCircle(sz)
-        disc.width = sz
-        disc.height = sz
-        rest = 0.12
-        if id = "play" then rest = 0.22
-        isz = 36
-        if id = "play" then isz = 40
-        if id = "prev" or id = "next" then isz = 30
-        ic = g.createChild("Poster")
-        ic.width = isz
-        ic.height = isz
-        ic.translation = [(sz - isz) \ 2, (sz - isz) \ 2]
-        m.rowNodes.push({ id: id, bg: disc, rest: rest, icon: ic })
-    end for
-    m.ctlEnd = 96
-    if ctl.count() > 0 then m.ctlEnd = xs[ctl.count() - 1] + PlayerNav.controlSize(ctl[ctl.count() - 1])
-    ' the tool bar: one flat capsule 66 high (controlFill), right-aligned at x 1824, 72 px cells with 2 px
-    ' dividers; the focused cell a solid white pill with a dark icon
     tl = m.top.findNode("tools")
     tl.removeChildrenIndex(tl.getChildCount(), 0)
-    n = m.toolIds.count()
-    m.toolsX = 1824
-    if n = 0 then return
-    w = PlayerNav.toolsWidth(n)
-    m.toolsX = 1824 - w
-    tl.translation = [m.toolsX, 933]
-    cap = tl.createChild("Poster")
-    cap.uri = "pkg:/images/ui/flat_pill_60.9.png"
-    cap.opacity = 0.12
-    cap.width = w
-    cap.height = 66
-    for i = 0 to n - 1
-        cx = PlayerNav.toolCellX(i)
-        if i > 0
-            dv = tl.createChild("Rectangle")
-            dv.width = 2
-            dv.height = 30
-            dv.color = "0xFFFFFF2E"
-            dv.translation = [cx - 2, 18]
-        end if
-        cell = tl.createChild("Poster")
-        cell.uri = "pkg:/images/ui/flat_pill_52.9.png"
-        cell.width = 64
-        cell.height = 54
-        cell.translation = [cx + 4, 6]
-        cell.opacity = 0
-        ic = tl.createChild("Poster")
-        ic.uri = "pkg:/images/ui/icon_" + toolIcon(m.toolIds[i]) + "_36.png"
-        ic.width = 36
-        ic.height = 36
-        ic.translation = [cx + 18, 15]
-        m.rowNodes.push({ id: m.toolIds[i], bg: cell, rest: 0.0, icon: ic })
+    m.rowNodes = []
+    ctl = centerIds()
+    r = PlayerLook.rowXs(ctl.count(), m.toolIds.count())
+    y = PlayerLook.geometry().rowY
+    for i = 0 to ctl.count() - 1
+        m.rowNodes.push({ id: ctl[i], pill: roundButton(row, r.ctl[i], y) })
     end for
+    for i = 0 to m.toolIds.count() - 1
+        m.rowNodes.push({ id: m.toolIds[i], pill: roundButton(tl, r.tools[i], y) })
+    end for
+    m.ctlEnd = r.ctlEnd
+    m.toolsX = r.toolsX
 end sub
 
-' (v1.5 flat) The flat disc for a round control of size sz (63, 69 or 90 px)
-function flatCircle(sz as integer) as string
-    if sz = 69 then return "pkg:/images/ui/white_circle_69.png"
-    if sz = 63 or sz = 90 then return "pkg:/images/ui/flat_circle_" + sz.toStr() + ".png"
-    return "pkg:/images/ui/white_circle_69.png"
+' One round button of the row: a UiPill circle, 76 px ("hero"), at x, y
+function roundButton(parent as object, x as integer, y as integer) as object
+    p = parent.createChild("UiPill")
+    p.variant = "circle"
+    p.size = "hero"
+    p.translation = [x, y]
+    return p
+end function
+
+' The glyph of a row button: play / pause follows the video, the jumps carry their length
+function controlGlyph(id as string, playing as boolean) as string
+    ui = "pkg:/images/ui/"
+    if id = "play"
+        if playing then return ui + "icon_pause_48.png"
+        return ui + "icon_play_48.png"
+    end if
+    if id = "prev" or id = "next" then return ui + "icon_" + id + "_36.png"
+    if id = "jumpBack" then return ui + "icon_back" + m.pf.jump.toStr() + "_36.png"
+    if id = "jumpFwd" then return ui + "icon_fwd" + m.pf.jump.toStr() + "_36.png"
+    return ui + "icon_" + toolIcon(id) + "_36.png"
 end function
 
 function toolIcon(id as string) as string
@@ -3006,48 +3131,32 @@ function captionWithValue(name as string, value as string) as string
     return t
 end function
 
-' The row's look for the current state: (v1.5 flat) the focused button is solid white with a dark icon,
-' play / pause follows the video, a missing previous / next is dimmed, a tool that is off is at 70 % and one
-' that is on (subtitles, playback info) full white; the caption names the focused button
+' The row's look for the current state: (review19 PR7) one white focus cue, on the focused button while the row has
+' the focus (none while the scrubber has it or the controls are hidden); play / pause follows the video; Subtitles
+' (on) and Playback Info (shown) selected; a missing previous / next episode at 40 % unless focused; the caption
+' names the focused button
 sub drawControls()
     if m.rowNodes = invalid then return
     focused = m.osdShown and m.picker = invalid
     playing = m.video.state = "playing" or m.video.state = "buffering"
-    dark = m.global.theme.onFocus
-    jump = m.pf.jump.toStr()
     for i = 0 to m.rowNodes.count() - 1
         nd = m.rowNodes[i]
-        isFocus = focused and m.area = "row" and m.idx = i
-        nd.bg.opacity = nd.rest
-        if isFocus then nd.bg.opacity = 1.0
         id = nd.id
-        col = "0xFFFFFFFF"
-        if id = "subs" or id = "info" then col = "0xFFFFFFB3"
-        if id = "play"
-            uri = "pkg:/images/ui/icon_pause_48.png"
-            if not playing then uri = "pkg:/images/ui/icon_play_48.png"
-            nd.icon.uri = uri
-        else if id = "prev" or id = "next"
-            nd.icon.uri = "pkg:/images/ui/icon_" + id + "_36.png"
-            if (id = "prev" and m.prev = invalid) or (id = "next" and m.next = invalid) then col = "0xFFFFFF59"
-        else if id = "jumpBack"
-            nd.icon.uri = "pkg:/images/ui/icon_back" + jump + "_36.png"
-        else if id = "jumpFwd"
-            nd.icon.uri = "pkg:/images/ui/icon_fwd" + jump + "_36.png"
-        else if id = "subs" and m.opts.sub >= 0
-            col = "0xFFFFFFFF"
-        else if id = "info" and m.pbInfo <> invalid
-            col = "0xFFFFFFFF"
-        end if
-        if isFocus then col = dark
-        nd.icon.blendColor = col
+        isFocus = focused and m.area = "row" and m.idx = i
+        p = nd.pill
+        p.glyph = controlGlyph(id, playing)
+        p.selected = (id = "subs" and m.opts.sub >= 0) or (id = "info" and m.pbInfo <> invalid)
+        p.focused = isFocus
+        missing = (id = "prev" and m.prev = invalid) or (id = "next" and m.next = invalid)
+        p.opacity = 1.0
+        if missing and not isFocus then p.opacity = 0.4
     end for
     drawCaption(focused and m.area = "row")
     if focused then speakControl()
 end sub
 
-' The focused button's caption in the gap between the controls and the tool bar: after the controls for a
-' control, ending at the tool bar for a tool
+' The focused button's caption between the transport controls and the tools: after the controls for a control,
+' ending at the tools for a tool
 sub drawCaption(show as boolean)
     lb = m.top.findNode("caption")
     if not show or m.idx < 0 or m.idx >= m.rowIds.count()
@@ -3055,11 +3164,11 @@ sub drawCaption(show as boolean)
         return
     end if
     id = m.rowIds[m.idx]
-    x0 = m.ctlEnd + 30
+    x0 = m.ctlEnd + 24
     w = m.toolsX - 24 - x0
     if w < 100 then w = 100
     lb.width = w
-    lb.translation = [x0, 946]
+    lb.translation = [x0, PlayerLook.geometry().rowY + 18]
     lb.horizAlign = "left"
     if m.idx >= centerIds().count() then lb.horizAlign = "right"
     lb.text = toolCaption(id)
@@ -3314,24 +3423,20 @@ sub applySeek()
     m.hideTimer.control = "start"
 end sub
 
+' (review19 PR7) The scrubber: played part, buffer, chapter gaps and the knob (PlayerLook); 8 px at rest, 12 px and the
+' bigger knob while it has the focus; the elapsed time left, Ends at and the negative time left right
 sub updateBar(atSec as float)
     d = m.video.duration
     drawChapterTicks(d)
-    frac = 0.0
-    if d > 0 then frac = atSec / d
-    if frac > 1 then frac = 1
-    if frac < 0 then frac = 0
-    ' (v1.4) the timeline, 1728 px from x 96: 12 px at rest, 18 px with the knob while it has the focus
-    w = Int(1728 * frac)
+    g = PlayerLook.geometry()
+    x = PlayerLook.barX(atSec, d)
     barFocus = m.osdShown and m.area = "bar" and m.picker = invalid
-    lineH = 12
-    if barFocus then lineH = 18
+    lineH = g.barH
+    if barFocus then lineH = g.barFocusH
     if lineH <> m.lineH
         m.lineH = lineH
-        hs = lineH.toStr()
-        for each id in ["track", "fill"]
+        for each id in ["track", "buffer", "fill"]
             r = m.top.findNode(id)
-            r.uri = "pkg:/images/ui/pl_fill_" + hs + ".9.png"
             r.height = lineH
             r.translation = [0, -lineH \ 2]
         end for
@@ -3342,23 +3447,28 @@ sub updateBar(atSec as float)
             t.translation = [t.translation[0], -lineH \ 2]
         end for
     end if
-    ' (the filled part is never narrower than its round ends, as on the Mac)
-    fw = w
-    if fw < lineH then fw = lineH
-    m.top.findNode("fill").width = fw
+    m.top.findNode("fill").width = x
+    m.top.findNode("buffer").width = PlayerLook.bufferX(m.bufEnd, atSec, d)
+    k = PlayerLook.knobRect(x, barFocus)
     th = m.top.findNode("thumb")
-    th.visible = barFocus
-    th.translation = [w - 17, -17]
+    th.width = k.size
+    th.height = k.size
+    th.translation = [k.x, k.y]
+    halo = m.top.findNode("knobHalo")
+    halo.width = k.haloSize
+    halo.height = k.haloSize
+    halo.translation = [k.haloX, k.haloY]
+    halo.opacity = k.haloOpacity
     m.top.findNode("elapsed").text = Playback.clock(atSec)
-    showPreview(atSec, 96 + w)
-    remain = d - atSec
-    if remain < 0 then remain = 0
-    ' (the Mac's "-39:22  /  Ends at 10:41 PM")
-    if d > 0
-        m.top.findNode("timesRight").text = "-" + Playback.clock(remain) + "  /  " + endsAtClock(remain)
-    else
-        m.top.findNode("timesRight").text = ""
+    showPreview(atSec, g.inset + x)
+    leftText = PlayerLook.remainingText(atSec, d)
+    ends = ""
+    if leftText <> ""
+        remain = d - atSec
+        if remain < 0 then remain = 0
+        ends = endsAtClock(remain)
     end if
+    m.top.findNode("timesRight").text = PlayerLook.timesRight(leftText, ends)
 end sub
 
 ' "Ends at 10:41 PM": the Roku's local time, in its clock format (v1.1 Clock.bs), after remain seconds of
@@ -3404,12 +3514,13 @@ sub loadThumbs(s as object)
     end if
     ' Emby: download the BIF file once (a few MB at 320 px)
     ' (a file per title: after an episode switch the old download can still be writing its own)
-    path = "tmp:/cove-" + m.top.item.id + ".bif"
+    ' (review19 PR7) one file per load: a load of the same title started again never shares the earlier one's
+    path = PlayerLook.bifFile(m.top.item.id, m.thumbGen)
     DeleteFile(path)
     url = "/Videos/" + m.top.item.id + "/index.bif?Width=320&MediaSourceId=" + Util.toText(s.mediaSourceId)
     Log.line("Cove: GET " + Util.toText(url))
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(srv.url) + url, headers: Api.headers(srv, true), saveTo: path, timeout: 60000, tag: { kind: "bif", itemId: m.top.item.id, path: path } }
+    t.request = { method: "GET", url: Util.toText(srv.url) + url, headers: Api.headers(srv, true), saveTo: path, timeout: 60000, tag: { kind: "bif", itemId: m.top.item.id, path: path, gen: m.thumbGen } }
     t.observeField("response", "onResponse")
     m.bifTask = t
     m.bifPath = path
@@ -3419,7 +3530,9 @@ end sub
 
 sub onBif(r as object)
     Log.line("Cove:   -> " + Util.toText(r.code) + " (thumbnails)")
-    if r.tag.itemId <> m.top.item.id or r.code <> 200
+    ' (review19 PR7) only this load's answer: an earlier load's, of this title too (same item id, a new load since:
+    ' clearThumbFiles moved the generation on), deletes its own file and changes nothing
+    if not PlayerLook.thumbAnswerFits(r.tag, Util.toText(m.top.item.id), m.thumbGen) or r.code <> 200
         DeleteFile(Util.toText(r.tag.path))
         return
     end if
@@ -3446,11 +3559,12 @@ sub showPreview(atSec as float, x as integer)
         pv.visible = false
         return
     end if
-    ' (v1.4: above the timeline, inside the 96 px safe edge)
+    ' (review19 PR7: above the scrubber, inside the 88 px inset)
+    g = PlayerLook.geometry()
     px = x - 168
-    if px < 96 then px = 96
-    if px > 1824 - 336 then px = 1824 - 336
-    pv.translation = [px, 595]
+    if px < g.inset then px = g.inset
+    if px > g.inset + g.width - 336 then px = g.inset + g.width - 336
+    pv.translation = [px, g.previewY]
     m.top.findNode("previewTime").text = Playback.clock(atSec)
     img = m.top.findNode("previewImg")
     if th.kind = "bif"
@@ -3565,6 +3679,7 @@ sub close(atSec = -1.0 as float)
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     m.playTask = invalid
     clearThumbFiles()
+    releaseCardStills()
     m.closeTimer.control = "start"
 end sub
 
@@ -3956,23 +4071,26 @@ sub jumpChapter(dir as integer)
     Speak.say(Speak.clean(list[target].name + ", " + positionSpeech(t)))
 end sub
 
-' (v1.1 U-5) Chapter starts as small gaps in the progress bar, drawn once the duration is known
+' (v1.1 U-5) Chapter starts as small gaps in the progress bar, drawn once the duration is known (review19 PR7: 3 px
+' dark gaps, none at either end, a duplicate start once: PlayerLook.chapterTicks); a new title (resetState) draws
+' its own
 sub drawChapterTicks(d as float)
     if d <= 0 or d = m.tickDur then return
     m.tickDur = d
     g = m.top.findNode("ticks")
     g.removeChildrenIndex(g.getChildCount(), 0)
+    starts = []
     for each ch in chapterEntries()
-        if ch.start > 1 and ch.start < d - 1
-            ' (v1.4: across the timeline's current thickness, updateBar follows it)
-            lh = m.lineH
-            if lh <= 0 then lh = 12
-            r = g.createChild("Rectangle")
-            r.width = 4
-            r.height = lh
-            r.color = "0x000000B3"
-            r.translation = [Int(1728 * ch.start / d) - 2, -lh \ 2]
-        end if
+        starts.push(ch.start)
+    end for
+    lh = m.lineH
+    if lh <= 0 then lh = PlayerLook.geometry().barH
+    for each x in PlayerLook.chapterTicks(starts, d)
+        r = g.createChild("Rectangle")
+        r.width = 3
+        r.height = lh
+        r.color = "0x000000FF"
+        r.translation = [x, -lh \ 2]
     end for
 end sub
 
@@ -4149,6 +4267,7 @@ sub onMethodInfo(ev as object)
     if fixed = s.method then return
     s.method = fixed
     m.session = s
+    drawTitleMeta()
     if m.started then report("/Sessions/Playing/Progress", m.video.state = "paused")
 end sub
 
@@ -4414,32 +4533,27 @@ function stillLabels() as object
     return ["Continue watching", leave]
 end function
 
-' (v1.5 flat) Two flat pills (Continue watching a little stronger); the focused one solid white with dark text
-' (as the Up Next card)
+' (review19 PR7) Two capsules (UiKit.pillPaint, small), 360 wide, 24 apart; the focused one white with black text
 sub drawStill()
     g = m.top.findNode("stillBtns")
     g.removeChildrenIndex(g.getChildCount(), 0)
     labels = stillLabels()
     for i = 0 to 1
+        p = UiKit.pillPaint(i = m.stillBtn, false, true, "small")
         b = g.createChild("Group")
         b.translation = [i * 384, 0]
         bg = b.createChild("Poster")
-        bg.uri = "pkg:/images/ui/flat_pill_68.9.png"
+        bg.uri = p.fill
         bg.width = 360
-        bg.height = 68
+        bg.height = 56
         l = b.createChild("Label")
         l.width = 360
-        l.height = 68
+        l.height = 56
         l.horizAlign = "center"
         l.vertAlign = "center"
         l.text = labels[i]
-        f = createObject("roSGNode", "Font")
-        f.uri = "font:BoldSystemFontFile"
-        f.size = 28
-        l.font = f
-        rest = 0.12
-        if i = 0 then rest = 0.22
-        paintFlat(bg, l, i = m.stillBtn, rest, m.global.theme.onFocus)
+        l.font = Theme.monoFont("semibold", 24)
+        l.color = p.text
     end for
     text = Speak.button(labels[m.stillBtn]) + Speak.position(m.stillBtn, 2)
     if m.stillSpoken <> true then text = "Are you still watching " + m.top.findNode("stillTitle").text + " " + text
