@@ -2,7 +2,8 @@
 // (build/staging) through the component harness with real SceneGraph nodes (tests/brs/details-look.brs and its
 // test pages): stops and keys, the choice lists, the logo, long text, stale answers, the rows, the resume line and
 // the cards. (fix round) The season bar's control kept by id, stale list events and choices, another title loaded
-// on the page, and the page's cue while the summoned top bar has the remote (Details and Person). Plus the XML / .bs pairing, the markup that makes one focus cue, and the licence rule (option A: the
+// on the page, and the page's cue while the summoned top bar has the remote (Details and Person). (round 3) Up into the
+// header brings it back with one cue; the title's ⋯ More menu across seasons and replaced menus. Plus the XML / .bs pairing, the markup that makes one focus cue, and the licence rule (option A: the
 // look reimplemented from the build plan and the mockup, no ported code, no "silo" name).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -27,9 +28,12 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 name: "DetailsKeysPage", stub: "details-keys-page.brs",
                 iface: '<field id="stale" type="boolean" /><field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />'
                     + '<function name="setup" /><function name="press" /><function name="openList" /><function name="pickerInfo" /><function name="choose" /><function name="bump" /><function name="shell" />'
-                    + '<function name="pickerNode" /><function name="lateEvent" />',
+                    + '<function name="pickerNode" /><function name="lateEvent" />'
+                    + '<function name="openMore" /><function name="menuInfo" /><function name="chooseMenu" /><function name="lateMenu" />',
                 parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "openPicker", "pickerAnchor", "onPicked", "onPickerCancelled", "closePicker", "moreAnchor", "onShellDown", "onFocusChanged",
-                    "isPickerEvent", "onPickerCancelEvent", "pickerChoiceFits"] }],
+                    "isPickerEvent", "onPickerCancelEvent", "pickerChoiceFits",
+                    // (round 3) the title's ⋯ More menu
+                    "openMenu", "closeMenu", "leaveMenu", "onMenuChosen", "onMenuCancelled", "useMore"], optional: ["isMenuEvent"] }],
             },
             {
                 // (fix round) the season bar's control kept by id across redraws
@@ -42,7 +46,9 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 name: "DetailsCuePage", stub: "details-cue-page.brs",
                 iface: '<field id="stale" type="boolean" /><field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />'
                     + '<function name="setup" /><function name="press" /><function name="cues" />',
-                parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "onFocusChanged", "onShellDown", "drawButtons", "buildButtonNodes", "drawOverviewFocus", "enterButtons", "enterOverview", "focusPlayButton"] }],
+                parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "onFocusChanged", "onShellDown", "drawButtons", "buildButtonNodes", "drawOverviewFocus", "enterButtons", "enterOverview", "focusPlayButton",
+                    // (round 3) the stops below the buttons, the header's fade and About's
+                    "enterMedia", "enterSeason", "enterRows", "enterAbout", "animate", "hideAbout", "fadeAbout"] }],
             },
             {
                 name: "PersonCuePage", stub: "person-cue-page.brs",
@@ -72,7 +78,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             },
         ],
     });
-    assert.equal(r.cases, 14);
+    assert.equal(r.cases, 16);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

@@ -71,8 +71,8 @@ sub init()
     m.tabsViewW = 1000      ' the season tabs' room before the pills (more tabs move along)
     m.top.findNode("tabMeasure").font = Theme.monoFont("semibold", 24)
     m.moreW = 0
-    ' (review19 PR6) a menu's / list's title and season when it opened (DetailsLook.stamp)
-    m.menuStamp = invalid
+    ' (review19 PR6) the title a menu opened on (m.pageGen), a list's title and season (DetailsLook.stamp)
+    m.menuGen = -1
     m.pickerStamp = invalid
     styleText()
     m.btnGroup = m.top.findNode("buttons")
@@ -2010,10 +2010,15 @@ end sub
 
 sub enterMedia()
     if m.mediaPills.count() = 0 then return
+    ' (the pills are in the header: from the season bar, the rows or About it fades back in, About goes)
+    slideBack = m.state = "season" or m.state = "rows" or m.state = "about"
     m.state = "media"
+    hideAbout()
     if m.mediaIdx >= m.mediaPills.count() then m.mediaIdx = 0
     m.btnKeys.setFocus(true)
+    if slideBack then animate(m.restY, 1.0, 0.0, 0.0)
     drawButtons()
+    if m.seasonBar.visible then drawSeasonBar()
 end sub
 
 ' OK on a pill: its list in place, under the pill
@@ -2117,9 +2122,9 @@ end sub
 sub openMenu(purpose as string, title as string, options as object, selectedId as string, anchor as object, heading as dynamic, width as integer)
     closeMenu()
     p = createObject("roSGNode", "DetailsMenu")
-    ' (review19 PR6) the monochrome panel; its choice counts only for this title and season (menuFits)
+    ' (review19 PR6) the monochrome panel; its choice counts only for this title (a season picked meanwhile keeps it)
     p.look = "mono"
-    m.menuStamp = DetailsLook.stamp(m.pageGen, m.seasonIndex)
+    m.menuGen = m.pageGen
     p.purpose = purpose
     p.title = title
     p.panelWidth = width
@@ -2156,16 +2161,31 @@ sub leaveMenu()
     end if
 end sub
 
-sub onMenuCancelled()
+' Back on a menu: only the menu on screen (a late one from a menu already replaced closes nothing)
+sub onMenuCancelled(ev as object)
+    if not isMenuEvent(ev) then return
     leaveMenu()
 end sub
 
+function isMenuEvent(ev as object) as boolean
+    p = ev.getRoSGNode()
+    if m.menu <> invalid and p <> invalid and m.menu.isSameNode(p) then return true
+    if p <> invalid
+        p.unobserveField("chosen")
+        p.unobserveField("cancelled")
+    end if
+    Log.line("Cove: details ignored a menu event from a menu no longer open")
+    return false
+end function
+
 sub onMenuChosen(ev as object)
+    ' a menu already replaced: nothing (the open one stays, with its focus)
+    if not isMenuEvent(ev) then return
     c = ev.getData()
     purpose = Util.toText(c.purpose)
     id = Util.toText(c.id)
-    ' (review19 PR6) a menu of an earlier title or season: closed, its choice dropped
-    if not DetailsLook.stampFits(m.menuStamp, m.pageGen, m.seasonIndex) or m.isReleased
+    ' (review19 PR6) a menu of an earlier title: closed, its choice dropped
+    if m.menuGen <> m.pageGen or m.isReleased
         Log.line("Cove: details dropped a stale " + purpose + " choice")
         leaveMenu()
         return

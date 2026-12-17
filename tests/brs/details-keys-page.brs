@@ -1,7 +1,8 @@
 ' (review19 PR6) A details page for tests/brs/details-look.brs (component DetailsKeysPage): the deployed DetailsScreen
 ' onKeyEvent, stopsHave and goStop (the page's stops and keys), and openPicker, pickerAnchor, onPicked,
 ' onPickerCancelled, closePicker, isPickerEvent, onPickerCancelEvent and pickerChoiceFits (the choice lists, now the monochrome DetailsMenu: a real one, so its look,
-' caption and checked row are the deployed component's) run in this component. Faked here: the focus stops' enter
+' caption and checked row are the deployed component's) run in this component. (round 3) The title's ⋯ More menu
+' too: openMenu, closeMenu, leaveMenu, onMenuChosen, onMenuCancelled and useMore. Faked here: the focus stops' enter
 ' subs and the actions keys and choices lead to, recorded in m.log instead of drawing or playing.
 
 sub init()
@@ -30,6 +31,9 @@ sub init()
     m.seasonGen = 5
     m.isReleased = false
     m.pickerStamp = invalid
+    m.menuGen = -1
+    m.menuBack = ""
+    m.item = { Id: "sr1", Type: "Series", Name: "Harbour Lights", UserData: { Played: false } }
     m.spokenKey = ""
     m.btns = [{ id: "play", label: "Play" }, { id: "watched" }, { id: "more" }]
     m.btn = 0
@@ -93,6 +97,7 @@ end function
 function bump(a as object) as object
     if a.page = true then m.pageGen = m.pageGen + 1
     if a.season = true then m.seasonGen = m.seasonGen + 1
+    if a.seasonIndex <> invalid then m.seasonIndex = a.seasonIndex
     if a.ep <> invalid then m.menuEp = { Id: a.ep, Type: "Episode", Name: "Other", UserData: {} }
     if a.gone = true then m.episodeList = [{ Id: "ep6", Name: "Signal" }]
     if a.back = true
@@ -124,6 +129,57 @@ function lateEvent(a as object) as object
     return { log: Util_join(m.log, ","), state: m.state }
 end function
 
+' (round 3) The title's ⋯ More menu (the deployed openMenu, a real DetailsMenu): Favourite and Watched
+function openMore(a as dynamic) as object
+    m.menuBack = "buttons"
+    openMenu("more", "More", [{ id: "fav", label: "Add to Favourites" }, { id: "watched", label: "Mark Watched" }], "", [456, 400], invalid, 560)
+    return menuInfo(invalid)
+end function
+
+function menuInfo(a as dynamic) as object
+    if m.menu = invalid then return { open: false, state: m.state }
+    return { open: true, node: m.menu, focused: m.menu.hasFocus(), state: m.state }
+end function
+
+' The user picks a row / presses Back on the open menu (its observers run as on the device)
+function chooseMenu(a as object) as object
+    m.log = []
+    if m.menu <> invalid
+        if a.cancel = true
+            m.menu.cancelled = true
+        else
+            m.menu.chosen = { id: a.id, purpose: m.menu.purpose }
+        end if
+    end if
+    out = menuInfo(invalid)
+    out.log = Util_join(m.log, ",")
+    return out
+end function
+
+' A late chosen / cancelled event of menu a.node, already replaced (one the device had queued): the page's own
+' observer, attached to that menu again, runs with it as the event's node
+function lateMenu(a as object) as object
+    m.log = []
+    if a.cancel = true
+        a.node.observeField("cancelled", "onMenuCancelled")
+        a.node.cancelled = true
+    else
+        a.node.observeField("chosen", "onMenuChosen")
+        a.node.chosen = { id: a.id, purpose: a.node.purpose }
+    end if
+    out = menuInfo(invalid)
+    out.log = Util_join(m.log, ",")
+    return out
+end function
+
+sub toggleFavourite()
+    rec("fav")
+end sub
+
+sub toggleWatched()
+    rec("watched")
+end sub
+
 sub rec(what as string)
     m.log.push(what)
 end sub
@@ -143,10 +199,6 @@ end sub
 
 sub onRefresh()
     rec("refresh")
-end sub
-
-sub closeMenu()
-    m.menu = invalid
 end sub
 
 sub queueThemeSong()

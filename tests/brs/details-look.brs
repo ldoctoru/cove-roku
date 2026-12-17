@@ -41,6 +41,10 @@ sub Main()
     t_dl_load_another()
     t_case("summoned_bar_takes_the_cue_and_gives_back_only_that_one")
     t_dl_bar_cues()
+    t_case("up_into_the_header_brings_it_back_with_one_cue")
+    t_dl_header_back()
+    t_case("item_more_menu_counts_across_seasons_not_from_a_replaced_menu")
+    t_dl_more_menu()
     t_end()
 end sub
 
@@ -210,6 +214,95 @@ sub t_dl_bar_cues()
     p.setFocus(true)
     r = p.callFunc("heart", invalid)
     t_ok(r.rows and not r.lit and not r.inHead, "back from the bar on the rows: still no heart cue")
+end sub
+
+' (review19 PR6 round 3) The season bar, the rows and About fade the header out; Up from them into the media pills
+' (part of the header) fades it back in, the rows to their place, About gone, and only the pill drawn focused; Up on
+' to Play keeps it so. The animations stepped to their end after each key (DetailsCuePage settle)
+sub t_dl_header_back()
+    d = createObject("roSGNode", "DetailsCuePage")
+    ' Rows → Media → Play
+    d.callFunc("setup", { stops: { media: true, rows: true } })
+    r = d.callFunc("press", { key: "down" })
+    t_ok(r.state = "media" and r.media and r.n = 1 and r.head = 1, "Down: the pills, the header shown")
+    r = d.callFunc("press", { key: "down" })
+    t_ok(r.state = "rows" and r.rows and r.n = 1, "Down: the rows, their cue only")
+    t_ok(r.head = 0 and r.headTo = 0 and r.rowsY = 150, "the header faded out, the rows up")
+    r = d.callFunc("press", { key: "up" })
+    t_eq(r.state, "media", "Up from the rows: the pills")
+    t_eq(r.headTo, 1.0, "rows → media: the header's fade back to 1")
+    t_eq(r.head, 1.0, "rows → media: the header shown")
+    t_ok(r.mini = 0 and r.bg = 0 and r.rowsY = 640, "rows → media: the small title and the backdrop gone, the rows at rest")
+    t_ok(r.media and not r.rows and r.n = 1, "rows → media: one cue, the pill")
+    r = d.callFunc("press", { key: "up" })
+    t_eq(r.state, "buttons", "Up again: Play")
+    t_eq(r.head, 1.0, "media → Play: the header shown")
+    t_ok(r.lit = "play" and r.n = 1, "media → Play: one cue, Play")
+    ' Season → Media
+    d.callFunc("setup", { stops: { media: true, season: true, rows: true } })
+    d.callFunc("press", { key: "down" })
+    r = d.callFunc("press", { key: "down" })
+    t_ok(r.state = "season" and r.season and r.n = 1 and r.head = 0, "Down: the season bar, the header faded out")
+    r = d.callFunc("press", { key: "up" })
+    t_eq(r.state, "media", "Up from the season bar: the pills")
+    t_eq(r.headTo, 1.0, "season → media: the header's fade back to 1")
+    t_eq(r.head, 1.0, "season → media: the header shown")
+    t_ok(r.rowsY = 640 and r.mini = 0, "season → media: the rows at rest")
+    t_ok(not r.season, "season → media: the season tabs no longer drawn focused")
+    t_ok(r.media and r.n = 1, "season → media: one cue, the pill")
+    r = d.callFunc("press", { key: "up" })
+    t_ok(r.state = "buttons" and r.head = 1 and r.lit = "play" and r.n = 1, "media → Play: the header shown, one cue")
+    ' About → Media (no season, no rows): About goes
+    d.callFunc("setup", { stops: { media: true, about: true } })
+    d.callFunc("press", { key: "down" })
+    r = d.callFunc("press", { key: "down" })
+    t_ok(r.state = "about" and r.about = 1 and r.aboutCue and r.head = 0, "Down: About shown, the header faded out")
+    r = d.callFunc("press", { key: "up" })
+    t_eq(r.state, "media", "Up from About: the pills")
+    t_eq(r.about, 0.0, "about → media: About faded out")
+    t_ok(not r.aboutCue, "about → media: no genre pill lit")
+    t_eq(r.head, 1.0, "about → media: the header shown")
+    t_ok(r.media and r.n = 1, "about → media: one cue, the pill")
+end sub
+
+' (review19 PR6 round 3) The title's ⋯ More menu is the title's: a season picked while it is open (the first one,
+' from none: index -1 → 0, or another) leaves its choice standing; another title drops it. A late choice or Back
+' from a menu already replaced neither acts nor closes the one open now; Back on the open one closes it
+sub t_dl_more_menu()
+    d = createObject("roSGNode", "DetailsKeysPage")
+    d.callFunc("setup", t_dl_has({ season: true, rows: true, state: "buttons" }))
+    d.setFocus(true)
+    d.callFunc("bump", { seasonIndex: -1 })
+    r = d.callFunc("openMore", invalid)
+    t_ok(r.open and r.focused, "⋯ More open, focused")
+    d.callFunc("bump", { seasonIndex: 0, season: true })
+    c = d.callFunc("chooseMenu", { id: "fav" })
+    t_ok(c.log.instr("fav") >= 0, "Favourite after the first season was picked (-1 → 0): it counts")
+    t_ok(not c.open and c.state = "buttons", "the menu closed, Play focused")
+    d.callFunc("openMore", invalid)
+    d.callFunc("bump", { seasonIndex: 1, season: true })
+    c = d.callFunc("chooseMenu", { id: "watched" })
+    t_ok(c.log.instr("watched") >= 0, "Watched after another season was picked: it counts")
+    d.callFunc("openMore", invalid)
+    d.callFunc("bump", { page: true })
+    c = d.callFunc("chooseMenu", { id: "fav" })
+    t_ok(c.log.instr("fav") < 0, "a menu of the earlier title: its choice dropped")
+    t_ok(not c.open, "and the menu closed")
+    ' a menu replaced by another: its late choice and Back do nothing to the one open now
+    old = d.callFunc("openMore", invalid).node
+    now = d.callFunc("openMore", invalid).node
+    t_ok(not old.isSameNode(now), "(a new menu)")
+    c = d.callFunc("lateMenu", { node: old, id: "fav" })
+    t_ok(c.log.instr("fav") < 0, "a late choice from the replaced menu: no Favourite")
+    t_ok(c.open and c.node.isSameNode(now) and c.focused, "the open menu stays, with its focus")
+    c = d.callFunc("chooseMenu", { id: "fav" })
+    t_ok(c.log.instr("fav") >= 0 and not c.open, "the open menu's own choice counts")
+    old = d.callFunc("openMore", invalid).node
+    now = d.callFunc("openMore", invalid).node
+    c = d.callFunc("lateMenu", { node: old, cancel: true })
+    t_ok(c.open and c.node.isSameNode(now) and c.focused and c.log = "", "a late Back from the replaced menu: the open one stays")
+    c = d.callFunc("chooseMenu", { cancel: true })
+    t_ok(not c.open and c.state = "buttons", "Back on the open menu: closed, Play focused")
 end sub
 
 ' (review19 PR6) Up from the top stop leaves the focus to the scene's bar: the theme song keeps playing; Down /
