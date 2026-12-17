@@ -2,8 +2,10 @@
 ' onResponse (with listOf and episodesAnswerWanted: which answers reach the page), onReleased / dropPending, the
 ' rows (buildRowsContent, cardRef, addRowSpec, newRow, shownEpisodes, canFilterWatched: one row per episode),
 ' OK and Play on them (onRowSelected, playKey, episodeOpenAction) and the buttons with the resume line
-' (buildButtons, playTarget, seriesTarget, boxTarget, targetPending, showProgress) run in this component. Faked
-' here: the RowList (a Group with its fields), what the answers lead to (recorded in m.log) and drawing.
+' (buildButtons, playTarget, seriesTarget, boxTarget, targetPending, showProgress) run in this component, and (fix
+' round) another title loaded on the page: load, get, beginItem, clearHeader (with drawInfoRow, the skeletons,
+' clearLogo, closeListName) and askAccount. Faked here: the RowList (a Group with its fields), what the answers lead
+' to (recorded in m.log; the item's answer draws its name and asks for the account as showItem) and drawing.
 
 sub init()
     if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
@@ -24,7 +26,23 @@ sub init()
     m.rowsTimer = m.top.createChild("Timer")
     m.seasonWait = m.top.createChild("Timer")
     m.kbTimer = m.top.createChild("Timer")
+    headerNodes()
     m.pending = []
+    m.sent = []
+    m.loadedId = ""
+    m.previewShown = false
+    m.previewFor = ""
+    m.previewSig = ""
+    m.userAudioAsked = false
+    m.userAudioDone = false
+    m.kbDialog = invalid
+    m.kbSeen = invalid
+    m.textPanel = invalid
+    m.hasMedia = true
+    m.ovMore = true
+    m.isFav = true
+    m.isAdmin = false
+    m.btnY = 300
     m.pageGen = 3
     m.isReleased = false
     m.itemTimed = true
@@ -70,6 +88,103 @@ end sub
 sub rec(what as string)
     m.log.push(what)
 end sub
+
+' The header's parts clearHeader / clearLogo reach (DetailsScreen.xml's ids)
+sub headerNodes()
+    for each id in ["title", "miniTitle", "epLine", "tagline", "ov0", "ov1", "ov2", "creditKey", "creditName", "ovMore"]
+        l = m.top.createChild("Label")
+        l.id = id
+    end for
+    for each id in ["infoRow", "ovSkel", "mediaRow", "header", "rowsBg"]
+        g = m.top.createChild("Group")
+        g.id = id
+    end for
+    hl = m.top.createChild("Poster")
+    hl.id = "ovFocus"
+    m.status = m.top.createChild("Label")
+    m.btnGroup = m.top.createChild("Group")
+    m.btnKeys = m.top.createChild("Group")
+    m.btnKeys.focusable = true
+    m.errorPanel = m.top.createChild("Group")
+    m.errorPanel.visible = false
+    m.about = m.top.createChild("Group")
+    m.about.addFields({ focusIndex: -1 })
+    m.slide = m.top.createChild("Group")
+    m.slide.addFields({ control: "" })
+    anim = m.top.createChild("Group")
+    anim.id = "aboutAnim"
+    anim.addFields({ control: "" })
+    m.logo = m.top.createChild("Poster")
+    m.logoNext = m.top.createChild("Poster")
+    m.backdrop = ""
+end sub
+
+' (fix round) Title a.id on the page (MainScene's itemId; a.preview: the card's, if any; fresh: the page's first,
+' nothing shown yet): the deployed load
+function openTitle(a as object) as object
+    m.log = []
+    if a.fresh = true then m.item = invalid
+    if a.preview <> invalid then m.top.preview = a.preview
+    m.top.itemId = a.id
+    load()
+    return snap(invalid)
+end function
+
+' Title A drawn in full as showItem leaves it, its full text open with the remote (the page focused first)
+function dress(a as dynamic) as object
+    for each id in ["title", "miniTitle", "epLine", "tagline", "ov0", "ov1", "ov2", "creditKey", "creditName"]
+        m.top.findNode(id).text = "A " + id
+    end for
+    m.top.findNode("infoRow").createChild("Label").text = "2025"
+    m.top.findNode("mediaRow").createChild("Group")
+    m.top.findNode("ovMore").visible = true
+    m.top.findNode("ovFocus").visible = true
+    m.top.findNode("progressRow").visible = true
+    m.top.findNode("header").opacity = 0.0
+    m.about.opacity = 1.0
+    m.about.focusIndex = 1
+    m.hasAbout = true
+    m.btnGroup.createChild("Group")
+    m.btnGroup.createChild("Group")
+    m.backdrop = "http://srv/A/backdrop"
+    m.logo.uri = "http://srv/A/logo"
+    m.logo.visible = true
+    m.logoReady = true
+    m.status.text = ""
+    p = m.top.createChild("Group")
+    p.focusable = true
+    p.addFields({ closed: false })
+    m.textPanel = p
+    m.top.setFocus(true)
+    p.setFocus(true)
+    ' (and the name keyboard of ⋯ More → New Collection, asked for A)
+    kb = createObject("roSGNode", "Group")
+    kb.addFields({ close: false, buttonSelected: -1, wasClosed: false })
+    m.kbDialog = kb
+    m.kbSeen = kb
+    return snap(invalid)
+end function
+
+' What the page shows and what it sent: { texts: every header text joined, ... }
+function snap(a as dynamic) as object
+    texts = []
+    for each id in ["title", "miniTitle", "epLine", "tagline", "ov0", "ov1", "ov2", "creditKey", "creditName"]
+        texts.push(m.top.findNode(id).text)
+    end for
+    sent = []
+    for each tag in m.sent
+        sent.push(Util_toText(tag.kind) + ":" + Util_toText(tag.pg))
+    end for
+    return {
+        texts: Util_join(texts, ""), info: m.top.findNode("infoRow").getChildCount(), media: m.top.findNode("mediaRow").getChildCount(),
+        buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
+        progress: m.top.findNode("progressRow").visible, header: m.top.findNode("header").opacity, about: m.about.opacity,
+        hasAbout: m.hasAbout, backdrop: m.backdrop, logo: Util_toText(m.logo.uri), logoShown: m.logo.visible,
+        panel: m.textPanel <> invalid, keysFocused: m.btnKeys.hasFocus(),
+        status: m.status.text, title: m.top.findNode("title").text, sent: Util_join(sent, ","), pageGen: m.pageGen,
+        log: Util_join(m.log, ","), isFav: m.isFav, kbOpen: m.kbDialog <> invalid, kbClosed: m.kbSeen <> invalid and m.kbSeen.close = true
+    }
+end function
 
 ' An ApiTask answer reaches the page: { kind, pg, code, json, ...tag fields }
 function answer(a as object) as object
@@ -250,8 +365,12 @@ sub onNextUp(json as dynamic)
     rec("nextUp")
 end sub
 
+' (as showItem: the title's name drawn, the account's settings asked for once per page)
 sub onItemRated(it as object)
     rec("item:" + Util_toText(it.Id))
+    m.item = it
+    m.top.findNode("title").text = Util_toText(it.Name)
+    askAccount()
 end sub
 
 sub showLoadError(text as string)
@@ -303,7 +422,29 @@ sub onThemeSongs(r as object)
 end sub
 
 sub send(method as string, path as string, tag as object)
+    if tag.pg = invalid then tag.pg = m.pageGen
+    m.sent.push(tag)
     rec("send:" + Util_toText(tag.kind))
+end sub
+
+sub showPreview(p as object)
+    rec("preview")
+    m.previewShown = true
+end sub
+
+function itemPath() as string
+    return "/Users/u1/Items/" + m.top.itemId
+end function
+
+sub renderHeaderArt()
+end sub
+
+sub setBackdrop(sourceUrl as string)
+    m.backdrop = sourceUrl
+end sub
+
+sub applyAdmin(isAdminUser as boolean)
+    m.isAdmin = isAdminUser
 end sub
 
 sub stopThemeSong(why as string)

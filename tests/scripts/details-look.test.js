@@ -1,7 +1,8 @@
 // (review19 PR6) The details and person pages in the monochrome look, run on the deployed components
 // (build/staging) through the component harness with real SceneGraph nodes (tests/brs/details-look.brs and its
 // test pages): stops and keys, the choice lists, the logo, long text, stale answers, the rows, the resume line and
-// the cards. Plus the XML / .bs pairing, the markup that makes one focus cue, and the licence rule (option A: the
+// the cards. (fix round) The season bar's control kept by id, stale list events and choices, another title loaded
+// on the page, and the page's cue while the summoned top bar has the remote (Details and Person). Plus the XML / .bs pairing, the markup that makes one focus cue, and the licence rule (option A: the
 // look reimplemented from the build plan and the mockup, no ported code, no "silo" name).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -18,15 +19,36 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
     const r = await runSceneHarness(t, {
         main: "details-look.brs",
         nodes: ["components/details/DetailsMenu", "components/details/DetailsCard", "components/ui/UiCard",
-            "components/details/AboutPanel", "components/details/TextPanel"],
+            "components/details/AboutPanel", "components/details/TextPanel", "components/ui/UiPill", "components/ui/UiSegTabs"],
         // (the device's text widths: half the font size a character)
         measure: (text, size) => Math.round(String(text).length * size * 0.5),
         components: [
             {
                 name: "DetailsKeysPage", stub: "details-keys-page.brs",
                 iface: '<field id="stale" type="boolean" /><field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />'
-                    + '<function name="setup" /><function name="press" /><function name="openList" /><function name="pickerInfo" /><function name="choose" /><function name="bump" /><function name="shell" />',
-                parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "openPicker", "pickerAnchor", "onPicked", "onPickerCancelled", "closePicker", "moreAnchor", "onShellDown", "onFocusChanged"] }],
+                    + '<function name="setup" /><function name="press" /><function name="openList" /><function name="pickerInfo" /><function name="choose" /><function name="bump" /><function name="shell" />'
+                    + '<function name="pickerNode" /><function name="lateEvent" />',
+                parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "openPicker", "pickerAnchor", "onPicked", "onPickerCancelled", "closePicker", "moreAnchor", "onShellDown", "onFocusChanged",
+                    "isPickerEvent", "onPickerCancelEvent", "pickerChoiceFits"] }],
+            },
+            {
+                // (fix round) the season bar's control kept by id across redraws
+                name: "DetailsSeasonPage", stub: "details-season-page.brs",
+                iface: '<function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
+                parts: [{ component: details, names: ["drawSeasonBar", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "seasonBarKey", "useBar", "useSeasonMenu"] }],
+            },
+            {
+                // (fix round) the page's cue while the summoned top bar has the remote (a real focus move)
+                name: "DetailsCuePage", stub: "details-cue-page.brs",
+                iface: '<field id="stale" type="boolean" /><field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />'
+                    + '<function name="setup" /><function name="press" /><function name="cues" />',
+                parts: [{ component: details, names: ["onKeyEvent", "stopsHave", "goStop", "onFocusChanged", "onShellDown", "drawButtons", "buildButtonNodes", "drawOverviewFocus", "enterButtons", "enterOverview", "focusPlayButton"] }],
+            },
+            {
+                name: "PersonCuePage", stub: "person-cue-page.brs",
+                iface: '<field id="person" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" />'
+                    + '<function name="addRows" /><function name="press" /><function name="heart" />',
+                parts: [{ component: "components/person/PersonScreen.brs", names: ["onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard"] }],
             },
             {
                 name: "DetailsLogoPage", stub: "details-logo-page.brs",
@@ -36,16 +58,21 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             {
                 name: "DetailsReplyPage", stub: "details-reply-page.brs",
                 iface: '<field id="server" type="assocarray" /><field id="openItem" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" />'
-                    + '<function name="answer" /><function name="setPage" /><function name="release" /><function name="lists" /><function name="build" /><function name="focusAt" /><function name="ref" /><function name="choose" /><function name="playOn" /><function name="buttons" />',
+                    + '<field id="itemId" type="string" /><field id="preview" type="assocarray" />'
+                    + '<function name="answer" /><function name="setPage" /><function name="release" /><function name="lists" /><function name="build" /><function name="focusAt" /><function name="ref" /><function name="choose" /><function name="playOn" /><function name="buttons" />'
+                    + '<function name="openTitle" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
                     names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
-                        "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress"],
+                        "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
+                        // (fix round) another title on the page
+                        "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
+                        "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
                 }],
             },
         ],
     });
-    assert.equal(r.cases, 11);
+    assert.equal(r.cases, 14);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

@@ -1,6 +1,6 @@
 ' (review19 PR6) A details page for tests/brs/details-look.brs (component DetailsKeysPage): the deployed DetailsScreen
 ' onKeyEvent, stopsHave and goStop (the page's stops and keys), and openPicker, pickerAnchor, onPicked,
-' onPickerCancelled and closePicker (the choice lists, now the monochrome DetailsMenu: a real one, so its look,
+' onPickerCancelled, closePicker, isPickerEvent, onPickerCancelEvent and pickerChoiceFits (the choice lists, now the monochrome DetailsMenu: a real one, so its look,
 ' caption and checked row are the deployed component's) run in this component. Faked here: the focus stops' enter
 ' subs and the actions keys and choices lead to, recorded in m.log instead of drawing or playing.
 
@@ -27,6 +27,7 @@ sub init()
     m.textPanel = invalid
     m.pageGen = 1
     m.seasonIndex = 0
+    m.seasonGen = 5
     m.isReleased = false
     m.pickerStamp = invalid
     m.spokenKey = ""
@@ -35,11 +36,13 @@ sub init()
     m.btnY = 300
     m.colX = 456
     m.menuEp = { Id: "ep7", Type: "Episode", Name: "Static", UserData: { PlaybackPositionTicks: 0 } }
+    m.episodeList = [{ Id: "ep6", Name: "Signal" }, m.menuEp]
     m.trailers = []
     m.nextUp = invalid
     m.log = []
     m.covered = false
     m.barUp = false
+    m.barCueOff = false
     m.errorPanel = m.top.createChild("Group")
     m.errorPanel.visible = false
 end sub
@@ -84,11 +87,41 @@ function choose(a as object) as object
     return { log: Util_join(m.log, ","), open: m.picker <> invalid, state: m.state }
 end function
 
-' Another title (pageGen) or season (seasonIndex) on the page while the list is open
+' Another title (pageGen) or season request (seasonGen: another season, or the same one loaded again, seasonIndex
+' unchanged) on the page while the list is open; ep: the episode menu's episode (menuEp) now another one; gone: its
+' episode no longer in the season's list; back: the episode and the list as at the start
 function bump(a as object) as object
     if a.page = true then m.pageGen = m.pageGen + 1
-    if a.season = true then m.seasonIndex = m.seasonIndex + 1
-    return {}
+    if a.season = true then m.seasonGen = m.seasonGen + 1
+    if a.ep <> invalid then m.menuEp = { Id: a.ep, Type: "Episode", Name: "Other", UserData: {} }
+    if a.gone = true then m.episodeList = [{ Id: "ep6", Name: "Signal" }]
+    if a.back = true
+        m.menuEp = { Id: "ep7", Type: "Episode", Name: "Static", UserData: { PlaybackPositionTicks: 0 } }
+        m.episodeList = [{ Id: "ep6", Name: "Signal" }, m.menuEp]
+    end if
+    return { seasonIndex: m.seasonIndex, seasonGen: m.seasonGen }
+end function
+
+' (review19 PR6) The open list's node, kept by the test to replay its events after it was replaced
+function pickerNode(a as dynamic) as object
+    return { node: m.picker }
+end function
+
+' A late chosen / cancelled event of list a.node (one the device had already queued): the page's observer runs
+' with that list as the event's node
+function lateEvent(a as object) as object
+    m.log = []
+    ev = { n: a.node, d: { id: a.id, purpose: a.node.purpose }, getRoSGNode: function() as object
+            return m.n
+        end function, getData: function() as object
+            return m.d
+        end function }
+    if a.cancel = true
+        onPickerCancelEvent(ev)
+    else
+        onPicked(ev)
+    end if
+    return { log: Util_join(m.log, ","), state: m.state }
 end function
 
 sub rec(what as string)
@@ -203,6 +236,9 @@ sub drawButtons()
 end sub
 
 sub drawSeasonBar()
+end sub
+
+sub drawOverviewFocus()
 end sub
 
 sub paintMedia()
