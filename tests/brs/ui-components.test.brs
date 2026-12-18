@@ -215,16 +215,16 @@ sub test_uic_settings_row()
 end sub
 
 sub test_uic_diag_entry_keys()
-    t_eq(UiKit_entryKey("up", false, true), "select", "Up on the Glass3D entry selects Monochrome UI gallery")
+    t_eq(UiKit_entryKey("up", false, true), "select", "Up on the log list selects Monochrome UI gallery")
     t_eq(UiKit_entryKey("up", false, false), "", "Up elsewhere: unchanged")
-    t_eq(UiKit_entryKey("OK", false, true), "", "OK on the Glass3D entry: unchanged (opens that gallery)")
-    t_eq(UiKit_entryKey("down", false, true), "", "Down on the Glass3D entry: unchanged")
+    t_eq(UiKit_entryKey("OK", false, true), "", "OK on the log list: refreshes the log")
+    t_eq(UiKit_entryKey("down", false, true), "", "Down on the log list: unchanged")
     t_eq(UiKit_entryKey("OK", true, false), "open", "OK on the entry opens the gallery")
-    t_eq(UiKit_entryKey("down", true, false), "leave", "Down back to the Glass3D entry")
+    t_eq(UiKit_entryKey("down", true, false), "leave", "Down back to the log list")
     t_eq(UiKit_entryKey("up", true, false), "hold", "Up on the entry stays")
     t_eq(UiKit_entryKey("left", true, false), "hold", "other keys on the entry do nothing")
     t_eq(UiKit_entryKey("back", true, false), "", "Back on the entry: closes Diagnostics (unchanged)")
-    t_eq(UiKit_entryKey("back", false, true), "", "Back on the Glass3D entry: unchanged")
+    t_eq(UiKit_entryKey("back", false, true), "", "Back on the log list: unchanged")
 end sub
 
 sub test_uic_gallery_lists()
@@ -243,7 +243,7 @@ sub test_uic_gallery_lists()
     end for
     t_eq(UiKit_galleryStates("UiTopBar"), ["rest", "dimmed", "focus", "focus avatar"], "top bar states")
     t_eq(UiKit_galleryStates("UiAvatarMenu"), ["rest", "focus sign out"], "avatar menu states")
-    t_eq(UiKit_galleryArt("bright"), "pkg:/images/ui/g3_fixture_bright.png", "bright art")
+    t_eq(UiKit_galleryArt("bright"), "pkg:/images/ui/mono_fixture_bright.png", "bright art")
     t_eq(UiKit_galleryArt("missing"), "", "missing art")
     t_eq(UiKit_galleryArt("rest"), "pkg:/images/splash_fhd.png", "sample art")
 end sub

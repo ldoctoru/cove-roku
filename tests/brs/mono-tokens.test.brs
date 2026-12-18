@@ -179,17 +179,20 @@ sub test_mono_images()
     t_eq(imgs.check, "pkg:/images/ui/mono_check_30.png", "accent check circle")
 end sub
 
-sub test_mono_ring_reuses_g3_frames()
-    t_eq(Theme_monoRingFrame(62), Theme_g3RingFrame(62), "resume ring = the G3 accent ring frames")
-    t_eq(Theme_monoRingFrame(0), "pkg:/images/ui/g3_ring_44_000.png", "empty track")
+sub test_mono_ring_frames()
+    t_eq(Theme_monoRingFrame(0), "pkg:/images/ui/mono_ring_44_000.png", "0 % is the empty track")
+    t_eq(Theme_monoRingFrame(-3), "pkg:/images/ui/mono_ring_44_000.png", "negative clamps to 0")
+    t_eq(Theme_monoRingFrame(1), "pkg:/images/ui/mono_ring_44_005.png", "any progress shows at least 5 %")
+    t_eq(Theme_monoRingFrame(62), "pkg:/images/ui/mono_ring_44_060.png", "rounds to the nearest 5 %")
+    t_eq(Theme_monoRingFrame(63), "pkg:/images/ui/mono_ring_44_065.png", "rounds to the nearest 5 % (up)")
+    t_eq(Theme_monoRingFrame(97.5), "pkg:/images/ui/mono_ring_44_100.png", "a half step rounds up")
+    t_eq(Theme_monoRingFrame(100), "pkg:/images/ui/mono_ring_44_100.png", "100 %")
+    t_eq(Theme_monoRingFrame(140), "pkg:/images/ui/mono_ring_44_100.png", "over 100 clamps")
 end sub
 
-sub test_get_keeps_existing_keys_and_adds_mono()
+sub test_get_shared_colours()
     t = Theme_get()
-    t_eq(t.accent, "0xFFFFFFFF", "existing flat accent unchanged")
     t_eq(t.focusFill, "0xFFFFFFFF", "existing focusFill")
     t_eq(t.text2, "0xFFFFFF9E", "existing text2")
-    t_eq(t.typeSizes.meta, 24, "existing type scale")
-    t_eq(t.g3, Theme_glass3d(), "g3 table kept")
-    t_eq(t.mono, Theme_mono(), "mono table on the global theme")
+    t_eq(t.text1, "0xFFFFFFEB", "primary text on shared panels")
 end sub
