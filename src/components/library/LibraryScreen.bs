@@ -1124,6 +1124,13 @@ end sub
 ' (Recommended asks again when shown, loadShelves); the grid's request (a first page, a refresh, the next page) is
 ' stopped and remembered for resumeGridWork. Built shelves and loaded grid pages are kept.
 sub abandonViewWork()
+    if m.shuffleTask <> invalid
+        m.shuffleTask.unobserveField("result")
+        m.shuffleTask.unobserveField("error")
+        m.shuffleTask.control = "stop"
+        m.shuffleTask = invalid
+        updateInfo()
+    end if
     if m.shelvesState = "loading" then dropShelves()
     if not m.loading then return
     if m.task <> invalid
@@ -1135,7 +1142,7 @@ sub abandonViewWork()
     m.gen = m.gen + 1
     if m.refreshHold <> invalid
         m.gridResume = "refresh"
-    else if realCount() = 0
+    else if m.nextStart = 0 and realCount() = 0
         m.gridResume = "reload"
         m.gridResumeRestore = m.restoring
     else
@@ -1499,12 +1506,20 @@ sub startShuffle()
     t.query = { libraryId: Util.toText(lib.id), collectionType: Util.toText(lib.collectionType), itemType: Util.toText(lib.itemType), genre: m.genre, show: m.show }
     t.observeField("result", "onShuffle")
     t.observeField("error", "onShuffleError")
+    m.shuffleGen = m.viewGen
     m.shuffleTask = t
     m.top.findNode("info").text = "Shuffling..."
     t.control = "RUN"
 end sub
 
+function ownsShuffle(ev as object) as boolean
+    if m.shuffleTask = invalid or m.shuffleGen <> m.viewGen then return false
+    src = ev.getRoSGNode()
+    return src <> invalid and src.isSameNode(m.shuffleTask)
+end function
+
 sub onShuffle(ev as object)
+    if not ownsShuffle(ev) then return
     m.shuffleTask = invalid
     updateInfo()
     list = ev.getData().queue
@@ -1529,6 +1544,7 @@ end sub
 
 ' (v1.10.4 AP-7) the search failed (not an empty pool): the line goes back and a notice says so; Shuffle tries again
 sub onShuffleError(ev as object)
+    if not ownsShuffle(ev) then return
     m.shuffleTask = invalid
     updateInfo()
     Log.line("Cove: shuffle error shown")
@@ -2045,9 +2061,11 @@ sub queueCardBackdrop(c as object)
     m.bdPending = ""
     url = ""
     if c.hasField("backdrop") then url = Util.toText(c.backdrop)
-    if url = "" then return
     style = m.global.backdropStyle
-    if style <> "off" and Backdrop.request(url, style) = m.bdUrl then return
+    requested = Backdrop.request(url, style)
+    if requested <> m.bdUrl then cancelBackdropLoad()
+    if url = "" then return
+    if style <> "off" and requested = m.bdUrl then return
     m.bdPending = url
     m.bdPendingGen = m.viewGen
     if not m.top.visible
@@ -2101,7 +2119,9 @@ end function
 ' (round 4) The picture of the other view still loading when a tab is switched: dropped (it can't fade in behind
 ' this view), and the one on screen (the back poster's, when it has one) is what the next card is compared with
 sub cancelBackdropLoad()
-    if not BrowseLook.posterInFlight(Util.toText(m.bdFront.uri), Util.toText(m.bdUrl), Util.toText(m.bdFront.loadStatus)) then return
+    ' The node may already say ready while its completion is still queued.
+    if m.bdAwaiting <> true and not BrowseLook.posterInFlight(Util.toText(m.bdFront.uri), Util.toText(m.bdUrl), Util.toText(m.bdFront.loadStatus)) then return
+    m.bdAwaiting = false
     m.bdFront.unobserveField("loadStatus")
     m.bdFront.uri = ""
     m.bdFront.observeField("loadStatus", "onBackdropLoaded")
@@ -2136,6 +2156,7 @@ sub onBackdropTimer(ev = invalid as dynamic)
     m.bdBack.unobserveField("loadStatus")
     m.bdFront.observeField("loadStatus", "onBackdropLoaded")
     m.bdUrl = uri
+    m.bdAwaiting = true
     m.bdLoadGen = m.viewGen
     m.bdFront.uri = m.bdUrl
     if m.bdFront.loadStatus = "ready" then onBackdropLoaded()
@@ -2156,7 +2177,8 @@ sub onBackdropLoaded(ev = invalid as dynamic)
     ' (v1.9.2) "Cove: image failed ... backdrop"
     if not m.top.visible or m.global.backdropStyle = "off" or m.bdFront.uri = "" or m.bdFront.uri <> m.bdUrl then return
     if status = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
-    if status <> "ready" then return
+    if status <> "ready" or m.bdAwaiting <> true then return
+    m.bdAwaiting = false
     a = m.top.findNode("bdFade")
     a.control = "stop"
     m.top.findNode("bdIn").fieldToInterp = m.bdFront.id + ".opacity"
