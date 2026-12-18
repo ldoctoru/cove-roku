@@ -21,6 +21,7 @@ sub init()
     m.bufEnd = -1.0
     m.bufFrom = 0.0
     m.bufLive = false
+    m.bufSessions = {}
     m.top.item = { id: "i1" }
     m.top.server = { url: "https://jf.example.com", userId: "u1", token: "tk", type: "jellyfin" }
     watchBuffer()
@@ -35,7 +36,11 @@ end function
 ' a = { own: { from, live } (a new stream: onStream / start), jump (a seek's target), seg (a downloaded segment),
 ' streaming (a streamingSegment, the subtitle diagnostics' field), position, duration }; then the scrubber drawn
 function feed(a as object) as object
-    if a.own <> invalid then ownBuffer(a.own.from, a.own.live)
+    if a.own <> invalid
+        m.session = { playSessionId: a.own.id }
+        ownBuffer(a.own.from, a.own.live)
+    end if
+    if a.landed = true then m.subJump = invalid
     if a.jump <> invalid then noteJump(a.jump)
     if a.seg <> invalid then m.video.downloadedSegment = a.seg
     if a.streaming <> invalid

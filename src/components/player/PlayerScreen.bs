@@ -115,6 +115,7 @@ sub init()
     m.bufEnd = -1.0
     m.bufFrom = 0.0
     m.bufLive = false
+    m.bufSessions = {}
     watchBuffer()
     ' (review19 PR7) the Up Next card's look: "episode" (the monochrome card) or "legacy" (setUpNextText)
     m.cardLook = "legacy"
@@ -672,7 +673,7 @@ sub requestEpisodes(seriesId as string, adjacent as boolean)
         ' (C2-4: the profile's rating limit, as on Details)
         path = Ratings.withLimit(m.top.server, Playback.seriesEpisodesPath(uid, seriesId))
     end if
-    get(path, { kind: "episodes", itemId: m.top.item.id, adjacent: adjacent, seriesId: seriesId })
+    get(path, { kind: "episodes", itemId: m.top.item.id, gen: m.visitGen, adjacent: adjacent, seriesId: seriesId })
 end sub
 
 function listHasItem(list as object, id as string) as boolean
@@ -1160,6 +1161,7 @@ sub noteJump(t as float)
     ' segments count from the target on)
     m.bufEnd = -1.0
     m.bufFrom = t
+    m.bufAhead = invalid
     m.sd.rate0Wall = -1
     m.sd.lastRepWall = -1
     m.sd.segSince = 0
@@ -1175,7 +1177,27 @@ end sub
 ' use (PlayerLook.downloadedRange / bufferGrow); drawn only, nothing decides on it
 sub onDownloadedSeg(ev as object)
     if not m.bufLive then return
-    m.bufEnd = PlayerLook.bufferGrow(m.bufEnd, m.bufFrom, PlayerLook.downloadedRange(ev.getData()))
+    seg = ev.getData()
+    r = PlayerLook.downloadedRange(seg)
+    if r = invalid then return
+    sid = MediaInfo.queryValue(Util.toText(seg.SegUrl), "PlaySessionId")
+    if sid <> "" and sid <> m.bufSession then return
+    if m.bufRequireId and (sid = "" or not m.bufUnique) then return
+
+    ' A cached seek can skip the download covering the target. Keep the next contiguous
+    ' range hidden until actual playback reaches it, even if downloads stay ahead.
+    anchor = m.bufFrom
+    if m.subJump = invalid and m.video.state = "playing" then anchor = m.video.position
+    if m.bufEnd < anchor and r.start > anchor + 1
+        if m.bufAhead = invalid or r.start < m.bufAhead.start
+            m.bufAhead = r
+        else
+            m.bufAhead.end = PlayerLook.bufferGrow(m.bufAhead.end, anchor, r)
+        end if
+        return
+    end if
+    if m.bufEnd < anchor then m.bufEnd = -1.0
+    m.bufEnd = PlayerLook.bufferGrow(m.bufEnd, anchor, r)
 end sub
 
 ' The buffer's owner: a new title (none), a stream asked for (none until its answer), the stream answered (live
@@ -1186,6 +1208,14 @@ sub ownBuffer(from as float, live as boolean)
     m.bufEnd = -1.0
     m.bufFrom = from
     m.bufLive = live
+    m.bufAhead = invalid
+    if not live then return
+    ' The same Video node can report a previous stream after a restart. Only the
+    ' first segmented stream can safely accept a segment without a session ID.
+    m.bufSession = Util.toText(Util.field(m.session, "playSessionId"))
+    m.bufRequireId = m.bufSessions.count() > 0
+    m.bufUnique = not m.bufSessions.doesExist(m.bufSession)
+    m.bufSessions[m.bufSession] = true
 end sub
 
 ' A position report while playing, before it re-anchors the clock (est = the clock's own value now)
@@ -3521,6 +3551,13 @@ sub updateBar(atSec as float)
         end for
     end if
     m.top.findNode("fill").width = x
+    if m.bufAhead <> invalid and m.subJump = invalid and m.video.state = "playing"
+        playhead = m.video.position
+        if playhead >= m.bufAhead.start
+            if playhead < m.bufAhead.end and m.bufAhead.end > m.bufEnd then m.bufEnd = m.bufAhead.end
+            m.bufAhead = invalid
+        end if
+    end if
     m.top.findNode("buffer").width = PlayerLook.bufferX(m.bufEnd, atSec, d)
     k = PlayerLook.knobRect(x, barFocus)
     th = m.top.findNode("thumb")
@@ -3933,7 +3970,9 @@ sub onResponse(ev as object)
         onBif(r)
     else if k = "subProbe"
         onSubProbe(r)
-    else if (k = "segments" or k = "episodes" or k = "epSeries") and r.tag.itemId <> m.top.item.id
+    else if (k = "episodes" or k = "epSeries") and not PlayerLook.ownedAnswer(r.tag, Util.toText(m.top.item.id), m.visitGen)
+        return
+    else if k = "segments" and r.tag.itemId <> m.top.item.id
         ' (the previous episode's answer after Next / Episodes)
         return
     else if k = "segments" and r.code = 200
@@ -3973,7 +4012,7 @@ sub onResponse(ev as object)
             ids = Ratings.missingSeries(m.top.server, list)
             if ids.count() > 0
                 m.epWaiting = list
-                get(Ratings.seriesPath(m.top.server, ids), { kind: "epSeries", itemId: m.top.item.id, ids: ids })
+                get(Ratings.seriesPath(m.top.server, ids), { kind: "epSeries", itemId: m.top.item.id, gen: m.visitGen, ids: ids })
                 return
             end if
             useEpisodes(list)
