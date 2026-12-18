@@ -128,7 +128,7 @@ are hidden from the log.
   Use the pinned Pillow: `python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt`, then
   `.venv/bin/python scripts/make-ui-assets.py` (`npm run assets` with that Python first on PATH). `--check` only compares,
   `--font PATH` and `--out DIR` override the defaults. It draws into a temporary folder, then writes new and changed files
-  and deletes the ones it no longer makes, except the hand-made `icon_lock_28.png` and `icon_profile_36.png`. The label
+  and deletes the ones it no longer makes, except the hand-made lock and two critic icons listed in `HAND_MADE`. The label
   font is the vendored DejaVu Sans Bold 2.37 (`scripts/fonts`, free licence in `LICENSE-DejaVu.txt`). CI regenerates
   the images and fails if they differ from the committed ones.
 - **`scripts/deploy.js`** sideloads `out/cove-roku.zip` to `ROKU_HOST` (`npm run deploy`).
