@@ -38,8 +38,8 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             {
                 // (fix round) the season bar's control kept by id across redraws
                 name: "DetailsSeasonPage", stub: "details-season-page.brs",
-                iface: '<function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
-                parts: [{ component: details, names: ["drawSeasonBar", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "seasonBarKey", "useBar", "useSeasonMenu"] }],
+                iface: '<field id="server" type="assocarray" /><function name="lateSeason" /><function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
+                parts: [{ component: details, names: ["drawSeasonBar", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
             },
             {
                 // (fix round) the page's cue while the summoned top bar has the remote (a real focus move)
@@ -66,7 +66,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 iface: '<field id="server" type="assocarray" /><field id="openItem" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" />'
                     + '<field id="itemId" type="string" /><field id="preview" type="assocarray" />'
                     + '<function name="answer" /><function name="setPage" /><function name="release" /><function name="lists" /><function name="build" /><function name="focusAt" /><function name="ref" /><function name="choose" /><function name="playOn" /><function name="buttons" />'
-                    + '<function name="openTitle" /><function name="dress" /><function name="snap" />',
+                    + '<function name="episodeFocus" /><function name="openTitle" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
                     names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
@@ -78,7 +78,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             },
         ],
     });
-    assert.equal(r.cases, 16);
+    assert.equal(r.cases, 18);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

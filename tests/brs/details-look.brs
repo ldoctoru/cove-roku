@@ -45,6 +45,20 @@ sub Main()
     t_dl_header_back()
     t_case("item_more_menu_counts_across_seasons_not_from_a_replaced_menu")
     t_dl_more_menu()
+    t_case("confirmed_season_vs_late_next_up")
+    for each confirm in [true, false]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        r = d.callFunc("lateSeason", confirm)
+        t_eq(r.selected = 0, confirm, "only confirmation keeps Season 1")
+        t_eq(r.reloads, 0, "no redundant load")
+    end for
+    t_case("go_to_season_item_focus")
+    for each replace in [true, false]
+        c = t_dl_reply_page()
+        r = c.callFunc("episodeFocus", { replace: replace, episodes: t_dl_eps() })
+        t_eq(r.log.instr("enterRows") >= 0, not replace, "only original series takes focus")
+        t_eq(r.pending, false, "no pending jump")
+    end for
     t_end()
 end sub
 
