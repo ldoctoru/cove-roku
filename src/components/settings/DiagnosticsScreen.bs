@@ -7,13 +7,18 @@ import "pkg:/source/Diag.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/G3.bs"
 import "pkg:/source/UiKit.bs"
+import "pkg:/source/SettingsLook.bs"
 
 ' (v1.7 DIAG M-9) Settings → About → Diagnostics (see DiagnosticsScreen.xml). The rows are built once (facts)
 ' plus once per log copy; only the visible window of rows has Labels (a pool of m.page rows, re-filled on scroll).
+' (review19 PR9) In the monochrome look (Inter, the monochrome greys and hairline; the gallery entries in the
+' Settings row colours). The log copy counts only when this page asked for it (logWanted) and is still open.
 
 sub init()
     t = m.global.theme
+    mono = Theme.mono()
     m.top.findNode("bg").color = t.bg
+    m.top.findNode("line").color = mono.hairline
     m.list = m.top.findNode("list")
     m.keys = m.top.findNode("keys")
     m.where = m.top.findNode("where")
@@ -22,9 +27,13 @@ sub init()
     m.fRow = diagFont(false, 24)
     m.fLog = diagFont(false, 22)
     m.top.findNode("title").font = m.fTitle
+    m.top.findNode("title").color = mono.text
     m.g3Hint = m.top.findNode("hint")
     m.g3Hint.font = diagFont(false, 22)
+    m.g3Hint.color = mono.text2
     m.where.font = diagFont(false, 22)
+    m.where.color = mono.text2
+    m.logWanted = false
     ' (Glass3D v2, review17 PR2) the gallery entry (sideloaded builds only, see initG3Entry)
     m.g3EntryBg = m.top.findNode("g3EntryBg")
     m.g3EntryLabel = m.top.findNode("g3EntryLabel")
@@ -70,12 +79,10 @@ sub init()
     Log.line("Cove: diagnostics opened")
 end sub
 
+' (review19 PR9) Inter: SemiBold for the title, headings and entries, Regular for the rest
 function diagFont(bold as boolean, size as integer) as object
-    f = createObject("roSGNode", "Font")
-    f.uri = "font:MediumSystemFontFile"
-    if bold then f.uri = "font:BoldSystemFontFile"
-    f.size = size
-    return f
+    if bold then return Theme.monoFont("semibold", size)
+    return Theme.monoFont("regular", size)
 end function
 
 sub onDiagFocus()
@@ -89,7 +96,9 @@ end sub
 ' A fresh copy of the ring (main.bs answers logAsk with coveLog)
 sub askLog()
     if m.global.hasField("logAsk")
-        m.global.logAsk = true
+        m.logWanted = true
+        m.logGen = m.global.logAsk + 1
+        m.global.logAsk = m.logGen
     else
         m.logLines = []
         rebuildRows()
@@ -102,12 +111,18 @@ sub onDiagLog(ev as object)
         m.global.unobserveFieldScoped("coveLog")
         return
     end if
-    ring = ev.getData()
-    if type(ring) <> "roArray" or ring.count() = 0 then return
+    ' (review19 PR9) a copy this page didn't ask for (another one after its answer, or after it closed) changes
+    ' nothing
+    if not m.logWanted or m.top.closed = true or m.top.released = true then return
+    reply = ev.getData()
+    if not Util.isAA(reply) or reply.gen <> m.logGen then return
+    ring = reply.lines
+    if type(ring) <> "roArray" then return
+    m.logWanted = false
     m.logLines = Log.lastOf(ring, 60)
     ' (the 200-line copy doesn't stay on m.global for the rest of the session)
     m.global.unobserveFieldScoped("coveLog")
-    m.global.coveLog = []
+    m.global.coveLog = {}
     m.global.observeFieldScoped("coveLog", "onDiagLog")
     rebuildRows()
 end sub
@@ -247,7 +262,7 @@ sub rebuildRows()
 end sub
 
 sub drawRows()
-    t = m.global.theme
+    t = Theme.mono()
     for i = 0 to m.page - 1
         p = m.pool[i]
         idx = m.first + i
@@ -270,7 +285,7 @@ sub drawRows()
                 p.v.font = m.fRow
                 p.v.translation = [400, 0]
                 p.v.width = 1328
-                p.v.color = "0xFFFFFFFF"
+                p.v.color = t.text
                 p.v.text = r.v
             else
                 ' log lines and notes: across the whole width
@@ -279,7 +294,7 @@ sub drawRows()
                 if r.kind = "note" then p.v.font = m.fRow
                 p.v.translation = [0, 0]
                 p.v.width = 1728
-                p.v.color = "0xFFFFFFDD"
+                p.v.color = "0xEDEDEDDD"
                 if r.kind = "note" then p.v.color = t.text2
                 p.v.text = r.v
             end if
@@ -377,17 +392,14 @@ sub initG3Entry()
     setG3Entry(false)
 end sub
 
-' (Glass3D v2, review17 PR2) The entry selected (flat focus: solid white, dark label) or not (faint fill)
+' (Glass3D v2, review17 PR2) The entry selected or not ((review19 PR9) SettingsLook.entryPaint: pure white with a
+' black label, or white 7 % with a light label)
 sub setG3Entry(sel as boolean)
     m.g3EntrySel = sel
-    if sel
-        m.g3EntryBg.color = "0xFFFFFFFF"
-        m.g3EntryLabel.color = "0x111111FF"
-        if Speak.isOn() then Speak.say("Glass3D gallery, button")
-    else
-        m.g3EntryBg.color = "0xFFFFFF1F"
-        m.g3EntryLabel.color = "0xFFFFFFFF"
-    end if
+    p = SettingsLook.entryPaint(sel)
+    m.g3EntryBg.color = p.fill
+    m.g3EntryLabel.color = p.text
+    if sel and Speak.isOn() then Speak.say("Glass3D gallery, button")
 end sub
 
 ' The debug gallery over this page; it keeps the focus until Back (closed). Sideloaded builds only, asked here
@@ -424,17 +436,13 @@ sub initUiEntry()
     setUiEntry(false)
 end sub
 
-' The entry selected (flat focus: solid white, dark label) or not (faint fill)
+' The entry selected or not (SettingsLook.entryPaint, as the Glass3D entry)
 sub setUiEntry(sel as boolean)
     m.uiEntrySel = sel
-    if sel
-        m.uiEntryBg.color = "0xFFFFFFFF"
-        m.uiEntryLabel.color = "0x111111FF"
-        if Speak.isOn() then Speak.say("Monochrome UI gallery, button")
-    else
-        m.uiEntryBg.color = "0xFFFFFF1F"
-        m.uiEntryLabel.color = "0xFFFFFFFF"
-    end if
+    p = SettingsLook.entryPaint(sel)
+    m.uiEntryBg.color = p.fill
+    m.uiEntryLabel.color = p.text
+    if sel and Speak.isOn() then Speak.say("Monochrome UI gallery, button")
 end sub
 
 ' The monochrome debug gallery over this page; it keeps the focus until Back (closed). Sideloaded builds only,
@@ -462,5 +470,6 @@ end sub
 ' (v1.9.2 leak) Off the stack by any path, not only Back: m.global's coveLog observer kept the page alive
 sub onDiagReleased()
     if m.top.released <> true then return
+    m.logWanted = false
     if m.global.hasField("coveLog") then m.global.unobserveFieldScoped("coveLog")
 end sub

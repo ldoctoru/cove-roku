@@ -135,7 +135,7 @@ sub t_gn_sideload()
     t_eq(m.g3EntryLabel.visible, true, "with its label")
     t_eq(m.g3Hint.text, t_gn_hint_before() + ". Up at the top: Glass3D gallery", "the hint names the route")
     t_eq(m.g3Hint.width, 1420, "the hint widened for it")
-    t_eq(m.g3EntryBg.color, "0xFFFFFF1F", "entry at rest: faint fill")
+    t_eq(m.g3EntryBg.color, "0xFFFFFF12", "entry at rest: faint fill (review19 PR9: the Settings row's white 7 %)")
 end sub
 
 ' The real G3SettingsRow (kind value) with a long label and a long value: the two Labels never overlap (24 px
@@ -206,12 +206,12 @@ sub t_gn_route()
     t_eq(m.g3EntrySel, true, "Up at the top selects Glass3D gallery")
     t_eq(m.first, 0, "no scroll")
     t_eq(m.g3EntryBg.color, "0xFFFFFFFF", "selected: solid white (the flat focus)")
-    t_eq(m.g3EntryLabel.color, "0x111111FF", "selected: dark label")
+    t_eq(m.g3EntryLabel.color, "0x000000FF", "selected: black label")
     t_gn_key("down")
     t_eq(m.g3EntrySel, false, "Down goes back to the list")
     t_eq(m.first, 0, "Down from the entry doesn't scroll")
-    t_eq(m.g3EntryBg.color, "0xFFFFFF1F", "rest: faint fill")
-    t_eq(m.g3EntryLabel.color, "0xFFFFFFFF", "rest: white label")
+    t_eq(m.g3EntryBg.color, "0xFFFFFF12", "rest: faint fill")
+    t_eq(m.g3EntryLabel.color, "0xEDEDEDFF", "rest: light label")
 end sub
 
 sub t_gn_open()
