@@ -172,11 +172,12 @@ sub buildGroups()
     if titleCount > 1 then info = titleCount.toStr() + " Items"
     m.info.text = info
     Log.line("Cove: favorites " + Util.toText(titleCount) + " titles, " + Util.toText(groups.people.count()) + " people")
-    ' (the first load opens on the first tab with something in it, unless a tab was chosen meanwhile)
+    ' (the first load opens on the first tab with something in it, unless a tab was chosen meanwhile; a cursor the
+    ' user moved on the tabs without OK stays where it is)
     if not m.loadedOnce and not m.tabChosen
         m.tab = SearchLook.firstFilledTab(counts)
         m.seg.index = m.tab
-        m.seg.cursorIndex = m.tab
+        if not m.inSeg or m.parked then m.seg.cursorIndex = m.tab
     end if
     m.loadedOnce = true
     showTab()
@@ -219,10 +220,10 @@ sub showTab()
         else
             m.errorPanel.visible = false
         end if
-        m.loadError = invalid
+        ' (review19 PR8) the load's error (m.loadError) stays for every tab shown until the next load (Try Again, a
+        ' reload): moving or choosing tabs never turns it into "No favorites yet"
         return
     end if
-    m.loadError = invalid
     m.status.visible = false
     m.hint.visible = false
     panelHadFocus = m.errorPanel.isInFocusChain()
@@ -269,8 +270,16 @@ sub enterSeg(parked as boolean)
     speakSeg()
 end sub
 
-' Down from the tabs: the selected tab's grid, when it has cards
+' Down from the tabs: the selected tab's grid, when it has cards; (review19 PR8) Try Again when the load failed
 sub leaveSegDown()
+    if m.errorPanel.visible
+        m.inSeg = false
+        m.parked = false
+        m.seg.cursorIndex = m.seg.index
+        m.errorPanel.setFocus(true)
+        paintSeg()
+        return
+    end if
     if not m.grid.visible or m.grid.content = invalid or m.grid.content.getChildCount() = 0 then return
     m.inSeg = false
     m.parked = false

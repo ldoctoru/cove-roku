@@ -75,6 +75,29 @@ function answer(a as object) as object
     return probe()
 end function
 
+' Interface: { gen, list: [{ id, user, item, name }] } poll gen answers with these sessions, in this order (id
+' "": a session without an Id; name: the playing item's, an episode's when given with series)
+function answerList(a as object) as object
+    list = []
+    for each o in a.list
+        s = fn_session(o.user)
+        s.Id = o.id
+        s.NowPlayingItem.Id = o.item
+        if o.series <> invalid
+            s.NowPlayingItem.Type = "Episode"
+            s.NowPlayingItem.SeriesName = o.series
+            s.NowPlayingItem.Name = o.name
+            s.NowPlayingItem.ParentIndexNumber = 1
+            s.NowPlayingItem.IndexNumber = o.episode
+        end if
+        list.push(s)
+    end for
+    for each t in m.allPolls
+        if Util_toNumber(t.request.tag.gen) = a.gen then t.response = { code: 200, json: list, tag: t.request.tag }
+    end for
+    return probe()
+end function
+
 function focusCard(a as object) as object
     m.grid.setFocus(true)
     m.grid.itemFocused = a.i
@@ -96,15 +119,19 @@ end function
 
 function probe(a = invalid as dynamic) as object
     who = []
+    items = []
+    keys = []
     c = m.grid.content
     if c <> invalid
         for i = 0 to c.getChildCount() - 1
             who.push(c.getChild(i).who)
+            items.push(c.getChild(i).itemId)
+            keys.push(c.getChild(i).sessionKey)
         end for
     end if
     observed = 0
     for each t in m.pollTasks
         observed = observed + 1
     end for
-    return { cards: Util_join(who, ","), at: m.grid.itemFocused, status: m.status.text, statusShown: m.status.visible, count: m.top.findNode("count").text, pending: observed, shownGen: m.shownGen }
+    return { cards: Util_join(who, ","), items: Util_join(items, ","), keys: Util_join(keys, ","), content: c, at: m.grid.itemFocused, status: m.status.text, statusShown: m.status.visible, count: m.top.findNode("count").text, pending: observed, shownGen: m.shownGen }
 end function

@@ -50,6 +50,8 @@ sub init()
     m.released = false
     m.runTasks = []
     m.answered = {}
+    m.typedTerm = ""
+    m.runTerm = ""
     m.top.observeField("focusedChild", "onFocusChanged")
 end sub
 
@@ -101,6 +103,13 @@ end function
 function typing(a as object) as object
     m.keyboard.text = a.text
     onText()
+    return probe()
+end function
+
+' Interface: { text } in the keyboard, its change not handled yet (the text event still queued behind a query's
+' answer)
+function setText(a as object) as object
+    m.keyboard.text = a.text
     return probe()
 end function
 
@@ -221,5 +230,5 @@ function probe(a = invalid as dynamic) as object
     for each t in m.taskList
         if t.gen = m.gen then tasks = tasks + 1
     end for
-    return { rows: Util_join(rows, " / "), sizes: Util_join(sizes, ","), heights: Util_join(heights, ","), focus: f, at: m.grid.rowItemFocused, status: m.status.text, panel: m.errorPanel.visible, panelText: m.errorPanel.message, opacity: m.grid.opacity, dimmed: m.dimmed, gen: m.gen, tasks: tasks, waiting: m.waiting, debounce: m.debounce.control }
+    return { rows: Util_join(rows, " / "), sizes: Util_join(sizes, ","), heights: Util_join(heights, ","), focus: f, at: m.grid.rowItemFocused, status: m.status.text, panel: m.errorPanel.visible, panelText: m.errorPanel.message, opacity: m.grid.opacity, shown: m.grid.visible, dimmed: m.dimmed, gen: m.gen, tasks: tasks, waiting: m.waiting, debounce: m.debounce.control }
 end function

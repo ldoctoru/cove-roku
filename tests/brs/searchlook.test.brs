@@ -124,3 +124,20 @@ sub test_pr8_session_focus()
     t_eq(SearchLook_sessionFocus("", 0, []), -1, "nothing left")
     t_eq(SearchLook_sessionFocus("", -1, ["a"]), -1, "nothing focused before: unchanged")
 end sub
+
+' (review19 PR8 rework) Now Playing's keys: the server's session Id first, what the session shows without one
+sub test_pr8_session_keys()
+    a = { Id: "s1", UserName: "Ann", DeviceName: "TV", Client: "Cove", NowPlayingItem: { Id: "e1" } }
+    a2 = { Id: "s1", UserName: "Ann", DeviceName: "TV", Client: "Cove", NowPlayingItem: { Id: "e2" } }
+    twin = { Id: "s2", UserName: "Ann", DeviceName: "TV", Client: "Cove", NowPlayingItem: { Id: "e1" } }
+    noId = { UserName: "Ann", DeviceName: "TV", Client: "Cove", NowPlayingItem: { Id: "e1" } }
+    t_eq(SearchLook_sessionKey(a), "id:s1", "the session Id")
+    t_eq(SearchLook_sessionKey(a2), SearchLook_sessionKey(a), "the next episode: the same session")
+    t_ok(SearchLook_sessionKey(twin) <> SearchLook_sessionKey(a), "an identical session: another key")
+    t_eq(SearchLook_sessionKey(noId), "e1|Ann|TV|Cove", "no Id: what it shows")
+    t_eq(SearchLook_sessionContentKey(a), Live_sessionKeysOf([a]), "the same content key as the live connection's")
+    t_ok(SearchLook_sessionListKey([a, twin]) <> SearchLook_sessionListKey([twin, a]), "identical sessions swapped: another list")
+    t_ok(SearchLook_sessionListKey([a]) <> SearchLook_sessionListKey([a2]), "the next episode: another list")
+    t_eq(SearchLook_sessionListKey([a, twin]), SearchLook_sessionListKey([a, twin]), "the same list: the same key")
+    t_eq(SearchLook_sessionListKey([]), "", "none")
+end sub

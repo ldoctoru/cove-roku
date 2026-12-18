@@ -102,16 +102,32 @@ sub drawPerson(c as object)
     m.pRole.text = role
     m.pInitial.text = UCase(Left(name.trim(), 1))
     uri = Util.toText(c.hdPosterUrl)
-    if PicMem.needsRetry(m.pPhoto.uri, uri, m.pPhoto.loadStatus) then m.pPhoto.uri = ""
-    ' (the photo this person's: a load that finishes for the tile's earlier person never counts for this one)
-    m.photoUri = uri
-    m.pPhoto.uri = uri
+    ' (the same picture still loading or drawn: the same request; a failed one is asked for again)
+    if uri <> m.photoUri or m.pPhoto.loadStatus = "failed" then askPhoto(uri)
     showInitial()
+end sub
+
+' (review19 PR8) Each photo request its own Poster in the photo's place: the earlier one detached and unobserved, so
+' its load finishing or failing late (an event already queued is checked in onPhotoLoad) never counts for this one
+sub askPhoto(uri as string)
+    old = m.pPhoto
+    p = createObject("roSGNode", "Poster")
+    p.loadDisplayMode = old.loadDisplayMode
+    p.width = old.width
+    p.height = old.height
+    p.loadWidth = old.loadWidth
+    p.loadHeight = old.loadHeight
+    p.observeField("loadStatus", "onPhotoLoad")
+    old.unobserveField("loadStatus")
+    m.person.replaceChild(p, 2)
+    m.pPhoto = p
+    m.photoUri = uri
+    if uri <> "" then p.uri = uri
 end sub
 
 ' The initial on the raised disc until this person's photo is drawn (and for good without one)
 sub showInitial()
-    drawn = m.photoUri <> "" and m.pPhoto.uri = m.photoUri and m.pPhoto.loadStatus = "ready"
+    drawn = m.photoUri <> "" and m.pPhoto.loadStatus = "ready"
     m.pInitial.visible = not drawn
 end sub
 
@@ -136,7 +152,10 @@ sub onArtLoad()
     if m.art.loadStatus = "failed" then PicMem.reportFail(m.art, "card")
 end sub
 
-sub onPhotoLoad()
+' (review19 PR8) Only the current request's Poster counts (an earlier one's event still queued is dropped)
+sub onPhotoLoad(ev as object)
+    src = ev.getRoSGNode()
+    if src = invalid or not src.isSameNode(m.pPhoto) then return
     if m.pPhoto.loadStatus = "failed" then PicMem.reportFail(m.pPhoto, "card")
     showInitial()
 end sub

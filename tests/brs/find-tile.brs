@@ -16,6 +16,8 @@ sub Main()
     t_ft_kinds()
     t_case("person_round_photo_initial_and_late_photo")
     t_ft_person()
+    t_case("person_photo_requests_kept_apart_late_ready_and_failure")
+    t_ft_requests()
     t_case("row_and_grid_focus_light_one_card")
     t_ft_focus()
     t_case("session_card_text_progress_and_focus")
@@ -116,8 +118,58 @@ sub t_ft_person()
     photo.loadStatus = "ready"
     t_ok(person.getChild(1).visible, "Ada's photo finishing late doesn't hide Zed's initial")
     b.itemContent = t_ft_node({ itemId: "p2", itemType: "Person", kind: "person", title: "Ada Ames", hdPosterUrl: "http://x/ada.jpg" })
+    ' (the photo this request's: the tile's photo Poster now)
+    photo = person.getChild(2)
     photo.loadStatus = "ready"
     t_ok(not person.getChild(1).visible, "the photo drawn for its own person: the initial goes")
+end sub
+
+' (review19 PR8 rework) A person tile recycled from A to B: each photo request its own Poster (A's detached), so A's
+' photo finishing or failing late neither hides B's initial nor reports a failure; B's own load does; B failing,
+' then asked for again, is a new request
+sub t_ft_requests()
+    g = createObject("roSGNode", "FindGlobal")
+    t = SearchLook_rowTile("person", false)
+    b = t_ft_tile(t_ft_node({ itemId: "pa", itemType: "Person", kind: "person", title: "Ada Ames", hdPosterUrl: "http://x/a.jpg" }), t[0], t[1])
+    person = b.getChild(1)
+    pa = person.getChild(2)
+    t_eq(pa.uri, "http://x/a.jpg", "A's photo asked for")
+    b.itemContent = t_ft_node({ itemId: "pb", itemType: "Person", kind: "person", title: "Bo Berg", hdPosterUrl: "http://x/b.jpg" })
+    pb = person.getChild(2)
+    t_eq(pb.uri, "http://x/b.jpg", "B's photo asked for, in the photo's place")
+    t_ok(not pb.isSameNode(pa), "B's request: its own Poster")
+    t_ok(pa.getParent() = invalid, "A's Poster detached")
+    t_eq(person.getChildCount(), 7, "one photo Poster")
+    t_eq(pb.width, 150, "the photo's size")
+    t_eq(pb.loadWidth, 150, "loaded at it")
+    t_eq(person.getChild(1).text, "B", "B's initial")
+    g.callFunc("arm", {})
+    pa.loadStatus = "ready"
+    t_ok(person.getChild(1).visible, "A ready late: B's initial stays")
+    pa.loadStatus = "failed"
+    t_eq(g.callFunc("lastFail", {}).kind, invalid, "A failing late: no failure reported")
+    t_ok(person.getChild(1).visible, "B's initial still")
+    pb.loadStatus = "ready"
+    t_ok(not person.getChild(1).visible, "B drawn: its initial goes")
+    t_eq(g.callFunc("lastFail", {}).kind, invalid, "nothing failed")
+    b.itemContent = t_ft_node({ itemId: "pc", itemType: "Person", kind: "person", title: "Cy Cole", hdPosterUrl: "http://x/c.jpg" })
+    pc = person.getChild(2)
+    t_ok(person.getChild(1).visible, "C's initial until its photo")
+    pb.loadStatus = "failed"
+    t_eq(g.callFunc("lastFail", {}).kind, invalid, "B failing late: nothing for C")
+    pc.loadStatus = "failed"
+    t_eq(g.callFunc("lastFail", {}).kind, "card", "C's own failure reported")
+    t_ok(person.getChild(1).visible, "C's initial kept")
+    b.itemContent = t_ft_node({ itemId: "pc", itemType: "Person", kind: "person", title: "Cy Cole", hdPosterUrl: "http://x/c.jpg" })
+    pc2 = person.getChild(2)
+    t_ok(not pc2.isSameNode(pc), "C again after its failure: a new request")
+    t_eq(pc2.uri, "http://x/c.jpg", "for the same picture")
+    b.itemContent = t_ft_node({ itemId: "pc", itemType: "Person", kind: "person", title: "Cy Cole", hdPosterUrl: "http://x/c.jpg" })
+    t_ok(person.getChild(2).isSameNode(pc2), "the same picture still loading: the same request")
+    b.itemContent = t_ft_node({ itemId: "pd", itemType: "Person", kind: "person", title: "Di Dunn", hdPosterUrl: "" })
+    t_eq(person.getChild(2).uri, "", "no photo: none asked for")
+    pc2.loadStatus = "ready"
+    t_ok(person.getChild(1).visible, "C's photo landing late: D's initial stays")
 end sub
 
 sub t_ft_focus()

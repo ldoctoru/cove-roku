@@ -136,6 +136,31 @@ namespace SearchLook
         }
     end function
 
+    ' Now Playing: what a session shows (the playing item, the user, the device, the client: Live.sessionKeysOf's key)
+    function sessionContentKey(s as object) as string
+        it = Util.field(s, "NowPlayingItem")
+        return Util.toText(Util.field(it, "Id")) + "|" + Util.toText(Util.field(s, "UserName")) + "|" + Util.toText(Util.field(s, "DeviceName")) + "|" + Util.toText(Util.field(s, "Client"))
+    end function
+
+    ' Now Playing: a session's card key, followed by the focus across a refresh: the server's session Id (so it holds
+    ' through a reorder and the next episode, and tells identical sessions apart); a session without an Id: what it
+    ' shows
+    function sessionKey(s as object) as string
+        sid = Util.toText(Util.field(s, "Id"))
+        if sid <> "" then return "id:" + sid
+        return sessionContentKey(s)
+    end function
+
+    ' Now Playing: the cards are kept (only their fields updated) while this key stays the same: each session's Id
+    ' and what it shows, in order
+    function sessionListKey(list as object) as string
+        parts = []
+        for each s in list
+            parts.push(Util.toText(Util.field(s, "Id")) + "#" + sessionContentKey(s))
+        end for
+        return Util.join(parts, ",")
+    end function
+
     ' Now Playing after a refresh: the focused session (key) where it is now; when it ended, the card at its place
     ' (oldIndex, the one before it when it was the last: NavUtil.clampIndex); nothing focused before: -1
     function sessionFocus(key as string, oldIndex as integer, keys as object) as integer

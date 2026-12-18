@@ -39,8 +39,11 @@ sub init()
     m.failed = 0
     m.failedKeys = []       ' (v1.8.6 D-6) the rows whose query failed
     m.lastError = ""
-    m.dimmed = false        ' (v1.8.6 D-5) the previous term's results, dimmed and not selectable while the new one runs
+    m.dimmed = false        ' (v1.8.6 D-5) the previous term's results, hidden and not selectable while the new one runs
     m.shownTerm = ""
+    ' (review19 PR8) the trimmed text last handled (a change drops the run at once) and the term the run searched
+    m.typedTerm = ""
+    m.runTerm = ""
     m.inGrid = false        ' the results had the focus (Back from a result returns there)
     m.inPanel = false       ' (review19 PR3) the error panel had the focus (back from the top bar returns there)
     m.keepFocus = invalid   ' (SC-1) the result to focus again after the search ran again: { key, col }
@@ -83,10 +86,42 @@ sub keepTerm(term as string)
     m.global.searchMemo = Items.rememberTerm(key, term)
 end sub
 
-' Search once typing pauses
+' Search once typing pauses; (review19 PR8) another term (the trimmed text changed) drops the run at once, before the
+' debounce fires: its late answers and failures count no more, its cards are put away. Nothing once released
 sub onText()
+    if m.released then return
     m.debounce.control = "stop"
     m.debounce.control = "start"
+    term = m.keyboard.text.trim()
+    if term = m.typedTerm then return
+    m.typedTerm = term
+    dropRun()
+end sub
+
+' (review19 PR8) The run on screen answers nobody any more (a new generation, its queries unobserved; an answer
+' already queued fails ownsTask) and its cards are put away
+sub dropRun()
+    m.gen = m.gen + 1
+    for each old in m.taskList
+        old.unobserveField("result")
+        old.unobserveField("error")
+    end for
+    m.runTasks = []
+    m.answered = {}
+    m.keepFocus = invalid
+    hideResults()
+end sub
+
+' (v1.8.6 D-5, review19 PR8) The results on screen belong to an earlier term: hidden and not selectable (OK, Play,
+' Right) until the new term's land; the remote back on the keyboard
+sub hideResults()
+    if m.grid.content = invalid or m.grid.content.getChildCount() = 0 then return
+    m.dimmed = true
+    m.grid.visible = false
+    if m.grid.isInFocusChain()
+        m.inGrid = false
+        m.keyboard.setFocus(true)
+    end if
 end sub
 
 sub search()
@@ -96,6 +131,9 @@ sub search()
     m.gen = m.gen + 1
     m.runTasks = []
     m.answered = {}
+    ' (review19 PR8) the term this run searches, carried to its results (not the keyboard's text when they land)
+    m.typedTerm = term
+    m.runTerm = term
     hidePanel()
     if term.len() < 2
         m.grid.content = invalid
@@ -104,15 +142,8 @@ sub search()
         return
     end if
     m.status.text = "Searching for " + chr(34) + term + chr(34) + "..."
-    ' (v1.8.6 D-5) another term: the old results stay only dimmed and can't be chosen until the new ones land
-    if term <> m.shownTerm and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
-        m.dimmed = true
-        m.grid.opacity = 0.4
-        if m.grid.isInFocusChain()
-            m.inGrid = false
-            m.keyboard.setFocus(true)
-        end if
-    end if
+    ' (v1.8.6 D-5) another term: the old results put away until the new ones land
+    if term <> m.shownTerm then hideResults()
     ' (v1.1.1 SP-17) the older searches' answers are no longer wanted: no copy of them onto this thread
     for each old in m.taskList
         old.unobserveField("result")
@@ -230,7 +261,7 @@ sub showResults()
     end if
     m.shownKeys = keys
     m.shownGen = m.gen
-    m.shownTerm = m.keyboard.text.trim()
+    m.shownTerm = m.runTerm
     undim()
     failedRows = Items.searchRowNames(m.failedKeys)
     if total = 0
@@ -277,10 +308,10 @@ sub showResults()
     if final then Speak.say(Speak.clean(m.status.text), false)
 end sub
 
-' (v1.8.6 D-5) The results on screen are the current term's (not dimmed)
+' (v1.8.6 D-5) The results on screen are the current term's (shown, selectable)
 sub undim()
     m.dimmed = false
-    m.grid.opacity = 1.0
+    m.grid.visible = true
 end sub
 
 sub onSelected()

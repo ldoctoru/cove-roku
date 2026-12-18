@@ -3,20 +3,23 @@
 // - Search (tests/brs/find-search.brs): groups Movies, Series, People, then Collections and Episodes; a late answer
 //   of an earlier term (A, B, A late) or a second answer of a query changes nothing; the focused card stays while
 //   groups arrive; OK opens details and never plays, the Play key plays; empty / no results / error with Try Again;
-//   Up / Back left to the scene (the top bar); a page that left the stack drops what is still out;
+//   Up / Back left to the scene (the top bar); a page that left the stack drops what is still out; a new term drops
+//   the earlier run at once (before the debounce), its cards hidden and not choosable; the status names the term
+//   the run searched;
 // - Favorites (tests/brs/find-fav.brs): the five tabs (UiSegTabs), each tab's grid, a tab switch while loading, a
-//   reload during a load, removed favourites and empty tabs, Try Again, OK / Play, Up to the tabs then the bar;
-// - Now Playing (tests/brs/find-np.brs): a refresh while moving between cards keeps the session, slow polls let go,
-//   a released page draws nothing;
+//   reload during a load, removed favourites and empty tabs, Try Again, OK / Play, Up to the tabs then the bar; a
+//   failed first load kept through tab moves, Down to Try Again; the first load keeps a cursor moved without OK;
+// - Now Playing (tests/brs/find-np.brs): a refresh while moving between cards keeps the session (by its server
+//   Id: reorder, next episode, identical twins), slow polls let go, a released page draws nothing;
 // - the cards (tests/brs/find-tile.brs): CatalogTile around the PR2 UiCard and the round person tile, the session
-//   card; long titles, missing posters, late photos, one focus cue.
+//   card; long titles, missing posters, late photos (each request its own Poster), one focus cue.
 // Plus the XML / .bs pairing, the markup of one focus cue, and option A (the look reimplemented from the build plan
 // and the mockup: no ported code, no attribution line, no "silo" name; tests/scripts/licence-gate.test.js).
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
-const { runHarness, runSceneHarness } = require("./component-harness");
+const { runSceneHarness } = require("./component-harness");
 
 const root = path.resolve(__dirname, "../..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
@@ -35,16 +38,16 @@ test("search: grouped results, late and repeated answers, focus, OK / Play, empt
         components: [itemsTask, {
             name: "FindSearch", stub: "find-search-page.brs",
             iface: field(["screenId:string:value=\"search\"", "server:assocarray", "action:assocarray:alwaysNotify=\"true\"", "stale:boolean", "released:boolean:onChange=\"onReleased\""])
-                + fns(["typed", "typing", "fire", "deliver", "fail", "focusResults", "focusKeyboard", "press", "choose", "retry", "backStale", "release", "probe"]),
+                + fns(["typed", "typing", "setText", "fire", "deliver", "fail", "focusResults", "focusKeyboard", "press", "choose", "retry", "backStale", "release", "probe"]),
             parts: [{
                 component: "components/search/SearchScreen.brs",
                 names: ["onText", "search", "runSearch", "onResult", "onError", "showResults", "undim", "onSelected", "onKeyEvent", "hidePanel", "onErrorChosen", "onFocusChanged", "focusedCard", "keepTerm"],
-                optional: ["onReleased", "ownsTask"],
+                optional: ["onReleased", "ownsTask", "dropRun", "hideResults"],
             }],
         }],
     });
-    assert.equal(r.cases, 11);
-    assert.ok(r.checks >= 79, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 13);
+    assert.ok(r.checks >= 107, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -63,8 +66,8 @@ test("favorites: five tabs, tab switch while loading, reloads, removed / empty, 
             }],
         }],
     });
-    assert.equal(r.cases, 10);
-    assert.ok(r.checks >= 82, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 12);
+    assert.ok(r.checks >= 113, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -74,7 +77,7 @@ test("now playing: refresh while navigating keeps the session, slow polls let go
         components: [apiTask, {
             name: "FindNowPlaying", stub: "find-np-page.brs",
             iface: field(["screenId:string:value=\"nowplaying\"", "server:assocarray", "action:assocarray:alwaysNotify=\"true\"", "suspended:boolean", "released:boolean:onChange=\"onReleased\""])
-                + fns(["poll", "answer", "focusCard", "choose", "release", "probe"]),
+                + fns(["poll", "answer", "answerList", "focusCard", "choose", "release", "probe"]),
             parts: [{
                 component: "components/nowplaying/NowPlayingScreen.brs",
                 names: ["refresh", "startPoll", "onSessions", "showSessions", "fillCard", "onSelected", "onReleased", "wantLive", "observeLive", "onLiveSessions", "nowSecs", "onCardFocused"],
@@ -82,18 +85,20 @@ test("now playing: refresh while navigating keeps the session, slow polls let go
             }],
         }],
     });
-    assert.equal(r.cases, 4);
-    assert.ok(r.checks >= 19, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 28, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
+// (FindGlobal: Main has no m.global, the helper node arms and reads the picture-failure report)
 test("cards: poster / library / wide / person tiles, long titles, missing posters, late photos, focus; the session card", async (t) => {
-    const r = await runHarness(t, {
-        component: "components/ui/UiCard.brs", names: [], stub: "find-tile.brs",
+    const r = await runSceneHarness(t, {
+        main: "find-tile.brs",
         nodes: ["components/search/CatalogTile", "components/ui/UiCard", "components/nowplaying/SessionItem"],
+        components: [{ name: "FindGlobal", stub: "find-global.brs", iface: fns(["arm", "lastFail"]) }],
     });
-    assert.equal(r.cases, 6);
-    assert.ok(r.checks >= 54, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 7);
+    assert.ok(r.checks >= 76, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
