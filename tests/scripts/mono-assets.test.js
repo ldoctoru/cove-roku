@@ -29,8 +29,7 @@ const EXPECTED = {
     "mono_badge_r6.9.png": [26, 26],
     "mono_check_30.png": [30, 30],
 };
-// the G3 assets the look reuses as they are (resume ring frames)
-const REUSED_G3 = Array.from({ length: 21 }, (_, i) => `g3_ring_44_${String(i * 5).padStart(3, "0")}.png`);
+const RINGS = Array.from({ length: 21 }, (_, i) => `resume_ring_44_${String(i * 5).padStart(3, "0")}.png`);
 
 const WEIGHTS = ["Regular", "Medium", "SemiBold", "Bold"];
 const FONT_FILES = WEIGHTS.map((w) => `Inter-${w}.ttf`);
@@ -60,8 +59,10 @@ test("no unexpected mono_ files in src/images/ui", () => {
     assert.deepEqual(extra, []);
 });
 
-test("the reused G3 ring frames are still there", () => {
-    for (const n of REUSED_G3) assert.deepEqual(pngSize(path.join(UI, n)), [44, 44], n);
+test("resume frames, gallery fixture and hero chip have the expected sizes", () => {
+    assert.deepEqual(pngSize(path.join(UI, "gallery_fixture_bright.png")), [8, 12]);
+    assert.deepEqual(pngSize(path.join(UI, "hero_chip_r6.9.png")), [22, 22]);
+    for (const n of RINGS) assert.deepEqual(pngSize(path.join(UI, n)), [44, 44], n);
 });
 
 test("every mono_ image named in Theme.bs exists", () => {
@@ -139,4 +140,20 @@ test("mono asset pixels follow the tokens (Python, pinned Pillow)", (t) => {
     assert.equal(run.status, 0, output);
     assert.match(output, /Ran \d+ tests/, output);
     assert.doesNotMatch(output, /skipped/i, output);
+});
+
+test("retired gallery, components and assets stay out of the app", () => {
+    const retired = /\bg3(?:_|\b|[A-Z])|\bGlassButton\b|\bglass3d\s*\(/i;
+    function inspect(dir) {
+        for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+            const file = path.join(dir, entry.name);
+            assert.doesNotMatch(entry.name, retired, file);
+            if (entry.isDirectory()) inspect(file);
+            else if (/\.(bs|brs|xml)$/i.test(file)) {
+                assert.doesNotMatch(fs.readFileSync(file, "utf8"), retired, file);
+            }
+        }
+    }
+    inspect(path.join(ROOT, "src"));
+    assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "scripts", "make-ui-assets.py"), "utf8"), /g3_|draw_glass3d_v2/i);
 });

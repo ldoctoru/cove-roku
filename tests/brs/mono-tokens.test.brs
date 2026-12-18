@@ -179,17 +179,14 @@ sub test_mono_images()
     t_eq(imgs.check, "pkg:/images/ui/mono_check_30.png", "accent check circle")
 end sub
 
-sub test_mono_ring_reuses_g3_frames()
-    t_eq(Theme_monoRingFrame(62), Theme_g3RingFrame(62), "resume ring = the G3 accent ring frames")
-    t_eq(Theme_monoRingFrame(0), "pkg:/images/ui/g3_ring_44_000.png", "empty track")
+sub test_mono_ring_frames()
+    t_eq(Theme_monoRingFrame(62), "pkg:/images/ui/resume_ring_44_060.png", "nearest frame")
+    t_eq(Theme_monoRingFrame(0), "pkg:/images/ui/resume_ring_44_000.png", "empty track")
 end sub
 
-sub test_get_keeps_existing_keys_and_adds_mono()
+sub test_get_shared_and_mono_tokens()
     t = Theme_get()
-    t_eq(t.accent, "0xFFFFFFFF", "existing flat accent unchanged")
     t_eq(t.focusFill, "0xFFFFFFFF", "existing focusFill")
     t_eq(t.text2, "0xFFFFFF9E", "existing text2")
-    t_eq(t.typeSizes.meta, 24, "existing type scale")
-    t_eq(t.g3, Theme_glass3d(), "g3 table kept")
     t_eq(t.mono, Theme_mono(), "mono table on the global theme")
 end sub

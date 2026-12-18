@@ -40,7 +40,7 @@ end function
 function t_r1c_card(kind as string, focused as boolean, progress as float, resume as float) as object
     c = createObject("roSGNode", "UiCard")
     c.kind = kind
-    c.uri = "pkg:/images/ui/g3_fixture_bright.png"
+    c.uri = "pkg:/images/ui/gallery_fixture_bright.png"
     c.title = "Arrival"
     c.progress = progress
     c.resume = resume
@@ -145,7 +145,7 @@ sub t_r1c_fixture()
             c = row.getChild(idx + 1)
             t_eq(c.subtype(), "UiCard", want + ": a card")
             t_eq(c.focused, true, want + ": focused")
-            t_eq(c.uri, "pkg:/images/ui/g3_fixture_bright.png", want + ": bright art")
+            t_eq(c.uri, "pkg:/images/ui/gallery_fixture_bright.png", want + ": bright art")
             t_eq(c.progress, 100.0, want + ": 100 %")
             t_eq(c.resume, 100.0, want + ": full resume ring")
             t_eq(t_r1c_find(c, "ring").uri, Theme_monoRingFrame(100), want + ": the 100 % ring frame")

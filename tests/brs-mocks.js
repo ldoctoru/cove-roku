@@ -18,7 +18,7 @@
 //   (v1.10.6 SE-04) a number n at "writeMax" refuses every later write of a value longer than n characters (a
 //   full registry refuses what would grow it, yet takes a smaller value), "" turns it off; a plan or switch
 //   that says "fail" still wins;
-//   (Glass3D v2 round 2) "0" at key "isDev" makes roAppInfo.IsDev() answer false (a channel-store install),
+//   "0" at key "isDev" makes roAppInfo.IsDev() answer false (a channel-store install),
 //   "1" or "" true again (brs's own answer, a sideloaded dev channel); reset() too;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to

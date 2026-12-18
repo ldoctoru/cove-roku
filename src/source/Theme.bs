@@ -1,100 +1,15 @@
 import "pkg:/source/Util.bs"
 
-' The Glass theme from Cove for macOS (Sources/Views.swift Theme): accent and page background as on the Mac,
-' white text with translucent white for secondary text. MainScene puts the table in m.global.theme; components
-' read colours (and the image set that depends on the background) from there.
+' MainScene shares theme colours and background-dependent images through m.global.theme.
 namespace Theme
-
-    function accents() as object
-        return {
-            red: "0xE60A14FF", orange: "0xFF9F0AFF", pink: "0xFF375FFF", purple: "0xBF5AF2FF",
-            blue: "0x0A84FFFF", teal: "0x40C8E0FF", green: "0x30D158FF", white: "0xFFFFFFFF"
-        }
-    end function
 
     function backgrounds() as object
         return { black: "0x000000FF", charcoal: "0x1C1C1CFF", navy: "0x0A122BFF", plum: "0x1F0D26FF", forest: "0x0A1F14FF" }
     end function
 
-    ' (v1.4 VD-11) The Mac's Glass3D text sizes (page title 30, section 22, card title 15, meta 12) at TV scale,
-    ' plus the hero/person display sizes and the button label. XML can't read these: the XML sizes use the
-    ' same numbers.
-    function typeScale() as object
-        return { display: 84, title: 64, page: 44, section: 34, button: 28, body: 26, card: 24, meta: 24 }
-    end function
-
-    ' (v1.4 VD-13) Corner radii (Glass3D x 1.5): posters and wide cards 12, banner cards 18, Settings cards 21,
-    ' side panels 27, focus bars 12; pills are half their height. The PNGs in images/ui carry these radii.
-    function radii() as object
-        return { poster: 12, card: 12, thumb: 12, banner: 18, field: 12, settingsCard: 21, panel: 27 }
-    end function
-
-    ' (Glass3D v2, review17 PR1) The new look's tokens: the review17 mockup CSS (1920 x 1080 px = Roku FHD px)
-    ' where it is explicit, else Cove for Mac (Classic/Glass3DTokens.swift). Nothing reads them yet; screens move
-    ' over PR by PR. Text never goes under textMin (the mockup's 19-22 px labels are bumped to 24).
-    ' Images (scripts/make-ui-assets.py draw_glass3d_v2, every file "g3_"); Roku ignores 9-patch padding marks,
-    ' so the padding lives here:
-    ' - pillAccent: draw 66 high (sideways-only 9-patch), label 28 px with pill.padX on each side; the whole
-    '   middle stretches so the left-to-right fade scales.
-    ' - pillFocus: the focused accent pill. Draw it INSTEAD of pillAccent (same rect, 66 high, sideways only):
-    '   white 16 % -> 28 % top to bottom replaces the green fill; same accent rim and inner lines. focusPill goes
-    '   above it; no fog on the pill.
-    ' - fogPill: LEGACY (round 1), kept unchanged; not used in the focused accent pill (use pillFocus).
-    ' - circle: fixed 66 x 66, glyph 30 px centred; on focus add fogCircle (same rect).
-    ' - card: glass card fill, stretches both ways; rows cardPadX from the sides, cardPadY top and bottom.
-    ' - edge: light edge over a poster / still at the card's own rect (both ways, whole middle stretches). The
-    '   14 px corner caps don't stretch, so the sheen fades out by approximately 40 % of the height (36-37 % on
-    '   posters and stills). (round 2) It also paints the corners outside r14 in `page`: draw it above the art,
-    '   placeholder and progress bar to round the card; it assumes the card sits on the plain page colour.
-    ' - focusPill / focusCircle / focusCard: ring + glow, at the control's rect grown by focusOutset on every
-    '   side (pill: sideways only, so the control must be pill.height high); scale with focusZoom.
-    ' - ring: g3RingFrame(percent), 44 x 44, ringInset px in from the card's bottom-right.
-    ' - badge (4K / NEW) and chip (PG-13): chipHeight high, chipPadX each side, text type.badge / type.chip.
-    ' - check: fixed 36 x 36, ringInset px in from the card's top-right.
-    function glass3d() as object
-        ui = "pkg:/images/ui/"
-        return {
-            accent: "0x52B54BFF",
-            page: "0x0B0D0CFF",
-            grey1: "0xFFFFFFEB",
-            grey2: "0xFFFFFF9E",
-            grey3: "0xFFFFFF6B",
-            radius: { small: 12, card: 14, panel: 22 },
-            textMin: 24,
-            type: { badge: 24, chip: 24, eyebrow: 24, meta: 24, sub: 24, label: 25, caption: 25, body: 26, button: 28, rowTitle: 36, page: 60, hero: 92 },
-            focusZoom: 1.06,
-            focusOutset: 40,
-            motion: { fast: 0.15, standard: 0.22, slow: 0.30 },
-            pill: { height: 66, padX: 34, gap: 12 },
-            circle: 66,
-            ring: 44,
-            ringInset: 12,
-            check: 36,
-            chipHeight: 36,
-            chipPadX: 9,
-            cardPadX: 32,
-            cardPadY: 8,
-            images: {
-                pillAccent: ui + "g3_pill_accent_66.9.png",
-                pillFocus: ui + "g3_pill_focus_66.9.png",
-                circle: ui + "g3_circle_66.png",
-                card: ui + "g3_card_r22.9.png",
-                edge: ui + "g3_edge_r14.9.png",
-                focusPill: ui + "g3_focus_pill_66.9.png",
-                focusCircle: ui + "g3_focus_circle_66.png",
-                focusCard: ui + "g3_focus_card_r14.9.png",
-                fogPill: ui + "g3_fog_pill_66.9.png",
-                fogCircle: ui + "g3_fog_circle_66.png",
-                badge: ui + "g3_badge_r8.9.png",
-                chip: ui + "g3_chip_r6.9.png",
-                check: ui + "g3_check_36.png"
-            }
-        }
-    end function
-
-    ' (Glass3D v2) The resume ring frame for a watched percentage: frames every 5 % (g3_ring_44_000 ... _100),
+    ' The resume ring frame for a watched percentage: frames every 5 % (resume_ring_44_000 ... _100),
     ' nearest frame, and any progress above 0 shows at least the 5 % frame.
-    function g3RingFrame(percent as float) as string
+    function monoRingFrame(percent as float) as string
         frameStep = 5
         if percent <= 0
             p = 0
@@ -108,15 +23,15 @@ namespace Theme
         while len(s) < 3
             s = "0" + s
         end while
-        return "pkg:/images/ui/g3_ring_44_" + s + ".png"
+        return "pkg:/images/ui/resume_ring_44_" + s + ".png"
     end function
 
     ' (review19 PR1) The monochrome tvOS-style look: black page, white 7 % / 14 % chrome, pure white focus, Inter,
     ' a top bar and an outlined 1.05 card lift. Values are the review19 build plan section 2 and the mockup's tokens
-    ' page (1920 x 1080 px = Roku FHD px). Nothing reads them yet; screens move over PR by PR. Colours are
+    ' page (1920 x 1080 px = Roku FHD px). Colours are
     ' 0xRRGGBBAA, alpha = round(percent x 255). The one accent (green) is ONLY for the resume ring, the NEW / 4K
     ' badges and the watched check, so it lives under accent.* and nowhere else.
-    ' Images (scripts/make-ui-assets.py draw_mono, every file "mono_"); Roku ignores 9-patch padding marks:
+    ' Images (scripts/make-ui-assets.py draw_mono); Roku ignores 9-patch padding marks:
     ' - outline: the focus outline at the card's own rect (both ways), 4 px inside the edge, r12; scales with the
     '   card (focus.scale, whole px: monoLift).
     ' - shadow: under a focused card at (x - focus.shadowOut, y - focus.shadowOut), size (w + 2 x shadowOut,
@@ -125,7 +40,7 @@ namespace Theme
     ' - progressTrack / progressFill: 6 high (sideways only), progress.insetX from the sides, insetBottom up.
     ' - badge: accent chip, badge.height high, badge.padX each side, black text (onAccent), type.badge.
     ' - check: accent disc with a black tick, check.size, check.inset px in from the card's top-left.
-    ' - resume ring: the Glass3D ring frames (Theme.g3RingFrame via monoRingFrame), ring.inset from bottom-right.
+    ' - resume ring: Theme.monoRingFrame, ring.inset from bottom-right.
     function mono() as object
         ui = "pkg:/images/ui/"
         green = "0x52B54BFF"
@@ -223,11 +138,6 @@ namespace Theme
         return int(length * 0.05 / 2 + 0.5)
     end function
 
-    ' (review19 PR1) The resume ring frame: the Glass3D accent ring frames (g3_ring_44_*), reused as they are.
-    function monoRingFrame(percent as float) as string
-        return g3RingFrame(percent)
-    end function
-
     ' (v1.5 flat) Scene.palette for the standard dialogs (message, PIN pad, keyboard dialogs): flat and neutral,
     ' a dark grey panel, white text, the focused button solid white with dark text (keys quoted: case kept)
     function dialogColors() as object
@@ -243,46 +153,24 @@ namespace Theme
         }
     end function
 
-    ' (v1.5 flat) The background chosen in Settings (default black). There is no accent colour any more: the
-    ' stored "accent" key is ignored, and accent / onAccent stay as fields (white with a dark foreground) so
-    ' older code keeps compiling, but nothing in the app is tinted.
     function get() as object
-        accentName = "white"
         bgName = Util.readText("background")
         b = backgrounds()
         if b[bgName] = invalid then bgName = "black"
-        onAccent = "0x111111FF"
         ui = "pkg:/images/ui/"
         return {
-            accentName: accentName,
             bgName: bgName,
             bg: b[bgName],
-            accent: "0xFFFFFFFF",
-            onAccent: onAccent,
             text: "0xFFFFFFFF",
             ' (v1.5 flat) Apple TV / Emby-style flat tokens shared by every screen: a focused control is a plain white
             ' fill with dark content (no glow, glass, shine or zoom); unfocused controls are a faint white fill.
             focusFill: "0xFFFFFFFF",
             onFocus: "0x111111FF",
             controlFill: "0xFFFFFF1F",
-            rowFill: "0xFFFFFF14",
-            divider: "0xFFFFFF1F",
-            ' (v1.4) the Glass3D greys (Glass3DTokens.swift): primary 92 %, secondary 62 %, tertiary 42 % (tertiary
-            ' only for disabled items and hints). Overview text over pictures keeps 80 % (no blur on Roku).
             text1: "0xFFFFFFEB",
             text2: "0xFFFFFF9E",
-            text3: "0xFFFFFF6B",
-            overview: "0xFFFFFFCC",
             placeholder: "0x262626FF",
             error: "0xFF9F0AFF",
-            ' (v1.4) type scale, radii and motion (Glass3D tokens x 1.5 for 1920 x 1080, never under 24 px)
-            typeSizes: typeScale(),
-            radius: radii(),
-            animFast: 0.15,
-            animSlow: 0.3,
-            animStandard: 0.22,
-            ' (Glass3D v2) the new look's tokens, for components (XML can't call Theme.glass3d)
-            g3: glass3d(),
             ' (review19 PR1) the monochrome tvOS-style look's tokens, for components (XML can't call Theme.mono)
             mono: mono(),
             ' (v1.4) Settings → General → Dim Watched: watched cards at 60 % (on unless switched off, as on the Mac)
