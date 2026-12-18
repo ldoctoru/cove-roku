@@ -2,7 +2,7 @@
 
 Cove is a free, open-source **Emby and Jellyfin** client for Roku TVs and players: your own media server's
 films, shows and libraries on a clean, full-screen TV interface. It is the TV companion to
-[Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, it follows your Jellyfin or Emby account settings, and server admins can manage the server from the TV.
+[Cove for macOS](https://github.com/J0n4e/cove) with a top bar and large cards designed for the Roku remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, it follows your Jellyfin or Emby account settings, and server admins can manage the server from the TV.
 Written in BrightScript / SceneGraph with the [BrighterScript](https://github.com/rokucommunity/brighterscript) tooling.
 Licence: GPL-3.0, with OFL fonts; future AGPL-3.0 view-layer ports stay AGPL-3.0 (see [License](#license)).
 
@@ -12,11 +12,11 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 
 ## Features
 
-In v1.10.1, profiles that saved Blur for Backdrop style use Dim.
+**Preview of [1.12.0](CHANGELOG.md)** — Older screenshots may still show the sidebar. The new top bar puts Search, your pages and the profile menu above the artwork.
 
 **Look**
-- **Clean, flat design** like Apple TV and Emby: the focused button is solid white with dark text, the others have a faint fill. No glass, glow or zoom effects.
-- Neutral white and grey throughout. The resume circle on Continue Watching is green so it's easy to spot, and watched titles get a white check badge.
+- On a black background, the focused button turns white with dark text. The selected card lifts slightly and gains a white outline.
+- Green rings show where you stopped watching. Green badges mark new and 4K titles, and a check marks watched titles.
 - Library pages show a faint picture of the focused title in the background, fading softly as you move. **Backdrop style** (Settings → Appearance, per profile): Dim or Off (no backdrop pictures).
 
 **Servers and sign-in**
@@ -25,23 +25,24 @@ In v1.10.1, profiles that saved Blur for Backdrop style use Dim.
 - https is tried first; a plain-http server outside your home network shows "This connection isn't encrypted" before you sign in. A sign-in stays tied to the address it was made on.
 
 **Profiles and kids**
-- **Several profiles per server** with **Who's watching?** at launch, each with its own Continue Watching and favorites, and **its own settings**: Home rows and banner, top bar and sidebar, library filters and names, audio and subtitle language, and subtitle style. Theme music is chosen per profile too. Servers, quality, DTS and Remote settings stay shared on the TV.
+- **Several profiles per server** with **Who's watching?** at launch, each with its own Continue Watching and favorites, and **its own settings**: Home rows and banner, top bar, library filters and names, audio and subtitle language, and subtitle style. Theme music is chosen per profile too. Servers, quality, DTS and Remote settings stay shared on the TV.
 - A **PIN per profile** (only a salted hash is stored) and a **maximum rating per profile** (G, PG, PG-13, R): titles above it are hidden everywhere. PIN checks run in the background, so a wrong PIN never freezes the screen. A limited profile can't change its own limit or PINs, can't see admin tools, needs the parent PIN to hide or rename libraries, and unrated episodes follow their series' rating.
 
 **Home**
-- **Sidebar or top bar**, each with its own list: switch every page and library on or off and change the order. With the sidebar, it also opens on library, Favorites, Search, See All, Now Playing and New pages: press Left from the first column.
-- A **banner** that shows Newest, Random Picks, Favorites (from the libraries on Home, or the whole server when none has a Home row) or titles from your rows, refreshed when Home loads or every 15 / 30 / 60 minutes.
+- **Top bar** — Choose which pages and libraries appear and put them in your preferred order. Open the profile menu for Settings or to switch profiles.
+- The **Home hero** shows Newest, Random Picks, Favorites (from the libraries on Home, or the whole server when none has a Home row) or titles from your rows, refreshed when Home loads or every 15 / 30 / 60 minutes.
 - **Continue Watching and Next Up cards** show the title and a grey line ("S2:E3 · Name · 23m left") under the picture, leaving the picture clear except the green resume circle. Settings → Home → Card Text: Under Picture (default) or On Picture, per profile.
 - Rows: Continue Watching, Next Up, Upcoming Episodes, Recently Added, Recently Released, Favorites, a row per library, and **My Media**: your libraries as wide tiles with their own artwork, like Emby. Turn rows on or off, reorder them, or use the server's Home layout, including **Emby 4.10's Home sections** (Spotlight and Dynamic Media).
 - **Because You Watched** rows (off by default, 1 to 3 rows) from the server's recommendations.
 - A **See All** card at the end of every row opens the whole list as a grid.
 - **New episodes:** a notice when a show you follow (a favorite, or one you've started) gets a new episode, and a **New** entry in the menu that lists them, with Mark All as Read. Settings → Home: My Shows, Everything or Off.
-- A library's Home row, My Media tile, top bar entry and sidebar entry are all set separately.
+- A library's Home row, My Media tile and top bar entry are all set separately.
 - **Uses your server account's settings** until you change them in Cove: subtitle language and mode (Always, Only Forced, None, Smart), autoplay of the next episode, Hide played in latest, and libraries left out of Latest. Settings shows where each value comes from ("from your Jellyfin account"). On Jellyfin, audio starts in the track the server picks for you (Original Language, tracks remembered per title).
 
 **Libraries and pages**
-- Libraries with sort, order, genre, A-Z and show filters (remembered per library), Collections, Shuffle, page jumps with Rewind / Fast Forward, Favorites in sections, Now Playing, Search in rows, and actor pages.
-- **Movie, series and episode pages** in the style of Emby: big background picture, title logo, info line (★ score, critics' score, year or air date, runtime, rating, genres, Ends at), and **Audio** and **Subtitles** choices right on the page.
+- Movies and Series open onto recommendation rows. Browse uses a poster grid with sort, order, genre, A-Z and show filters (remembered per library), Collections, Shuffle and page jumps with Rewind / Fast Forward.
+- Search groups results by type. Favorites has tabs, Now Playing shows session cards, and actor pages collect a person’s titles.
+- **Movie, series and episode pages** with a large backdrop, title logo, info line (★ score, critics' score, year or air date, runtime, rating, genres, Ends at), and **Audio** and **Subtitles** choices right on the page.
 - Buttons: **Play / Resume**, From Beginning, Trailer, Watched, Favorite and **⋯ More** (Add to Collection, Add to Playlist, Playback Info, Quality / Version, Go to Collection / Series / Season, Refresh Metadata for admins). On a collection, **Play Collection** plays its films back to back, in order; the ▶ key on a collection card does the same. Play is always focused when a page opens or you come back to it.
 - **About** starts with the key facts ("4K · HDR10 · Dolby Atmos 7.1 · 58 GB"), lists up to 3 subtitles then "+N more", and shows the file's format, size and date added; the file path only for admins. On a collection, Play resumes the film you started, watched or not.
 - Progress with the time remaining, tagline, description and Director; seasons and episodes, Cast & Crew, More Like This, Extras, collections, media info and chapters, and Hide spoilers.
@@ -49,7 +50,7 @@ In v1.10.1, profiles that saved Blur for Backdrop style use Dim.
 
 **Playback**
 - Direct Play whenever the Roku can, otherwise the server converts; the server is told the real play method. **MKV files start as a stream** (the server repackages them, video and audio copied, HDR kept), so they start in 1–3 seconds instead of 7–8 on Roku OS 16; Settings → Playback → MKV Files turns it off. The device profile comes from what the Roku reports (4K, HDR10, HLG, Dolby Vision, HEVC, audio formats).
-- Player controls in one block at the bottom: timeline with thumbnails, hold-to-seek and Fast Forward / Rewind runs, previous / next episode, jump buttons, episodes, audio, subtitles, quality, chapters, playback speed, "Ends at" and playback info.
+- The player opens with focus on the white timeline. Controls include chapter marks, thumbnails, hold-to-seek and Fast Forward / Rewind runs, previous / next episode, jump buttons, episodes, audio, subtitles, quality, chapters, playback speed, "Ends at" and playback info.
 - Subtitles drawn by Cove in your style (or the Roku's caption style), with subtitle delay and always load my language. External subtitle files come first and load in pieces, so they start quickly; subtitles added on the server appear without reopening. A series' subtitle language is used from every start (details page, Home card, next episode), and subtitles stay in sync after pause, seek or buffering.
 - **Up Next** card during the credits, skip intro / recap / credits per segment (Ask, Skip automatically or Don't show), also found from **chapter names** (Intro, Recap, Credits...) when the server has no markers, Are you still watching? (episodes only), sleep timer, Cinema Mode, and search and download subtitles from the player.
 - Switching the audio track during Direct Play changes it in place where the Roku can, instead of restarting. Start quality for home network and internet, maximum audio channels, preferred audio, DTS passthrough, and rewind on resume. A failed play offers **Try Again** and **Play Without Subtitles**.
@@ -57,7 +58,7 @@ In v1.10.1, profiles that saved Blur for Backdrop style use Dim.
 - **Theme music** (off by default): the server's theme song plays while a show's (or movie's) page is open.
 
 **Settings**
-- Same format as Cove for Mac: tabs across the top (General, Home, Libraries, Subtitles, Playback, Connect, Profiles, Remote, About) and sections with the label on the left and the value on the right.
+- Nine tabs across the top (General, Home, Libraries, Subtitles, Playback, Connect, Profiles, Remote, About) and sections with the label on the left and the value on the right.
 - **What's New** after an update, and again from Settings → About.
 - **Diagnostics** (Settings → About): version, Roku model, server, the last play method and Cove's latest log lines, for a photo instead of a debug console.
 - **Playback Info** starts with the title ("Show · S1:E3 · Name") and says why the server converts, if it does.
@@ -125,7 +126,7 @@ are hidden from the log.
   Use the pinned Pillow: `python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt`, then
   `.venv/bin/python scripts/make-ui-assets.py` (`npm run assets` with that Python first on PATH). `--check` only compares,
   `--font PATH` and `--out DIR` override the defaults. It draws into a temporary folder, then writes new and changed files
-  and deletes the ones it no longer makes, except the hand-made `icon_lock_28.png` and `icon_profile_36.png`. The label
+  and deletes the ones it no longer makes, except the files listed in `HAND_MADE`. The label
   font is the vendored DejaVu Sans Bold 2.37 (`scripts/fonts`, free licence in `LICENSE-DejaVu.txt`). CI regenerates
   the images and fails if they differ from the committed ones.
 - **`scripts/deploy.js`** sideloads `out/cove-roku.zip` to `ROKU_HOST` (`npm run deploy`).

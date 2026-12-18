@@ -103,25 +103,24 @@ sub test_seeAll_helpers()
 end sub
 
 sub test_whatsNew_decide()
-    t_eq(WhatsNew_notes().version, "1.10", "notes version")
-    ' (v1.10.6 CQ-07) the note's structure, not an exact bullet count (see test_whatsNew_notes)
-    t_ok(WhatsNew_notes().lines.count() > 0, "notes lines")
-    t_eq(WhatsNew_decide("", "1.10.2000", false), "store", "fresh install: remember only")
-    t_eq(WhatsNew_decide("", "1.10.2000", true), "show", "update from a version without the key")
-    t_eq(WhatsNew_decide("", "1.9.2000", true), "show", "a dev build still numbered 1.9 shows the 1.10 notes")
-    t_eq(WhatsNew_decide("1.10", "1.10.3001", true), "none", "already shown (a patch release too)")
-    t_eq(WhatsNew_decide("1.9", "1.10.1", true), "show", "older seen version")
-    t_eq(WhatsNew_decide("1.11", "1.11.0", true), "none", "seen a newer version")
-    t_eq(WhatsNew_decide("", "1.11.0", true), "store", "an app newer than its notes: nothing old shown")
-    t_eq(WhatsNew_decide("1.5", "1.12.0", true), "store", "1.12 is newer than 1.10")
+    t_eq(WhatsNew_notes().version, "1.12", "notes version")
+    t_eq(WhatsNew_decide("", "1.12.0", false), "store", "fresh install: remember only")
+    t_eq(WhatsNew_decide("", "1.12.0", true), "show", "update without the key")
+    t_eq(WhatsNew_decide("1.10", "1.12.0", true), "show", "upgrade from the previous notes")
+    t_eq(WhatsNew_decide("1.11", "1.12.0", true), "show", "older seen version")
+    t_eq(WhatsNew_decide("", "1.11.3000", true), "show", "dev build with newer notes")
+    WhatsNew_markSeen()
+    t_eq(WhatsNew_decide(Util_readText("whatsNewSeen"), "1.12.0", true), "none", "only once")
+    t_eq(WhatsNew_decide("1.12", "1.12.1000", true), "none", "already shown before patch")
+    t_eq(WhatsNew_decide("1.13", "1.13.0", true), "none", "seen a newer version")
+    t_eq(WhatsNew_decide("", "1.13.0", true), "store", "newer app skips old notes")
+    t_eq(WhatsNew_decide("1.5", "1.13.0", true), "store", "newer app with older seen key")
 end sub
 
-' (v1.10.6 CQ-07) The notes reopened from About summarize the whole 1.10 series: the minor release's lines and the
-' patch highlights; each line fits the panel's two rows, the panel holds them all, and the Audio Guide reads them
 sub test_whatsNew_notes()
     n = WhatsNew_notes()
     t_eq(WhatsNew_versionOf(n.version + ".0"), n.version, "the notes are for a major.minor version")
-    t_eq(n.title, "New in Cove " + n.version, "the title names it")
+    t_eq(n.title, "New in Cove 1.12.0", "the title names it")
     t_ok(n.lines.count() >= 1 and n.lines.count() <= 6, "between 1 and 6 lines (the panel's room)")
     seen = {}
     for each line in n.lines
@@ -131,14 +130,9 @@ sub test_whatsNew_notes()
         seen[line] = true
         t_ok(Instr(1, WhatsNew_spoken(), line) > 0, "read by the Audio Guide: " + line)
     end for
-    blur = false
-    icon = false
-    for each line in n.lines
-        if Instr(1, line, "1.10.1") > 0 and Instr(1, line, "Blur") > 0 and Instr(1, line, "Dim") > 0 then blur = true
-        if Instr(1, line, "1.10.2") > 0 and Instr(1, line, "channel icon") > 0 then icon = true
+    for each topic in ["top bar", "Home", "Movies", "Series", "Browse", "Details", "player", "Search", "Favorites", "Now Playing", "Settings", "Fixed"]
+        t_ok(Instr(1, WhatsNew_spoken(), topic) > 0, "release highlight: " + topic)
     end for
-    t_ok(blur, "the 1.10.1 highlight: a saved Blur backdrop uses Dim")
-    t_ok(icon, "the 1.10.2 highlight: the channel icon fix")
 end sub
 
 sub test_whatsNew_helpers()
@@ -149,6 +143,6 @@ sub test_whatsNew_helpers()
     t_ok(not WhatsNew_isOlder("1.6", "1.6"), "same")
     t_ok(WhatsNew_isOlder("1.6", "2.0"), "major")
     WhatsNew_markSeen()
-    t_eq(Util_readText("whatsNewSeen"), "1.10", "seen saved")
+    t_eq(Util_readText("whatsNewSeen"), "1.12", "seen saved")
     t_ok(Instr(1, WhatsNew_spoken(), "Continue, button") > 0, "Audio Guide text")
 end sub
