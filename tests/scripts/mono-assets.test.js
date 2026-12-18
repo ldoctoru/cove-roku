@@ -29,8 +29,7 @@ const EXPECTED = {
     "mono_badge_r6.9.png": [26, 26],
     "mono_check_30.png": [30, 30],
 };
-// the G3 assets the look reuses as they are (resume ring frames)
-const REUSED_G3 = Array.from({ length: 21 }, (_, i) => `g3_ring_44_${String(i * 5).padStart(3, "0")}.png`);
+const RINGS = Array.from({ length: 21 }, (_, i) => `mono_ring_44_${String(i * 5).padStart(3, "0")}.png`);
 
 const WEIGHTS = ["Regular", "Medium", "SemiBold", "Bold"];
 const FONT_FILES = WEIGHTS.map((w) => `Inter-${w}.ttf`);
@@ -56,12 +55,14 @@ test("every mono asset exists at its size", () => {
 });
 
 test("no unexpected mono_ files in src/images/ui", () => {
-    const extra = fs.readdirSync(UI).filter((n) => n.startsWith("mono_") && !(n in EXPECTED));
+    const extra = fs.readdirSync(UI).filter((n) => n.startsWith("mono_") && !(n in EXPECTED) && !RINGS.includes(n) && !["mono_chip_r6.9.png", "mono_fixture_bright.png"].includes(n));
     assert.deepEqual(extra, []);
 });
 
-test("the reused G3 ring frames are still there", () => {
-    for (const n of REUSED_G3) assert.deepEqual(pngSize(path.join(UI, n)), [44, 44], n);
+test("resume rings, hero chip and gallery art have their original sizes", () => {
+    assert.deepEqual(pngSize(path.join(UI, "mono_chip_r6.9.png")), [22, 22]);
+    assert.deepEqual(pngSize(path.join(UI, "mono_fixture_bright.png")), [8, 12]);
+    for (const n of RINGS) assert.deepEqual(pngSize(path.join(UI, n)), [44, 44], n);
 });
 
 test("every mono_ image named in Theme.bs exists", () => {
@@ -139,4 +140,19 @@ test("mono asset pixels follow the tokens (Python, pinned Pillow)", (t) => {
     assert.equal(run.status, 0, output);
     assert.match(output, /Ran \d+ tests/, output);
     assert.doesNotMatch(output, /skipped/i, output);
+});
+
+test("retired UI files and references stay out of the channel", () => {
+    const src = path.join(ROOT, "src");
+    const retired = /\b(?:g3(?:_|[A-Z]|\b)|GlassButton\b|glass3d\s*\()/i;
+    for (const file of fs.readdirSync(src, { recursive: true })) {
+        assert.doesNotMatch(file, retired);
+        if (/\.(bs|brs|xml)$/i.test(file)) {
+            const source = fs.readFileSync(path.join(src, file), "utf8");
+            assert.doesNotMatch(source, retired, file);
+            for (const [, name] of source.matchAll(/"pkg:\/images\/ui\/([^"]+\.png)"/gi)) {
+                assert.ok(fs.existsSync(path.join(UI, name)), file + " references " + name);
+            }
+        }
+    }
 });

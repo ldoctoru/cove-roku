@@ -1,7 +1,7 @@
 // (review19 PR2) The monochrome Ui* components: every component the gallery lists has its XML and .bs under
 // src/components/ui/, every Ui XML is in the gallery, the card stays at 2 Poster layers at rest (layer count noted),
 // green appears only on the card's ring / badge / check, and the Diagnostics page (Settings → About → Diagnostics)
-// has a sideload-only "Monochrome UI gallery" entry (Up at the top of the list, Up again, OK) that opens the gallery
+// has a sideload-only "Monochrome UI gallery" entry (Up at the top of the list, OK) that opens the gallery
 // over it; Back gives the focus back to the entry with the scroll kept.
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -93,12 +93,12 @@ test("diagnostics: the Monochrome UI gallery entry, hidden in the XML; productio
     assert.match(open[0], /g\.observeField\("closed", "onUiGalleryClosed"\)/);
 });
 
-test("diagnostics: Up, Up + OK opens the gallery; Back restores focus, entry and scroll; every state renders", async (t) => {
+test("diagnostics: Up + OK opens the gallery; Back restores focus, entry and scroll; every state renders", async (t) => {
     const ui = ["UiGallery", ...galleryList()].map((n) => `components/ui/${n}`);
     const r = await runHarness(t, {
         noHostObserve: true,
         component: "components/settings/DiagnosticsScreen.brs",
-        names: ["initG3Entry", "initUiEntry", "onKeyEvent", "setG3Entry", "setUiEntry", "openG3Gallery", "onG3GalleryClosed",
+        names: ["initUiEntry", "onKeyEvent", "setUiEntry",
             "openUiGallery", "onUiGalleryClosed"],
         stub: "ui-gallery-nav.brs",
         nodes: ui,

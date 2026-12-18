@@ -1,17 +1,17 @@
 ' (review19 PR2) Settings → About → Diagnostics → Monochrome UI gallery, run by tests/scripts/ui-components.test.js:
-' initG3Entry, initUiEntry, onKeyEvent, setG3Entry, setUiEntry, open/close of both galleries from the deployed
+' initUiEntry, onKeyEvent, setUiEntry, open/close of the gallery from the deployed
 ' components/settings/DiagnosticsScreen.brs, with the real UiGallery (and every Ui component it creates). The rest of
 ' the Diagnostics page is stubbed here: scrollBy (moves m.first like Diag.clampTop), buildFacts / askLog (counted),
-' the key catcher m.keys, the hint, the row count and both entries' nodes.
+' the key catcher m.keys, the hint, the row count and the entry nodes.
 ' The entry is a sideload-only debug tool: roAppInfo.IsDev() (the brs-mocks "isDev" switch) decides; a channel-store
 ' install keeps the page exactly as before (no entry, the row count where it was, Up / OK as before).
 sub Main()
     t_begin("ui-gallery-nav")
     t_case("production_keeps_the_page_as_before")
     t_ug_production()
-    t_case("sideload_shows_both_entries")
+    t_case("sideload_shows_entry")
     t_ug_sideload()
-    t_case("up_up_selects_the_monochrome_entry")
+    t_case("up_selects_the_monochrome_entry")
     t_ug_route()
     t_case("ok_opens_the_gallery_with_the_focus")
     t_ug_open()
@@ -19,7 +19,7 @@ sub Main()
     t_ug_twice()
     t_case("back_returns_focus_entry_and_scroll")
     t_ug_back()
-    t_case("glass3d_entry_and_page_keys_unchanged")
+    t_case("gallery_entry_and_page_keys_unchanged")
     t_ug_existing()
     t_case("pill_tab_seg_states")
     t_ug_controls()
@@ -59,7 +59,7 @@ sub t_ug_dev(isDev as boolean)
     end if
 end sub
 
-' A fresh page as DiagnosticsScreen.xml + init leave it (both entries hidden, the row count at [1324, 52]), then
+' A fresh page as DiagnosticsScreen.xml + init leave it (the entry hidden, the row count at [1324, 52]), then
 ' init's entry setup on a sideloaded (isDev) or channel-store install
 sub t_ug_page(first as integer, isDev as boolean)
     t_ug_dev(isDev)
@@ -69,22 +69,16 @@ sub t_ug_page(first as integer, isDev as boolean)
     m.keys = m.top.createChild("Group")
     m.keys.focusable = true
     m.keys.setFocus(true)
-    m.g3Hint = m.top.createChild("Label")
-    m.g3Hint.width = 1400
-    m.g3Hint.text = t_ug_hint_before()
+    m.hint = m.top.createChild("Label")
+    m.hint.width = 1400
+    m.hint.text = t_ug_hint_before()
     m.where = m.top.createChild("Label")
     m.where.translation = [1324, 52]
-    m.g3EntryBg = m.top.createChild("Rectangle")
-    m.g3EntryBg.visible = false
-    m.g3EntryLabel = m.top.createChild("Label")
-    m.g3EntryLabel.visible = false
     m.uiEntryBg = m.top.createChild("Rectangle")
     m.uiEntryBg.visible = false
     m.uiEntryLabel = m.top.createChild("Label")
     m.uiEntryLabel.visible = false
-    m.g3EntrySel = false
     m.uiEntrySel = false
-    m.g3Gallery = invalid
     m.uiGallery = invalid
     m.first = first
     m.page = 29
@@ -92,7 +86,6 @@ sub t_ug_page(first as integer, isDev as boolean)
     m.facts = 0
     m.asks = 0
     m.spokenKey = "k"
-    initG3Entry()
     initUiEntry()
 end sub
 
@@ -106,7 +99,7 @@ sub t_ug_production()
     t_eq(m.uiEntryBg.visible, false, "no entry")
     t_eq(m.uiEntryLabel.visible, false, "no entry label")
     t_eq(m.where.translation, [1324, 52], "the row count where it was")
-    t_eq(m.g3Hint.text, t_ug_hint_before(), "the hint as before")
+    t_eq(m.hint.text, t_ug_hint_before(), "the hint as before")
     n = m.top.getChildCount()
     t_ug_key("up")
     t_ug_key("up")
@@ -134,11 +127,10 @@ sub t_ug_sideload()
     t_ug_page(0, true)
     t_eq(m.uiEntryBg.visible, true, "the entry is shown")
     t_eq(m.uiEntryLabel.visible, true, "with its label")
-    t_eq(m.g3EntryBg.visible, true, "the Glass3D entry too")
     t_eq(m.uiEntryBg.color, "0xFFFFFF12", "entry at rest: faint fill (review19 PR9: the Settings row's white 7 %)")
     t_eq(m.uiEntryLabel.color, "0xEDEDEDFF", "entry at rest: light label")
-    t_eq(m.where.translation, [1024, 52], "the row count moves left of the stacked entries")
-    t_eq(m.g3Hint.text, t_ug_hint_before() + ". Up at the top: Glass3D gallery", "the Glass3D hint unchanged")
+    t_eq(m.where.translation, [1024, 52], "the row count moves left of the entry")
+    t_eq(m.hint.text, t_ug_hint_before() + ". Up at the top: UI gallery", "the UI hint unchanged")
 end sub
 
 sub t_ug_route()
@@ -146,16 +138,11 @@ sub t_ug_route()
     t_ug_key("up")
     t_ug_key("up")
     t_eq(m.first, 0, "at the top")
-    t_eq(m.g3EntrySel, false, "nothing selected yet")
+    t_eq(m.uiEntrySel, false, "nothing selected yet")
     t_ug_key("up")
-    t_eq(m.g3EntrySel, true, "Up at the top: Glass3D gallery")
-    t_eq(m.uiEntrySel, false, "not the monochrome entry yet")
-    t_ug_key("up")
-    t_eq(m.uiEntrySel, true, "Up again: Monochrome UI gallery")
-    t_eq(m.g3EntrySel, false, "the Glass3D entry let go")
+    t_eq(m.uiEntrySel, true, "Up at the top: Monochrome UI gallery")
     t_eq(m.uiEntryBg.color, "0xFFFFFFFF", "selected: solid white")
     t_eq(m.uiEntryLabel.color, "0x000000FF", "selected: black label")
-    t_eq(m.g3EntryBg.color, "0xFFFFFF12", "Glass3D entry at rest")
     t_ug_key("up")
     t_eq(m.uiEntrySel, true, "Up on the entry stays")
     t_ug_key("right")
@@ -163,17 +150,13 @@ sub t_ug_route()
     t_eq(m.first, 0, "and don't scroll")
     t_ug_key("down")
     t_eq(m.uiEntrySel, false, "Down leaves the entry")
-    t_eq(m.g3EntrySel, true, "back to the Glass3D entry")
     t_eq(m.uiEntryBg.color, "0xFFFFFF12", "rest: faint fill")
-    t_ug_key("down")
-    t_eq(m.g3EntrySel, false, "Down again: the list")
     t_eq(m.first, 0, "no scroll on the way down")
     t_eq(m.scrolls, 2, "only the two Ups that scrolled")
 end sub
 
 sub t_ug_open()
     t_ug_page(0, true)
-    t_ug_key("up")
     t_ug_key("up")
     t_ug_key("OK")
     g = m.uiGallery
@@ -183,7 +166,6 @@ sub t_ug_open()
     t_ok(m.top.getChild(m.top.getChildCount() - 1).isSameNode(g), "over Diagnostics (its top child)")
     t_eq(g.hasFocus(), true, "the gallery has the focus")
     t_eq(m.keys.hasFocus(), false, "Diagnostics' keys lost it")
-    t_ok(m.g3Gallery = invalid, "not the Glass3D gallery")
     t_eq(m.facts + m.asks, 0, "OK on the entry doesn't read the log again")
     t_eq(g.findNode("items").getChildCount(), UiKit_galleryComponents().count(), "one row per component")
     t_eq(g.findNode("bg").color, "0x000000FF", "on black")
@@ -201,7 +183,6 @@ end sub
 
 sub t_ug_back()
     t_ug_page(0, true)
-    t_ug_key("up")
     t_ug_key("up")
     n = m.top.getChildCount()
     t_ug_key("OK")
@@ -224,10 +205,10 @@ sub t_ug_existing()
     t_ug_page(0, true)
     t_ug_key("up")
     t_ug_key("down")
-    t_eq(m.g3EntrySel, false, "Glass3D entry: Down back to the list")
+    t_eq(m.uiEntrySel, false, "UI entry: Down back to the list")
     t_ug_key("up")
     t_ug_key("fastforward")
-    t_eq(m.g3EntrySel, true, "Glass3D entry: other keys hold")
+    t_eq(m.uiEntrySel, true, "UI entry: other keys hold")
     t_ug_page(5, true)
     t_ug_key("down")
     t_eq(m.first, 6, "Down scrolls")
@@ -235,7 +216,6 @@ sub t_ug_existing()
     t_eq(m.asks, 1, "OK on the list asks for the log again")
     t_ok(m.uiGallery = invalid, "no gallery from the list")
     t_ug_page(0, true)
-    t_ug_key("up")
     t_ug_key("up")
     t_ug_key("back")
     t_eq(m.top.closed, true, "Back on the entry closes Diagnostics")

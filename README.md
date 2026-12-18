@@ -2,21 +2,24 @@
 
 Cove is a free, open-source **Emby and Jellyfin** client for Roku TVs and players: your own media server's
 films, shows and libraries on a clean, full-screen TV interface. It is the TV companion to
-[Cove for macOS](https://github.com/J0n4e/cove) and follows its layout, with a flat, modern look made for the remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, it follows your Jellyfin or Emby account settings, and server admins can manage the server from the TV.
+[Cove for macOS](https://github.com/J0n4e/cove) and has a top bar designed for the Roku remote. Each profile keeps its own Home, menus and languages, a live connection keeps watched marks and Now Playing current, it follows your Jellyfin or Emby account settings, and server admins can manage the server from the TV.
 Written in BrightScript / SceneGraph with the [BrighterScript](https://github.com/rokucommunity/brighterscript) tooling.
 Licence: GPL-3.0, with OFL fonts; future AGPL-3.0 view-layer ports stay AGPL-3.0 (see [License](#license)).
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-**Latest release: [v1.11.3](https://github.com/ldoctoru/cove-roku/releases/latest)**
+[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.12.0](CHANGELOG.md)
 
 ## Features
 
-In v1.10.1, profiles that saved Blur for Backdrop style use Dim.
+**Look and screenshots**
 
-**Look**
-- **Clean, flat design** like Apple TV and Emby: the focused button is solid white with dark text, the others have a faint fill. No glass, glow or zoom effects.
-- Neutral white and grey throughout. The resume circle on Continue Watching is green so it's easy to spot, and watched titles get a white check badge.
+Screenshots from earlier versions may show a sidebar. In 1.12.0, navigation runs across the top of the screen.
+
+- **Home** opens with a large featured title, Play or Resume and a row of dots showing your place in the banner.
+- **Movies and Series** pair recommended rows with a larger Browse grid. The selected card lifts slightly and has a white outline. Green rings show resume progress, and green badges mark new, 4K or watched titles.
+- **Details** keeps Play in focus when you open a title. The **Player** puts a white timeline and chapter marks above the controls.
+- **Search, Favorites, Now Playing and Settings** use the same dark backgrounds, Inter lettering and white focus cues.
 - Library pages show a faint picture of the focused title in the background, fading softly as you move. **Backdrop style** (Settings → Appearance, per profile): Dim or Off (no backdrop pictures).
 
 **Servers and sign-in**
@@ -25,23 +28,23 @@ In v1.10.1, profiles that saved Blur for Backdrop style use Dim.
 - https is tried first; a plain-http server outside your home network shows "This connection isn't encrypted" before you sign in. A sign-in stays tied to the address it was made on.
 
 **Profiles and kids**
-- **Several profiles per server** with **Who's watching?** at launch, each with its own Continue Watching and favorites, and **its own settings**: Home rows and banner, top bar and sidebar, library filters and names, audio and subtitle language, and subtitle style. Theme music is chosen per profile too. Servers, quality, DTS and Remote settings stay shared on the TV.
+- **Several profiles per server** with **Who's watching?** at launch, each with its own Continue Watching and favorites, and **its own settings**: Home rows and banner, top bar tabs, library filters and names, audio and subtitle language, and subtitle style. Theme music is chosen per profile too. Servers, quality, DTS and Remote settings stay shared on the TV.
 - A **PIN per profile** (only a salted hash is stored) and a **maximum rating per profile** (G, PG, PG-13, R): titles above it are hidden everywhere. PIN checks run in the background, so a wrong PIN never freezes the screen. A limited profile can't change its own limit or PINs, can't see admin tools, needs the parent PIN to hide or rename libraries, and unrated episodes follow their series' rating.
 
 **Home**
-- **Sidebar or top bar**, each with its own list: switch every page and library on or off and change the order. With the sidebar, it also opens on library, Favorites, Search, See All, Now Playing and New pages: press Left from the first column.
+- Use the **top bar** to search and switch pages. Reorder or hide tabs per profile. Open the profile menu for Settings or to switch profiles.
 - A **banner** that shows Newest, Random Picks, Favorites (from the libraries on Home, or the whole server when none has a Home row) or titles from your rows, refreshed when Home loads or every 15 / 30 / 60 minutes.
 - **Continue Watching and Next Up cards** show the title and a grey line ("S2:E3 · Name · 23m left") under the picture, leaving the picture clear except the green resume circle. Settings → Home → Card Text: Under Picture (default) or On Picture, per profile.
 - Rows: Continue Watching, Next Up, Upcoming Episodes, Recently Added, Recently Released, Favorites, a row per library, and **My Media**: your libraries as wide tiles with their own artwork, like Emby. Turn rows on or off, reorder them, or use the server's Home layout, including **Emby 4.10's Home sections** (Spotlight and Dynamic Media).
 - **Because You Watched** rows (off by default, 1 to 3 rows) from the server's recommendations.
 - A **See All** card at the end of every row opens the whole list as a grid.
 - **New episodes:** a notice when a show you follow (a favorite, or one you've started) gets a new episode, and a **New** entry in the menu that lists them, with Mark All as Read. Settings → Home: My Shows, Everything or Off.
-- A library's Home row, My Media tile, top bar entry and sidebar entry are all set separately.
+- A library's Home row, My Media tile and top bar entry are all set separately.
 - **Uses your server account's settings** until you change them in Cove: subtitle language and mode (Always, Only Forced, None, Smart), autoplay of the next episode, Hide played in latest, and libraries left out of Latest. Settings shows where each value comes from ("from your Jellyfin account"). On Jellyfin, audio starts in the track the server picks for you (Original Language, tracks remembered per title).
 
 **Libraries and pages**
 - Libraries with sort, order, genre, A-Z and show filters (remembered per library), Collections, Shuffle, page jumps with Rewind / Fast Forward, Favorites in sections, Now Playing, Search in rows, and actor pages.
-- **Movie, series and episode pages** in the style of Emby: big background picture, title logo, info line (★ score, critics' score, year or air date, runtime, rating, genres, Ends at), and **Audio** and **Subtitles** choices right on the page.
+- **Movie, series and episode pages** with a big background picture, title logo, info line (★ score, critics' score, year or air date, runtime, rating, genres, Ends at), and **Audio** and **Subtitles** choices right on the page.
 - Buttons: **Play / Resume**, From Beginning, Trailer, Watched, Favorite and **⋯ More** (Add to Collection, Add to Playlist, Playback Info, Quality / Version, Go to Collection / Series / Season, Refresh Metadata for admins). On a collection, **Play Collection** plays its films back to back, in order; the ▶ key on a collection card does the same. Play is always focused when a page opens or you come back to it.
 - **About** starts with the key facts ("4K · HDR10 · Dolby Atmos 7.1 · 58 GB"), lists up to 3 subtitles then "+N more", and shows the file's format, size and date added; the file path only for admins. On a collection, Play resumes the film you started, watched or not.
 - Progress with the time remaining, tagline, description and Director; seasons and episodes, Cast & Crew, More Like This, Extras, collections, media info and chapters, and Hide spoilers.
@@ -125,7 +128,7 @@ are hidden from the log.
   Use the pinned Pillow: `python3 -m venv .venv && .venv/bin/pip install -r scripts/requirements.txt`, then
   `.venv/bin/python scripts/make-ui-assets.py` (`npm run assets` with that Python first on PATH). `--check` only compares,
   `--font PATH` and `--out DIR` override the defaults. It draws into a temporary folder, then writes new and changed files
-  and deletes the ones it no longer makes, except the hand-made `icon_lock_28.png` and `icon_profile_36.png`. The label
+  and deletes the ones it no longer makes, except the hand-made lock and two critic icons listed in `HAND_MADE`. The label
   font is the vendored DejaVu Sans Bold 2.37 (`scripts/fonts`, free licence in `LICENSE-DejaVu.txt`). CI regenerates
   the images and fails if they differ from the committed ones.
 - **`scripts/deploy.js`** sideloads `out/cove-roku.zip` to `ROKU_HOST` (`npm run deploy`).
@@ -133,7 +136,7 @@ are hidden from the log.
 ### Tests
 
 `npm test` runs two sets of tests (CI runs it on every PR):
-- **BrightScript unit tests** (`tests/run.js`: 72 files `tests/brs/*.test.brs`, about 5,600 checks) on the compiled
+- **BrightScript unit tests** (`tests/run.js`: `tests/brs/*.test.brs`) on the compiled
   output in `build/staging/source`, in the Node
   BrightScript interpreter [`@rokucommunity/brs`](https://github.com/rokucommunity/brs). They cover the pure helpers
   (Ratings, HomeLayout, NavPrefs, Subs, Util, Pins, DetailsHead, MissingArt, Bazarr and more). `tests/brs-mocks.js` adds an
@@ -142,7 +145,7 @@ are hidden from the log.
   `tests/brs/assert.brs`. `node tests/run.js util` runs one file. A file fails when it has no `sub test_<name>()`
   case, a `test*` sub or function of another form (at a line start or after a `:` separator), or no assertion at
   all.
-- **Node tests** (`node --test tests/scripts/*.test.js`: 15 files, 68 tests): the scripts (set-version,
+- **Node tests** (`node --test tests/scripts/*.test.js`): the scripts (set-version,
   check-shadowing, check-firmware-syntax, convert-cove-prints), the test runner itself, the channel-icon test, the
   RELEASING.md provenance step (the attestation's source commit is the peeled release tag) and the
   **component harnesses**. A harness takes named subs from the deployed component code in `build/staging/components`
