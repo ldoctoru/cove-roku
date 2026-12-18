@@ -2,6 +2,15 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.12.1] - Unreleased
+
+### Fixed
+
+- Switching library tabs cancels Shuffle and preserves filtered paging. Backdrops follow the focused card.
+- Series pages respect confirmed seasons and keep focus when changing titles.
+- Fixed stale buffer indicators, seek previews for alternate versions, and late Up Next replies.
+- Favorites keeps the selected row visible and opens the first populated tab after Retry. Now Playing hides empty progress fills.
+
 ## [1.12.0] - Unreleased
 
 ### Changed
