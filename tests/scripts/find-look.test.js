@@ -66,7 +66,7 @@ test("favorites: five tabs, tab switch while loading, reloads, removed / empty, 
             }],
         }],
     });
-    assert.equal(r.cases, 12);
+    assert.equal(r.cases, 13);
     assert.ok(r.checks >= 113, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -97,7 +97,7 @@ test("cards: poster / library / wide / person tiles, long titles, missing poster
         nodes: ["components/search/CatalogTile", "components/ui/UiCard", "components/nowplaying/SessionItem"],
         components: [{ name: "FindGlobal", stub: "find-global.brs", iface: fns(["arm", "lastFail"]) }],
     });
-    assert.equal(r.cases, 7);
+    assert.equal(r.cases, 8);
     assert.ok(r.checks >= 76, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -131,6 +131,7 @@ test("search, favorites and now playing markup: the cards, one focus cue, the ke
     assert.match(fav, /<UiSegTabs id="seg"/, "the Favorites tabs");
     const grid = /<MarkupGrid id="grid"[^>]*>/.exec(fav)[0];
     assert.match(grid, /itemComponentName="CatalogTile"/, "Favorites' grid: the catalog tiles");
+    assert.match(grid, /vertFocusAnimationStyle="fixedFocus"/, "favorites_scroll_second_row");
     assert.match(grid, /drawFocusFeedback="false"/);
     assert.match(fav, /<ErrorPanel id="errorPanel"/, "Try Again kept");
     assert.match(fav, /<field id="released" type="boolean" onChange="onReleased" \/>/);
