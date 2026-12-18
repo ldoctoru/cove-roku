@@ -49,7 +49,8 @@ test("OK on every card list opens the details page, never playback; the Play key
                 parts: [{ component: "components/details/DetailsScreen.brs", names: ["onRowSelected", "playKey", "episodeOpenAction"], optional: ["cardRef"] }],
             },
             lists("OkSearch", "components/search/SearchScreen.brs", ["onSelected"]),
-            lists("OkFavorites", "components/favorites/FavoritesScreen.brs", ["onSelected"]),
+            // (review19 PR8) Favorites: the selected tab's grid (tests/brs/ok-favgrid.brs)
+            { ...lists("OkFavorites", "components/favorites/FavoritesScreen.brs", ["onSelected"]), stub: "ok-favgrid.brs" },
             lists("OkPerson", "components/person/PersonScreen.brs", ["onSelected"]),
             lists("OkNotices", "components/notices/NoticesScreen.brs", ["onSelected", "markRead"]),
         ],

@@ -7,7 +7,8 @@ const { runHarness } = require("./component-harness");
 test("now playing: a slow poll answer can't overwrite a newer list or a live push", async (t) => {
     const r = await runHarness(t, {
         component: "components/nowplaying/NowPlayingScreen.brs",
-        names: ["refresh", "onSessions", "onLiveSessions", "onReleased"],
+        // (review19 PR8) + the polls no newer than the list shown let go (dropOldPolls)
+        names: ["refresh", "onSessions", "onLiveSessions", "onReleased", "dropOldPolls"],
         stub: "nowplaying-poll.brs",
     });
     assert.equal(r.cases, 6);
