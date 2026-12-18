@@ -1,0 +1,126 @@
+' (review19 PR8) SearchLook: Search's groups and their order, the Favorites tabs, the tiles both lists use, the
+' keyboard's monochrome palette and Now Playing's focus across a refresh (pure rules, build/staging/source).
+
+sub test_pr8_search_groups_order()
+    g = SearchLook_searchGroups()
+    keys = []
+    titles = []
+    for each x in g
+        keys.push(x.key)
+        titles.push(x.title)
+    end for
+    t_eq(Util_join(keys, ","), "movies,series,people,collections,episodes", "Movies, then Series, then People; Collections and Episodes kept after them")
+    t_eq(Util_join(titles, ","), "Movies,Series,People,Collections,Episodes", "group titles")
+    t_eq(g[0].tile, "poster", "Movies: posters")
+    t_eq(g[1].tile, "poster", "Series: posters")
+    t_eq(g[2].tile, "person", "People: round photos")
+    t_eq(g[3].tile, "poster", "Collections: posters")
+    t_eq(g[4].tile, "landscape", "Episodes: wide cards")
+end sub
+
+sub test_pr8_search_group_of()
+    t_eq(SearchLook_searchGroupOf("titles", "Movie"), "movies", "a film")
+    t_eq(SearchLook_searchGroupOf("titles", "Video"), "movies", "a video with the films")
+    t_eq(SearchLook_searchGroupOf("titles", "MusicVideo"), "movies", "a music video with the films")
+    t_eq(SearchLook_searchGroupOf("titles", "Series"), "series", "a show")
+    t_eq(SearchLook_searchGroupOf("people", "Person"), "people", "people")
+    t_eq(SearchLook_searchGroupOf("collections", "BoxSet"), "collections", "collections")
+    t_eq(SearchLook_searchGroupOf("episodes", "Episode"), "episodes", "episodes")
+end sub
+
+sub test_pr8_split_keeps_server_order()
+    found = { titles: [{ itemType: "Movie", title: "B" }, { itemType: "Series", title: "S1" }, { itemType: "Video", title: "V" }, { itemType: "Series", title: "S2" }], people: [{ itemType: "Person", title: "P" }] }
+    s = SearchLook_splitResults(found)
+    t_eq(s.movies.count(), 2, "two in Movies")
+    t_eq(s.movies[0].title + s.movies[1].title, "BV", "in the server's order")
+    t_eq(s.series[0].title + s.series[1].title, "S1S2", "Series in order")
+    t_eq(s.people.count(), 1, "people")
+    t_eq(s.collections.count(), 0, "no collections answered: empty")
+    t_eq(s.episodes.count(), 0, "no episodes answered: empty")
+end sub
+
+sub test_pr8_row_tiles()
+    p = SearchLook_rowTile("poster", false)
+    t_eq(p[0], 216, "poster tile: 176 card + 40 gap")
+    t_eq(p[1], 364, "poster tile: lift room + caption")
+    l = SearchLook_rowTile("landscape", false)
+    t_eq(l[0], 400, "wide tile")
+    t_eq(l[1], 300, "wide tile height")
+    c = SearchLook_rowTile("person", false)
+    t_eq(c[0], 190, "person tile: 150 photo + 40")
+    t_eq(c[1], 234, "person tile height")
+    c = SearchLook_rowTile("person", true)
+    t_eq(c[0], 230, "Cast & Crew Large: 190 photo")
+    t_eq(SearchLook_rowLabelH(), 52, "row title room")
+end sub
+
+sub test_pr8_tile_kind()
+    t_eq(SearchLook_tileKind(216), "poster", "row tile: poster card")
+    t_eq(SearchLook_tileKind(300), "browse", "grid tile: library card")
+    t_eq(SearchLook_tileKind(400), "landscape", "wide tile")
+end sub
+
+sub test_pr8_fav_tabs()
+    tabs = SearchLook_favTabs()
+    ids = []
+    labels = []
+    for each x in tabs
+        ids.push(x.id)
+        labels.push(x.label)
+    end for
+    t_eq(Util_join(labels, ","), "Movies,Series,Episodes,People,Collections", "five tabs, Collections fifth")
+    t_eq(Util_join(ids, ","), "movies,series,episodes,people,collections", "tab ids")
+    t_eq(SearchLook_favTabOf("Movie"), "movies", "film")
+    t_eq(SearchLook_favTabOf("Video"), "movies", "video with films")
+    t_eq(SearchLook_favTabOf("Series"), "series", "show")
+    t_eq(SearchLook_favTabOf("Episode"), "episodes", "episode")
+    t_eq(SearchLook_favTabOf("BoxSet"), "collections", "collection")
+    t_eq(SearchLook_favTabOf("Person"), "people", "person")
+end sub
+
+sub test_pr8_fav_grid_tiles()
+    b = SearchLook_gridTile("movies", false)
+    t_eq(b.w, 300, "library card tile")
+    t_eq(b.h, 490, "library card tile height")
+    t_eq(b.columns, 5, "five across")
+    e = SearchLook_gridTile("episodes", false)
+    t_eq(e.w, 400, "episodes: wide")
+    t_eq(e.columns, 4, "four across")
+    pp = SearchLook_gridTile("people", false)
+    t_eq(pp.w, 190, "people: round photo tile")
+    t_eq(pp.columns, 9, "nine across")
+    pl = SearchLook_gridTile("people", true)
+    t_eq(pl.columns, 7, "Cast & Crew Large: seven across")
+    t_eq(SearchLook_gridTile("collections", false).w, 300, "collections: library cards")
+end sub
+
+sub test_pr8_first_filled_tab()
+    t_eq(SearchLook_firstFilledTab([0, 0, 3, 0, 0]), 2, "first tab with something")
+    t_eq(SearchLook_firstFilledTab([1, 0, 3, 0, 0]), 0, "Movies when it has some")
+    t_eq(SearchLook_firstFilledTab([0, 0, 0, 0, 0]), 0, "none: Movies")
+end sub
+
+sub test_pr8_fav_empty_text()
+    t_eq(SearchLook_favEmptyText("movies"), "No favorite movies yet", "movies")
+    t_eq(SearchLook_favEmptyText("people"), "No favorite people yet", "people")
+    t_eq(SearchLook_favEmptyText("collections"), "No favorite collections yet", "collections")
+end sub
+
+sub test_pr8_keyboard_palette()
+    k = SearchLook_keyboardColors()
+    t_eq(k["KeyboardColor"], "0x000000FF", "black keyboard")
+    t_eq(k["PrimaryTextColor"], "0xEDEDEDFF", "keys in the mono text colour")
+    t_eq(k["FocusColor"], "0xFFFFFFFF", "focused key: pure white")
+    t_eq(k["FocusItemColor"], "0x000000FF", "black label on it")
+    for each key in k
+        t_ok(LCase(k[key]).instr("52b54b") < 0, key + ": no green")
+    end for
+end sub
+
+sub test_pr8_session_focus()
+    t_eq(SearchLook_sessionFocus("b", 1, ["x", "a", "b", "c"]), 2, "the same session where it moved to")
+    t_eq(SearchLook_sessionFocus("b", 1, ["a", "c"]), 1, "it ended: the card at its place")
+    t_eq(SearchLook_sessionFocus("c", 2, ["a", "b"]), 1, "the last one ended: the one before it")
+    t_eq(SearchLook_sessionFocus("", 0, []), -1, "nothing left")
+    t_eq(SearchLook_sessionFocus("", -1, ["a"]), -1, "nothing focused before: unchanged")
+end sub

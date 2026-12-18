@@ -1,0 +1,152 @@
+import "pkg:/source/SearchLook.bs"
+import "pkg:/source/BrowseLook.bs"
+import "pkg:/source/DetailsLook.bs"
+import "pkg:/source/Backdrop.bs"
+import "pkg:/source/PicMem.bs"
+import "pkg:/source/Util.bs"
+
+sub init()
+    ' (children by position: the test interpreter's findNode searches every instance)
+    m.card = m.top.getChild(0)
+    m.person = m.top.getChild(1)
+    p = m.person
+    m.pDisc = p.getChild(0)
+    m.pInitial = p.getChild(1)
+    m.pPhoto = p.getChild(2)
+    m.pMask = p.getChild(3)
+    m.pRing = p.getChild(4)
+    m.pName = p.getChild(5)
+    m.pRole = p.getChild(6)
+    mono = Theme.mono()
+    m.text = mono.text
+    ' (UiCard's art Poster: body > shadow, ph, art; for the failed-picture report)
+    m.art = m.card.getChild(0).getChild(2)
+    m.art.observeField("loadStatus", "onArtLoad")
+    m.pPhoto.observeField("loadStatus", "onPhotoLoad")
+    m.pDisc.blendColor = mono.surfaceRaised
+    m.pInitial.font = Theme.monoFont("bold", 48)
+    m.pInitial.color = mono.text2
+    m.pName.font = Theme.monoFont("semibold", 20)
+    m.pName.color = mono.text
+    m.pRole.font = Theme.monoFont("regular", 17)
+    m.pRole.color = "0xFFFFFF66"
+    m.personLarge = invalid
+    layoutPerson(false)
+    m.kind = ""
+    m.photoUri = ""
+    m.liveNode = invalid
+end sub
+
+sub onContent()
+    c = m.top.itemContent
+    if c = invalid then return
+    watchLiveRev(c)
+    k = "card"
+    if c.hasField("kind") and Util.toText(c.kind) = "person" then k = "person"
+    m.kind = k
+    m.top.look = k
+    m.card.visible = k = "card"
+    m.person.visible = k = "person"
+    if k = "person"
+        drawPerson(c)
+    else
+        drawCard(c)
+    end if
+    onFocus()
+end sub
+
+sub drawCard(c as object)
+    v = BrowseLook.cardView(c, BrowseLook.dimWatched(m.global), SearchLook.tileKind(Int(m.top.width)))
+    m.card.translation = [BrowseLook.tileCardX(), BrowseLook.tilePadTop()]
+    style = ""
+    if m.global <> invalid and m.global.hasField("backdropStyle") then style = Util.toText(m.global.backdropStyle)
+    fallback = ""
+    if c.hasField("nonBackdropArt") then fallback = Util.toText(c.nonBackdropArt)
+    uri = Backdrop.card(Util.toText(c.hdPosterUrl), fallback, style)
+    ' (v1.9.2) the same picture again after a failed load: cleared first, or the Poster ignores it
+    if PicMem.needsRetry(m.art.uri, uri, m.art.loadStatus) then m.card.uri = ""
+    ' (lower-case keys: the brs test interpreter's setFields drops camelCase names)
+    m.card.setFields({ kind: v.kind, uri: uri, title: v.title, sub: v.sub, progress: v.progress, resume: v.resume, watched: v.watched, badge: v.badge, dim: v.dim })
+end sub
+
+' The person's photo, ring, name and role for the tile's size (DetailsLook.castTile; a wider tile: Cast & Crew
+' Large)
+sub layoutPerson(large as boolean)
+    if m.personLarge = large then return
+    m.personLarge = large
+    ct = DetailsLook.castTile(large)
+    m.person.translation = [ct.x, ct.y]
+    for each n in [m.pDisc, m.pInitial, m.pPhoto, m.pMask]
+        n.width = ct.photo
+        n.height = ct.photo
+    end for
+    m.pPhoto.loadWidth = ct.photo
+    m.pPhoto.loadHeight = ct.photo
+    m.pRing.translation = [-6, -6]
+    m.pRing.width = ct.photo + 12
+    m.pRing.height = ct.photo + 12
+    x = Int((ct.photo - (ct.w - 10)) / 2)
+    for each l in [m.pName, m.pRole]
+        l.width = ct.w - 10
+    end for
+    m.pName.translation = [x, ct.nameY - ct.y]
+    m.pRole.translation = [x, ct.roleY - ct.y]
+end sub
+
+sub drawPerson(c as object)
+    layoutPerson(Int(m.top.width) > DetailsLook.castTile(false).w)
+    name = Util.toText(c.title)
+    m.pName.text = name
+    role = ""
+    if c.hasField("shortDescriptionLine2") then role = Util.toText(c.shortDescriptionLine2)
+    m.pRole.text = role
+    m.pInitial.text = UCase(Left(name.trim(), 1))
+    uri = Util.toText(c.hdPosterUrl)
+    if PicMem.needsRetry(m.pPhoto.uri, uri, m.pPhoto.loadStatus) then m.pPhoto.uri = ""
+    ' (the photo this person's: a load that finishes for the tile's earlier person never counts for this one)
+    m.photoUri = uri
+    m.pPhoto.uri = uri
+    showInitial()
+end sub
+
+' The initial on the raised disc until this person's photo is drawn (and for good without one)
+sub showInitial()
+    drawn = m.photoUri <> "" and m.pPhoto.uri = m.photoUri and m.pPhoto.loadStatus = "ready"
+    m.pInitial.visible = not drawn
+end sub
+
+sub onFocus()
+    f = 0.0
+    if m.top.rowListHasFocus then f = m.top.focusPercent * m.top.rowFocusPercent
+    if m.top.gridHasFocus then f = m.top.focusPercent
+    lit = f > 0.5
+    if m.kind = "person"
+        m.pRing.visible = lit
+        if lit
+            m.pName.color = "0xFFFFFFFF"
+        else
+            m.pName.color = m.text
+        end if
+    else if m.card.focused <> lit
+        m.card.focused = lit
+    end if
+end sub
+
+sub onArtLoad()
+    if m.art.loadStatus = "failed" then PicMem.reportFail(m.art, "card")
+end sub
+
+sub onPhotoLoad()
+    if m.pPhoto.loadStatus = "failed" then PicMem.reportFail(m.pPhoto, "card")
+    showInitial()
+end sub
+
+' (v1.9.0 JA-3) A live watched / progress change patches the card's node in place and bumps its liveRev: the card
+' on screen draws again. One observer, on the node this card shows now.
+sub watchLiveRev(c as object)
+    if m.liveNode <> invalid and m.liveNode.isSameNode(c) then return
+    if m.liveNode <> invalid then m.liveNode.unobserveFieldScoped("liveRev")
+    m.liveNode = c
+    if not c.hasField("liveRev") then c.addFields({ liveRev: 0 })
+    c.observeFieldScoped("liveRev", "onContent")
+end sub

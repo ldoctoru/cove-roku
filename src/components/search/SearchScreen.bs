@@ -3,11 +3,21 @@ import "pkg:/source/QuickPlay.bs"
 import "pkg:/source/Items.bs"
 import "pkg:/source/Speak.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/Prefs.bs"
+import "pkg:/source/SearchLook.bs"
 
 sub init()
     m.keyboard = m.top.findNode("keyboard")
     m.grid = m.top.findNode("grid")
     m.status = m.top.findNode("status")
+    ' (review19 PR8) the monochrome look: the keyboard on black, the focused key pure white; the status line grey
+    if m.keyboard.hasField("palette")
+        pal = createObject("roSGNode", "RSGPalette")
+        pal.colors = SearchLook.keyboardColors()
+        m.keyboard.palette = pal
+    end if
+    m.status.font = Theme.monoFont("regular", 24)
+    m.status.color = Theme.mono().text2
     m.errorPanel = m.top.findNode("errorPanel")
     m.errorPanel.observeField("chosen", "onErrorChosen")
     m.debounce = m.top.findNode("debounce")
@@ -36,6 +46,11 @@ sub init()
     m.keepFocus = invalid   ' (SC-1) the result to focus again after the search ran again: { key, col }
     m.shownKeys = []        ' the row keys on screen, in order
     m.shownGen = -1
+    ' (review19 PR8) the queries of the run on screen (m.gen) and those of them that answered: only their first
+    ' answer counts; released: the page left the stack, nothing more is searched or drawn
+    m.runTasks = []
+    m.answered = {}
+    m.released = false
     ' Audio Guide: Roku says the keyboard keys; Cove says the result cards and the result count
     m.speakRow = -1
     m.grid.observeField("rowItemFocused", "onResultFocused")
@@ -75,9 +90,12 @@ sub onText()
 end sub
 
 sub search()
+    if m.released then return
     term = m.keyboard.text.trim()
     keepTerm(term)
     m.gen = m.gen + 1
+    m.runTasks = []
+    m.answered = {}
     hidePanel()
     if term.len() < 2
         m.grid.content = invalid
@@ -133,12 +151,29 @@ sub runSearch(key as string, kind as string, path as string, fallback as string)
 
     m.taskList.push(t)
     if m.taskList.count() > 9 then m.taskList.shift()
+    m.runTasks.push(t)
     t.control = "RUN"
 end sub
 
+' (review19 PR8) An answer counts only from a query of the run on screen (the very task node, of this generation),
+' once: a late answer of an earlier term (A, B, A late), a second answer or a failure after an answer, and anything
+' after the page left the stack change nothing
+function ownsTask(t as object) as boolean
+    if m.released or t = invalid or t.gen <> m.gen then return false
+    key = Util.toText(t.rowKey)
+    if m.answered.doesExist(key) then return false
+    for each own in m.runTasks
+        if own.isSameNode(t)
+            m.answered[key] = true
+            return true
+        end if
+    end for
+    return false
+end function
+
 sub onResult(ev as object)
     r = ev.getData()
-    if r.gen <> m.gen then return
+    if not Util.isAA(r) or r.gen <> m.gen or not ownsTask(ev.getRoSGNode()) then return
     ' (the nodes once, as a list: each redraw moves them into the new rows)
     kids = []
     holder = r.nodes
@@ -154,7 +189,7 @@ sub onResult(ev as object)
 end sub
 
 sub onError(ev as object)
-    if ev.getRoSGNode().gen <> m.gen then return
+    if not ownsTask(ev.getRoSGNode()) then return
     m.failed = m.failed + 1
     m.failedKeys.push(ev.getRoSGNode().rowKey)
     m.lastError = Util.toText(ev.getData())
@@ -162,7 +197,8 @@ sub onError(ev as object)
     showResults()
 end sub
 
-' People first (when the term is a name), then movies & shows, then episodes
+' (review19 PR8) Movies, then Series, then People, then Collections and Episodes (SearchLook.searchGroups), each
+' group a row of its tiles; only the groups with results
 sub showResults()
     final = m.waiting <= 0
     root = createObject("roSGNode", "ContentNode")
@@ -170,16 +206,18 @@ sub showResults()
     heights = []
     keys = []
     total = 0
-    order = [{ key: "people", title: "People", size: [170, 296] }, { key: "titles", title: "Movies & Shows", size: [236, 406] }, { key: "collections", title: "Collections", size: [236, 406] }, { key: "episodes", title: "Episodes", size: [380, 240] }]
-    for each o in order
-        kids = m.found[o.key]
-        if kids <> invalid and kids.count() > 0
+    groups = SearchLook.splitResults(m.found)
+    castLarge = Prefs.castLarge()
+    for each o in SearchLook.searchGroups()
+        kids = groups[o.key]
+        if kids.count() > 0
             row = root.createChild("ContentNode")
             row.title = o.title
             row.appendChildren(kids)
             total = total + kids.count()
-            sizes.push(o.size)
-            heights.push(o.size[1] + 44)
+            size = SearchLook.rowTile(o.tile, castLarge)
+            sizes.push(size)
+            heights.push(size[1] + SearchLook.rowLabelH())
             keys.push(o.key)
         end if
     end for
@@ -262,7 +300,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     hasResults = m.grid.content <> invalid and m.grid.content.getChildCount() > 0 and not m.dimmed
     ' (v1.1 U-1) Play on a result: play it (a series its next episode) without opening its page
     if key = "play" and hasResults and m.grid.isInFocusChain()
-        a = QuickPlay.cardAction(focusedCard(m.grid))
+        a = quickAction(focusedCard(m.grid))
         if a <> invalid then m.top.action = a
         return a <> invalid
     end if
@@ -333,6 +371,25 @@ sub onFocusChanged()
         m.keyboard.setFocus(true)
     end if
 end sub
+
+' (review19 PR8) The page left the stack (Back, a reset such as starting over on Home): the debounce stops, the
+' queries still out answer nobody, nothing more is searched
+sub onReleased()
+    if m.top.released <> true then return
+    m.released = true
+    m.debounce.control = "stop"
+    for each t in m.taskList
+        t.unobserveField("result")
+        t.unobserveField("error")
+    end for
+    m.runTasks = []
+end sub
+
+' (v1.1 U-1) The Play key's action for a card (QuickPlay.cardAction; the seam the tests stand in for, as the
+' library's)
+function quickAction(card as dynamic) as dynamic
+    return QuickPlay.cardAction(card)
+end function
 
 ' (v1.1 U-1) The focused card of a RowList, or invalid
 function focusedCard(list as object) as dynamic

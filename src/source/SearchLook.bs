@@ -1,0 +1,151 @@
+import "pkg:/source/Theme.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/Util.bs"
+import "pkg:/source/NavUtil.bs"
+import "pkg:/source/HomeLook.bs"
+import "pkg:/source/BrowseLook.bs"
+import "pkg:/source/DetailsLook.bs"
+
+' (review19 PR8) Search, Favorites and Now Playing in the monochrome tvOS look: Search's groups and their order, the
+' Favorites tabs, the tiles both lists draw (CatalogTile), the keyboard's palette and Now Playing's focus across a
+' refresh, kept pure so the brs tests check them. Reimplemented from the review19 build plan (sections 2 and 3,
+' PR8) and the mockup (07-search / 08-fav). The data is the existing queries' (Search: titles, episodes,
+' collections, people; Favorites: one titles list and the favourite people), unchanged.
+namespace SearchLook
+
+    ' Search's groups, in screen order: Movies, then Series, then People (the mockup's), then Collections and
+    ' Episodes (kept). tile: "poster" (176 x 264), "person" (the round photo) or "landscape" (360 x 200)
+    function searchGroups() as object
+        return [
+            { key: "movies", title: "Movies", tile: "poster" },
+            { key: "series", title: "Series", tile: "poster" },
+            { key: "people", title: "People", tile: "person" },
+            { key: "collections", title: "Collections", tile: "poster" },
+            { key: "episodes", title: "Episodes", tile: "landscape" }
+        ]
+    end function
+
+    ' The group of a result of query ("titles", "people", "collections", "episodes"): the titles query's shows go
+    ' to Series, its films, videos and music videos to Movies
+    function searchGroupOf(query as string, itemType as string) as string
+        if query = "titles"
+            if itemType = "Series" then return "series"
+            return "movies"
+        end if
+        return query
+    end function
+
+    ' The answered results (found: query -> list of cards) by group, each in the server's order; every group
+    ' present (empty when nothing came)
+    function splitResults(found as object) as object
+        out = {}
+        for each g in searchGroups()
+            out[g.key] = []
+        end for
+        for each query in found
+            list = found[query]
+            if type(list) = "roArray"
+                for each c in list
+                    k = searchGroupOf(query, Util.toText(c.itemType))
+                    if out.doesExist(k) then out[k].push(c)
+                end for
+            end if
+        end for
+        return out
+    end function
+
+    ' A results row's tile [w, h] (RowList rowItemSize) for its kind: Home's poster or wide tile (the card, the
+    ' 40 px gap, the lift room and the caption), a person's round photo tile (Settings → Cast & Crew Large: wider)
+    function rowTile(tile as string, castLarge as boolean) as object
+        if tile = "person"
+            c = DetailsLook.castTile(castLarge)
+            return [c.w, c.h]
+        end if
+        t = HomeLook.tileSize(tile = "landscape")
+        return [t.w, t.h]
+    end function
+
+    ' A group title's room above its row (Inter SemiBold 36)
+    function rowLabelH() as integer
+        return 52
+    end function
+
+    ' The card a tile tileW wide holds: the wide card, the library's grid card, else the row poster
+    function tileKind(tileW as integer) as string
+        if tileW >= BrowseLook.tileSize("landscape").w then return "landscape"
+        if tileW >= BrowseLook.tileSize("browse").w then return "browse"
+        return "poster"
+    end function
+
+    ' The Favorites tabs (UiSegTabs): Movies, Series, Episodes, People, Collections
+    function favTabs() as object
+        return [
+            { id: "movies", label: "Movies" },
+            { id: "series", label: "Series" },
+            { id: "episodes", label: "Episodes" },
+            { id: "people", label: "People" },
+            { id: "collections", label: "Collections" }
+        ]
+    end function
+
+    ' The tab of a favourite by its type (videos and music videos with the films, as before)
+    function favTabOf(itemType as string) as string
+        if itemType = "Series" then return "series"
+        if itemType = "Episode" then return "episodes"
+        if itemType = "BoxSet" then return "collections"
+        if itemType = "Person" then return "people"
+        return "movies"
+    end function
+
+    ' A Favorites tab's grid tile { w, h, columns }: the library's Browse card (5 across), the wide card for
+    ' episodes (4 across), the round photo for people (as many as fit the 1800 px row)
+    function gridTile(tabId as string, castLarge as boolean) as object
+        if tabId = "people"
+            c = DetailsLook.castTile(castLarge)
+            return { w: c.w, h: c.h, columns: Int(1800 / c.w) }
+        end if
+        kind = "browse"
+        if tabId = "episodes" then kind = "landscape"
+        t = BrowseLook.tileSize(kind)
+        return { w: t.w, h: t.h, columns: BrowseLook.columns(kind) }
+    end function
+
+    ' The first tab with something in it (counts: per tab, in favTabs order), else the first
+    function firstFilledTab(counts as object) as integer
+        for i = 0 to counts.count() - 1
+            if counts[i] > 0 then return i
+        end for
+        return 0
+    end function
+
+    ' An empty tab's line
+    function favEmptyText(tabId as string) as string
+        return "No favorite " + tabId + " yet"
+    end function
+
+    ' The keyboard's palette (DynamicMiniKeyboard.palette): black, the keys in the mono text colour, the focused
+    ' key pure white with a black label
+    function keyboardColors() as object
+        mono = Theme.mono()
+        return {
+            "KeyboardColor": mono.bg,
+            "PrimaryTextColor": mono.text,
+            "SecondaryTextColor": mono.text2,
+            "FocusColor": mono.chrome.focus,
+            "FocusItemColor": mono.chrome.onFocus
+        }
+    end function
+
+    ' Now Playing after a refresh: the focused session (key) where it is now; when it ended, the card at its place
+    ' (oldIndex, the one before it when it was the last: NavUtil.clampIndex); nothing focused before: -1
+    function sessionFocus(key as string, oldIndex as integer, keys as object) as integer
+        if oldIndex < 0 then return -1
+        if key <> ""
+            for i = 0 to keys.count() - 1
+                if keys[i] = key then return i
+            end for
+        end if
+        return NavUtil.clampIndex(oldIndex, keys.count())
+    end function
+
+end namespace
