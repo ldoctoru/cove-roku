@@ -13,14 +13,15 @@ sub test_takesFocus()
 end sub
 
 sub test_rowHeight()
-    t_eq(SetRows_rowHeight({ kind: "link", label: "Home" }, 100), 72, "one-line row")
+    ' (review19 PR9) the PR2 Settings row: 94 high, 10 apart; a two-line row 60 + 30 a line + 16
+    t_eq(SetRows_rowHeight({ kind: "link", label: "Home" }, 100), 94, "one-line row")
     t_eq(SetRows_rowHeight({ kind: "head", text: "Rows" }, 100), 70, "heading")
     t_eq(SetRows_rowHeight({ kind: "cols", cols: [] }, 100), 44, "column titles")
     t_eq(SetRows_rowHeight({ kind: "note", text: "Short." }, 100), 44, "one-line note")
-    t_eq(SetRows_rowHeight({ kind: "server", label: "Emby", sub: "liviu  ·  http://10.0.0.2:8096" }, 100), 96, "two-line row")
-    t_eq(SetRows_rowHeight({ kind: "info", label: "Version", value: "1.5.0", sub: "" }, 100), 72, "info without a second line")
+    t_eq(SetRows_rowHeight({ kind: "server", label: "Emby", sub: "liviu  ·  http://10.0.0.2:8096" }, 100), 106, "two-line row")
+    t_eq(SetRows_rowHeight({ kind: "info", label: "Version", value: "1.5.0", sub: "" }, 100), 94, "info without a second line")
     t_eq(SetRows_gapAfter({ kind: "head" }), 0, "no gap under a heading")
-    t_eq(SetRows_gapAfter({ kind: "switch" }), 8, "gap under a row")
+    t_eq(SetRows_gapAfter({ kind: "switch" }), 10, "gap under a row")
     t_eq(SetRows_charsFor(1384), 106, "characters in the wide column")
     t_eq(SetRows_charsFor(100), 30, "never under 30")
 end sub

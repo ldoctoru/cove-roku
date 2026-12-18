@@ -1,0 +1,119 @@
+import "pkg:/source/Theme.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/Util.bs"
+
+' (review19 PR9) Settings in the monochrome tvOS look: the tab row (the PR2 UiTab capsules), the rows (the PR2
+' Settings row tokens: UiKit.settingsPaint, set_pill r18, Inter, 94 px), the switch (the PR2 UiToggle), the choice
+' list on a 22 px panel, and the sideload / admin pages that share these rows, kept pure so the brs tests check them.
+' Reimplemented from the review19 build plan (sections 2 and 3, PR9) and the mockup (12-set); every tab, row, key
+' and value stays as it was (SettingsPages.bs).
+namespace SettingsLook
+
+    ' The tabs' x positions for their widths (UiTab.controlWidth), 8 apart (bar.tabGap) and centred on 1920
+    function tabXs(widths as object) as object
+        place = UiKit.rowPlace(widths, Theme.mono().bar.tabGap)
+        x0 = Int((1920 - place.total) / 2)
+        if x0 < 0 then x0 = 0
+        out = []
+        for each x in place.xs
+            out.push(x0 + x)
+        end for
+        return out
+    end function
+
+    ' A tab's state: "focus" (the selected tab while the tab row has the remote), "sel" (the selected tab while its
+    ' rows have it) or "rest"
+    function tabState(index as integer, selected as integer, zone as string) as string
+        if index <> selected then return "rest"
+        if zone = "tabs" then return "focus"
+        return "sel"
+    end function
+
+    ' The rows' fonts: label Medium 28, value Regular 24, second lines and notes Regular 22, headings and column
+    ' titles SemiBold 22 / 20 (sizes as the PR2 Settings row; the notes stay at Cove's 22-24 reading size)
+    function fontSpec() as object
+        return { row: ["medium", 28], value: ["regular", 24], sub: ["regular", 22], head: ["semibold", 22], cols: ["semibold", 20] }
+    end function
+
+    ' A row's colours: the PR2 Settings row (rest white 7 % with light text, focused pure white with black text and
+    ' black 60 % value / second lines / chevron); a picked library rests at the selected chrome (white 14 %); a dimmed
+    ' row's text is white 42 %
+    function rowPaint(isFocused as boolean, isSelected as boolean, isDim as boolean) as object
+        p = UiKit.settingsPaint(isFocused)
+        mono = Theme.mono()
+        out = { fill: p.fill, text: p.text, sub: p.sub, icon: p.text, chevron: p.sub }
+        if isFocused then return out
+        out.sub = mono.text2
+        out.chevron = mono.text2
+        if isSelected then out.fill = mono.chrome.selected
+        if isDim
+            out.text = "0xFFFFFF6B"
+            out.sub = "0xFFFFFF6B"
+        end if
+        return out
+    end function
+
+    ' The row fill (white r18 9-patch, tinted) and the choice list's panel (the white r22 9-patch: 44 x 44, radius 22,
+    ' stretched to a 22 px rounded panel)
+    function rowImage() as string
+        return "pkg:/images/ui/set_pill.9.png"
+    end function
+
+    function panelImage() as string
+        return "pkg:/images/ui/switch_track.9.png"
+    end function
+
+    ' The choice list's colours: the raised surface, its caps title, the shade behind it
+    function panelColors() as object
+        mono = Theme.mono()
+        return { panel: mono.surfaceRaised, title: mono.text2, shade: "0x000000B3" }
+    end function
+
+    ' Kinds drawn with a chevron at the right: the rows that open a list or a sub-list
+    function hasChevron(kind as string) as boolean
+        return kind = "link" or kind = "choice" or kind = "server" or kind = "profile"
+    end function
+
+    ' A one-line row's height (the PR2 Settings row) and the room of a two-line row's lines
+    function rowH() as integer
+        return 94
+    end function
+
+    ' The label / value columns of a row whose right side (chevron, switch, table) starts at rightEdge: the value at
+    ' most 2/5 of the room (UiKit.settingsRowWidths' share) at its measured width, 24 px from the label; the label
+    ' takes the rest (at least 200), both on one line (truncated)
+    function columns(rightEdge as integer, labelX as integer, valueW as integer) as object
+        room = rightEdge - labelX
+        if room < 0 then room = 0
+        maxV = Int((room - 24) * 2 / 5)
+        if maxV < 0 then maxV = 0
+        vw = valueW
+        if vw > maxV then vw = maxV
+        labW = room - 16
+        if vw > 0 then labW = room - vw - 24
+        if labW < 200 then labW = 200
+        return { labelX: labelX, labelW: labW, valueX: rightEdge - vw, valueW: vw }
+    end function
+
+    ' The switch's place (UiToggle, 84 x 46) at the right edge of a row h high: { x, y, w }
+    function togglePlace(rightEdge as integer, h as integer) as object
+        return { x: rightEdge - 84, y: Int((h - 46) / 2), w: 84 }
+    end function
+
+    ' A Diagnostics gallery entry (sideloaded builds): selected = the Settings row's focus (pure white, black label),
+    ' else its rest (white 7 %, light label)
+    function entryPaint(isSelected as boolean) as object
+        p = UiKit.settingsPaint(isSelected)
+        return { fill: p.fill, text: p.text }
+    end function
+
+    ' The rows of the admin pages (Manage Server, Watch Activity: AdminList) and their room: the same row look at 94
+    ' high with a 10 px gap, headings 64, task categories 50, notes 32 a line
+    function adminRowH(kind as string, lines as integer) as integer
+        if kind = "head" then return 64
+        if kind = "sub" then return 50
+        if kind = "note" then return 8 + lines * 32
+        return rowH() + Theme.mono().rowGap
+    end function
+
+end namespace
