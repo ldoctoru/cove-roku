@@ -1,0 +1,46 @@
+' (review19 PR9) Manage Server's replies and who owns them, run by tests/scripts/settings-look.test.js on every
+' deployed ServerAdminScreen sub (tests/brs/set-admin-page.brs): everything asked for again (the server back after a
+' restart) with the first round answering late (its info, its failure and its sessions change nothing), and the
+' page taken off the stack (released) drawing nothing more.
+sub Main()
+    t_begin("set-admin")
+    g = createObject("roSGNode", "SetGlobal")
+    t_ok(g <> invalid, "the theme is set")
+    p = createObject("roSGNode", "SetAdmin")
+    t_case("first_round_answering_after_the_second")
+    p.server = { id: "s1", name: "Home NAS", url: "http://10.0.0.2:8096", userId: "u1", userName: "Ann", type: "emby", token: "tok" }
+    r = p.callFunc("opened", {})
+    t_eq(r.kinds, "info,sessions,tasks", "info, sessions and tasks asked for")
+    r = p.callFunc("reload", {})
+    t_eq(r.kinds, "info,sessions,tasks,info,sessions,tasks", "new round replaces the pending task list")
+    r = p.callFunc("answer", { n: 3, code: 200, json: { ServerName: "Atlas", Version: "4.9.1", ProductName: "Emby Server" } })
+    t_eq(r.name, "Atlas", "the second round's name")
+    r = p.callFunc("answer", { n: 4, code: 200, json: [] })
+    t_eq(r.streams, 0, "no stream")
+    r = p.callFunc("answer", { n: 0, code: 200, json: { ServerName: "Old Name", Version: "4.8", ProductName: "Emby Server" } })
+    t_eq(r.name, "Atlas", "the first round's late info: dropped")
+    r = p.callFunc("answer", { n: 0, code: 500, json: invalid })
+    t_eq(r.info.instr("Couldn't read the server info"), -1, "nor its late failure")
+    r = p.callFunc("answer", { n: 1, code: 200, json: [{ NowPlayingItem: { Id: "x" } }, { NowPlayingItem: { Id: "y" } }] })
+    t_eq(r.streams, 0, "nor its late sessions")
+    r = p.callFunc("answer", { n: 2, code: 200, json: [{ Id: "t1", Name: "Scan Media Library", Category: "Library", State: "Idle" }] })
+    t_eq(r.rows.instr("Scan Media Library"), -1, "late tasks dropped")
+    r = p.callFunc("answer", { n: 5, code: 200, json: [{ Id: "t2", Name: "Current scan", Category: "Library", State: "Idle" }] })
+    t_ok(r.rows.instr("Current scan") >= 0, "current tasks shown")
+    r = p.callFunc("reload", {})
+    r = p.callFunc("answer", { n: 6, code: 500 })
+    before = r.info
+    r = p.callFunc("answer", { n: 7, code: 200, json: [] })
+    t_ok(before.instr("Couldn't read") >= 0, "info failure")
+    t_eq(r.info, before, "sessions cannot clear the info failure")
+    t_case("released_page_draws_nothing_more")
+    r = p.callFunc("reload", {})
+    before = r
+    r = p.callFunc("release", {})
+    r = p.callFunc("answer", { n: 9, code: 200, json: { ServerName: "After", Version: "5", ProductName: "Emby Server" } })
+    t_eq(r.name, before.name, "an answer after the page left: nothing")
+    r = p.callFunc("answer", { n: 10, code: 403, json: invalid })
+    t_eq(r.denied, false, "a refusal after it left: nothing")
+    t_eq(r.note, before.note, "no note")
+    t_end()
+end sub

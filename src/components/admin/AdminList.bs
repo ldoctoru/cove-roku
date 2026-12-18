@@ -1,14 +1,18 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Speak.bs"
+import "pkg:/source/SettingsLook.bs"
 
+' (review19 PR9) The Settings rows of the admin pages (SettingsLook: the PR2 Settings row, 94 high, r18, Inter)
 sub init()
     m.top.focusable = true
     m.clip = m.top.findNode("clip")
     m.items = m.top.findNode("items")
-    m.fRow = rowFont(false, 28)
-    m.fHead = rowFont(true, 22)
-    m.fSub = rowFont(false, 21)
-    m.fNote = rowFont(false, 24)
+    fs = SettingsLook.fontSpec()
+    m.fRow = Theme.monoFont(fs.row[0], fs.row[1])
+    m.fValue = Theme.monoFont(fs.value[0], fs.value[1])
+    m.fHead = Theme.monoFont(fs.head[0], fs.head[1])
+    m.fSub = Theme.monoFont("regular", 22)
+    m.fNote = Theme.monoFont("regular", 24)
     m.nodes = []
     m.rowData = []
     m.shape = ""
@@ -18,14 +22,6 @@ sub init()
     m.top.rows = []
     m.top.observeField("focusedChild", "onListFocus")
 end sub
-
-function rowFont(bold as boolean, size as integer) as object
-    f = createObject("roSGNode", "Font")
-    f.uri = "font:MediumSystemFontFile"
-    if bold then f.uri = "font:BoldSystemFontFile"
-    f.size = size
-    return f
-end function
 
 function rowLabel(parent as object, text as string, x as integer, y as integer, w as integer, h as integer, fnt as object, color as string) as object
     l = parent.createChild("Label")
@@ -48,13 +44,14 @@ sub onRows()
     m.rowData = rows
     shapeKey = ""
     for each r in rows
+        if r.kind = "note" then shapeKey = shapeKey + Util.toText(r.label)
         shapeKey = shapeKey + Util.toText(r.kind) + ":" + Util.toText(r.id) + "|"
     end for
     if shapeKey = m.shape and m.nodes.count() = rows.count()
         for i = 0 to rows.count() - 1
             n = m.nodes[i]
             r = rows[i]
-            if n.lab <> invalid and n.lab.text <> Util.toText(r.label) then n.lab.text = Util.toText(r.label)
+            if r.kind <> "note" and r.kind <> "head" and n.lab <> invalid and n.lab.text <> Util.toText(r.label) then n.lab.text = Util.toText(r.label)
             if n.val <> invalid and n.val.text <> Util.toText(r.value) then n.val.text = Util.toText(r.value)
             if n.focusable then paintRow(i, i = m.focus)
         end for
@@ -65,7 +62,8 @@ sub onRows()
     keepId = m.top.focusId
     m.items.removeChildrenIndex(m.items.getChildCount(), 0)
     m.nodes = []
-    t = m.global.theme
+    t = Theme.mono()
+    rh = SettingsLook.rowH()
     w = m.top.listWidth
     m.clip.clippingRect = [0, 0, w, m.top.listHeight]
     y = 0
@@ -78,29 +76,29 @@ sub onRows()
         g.translation = [0, y]
         n = { grp: g, y: y, h: 0, focusable: false, bg: invalid, lab: invalid, val: invalid }
         if k = "head"
-            n.h = 60
+            n.h = SettingsLook.adminRowH(k, 0)
             n.lab = rowLabel(g, UCase(Util.toText(r.label)), 8, 18, w - 16, 36, m.fHead, t.text2)
         else if k = "sub"
             ' (v1.8 fix 4a/b) a heading inside a section (a task category): the name as the server sends it,
             ' smaller, not bold, dimmer and indented, so it reads as part of the section above
-            n.h = 50
-            n.lab = rowLabel(g, Util.toText(r.label), 28, 14, w - 36, 32, m.fSub, t.text3)
+            n.h = SettingsLook.adminRowH(k, 0)
+            n.lab = rowLabel(g, Util.toText(r.label), 28, 14, w - 36, 32, m.fSub, "0xFFFFFF6B")
         else if k = "note"
             lines = Util.wrapLines(Util.toText(r.label), 110, 4)
-            n.h = 8 + lines.count() * 32
+            n.h = SettingsLook.adminRowH(k, lines.count())
             for j = 0 to lines.count() - 1
                 lab = rowLabel(g, lines[j], 8, 4 + j * 32, w - 16, 32, m.fNote, t.text2)
                 if j = 0 then n.lab = lab
             end for
         else
-            n.h = 72
+            n.h = SettingsLook.adminRowH(k, 0)
             n.focusable = true
             n.bg = g.createChild("Poster")
-            n.bg.uri = "pkg:/images/ui/set_r12.9.png"
+            n.bg.uri = SettingsLook.rowImage()
             n.bg.width = w
-            n.bg.height = 64
-            n.lab = rowLabel(g, Util.toText(r.label), 28, 0, w - 620, 64, m.fRow, t.text1)
-            n.val = rowLabel(g, Util.toText(r.value), w - 620, 0, 592, 64, m.fRow, t.text2)
+            n.bg.height = rh
+            n.lab = rowLabel(g, Util.toText(r.label), 28, 0, w - 672, rh, m.fRow, t.text)
+            n.val = rowLabel(g, Util.toText(r.value), w - 620, 0, 592, rh, m.fValue, t.text2)
             n.val.horizAlign = "right"
             if firstFocus < 0 then firstFocus = i
             if keepId <> "" and Util.toText(r.id) = keepId then m.focus = i
@@ -121,21 +119,12 @@ end sub
 sub paintRow(i as integer, isFocus as boolean)
     n = m.nodes[i]
     if n.bg = invalid then return
-    t = m.global.theme
     r = m.rowData[i]
-    if isFocus and m.top.isInFocusChain()
-        n.bg.blendColor = t.focusFill
-        n.lab.color = t.onFocus
-        n.val.color = "0x111111A6"
-    else
-        n.bg.blendColor = t.rowFill
-        n.lab.color = t.text1
-        n.val.color = t.text2
-        if Util.flag(r, "dim")
-            n.lab.color = t.text3
-            n.val.color = t.text3
-        end if
-    end if
+    ' (review19 PR9) the Settings row's colours (SettingsLook.rowPaint)
+    p = SettingsLook.rowPaint(isFocus and m.top.isInFocusChain(), false, Util.flag(r, "dim"))
+    n.bg.blendColor = p.fill
+    n.lab.color = p.text
+    n.val.color = p.sub
 end sub
 
 sub scrollToFocus()

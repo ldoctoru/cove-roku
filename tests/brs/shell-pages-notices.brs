@@ -1,7 +1,7 @@
 ' (review19 PR3 round 1) New in tests/scripts/shell-pages.test.js (component ShellTestNotices): the deployed
 ' NoticesScreen onKeyEvent, onShellLayout, onFocusChanged, enterBar, leaveBar, showRows, runTask and loadList
 ' run on this page; faked here: the page's nodes as NoticesScreen.xml places them (readAll: (round 3) the real
-' GlassButton; rows: a focusable Group standing for the RowList on its first row, one card).
+' UiSettingsRow; rows: a focusable Group standing for the RowList on its first row, one card).
 
 sub init()
     if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
@@ -15,13 +15,11 @@ sub init()
     info = m.top.createChild("Label")
     info.id = "info"
     info.translation = [180, 96]
-    m.readAll = m.top.createChild("GlassButton")
+    m.readAll = m.top.createChild("UiSettingsRow")
     m.readAll.id = "readAll"
-    m.readAll.translation = [1500, 44]
-    m.readAll.style = "glass"
-    m.readAll.text = "Mark All as Read"
-    m.readAll.height = 60
-    m.readAll.textSize = 26
+    m.readAll.translation = [1264, 44]
+    m.readAll.label = "Mark All as Read"
+    m.readAll.rowWidth = 560
     m.barKeys = m.top.createChild("Group")
     m.barKeys.id = "barKeys"
     m.barKeys.focusable = true
@@ -62,9 +60,6 @@ function probe(x = invalid as dynamic) as object
     if m.rows.hasFocus() then f = "rows"
     if m.barKeys.hasFocus() then f = "markAll"
     if m.top.hasFocus() then f = "page"
-    ' (drawn focused: the GlassButton's own fill and label as painted, solid white with dark text; GlassButton.xml:
-    ' body > base, iconImg, label, by position, the interpreter's findNode searching the whole tree)
-    body = m.readAll.getChild(0)
-    drawn = body.getChild(0).opacity = 1.0 and body.getChild(2).color = m.global.theme.onFocus
+    drawn = m.readAll.getChild(0).blendColor = "0xFFFFFFFF" and m.readAll.getChild(1).color = "0x000000FF"
     return { focus: f, inBar: m.inBar, readAllFocused: drawn, readAllShown: m.readAll.visible, rowsShown: m.rows.visible, translation: m.top.translation, titleY: m.titleLabel.translation[1], rowsY: m.rows.translation[1], readAllY: m.readAll.translation[1] }
 end function
