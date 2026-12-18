@@ -157,3 +157,35 @@ test("retired gallery, components and assets stay out of the app", () => {
     inspect(path.join(ROOT, "src"));
     assert.doesNotMatch(fs.readFileSync(path.join(ROOT, "scripts", "make-ui-assets.py"), "utf8"), /g3_|draw_glass3d_v2/i);
 });
+
+test("UI images match literal paths and the dynamic frame, background and icon sets", () => {
+    const expected = new Set(RINGS);
+    for (const bg of ["black", "charcoal", "navy", "plum", "forest"]) {
+        for (const prefix of ["mask_r12", "mask_r18", "panel_r27", "pl_panel"]) expected.add(`${prefix}_${bg}.9.png`);
+        expected.add(`mask_circle_${bg}_144.png`);
+        expected.add(`fade_${bg}.png`);
+        expected.add(`scrim_bottom_${bg}.png`);
+    }
+    for (let i = 0; i <= 100; i += 4) expected.add(`load_arc_${String(i).padStart(3, "0")}.png`);
+    const icons = {
+        28: "captions check checkcf dt_folder dt_listadd dt_quality dt_refresh dt_tv eye film heart hearto info new",
+        36: "audio chapnext chapprev chapters episodes film folder next plinfo plspeed prev quality subtitles tv",
+        96: "film folder heart tv",
+    };
+    for (const [size, names] of Object.entries(icons)) {
+        for (const name of names.split(" ")) expected.add(`icon_${name}_${size}.png`);
+    }
+    for (const seconds of [10, 15, 30, 60]) {
+        for (const dir of ["back", "fwd"]) expected.add(`icon_${dir}${seconds}_36.png`);
+    }
+    const src = path.join(ROOT, "src");
+    for (const file of fs.readdirSync(src, { recursive: true })) {
+        if (!/\.(?:bs|xml)$/i.test(file)) continue;
+        const code = fs.readFileSync(path.join(src, file), "utf8");
+        for (const [, name] of code.matchAll(/"(?:pkg:\/images\/ui\/)?([a-z][a-z0-9_]*(?:\.9)?\.png)"/gi)) {
+            expected.add(name);
+        }
+    }
+    const actual = fs.readdirSync(UI).filter((name) => name.endsWith(".png"));
+    assert.deepEqual(actual.sort(), [...expected].sort());
+});

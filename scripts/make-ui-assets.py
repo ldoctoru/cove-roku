@@ -35,15 +35,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.normpath(os.path.join(HERE, "..", "src", "images", "ui"))
 DEFAULT_FONT = os.path.join(HERE, "fonts", "DejaVuSans-Bold.ttf")
 # Drawn by hand, not by this script: kept by the sync (and by --check) instead of being deleted as stale
-HAND_MADE = {"icon_lock_28.png", "icon_profile_36.png", "icon_critic_fresh_56.png", "icon_critic_rotten_56.png"}
+HAND_MADE = {"icon_lock_28.png", "icon_critic_fresh_56.png", "icon_critic_rotten_56.png"}
 
 OUT = DEFAULT_OUT     # where save() writes (main() points it at a temporary folder)
 FONT = DEFAULT_FONT
 WRITTEN = []
 S = 4  # supersampling
 BGS = {"black": (0, 0, 0), "charcoal": (28, 28, 28), "navy": (10, 18, 43), "plum": (31, 13, 38), "forest": (10, 31, 20)}
-GLASS_FILL = (28, 28, 28, 179)
-GLASS_STROKE = (255, 255, 255, 38)
 WHITE = (255, 255, 255, 255)
 
 
@@ -330,12 +328,6 @@ def eye(d, n):
     d.ellipse([n * 0.37, n * 0.37, n * 0.63, n * 0.63], fill=WHITE)
 
 
-def eye_slash(d, n):
-    eye(d, n)
-    d.line([(n * 0.14, n * 0.14), (n * 0.86, n * 0.86)], fill=(0, 0, 0, 0), width=int(n * 0.2))
-    d.line([(n * 0.14, n * 0.14), (n * 0.86, n * 0.86)], fill=WHITE, width=int(n * 0.08))
-
-
 def star(d, n):
     import math
     pts = []
@@ -350,32 +342,10 @@ def chevron_down(d, n):
     d.line([(n * 0.22, n * 0.38), (n * 0.5, n * 0.66), (n * 0.78, n * 0.38)], fill=WHITE, width=int(n * 0.12), joint="curve")
 
 
-def home_icon(d, n):
-    w = int(n * 0.08)
-    d.polygon([(n * 0.5, n * 0.1), (n * 0.92, n * 0.48), (n * 0.08, n * 0.48)], fill=WHITE)
-    d.rectangle([n * 0.2, n * 0.44, n * 0.8, n * 0.9], fill=WHITE)
-    d.rectangle([n * 0.42, n * 0.6, n * 0.58, n * 0.9], fill=(0, 0, 0, 0))
-
-
 def search_icon(d, n):
     w = int(n * 0.1)
     d.ellipse([n * 0.12, n * 0.12, n * 0.66, n * 0.66], outline=WHITE, width=w)
     d.line([(n * 0.6, n * 0.6), (n * 0.88, n * 0.88)], fill=WHITE, width=int(n * 0.12))
-
-
-def radiowaves(d, n):
-    w = int(n * 0.08)
-    d.ellipse([n * 0.41, n * 0.41, n * 0.59, n * 0.59], fill=WHITE)
-    for r, a in ((0.24, 0), (0.4, 0)):
-        box = [n * (0.5 - r), n * (0.5 - r), n * (0.5 + r), n * (0.5 + r)]
-        d.arc(box, 140, 220, fill=WHITE, width=w)
-        d.arc(box, -40, 40, fill=WHITE, width=w)
-
-
-def clock_icon(d, n):
-    w = int(n * 0.08)
-    d.ellipse([n * 0.1, n * 0.1, n * 0.9, n * 0.9], outline=WHITE, width=w)
-    d.line([(n * 0.5, n * 0.24), (n * 0.5, n * 0.52), (n * 0.68, n * 0.64)], fill=WHITE, width=w, joint="curve")
 
 
 def film_icon(d, n):
@@ -400,24 +370,6 @@ def folder_icon(d, n):
     d.line([(n * 0.1, n * 0.22), (n * 0.4, n * 0.22), (n * 0.48, n * 0.32), (n * 0.9, n * 0.32), (n * 0.9, n * 0.82), (n * 0.1, n * 0.82), (n * 0.1, n * 0.22)], fill=WHITE, width=w, joint="curve")
 
 
-def gear_icon(d, n):
-    import math
-    pts = []
-    for i in range(16):
-        r = n * (0.44 if i % 2 == 0 else 0.34)
-        a = i * math.pi / 8
-        pts.append((n / 2 + r * math.cos(a), n / 2 + r * math.sin(a)))
-    d.polygon(pts, fill=WHITE)
-    d.ellipse([n * 0.36, n * 0.36, n * 0.64, n * 0.64], fill=(0, 0, 0, 0))
-
-
-def server_icon(d, n):
-    w = int(n * 0.07)
-    for y in (0.14, 0.42, 0.7):
-        d.rounded_rectangle([n * 0.1, n * y, n * 0.9, n * (y + 0.2)], n * 0.05, outline=WHITE, width=w)
-        d.ellipse([n * 0.7, n * (y + 0.07), n * 0.77, n * (y + 0.14)], fill=WHITE)
-
-
 def info_ring(d, n):
     w = int(n * 0.07)
     d.ellipse([n * 0.08, n * 0.08, n * 0.92, n * 0.92], outline=WHITE, width=w)
@@ -428,15 +380,9 @@ def info_ring(d, n):
 # Shared corner masks, panels, scrims and rings.
 
 
-def check_circle(filled):
-    def draw(d, n):
-        if filled:
-            d.ellipse([n * 0.06, n * 0.06, n * 0.94, n * 0.94], fill=WHITE)
-            d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=(0, 0, 0, 0), width=int(n * 0.11), joint="curve")
-        else:
-            d.ellipse([n * 0.06, n * 0.06, n * 0.94, n * 0.94], outline=WHITE, width=int(n * 0.08))
-            d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=WHITE, width=int(n * 0.09), joint="curve")
-    return draw
+def check_circle(d, n):
+    d.ellipse([n * 0.06, n * 0.06, n * 0.94, n * 0.94], fill=WHITE)
+    d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=(0, 0, 0, 0), width=int(n * 0.11), joint="curve")
 
 
 def heart_outline(d, n):
@@ -459,8 +405,7 @@ def draw_shared_controls():
     save(nine(ring(24, 24, 6, 2, (255, 255, 255, 191))), "outline_box_r6.9.png")
     # library skeleton cards with the posters' r12 corners (white, tinted faint at runtime)
     save(nine(shape(48, 48, 12, WHITE)), "white_r12.9.png")
-    icon("checkc", 28, check_circle(False))
-    icon("checkcf", 28, check_circle(True))
+    icon("checkcf", 28, check_circle)
     icon("hearto", 28, heart_outline)
 
 
@@ -497,11 +442,12 @@ def draw_all():
     save(strip(512, 4, ramp([(0, 0), (1, 166)]), vertical=False), "scrim_right.png")
     save(strip(4, 128, ramp([(0, 0), (1, 204)])), "scrim_card.png")
     save(strip(4, 256, ramp([(0, 166), (1, 0)])), "scrim_top.png")
-    for size in (48, 28):
-        for name, fn in (("play", play), ("plus", plus), ("check", check), ("info", info), ("heart", heart),
-                         ("pause", pause), ("restart", restart), ("captions", captions)):
-            if size == 28 or name in ("play", "plus", "check", "info", "pause"):
-                icon(name, size, fn)
+    for name, fn in (("play", play), ("plus", plus), ("check", check), ("info", info)):
+        icon(name, 48, fn)
+        icon(name, 28, fn)
+    icon("pause", 48, pause)
+    for name, fn in (("heart", heart), ("restart", restart), ("captions", captions)):
+        icon(name, 28, fn)
     for name, fn in (("back30", skip30(False)), ("fwd30", skip30(True)), ("prev", prev_track), ("next", next_track),
                      ("episodes", episodes), ("subtitles", subtitles), ("audio", waveform), ("quality", quality),
                      ("chapters", chapters_icon), ("chapprev", chapter_prev), ("chapnext", chapter_next)):
@@ -510,16 +456,12 @@ def draw_all():
     for secs in (10, 15, 60):
         icon("back%d" % secs, 36, skip30(False, secs))
         icon("fwd%d" % secs, 36, skip30(True, secs))
-    save(circle(105, GLASS_FILL, (255, 255, 255, 31), 2), "glass_circle_105.png")
-    save(circle(105, WHITE), "white_circle_105.png")
     save(circle(56, WHITE), "white_circle_56.png")
-    for name, fn in (("eye", eye), ("eyeslash", eye_slash), ("star", star), ("chevron", chevron_down)):
+    for name, fn in (("eye", eye), ("star", star), ("chevron", chevron_down)):
         icon(name, 28, fn)
     icon("film", 28, film_icon)   # details page: Trailer
-    for name, fn in (("home", home_icon), ("search", search_icon), ("nowplaying", radiowaves), ("clock", clock_icon),
-                     ("film", film_icon), ("tv", tv_icon), ("folder", folder_icon), ("gear", gear_icon), ("heart", heart)):
+    for name, fn in (("search", search_icon), ("film", film_icon), ("tv", tv_icon), ("folder", folder_icon)):
         icon(name, 36, fn)
-    icon("server", 36, server_icon)
     save(nine(shape(44, 44, 22, WHITE)), "switch_track.9.png")
     # library (v1.1.1): skeleton / placeholder cards with the poster's r18 corners (white, tinted faint at
     # runtime, VD-2) and the 96 px glyphs of an empty page (VD-20)
@@ -666,17 +608,7 @@ def draw_player_v14():
 
 
 # ==================================================================================================== v1.5 settings
-# (round 1's Apple TV-style page glyphs, tiles and glass rows are gone: Settings uses the Mac format below; main()
-# still calls this entry point)
-def draw_settings_v15():
-    draw_macset()
-
-
-# ==================================================================================================== v1.5 macset
-# (v1.5 round 2, the settings agent's section: every file starts with "set_" or "icon_st_") Settings in the Cove for
-# Mac format, flat (components/settings): one white r12 shape for rows, tabs and the choice list (tinted with the
-# Theme tokens at runtime: rowFill, controlFill, focusFill), the switch's pill track and knob (white, tinted), the
-# right chevron of a choice / sub-list row and the up / down arrows of a row being moved.
+# Switch track and knob, choice chevron, reorder arrows and backdrop previews.
 def st_chevron(d, n):
     d.line([(n * 0.38, n * 0.2), (n * 0.66, n * 0.5), (n * 0.38, n * 0.8)], fill=WHITE, width=int(n * 0.12), joint="curve")
 
@@ -687,7 +619,7 @@ def st_updown(d, n):
     d.line([(n * 0.26, n * 0.6), (n * 0.5, n * 0.84), (n * 0.74, n * 0.6)], fill=WHITE, width=w, joint="curve")
 
 
-def draw_macset():
+def draw_settings_v15():
     save(nine(shape(36, 36, 18, WHITE)), "set_pill.9.png")
     save(circle(28, WHITE), "set_knob.png")
     icon("st_chevron", 28, st_chevron)
@@ -787,7 +719,7 @@ def draw_details_v15():
     icon("dt_quality", 28, quality)
 
 
-# ---- v1.7 LIVE: the New entry (sidebar / top bar, 36) and the new-episode toast (28): a bell
+# ---- v1.7 LIVE: the new-episode toast (28): a bell
 def bell_icon(d, n):
     w = int(n * 0.08)
     d.chord([n * 0.24, n * 0.16, n * 0.76, n * 0.68], 180, 360, fill=WHITE)
@@ -798,7 +730,6 @@ def bell_icon(d, n):
 
 
 def draw_live_v17():
-    icon("new", 36, bell_icon)
     icon("new", 28, bell_icon)
 
 
