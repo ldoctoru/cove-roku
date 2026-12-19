@@ -1,7 +1,7 @@
 ' (review19 PR4) Home's row cards: real HomeCard nodes (the deployed components/home/HomeCard, the RowList item
 ' Home's rows draw) around real UiCards, run by tests/scripts/home-look.test.js. A card's content node (as
 ' Items.node / HomeTask build it) becomes the monochrome card: landscape for Continue Watching / Next Up / My Media,
-' 176 x 264 posters otherwise; the inset progress capsule and the green resume ring for a resume point; the
+' 176 x 264 posters otherwise; the inset progress capsule and the white resume ring for a resume point; the
 ' watched check, the unwatched count badge, Dim Watched; See All; long titles on one line at the card's width; the
 ' RowList's focus fields lift the card (whole px); a live change (liveRev) draws it again.
 sub Main()
@@ -73,7 +73,7 @@ sub t_hlc_resume()
     t_eq(k.title, "Station Eleven Nine", "the series name")
     t_eq(k.sub, "S2:E4  ·  38m left", "episode and time left")
     t_eq(Int(k.progress * 100 + 0.5), 40, "the inset progress capsule")
-    t_eq(Int(k.resume * 100 + 0.5), 40, "the green resume ring")
+    t_eq(Int(k.resume * 100 + 0.5), 40, "the white resume ring")
     t_eq(k.badge, "", "no count on a wide card")
     t_eq(k.uri, "http://srv/e1.jpg", "its picture")
     t_eq(k.translation[0], 20, "half the 40 px gap on the left")

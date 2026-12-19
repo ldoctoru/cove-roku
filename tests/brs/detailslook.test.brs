@@ -45,7 +45,7 @@ sub test_stack()
 end sub
 
 sub test_progressOnlyOnResume()
-    t_ok(DetailsLook_showsProgress(true, 0.4), "resume: the green line")
+    t_ok(DetailsLook_showsProgress(true, 0.4), "resume: the white line")
     t_ok(not DetailsLook_showsProgress(false, 0.4), "Play (not started): none, even with a part")
     t_ok(not DetailsLook_showsProgress(true, 0.0), "no part")
     t_ok(not DetailsLook_showsProgress(true, 1.0), "watched to the end")

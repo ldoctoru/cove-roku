@@ -191,7 +191,7 @@ sub test_uic_toggle_white_never_green()
     t_eq(lon, { track: "0x000000FF", knob: "0xFFFFFFFF", knobX: 43 }, "on, on a focused (white) row: inverted")
     loff = UiKit_togglePaint(false, true)
     t_eq(loff, { track: "0x00000033", knob: "0x00000099", knobX: 5 }, "off, on a focused row")
-    green = Theme_mono().accent.ring
+    green = "0x52B54BFF"
     for each p in [on, off, lon, loff]
         t_ok(p.track <> green and p.knob <> green, "no green on the switch")
     end for

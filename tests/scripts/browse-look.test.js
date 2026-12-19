@@ -145,7 +145,7 @@ test("library Back, Dim / Off backdrop and Play: the page keeps its rules", () =
     assert.match(bs, /function syncBackdropStyle\(\)/, "Settings → Backdrop Style still followed");
     assert.match(bs, /m\.top\.findNode\("bdGroup"\)\.visible = style <> "off"/, "Off hides the backdrop");
     for (const f of ["src/components/library/BrowseCard.bs", "src/components/library/BrowseCard.xml", "src/source/BrowseLook.bs"]) {
-        assert.doesNotMatch(read(f), /52B54B|30D158/i, `${f}: no green literal (green only inside UiCard)`);
+        assert.doesNotMatch(read(f), /52B54B|30D158/i, `${f}: no green literal`);
         assert.doesNotMatch(noComments(read(f)), /\.scale\s*=|scale="/, `${f}: nothing scales`);
     }
 });

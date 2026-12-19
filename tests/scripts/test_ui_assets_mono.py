@@ -10,7 +10,7 @@ from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
 UI = ROOT / "src" / "images" / "ui"
-ACCENT = (82, 181, 75)
+WHITE = (255, 255, 255)
 
 # 9-patch: (stretch x, stretch y) as (start, end) inside the art
 NINE = {
@@ -126,39 +126,51 @@ class ProgressTests(unittest.TestCase):
         self.assertTrue(max(key[:3]) == 0 and key[3] > mid[3] + 20, (key, mid))
         self.assertLess(px(img, n, 0, 0)[3], 60, "capsule end")
 
-    def test_fill_ededed(self) -> None:
+    def test_fill_white(self) -> None:
         n = "mono_progress_fill_6.9.png"
         img = load(n)
         mid = px(img, n, 12, 3)
-        self.assertEqual(mid, (237, 237, 237, 255))
+        self.assertEqual(mid, (255, 255, 255, 255))
         self.assertLess(px(img, n, 0, 0)[3], 60, "capsule end")
 
 
-class AccentTests(unittest.TestCase):
-    def test_badge_accent_chip(self) -> None:
+class StatusTests(unittest.TestCase):
+    def test_no_green_art_in_package(self) -> None:
+        for path in (ROOT / "src").rglob("*.png"):
+            with self.subTest(path=path), Image.open(path) as image:
+                pixels = image.convert("RGBA").get_flattened_data()
+                self.assertFalse(any(a and g > max(r, b) + 15 for r, g, b, a in pixels))
+
+    def test_badge_white_chip(self) -> None:
         n = "mono_badge_r6.9.png"
         img = load(n)
         mid = px(img, n, 12, 12)
-        self.assertEqual(mid, ACCENT + (255,))
+        self.assertEqual(mid, WHITE + (255,))
         self.assertEqual(px(img, n, 0, 0)[3] < 128, True, "r6 corner")
 
-    def test_check_accent_disc_black_tick(self) -> None:
+    def test_check_white_disc_black_tick(self) -> None:
         img = load("mono_check_30.png")
         disc, tick = img.getpixel((15, 3)), img.getpixel((13, 20))
-        self.assertTrue(all(near(c, e, 10) for c, e in zip(disc[:3], ACCENT)) and disc[3] == 255, disc)
+        self.assertTrue(all(near(c, e, 10) for c, e in zip(disc[:3], WHITE)) and disc[3] == 255, disc)
         self.assertTrue(max(tick[:3]) < 60 and tick[3] == 255, tick)
         self.assertEqual(img.getpixel((0, 0))[3], 0)
 
-    def test_only_accent_assets_are_green(self) -> None:
-        for n in NINE:
-            if n == "mono_badge_r6.9.png":
-                continue
+    def test_count_and_resume(self) -> None:
+        self.assertEqual(load("badge_capsule.9.png").getpixel((18, 18)), WHITE + (255,))
+        ring = load("mono_ring_44_050.png")
+        self.assertTrue(white(ring.getpixel((41, 22))))
+        self.assertGreater(ring.getpixel((41, 22))[3], 240)
+        self.assertLess(ring.getpixel((2, 22))[3], 80)
+
+    def test_status_art_is_grayscale(self) -> None:
+        for n in [*NINE, "mono_check_30.png", "badge_capsule.9.png", "badge_watched.png",
+                  *(p.name for p in UI.glob("mono_ring_*.png"))]:
             with self.subTest(name=n):
                 img = load(n)
                 raw = img.tobytes()
                 for i in range(0, len(raw), 4):
                     p = tuple(raw[i:i + 4])
-                    self.assertFalse(p[3] > 0 and p[1] > p[0] + 30, "%s is monochrome: %s" % (n, p))
+                    self.assertFalse(p[3] > 0 and len(set(p[:3])) > 1, "%s is monochrome: %s" % (n, p))
 
 
 if __name__ == "__main__":

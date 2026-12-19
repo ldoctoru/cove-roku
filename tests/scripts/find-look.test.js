@@ -155,7 +155,7 @@ test("search, favorites and now playing: monochrome, nothing scaled, option A (n
         "src/components/nowplaying/SessionItem.xml", "src/components/nowplaying/SessionItem.bs", "src/source/SearchLook.bs"];
     for (const f of files) {
         const x = read(f);
-        assert.doesNotMatch(x, /52B54B|30D158/i, `${f}: no green literal (green only inside UiCard)`);
+        assert.doesNotMatch(x, /52B54B|30D158/i, `${f}: no green literal`);
         assert.doesNotMatch(noComments(x), /\.scale\s*=|scale="/, `${f}: nothing scales`);
         assert.doesNotMatch(x, /silo/i, `${f}: no reference name`);
         assert.doesNotMatch(x, /Adapted from|AGPL/i, `${f}: option A, nothing ported`);
