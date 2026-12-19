@@ -350,6 +350,8 @@ sub begin()
     ' from the launch sign-in check). (v1.2 SP-13a) Asked for in parallel with the item, not before it:
     ' the stream request waits for both (startWhenReady).
     m.infoAnswer = invalid
+    m.waitItem = true
+    m.watchdog.control = "start"
     m.waitUser = Tracks.serverAudioPref(m.top.server) = invalid
     if m.waitUser then get("/Users/" + Util.toText(m.top.server.userId), { kind: "user", itemId: it.id })
     ' (v1.2 SP-13c) Cinema Mode (MainScene.startPlayer): the intros, in parallel with the title's details
@@ -428,8 +430,19 @@ end sub
 ' The item's details and the account's audio preference are both in: choose the tracks and ask for a stream
 sub startWhenReady()
     if m.waitUser or m.waitIntros or m.infoAnswer = invalid then return
+    m.waitItem = false
+    m.watchdog.control = "stop"
     r = m.infoAnswer
     m.infoAnswer = invalid
+    kind = Util.toText(Util.field(r.json, "Type"))
+    matches = Util.toText(Util.field(r.json, "Id")) = m.top.item.id
+    folder = kind = "Series" or kind = "Season" or kind = "BoxSet" or Util.flag(r.json, "IsFolder")
+    missing = Util.flag(r.json, "IsMissing") or Util.field(r.json, "LocationType") = "Virtual"
+    if r.code <> 200 or not matches or kind = "" or folder or missing
+        Log.line("Cove: invalid player item, HTTP " + Util.toText(r.code) + ", matching id " + Util.toText(matches) + ", folder " + Util.toText(folder) + ", missing " + Util.toText(missing))
+        showPlayError("This item isn't available to play. Try again or press Back.", m.startAt, "item")
+        return
+    end if
     playerMark("info ready")
     onInfo(r)
 end sub
@@ -1821,6 +1834,15 @@ end sub
 ' The video didn't start: try once with the server converting it, then explain
 sub onWatchdog()
     if m.started or m.closing then return
+    if m.waitItem = true
+        ' Retire this visit before a late item reply can start behind the error panel.
+        m.visitGen = m.visitGen + 1
+        m.infoAnswer = invalid
+        m.waitItem = false
+        m.waitIntros = false
+        showPlayError("Loading this item timed out. Try again or press Back.", m.startAt, "item")
+        return
+    end if
     Log.line("Cove: video didn't start within 45 s (state " + Util.toText(m.video.state) + ")")
     atSec = m.startAt
     if not m.retried
@@ -1853,7 +1875,7 @@ sub showPlayError(text as string, atSec as float, why as string)
     ' (v1.8.2 P-1) no way to play and no other request left (a burned-in subtitle already converted): only
     ' Play Without Subtitles, never the same request again
     if why = "nostream" and burned and Playback.nextStartMode(m.reqMode, true) = "" then btns = []
-    if burned then btns.push({ id: "nosubs", label: "Play Without Subtitles" })
+    if burned and why <> "item" then btns.push({ id: "nosubs", label: "Play Without Subtitles" })
     Log.line("Cove: player error panel (" + Util.toText(why) + ", subtitle burned in " + Util.toText(burned) + ") at " + Util.toText(Int(atSec)) + " s")
     m.errorPanel.message = text
     m.errorPanel.index = 0
@@ -1874,6 +1896,10 @@ sub onErrorChoice(ev as object)
     id = Util.toText(ev.getData().id)
     if not m.errorBox.visible or m.closing then return
     m.errorBox.visible = false
+    if m.errorWhy = "item"
+        begin()
+        return
+    end if
     atSec = m.errorAt
     m.video.control = "stop"
     stopEncoding()

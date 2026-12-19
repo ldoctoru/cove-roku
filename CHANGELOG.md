@@ -6,6 +6,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Fixed a stall before playback when Roku returns the item request number as a boxed integer.
+- Playback now offers Try Again when the server returns missing, mismatched or unavailable item details.
 - Home now shows title logos in their original colours and keeps the text title when artwork is missing or fails to load.
 
 ### Changed

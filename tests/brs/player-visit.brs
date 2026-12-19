@@ -39,7 +39,7 @@ function t_pv_item(id as string, cinema as boolean) as object
 end function
 
 function t_pv_reply(id as string, mark as string) as object
-    return { Id: id, Mark: mark, Chapters: [{ Name: mark, StartPositionTicks: 0 }] }
+    return { Id: id, Type: "Movie", Mark: mark, Chapters: [{ Name: mark, StartPositionTicks: 0 }] }
 end function
 
 sub t_pv_aba()

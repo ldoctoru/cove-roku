@@ -151,16 +151,18 @@ test("Details OK and Play deliver the selected episode or movie to the player", 
             parts: [{ component: "components/MainScene.brs", names: ["onPlay", "isTopScreen", "top", "startPlayer", "openPlayer"] }],
         }, {
             name: "PlayerScreen", stub: "details-play-player.brs",
-            iface: '<field id="server" type="assocarray" /><field id="item" type="assocarray" />'
+            parts: [{ component: "components/player/PlayerScreen.brs",
+                names: ["requestInfo", "onResponse", "startWhenReady", "onWatchdog"] }],
+            iface: '<function name="reply" /><field id="server" type="assocarray" /><field id="item" type="assocarray" />'
                 + '<field id="info" type="assocarray" /><field id="done" type="boolean" />',
         }, {
             name: "DetailsPlayPage", stub: "details-play-page.brs",
-            iface: '<function name="prepare" /><field id="play" type="assocarray" alwaysNotify="true" />',
+            iface: '<field id="server" type="assocarray" /><function name="prepare" /><field id="play" type="assocarray" alwaysNotify="true" />',
             parts: [{ component: details, names: ["onKeyEvent", "useButton", "playKey", "playTarget", "seriesTarget",
-                "requestPlay", "buildButtons", "targetPending", "seasonBarKey", "stopsHave", "goStop", "enterButtons", "enterSeason"] }],
+                "onNextUp", "listOf", "seasonIndexOf", "requestPlay", "buildButtons", "targetPending", "seasonBarKey", "stopsHave", "goStop", "enterButtons", "enterSeason"] }],
         }],
     });
-    assert.equal(r.cases, 8);
-    assert.equal(r.checks, 41);
+    assert.equal(r.cases, 9);
+    assert.equal(r.checks, 52);
     t.diagnostic(`${r.checks} checks passed`);
 });

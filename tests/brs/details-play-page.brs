@@ -1,13 +1,21 @@
 function prepare(a as object) as string
     m.item = a.item
     m.nextUp = a.nextUp
+    m.seasonList = a.seasons
     m.opts = {}
     m.btns = []
     m.btn = 0
     m.trailers = []
     m.focusPlay = true
     m.state = "buttons"
-    buildButtons()
+    if a.seasons <> invalid
+        m.seasonIndex = 3
+        m.seasonByUser = false
+        m.seasonWaiting = false
+        onNextUp({ Items: [a.nextUp] })
+    else
+        buildButtons()
+    end if
     m.btnKeys = m.top.createChild("Group")
     m.btnKeys.focusable = true
     m.btnKeys.setFocus(true)

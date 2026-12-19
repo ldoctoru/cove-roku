@@ -6,6 +6,7 @@
 
 sub init()
     m.top.server = { url: "https://jf.example.com", userId: "u1", token: "tk", type: "jellyfin" }
+    m.watchdog = {}
     m.pending = []
     m.tasks = []
     m.calls = []

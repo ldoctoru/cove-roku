@@ -21,6 +21,11 @@ sub Main()
     t_pressPlay({ item: { Id: "show", Type: "Series" }, nextUp: ep }, "Play S1:E6", "six", 0, "play")
     t_case("confirm_season_return_to_play_and_start_s1e6")
     t_pressPlay({ item: { Id: "show", Type: "Series" }, nextUp: ep, confirmSeason: true }, "Play S1:E6", "six", 0)
+    t_case("tracker_next_up_item_response")
+    tracker = { Id: "tracker", Type: "Series", Name: "Tracker" }
+    seasons = [{ Id: "s1" }, { Id: "s2" }, { Id: "s3" }, { Id: "s4" }]
+    nextEp = { Id: "episode45", Type: "Episode", SeriesId: "tracker", SeriesName: "Tracker", SeasonId: "s4", ParentIndexNumber: 4, IndexNumber: 5, UserData: {} }
+    t_pressPlay({ item: tracker, nextUp: nextEp, seasons: seasons }, "Play S4:E5", "episode45", 0)
     t_end()
 end sub
 
@@ -45,4 +50,12 @@ sub t_pressPlay(a as object, label as string, id as string, start as integer, ke
     if player = invalid then return
     t_eq(player.item.id, id, "playable item")
     t_eq(player.item.start, start, "start seconds")
+    if a.seasons <> invalid
+        t_eq(player.callFunc("reply", a.nextUp), "ready", "episode accepted")
+        t_eq(player.callFunc("reply", { Id: id, Type: "Episode", LocationType: "Virtual" }), "item", "virtual episode cannot play")
+        t_eq(player.callFunc("reply", { timeout: true }), "item", "missing reply shows item error")
+        t_eq(player.callFunc("reply", {}), "item", "empty JSON shows item error")
+        t_eq(player.callFunc("reply", a.item), "item", "wrong title shows item error")
+        t_eq(player.callFunc("reply", { Id: id, Type: "Season" }), "item", "season cannot play")
+    end if
 end sub
