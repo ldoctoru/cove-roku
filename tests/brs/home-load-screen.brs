@@ -32,6 +32,7 @@ sub init()
     m.errorPanel.id = "errorPanel"
     m.errorPanel.visible = false
     m.errorPanel.observeField("chosen", "onErrorChosen")
+    m.backdropTimer = m.top.createChild("Timer")
     m.watchdog = m.top.createChild("Timer")
     m.heroTimer = m.top.createChild("Timer")
     m.sessionsTimer = m.top.createChild("Timer")
@@ -90,7 +91,7 @@ function probe(x = invalid as dynamic) as object
     card = ""
     it = focusedItem()
     if it <> invalid then card = Util_toText(it.title)
-    return { btn: m.btn, jump: m.rows.jumpToRowItem, state: m.state, focus: f, rowsVisible: m.rows.visible, rowsFocusable: m.rows.visible and m.rows.focusable, statusVisible: m.status.visible, errorVisible: m.errorPanel.visible, icon: m.errorPanel.icon, message: m.errorPanel.message, rowCount: n, rowHeights: m.rows.rowHeights.count(), emptyRows: empty, focusedCard: card, actions: m.actions.join(","), heroVisible: m.heroGroup.visible }
+    return { rotating: m.heroTimer.control = "start" and not m.heroHeld, btn: m.btn, jump: m.rows.jumpToRowItem, state: m.state, focus: f, rowsVisible: m.rows.visible, rowsFocusable: m.rows.visible and m.rows.focusable, statusVisible: m.status.visible, errorVisible: m.errorPanel.visible, icon: m.errorPanel.icon, message: m.errorPanel.message, rowCount: n, rowHeights: m.rows.rowHeights.count(), emptyRows: empty, focusedCard: card, actions: m.actions.join(","), heroVisible: m.heroGroup.visible }
 end function
 
 ' ---- fakes for what the HomeScreen subs call
@@ -117,7 +118,11 @@ end sub
 sub speakHero(withTitle as boolean)
 end sub
 
+sub onFocusChanged()
+end sub
+
 sub startHeroTimer()
+    m.heroTimer.control = "start"
 end sub
 
 sub showBackdrop(url as dynamic)

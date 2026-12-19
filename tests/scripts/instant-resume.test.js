@@ -11,7 +11,7 @@ const { runSceneHarness } = require("./component-harness");
 
 const root = path.resolve(__dirname, "../..");
 
-const resumeNames = ["customSuspend", "customResume", "pop", "restoreCaller", "barTopIsTab", "stopPlayers", "dropTop", "top", "topIs", "closeDialog", "endLockPass", "stopNextAsk", "nowSecs"];
+const resumeNames = ["focusTopBar", "barCurrent", "customSuspend", "customResume", "pop", "restoreCaller", "barTopIsTab", "stopPlayers", "dropTop", "top", "topIs", "closeDialog", "endLockPass", "stopNextAsk", "nowSecs"];
 const resumeOptional = ["resumeHome", "settingsClosed", "retireForHome", "homeIsBase"];
 
 function resumeScene(iface, names) {
@@ -24,6 +24,12 @@ function resumeScene(iface, names) {
         parts: [{ component: "components/MainScene.brs", names: resumeNames.concat(names), optional: resumeOptional }],
     };
 }
+
+test("fresh Home focuses its tab before loading content or handling links", () => {
+    const scene = fs.readFileSync(path.join(root, "build/staging/components/MainScene.brs"), "utf8");
+    const launch = scene.match(/^sub showHome\([\s\S]*?^end sub/m)[0];
+    assert.match(launch, /reset\(h\)[\s\S]*focusTopBar\(\)\s+h.server = server/);
+});
 
 test("MainScene.xml wires the Instant Resume handlers; the manifest asks for Instant Resume", () => {
     const x = fs.readFileSync(path.join(root, "build/staging/components/MainScene.xml"), "utf8");

@@ -299,7 +299,7 @@ sub onContent(ev as object)
         ' lands on the hero or the rows that arrived meanwhile
         onTop = m.top.isInFocusChain()
         if not onTop then Log.line("Cove: home rows arrived under another screen or the top bar (focus left there)")
-        m.awaitBanner = onTop and m.heroes.count() = 0
+        m.awaitBanner = (onTop or m.top.barActive = true) and m.heroes.count() = 0
         enterHero(false, onTop)
     end if
     Clock.startupMark("home rows drawn")
@@ -548,9 +548,9 @@ sub onHeroItems(ev as object)
     m.bannerNodes = nodes
     applyHeroes(nodes)
     f = m.rows.rowItemFocused
-    if wasEmpty and fromLoad and m.awaitBanner = true and m.state = "rows" and m.rows.hasFocus() and f <> invalid and f.count() >= 2 and f[0] = 0 and f[1] = 0
+    if wasEmpty and fromLoad and m.awaitBanner = true and m.state = "rows" and (m.top.barActive = true or (m.rows.hasFocus() and f <> invalid and f.count() >= 2 and f[0] = 0 and f[1] = 0))
         m.awaitBanner = false
-        enterHero(false)
+        enterHero(false, m.top.barActive <> true)
         return
     end if
     ' (the hero came in where there was none: the rows make room for it unless they have the focus)
@@ -1033,6 +1033,7 @@ sub enterHero(animate = true as boolean, takeFocus = true as boolean, it = inval
         showBackdrop(m.heroes[m.heroIndex].backdrop)
     end if
     paintButtons()
+    if not takeFocus and m.top.barActive = true and m.top.suspended <> true then startHeroTimer()
     if not takeFocus then return
     speakHero(true)
 end sub
@@ -1328,6 +1329,7 @@ sub onSuspended()
         ' again, so a load that never answers still ends on the error panel
         if m.status.visible and not m.rows.visible and m.state <> "error" and m.top.released <> true then m.watchdog.control = "start"
         if m.top.isInFocusChain() then onFocusChanged()
+        if m.top.barActive then onBarActive()
     end if
 end sub
 
@@ -1338,7 +1340,7 @@ sub onResetHome()
     m.rows.jumpToRowItem = [0, 0]
     m.awaitBanner = m.heroes.count() = 0
     m.heroIndex = 0
-    enterHero(false)
+    enterHero(false, false)
 end sub
 
 ' Instant Resume: back from the Roku home screen the * menu left open closes (as with Back), so the remote MainScene

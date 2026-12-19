@@ -18,21 +18,29 @@ sub Main()
     t_hld_retry_rows()
     t_case("launch_with_delayed_banner_and_retained_home")
     h = t_hld_home()
+    bar = createObject("roSGNode", "Group")
+    bar.focusable = true
+    bar.setFocus(true)
+    h.barActive = true
     task = h.callFunc("currentTask", invalid)
     task.content = t_hld_two_rows(false)
-    t_eq(h.callFunc("probe", invalid).focus, "rows", "no banner yet")
+    t_ok(bar.hasFocus(), "launch stays on Home tab")
     h.resetHome = true
-    t_eq(h.callFunc("probe", invalid).focus, "rows", "resume without a banner")
+    t_ok(bar.hasFocus(), "resume without a banner")
     task.heroItems = t_hld_two_rows(true).getChild(0)
     p = h.callFunc("probe", invalid)
-    t_eq(p.focus, "hero", "delayed titles reach banner")
-    t_eq(p.btn, 0, "Play on cold load")
+    t_eq(p.state, "hero", "delayed titles reach banner")
+    t_ok(bar.hasFocus(), "delayed banner leaves focus on tab")
+    t_ok(p.rotating, "delayed banner rotates")
     h.findNode("rows").rowItemFocused = [1, 0]
+    h.suspended = true
     h.resetHome = true
+    t_ok(not h.callFunc("probe", invalid).rotating, "paused during reset")
+    h.suspended = false
     p = h.callFunc("probe", invalid)
     t_eq(p.jump, [0, 0], "resume resets scroll")
-    t_eq(p.focus, "hero", "resume on actions")
-    t_eq(p.btn, 0, "resume on Play")
+    t_ok(bar.hasFocus(), "resume stays on Home tab")
+    t_ok(p.rotating, "retained banner rotates")
     t_end()
 end sub
 
