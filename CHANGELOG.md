@@ -2,7 +2,15 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.12.1] - Unreleased
+## [1.13.0] - Unreleased
+
+### Changed
+
+- Monochrome controls and a full-width Home banner follow the focused card. Play resumes, OK opens details and Options includes Favorites.
+- Up goes directly to the selected tab. Down enters a library or profile menu, or resets the page to its first card. OK on the active tab resets it too.
+- Search leads the strip when enabled and opens over the current page. Back restores the caller. Details and person pages stay full screen.
+- Back on the bar returns to Home. Only Back on Home with the Home tab focused exits. Selecting Home from another tab keeps focus on the bar. Removed the bar’s Options shortcut.
+- Text tabs are centered separately from Search. The bar fades when browsing and previews menus after a short pause.
 
 ### Fixed
 
