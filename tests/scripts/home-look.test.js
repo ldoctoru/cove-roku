@@ -139,9 +139,9 @@ test("home cards: Home's rows and a library's Recommended shelves use HomeCard; 
     }
 });
 
-test("home hero: the banner title is the default focus stop; OK there opens details, the pills stay explicit", async (t) => {
+test("home hero: Play first, pause rotation and act on the displayed title", async (t) => {
     const r = await runHarness(t, {
-        parts: [{ component: "components/home/HomeScreen.brs", names: ["enterHero", "onKeyEvent", "useButton", "paintButtons", "onItemChosen"], optional: ["returnHeroLogo"] }],
+        parts: [{ component: "components/home/HomeScreen.brs", names: ["enterHero", "onHeroTimer", "onKeyEvent", "useButton", "paintButtons", "onItemChosen"], optional: ["returnHeroLogo"] }],
         stub: "home-look-title.brs", nodes: ui,
     });
     assert.equal(r.cases, 8);

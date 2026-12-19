@@ -72,8 +72,7 @@ sub init()
     m.heroLogoShown = false
     m.heroLogoFit = invalid   ' its size in the hero once loaded: [w, h]
     m.infoLogoOn = false      ' that loaded Poster is shown above the rows for now (lendHeroLogo)
-    ' (review19 PR4) the hero's focus stop: -1 the banner title (OK: its details page), 0 Resume / Play, 1 +, 2 info
-    m.btn = -1
+    m.btn = 0
     m.state = "loading"
     m.front = invalid         ' the backdrop Poster on screen
     m.backdropStyle = "dim"
@@ -300,7 +299,8 @@ sub onContent(ev as object)
         ' lands on the hero or the rows that arrived meanwhile
         onTop = m.top.isInFocusChain()
         if not onTop then Log.line("Cove: home rows arrived under another screen or the top bar (focus left there)")
-        enterRows(false, onTop)
+        m.awaitBanner = onTop and m.heroes.count() = 0
+        enterHero(false, onTop)
     end if
     Clock.startupMark("home rows drawn")
     ' (no backdrop to wait for: the startup steps end here)
@@ -547,6 +547,12 @@ sub onHeroItems(ev as object)
     wasEmpty = m.heroes.count() = 0
     m.bannerNodes = nodes
     applyHeroes(nodes)
+    f = m.rows.rowItemFocused
+    if wasEmpty and fromLoad and m.awaitBanner = true and m.state = "rows" and m.rows.hasFocus() and f <> invalid and f.count() >= 2 and f[0] = 0 and f[1] = 0
+        m.awaitBanner = false
+        enterHero(false)
+        return
+    end if
     ' (the hero came in where there was none: the rows make room for it unless they have the focus)
     if wasEmpty and m.state <> "rows" and m.state <> "error" then goTop(false)
     ' (v1.8.2 H-1) a banner answering under another page stays quiet
@@ -806,14 +812,10 @@ sub onHeroLogoStatus(ev as object)
 end sub
 
 sub paintButtons()
-    ' (review19 PR3 round 3) drawn focused only while the hero really has the remote: not while the top bar (or a
-    ' page over Home) has it; the same button again when the focus comes back (m.btn is kept). (review19 PR4) m.btn
-    ' -1: the banner title is focused (its own cue, no button lit)
+    ' Only the action holding the remote gets a focus cue.
     focused = m.state = "hero" and m.top.findNode("heroKeys").isInFocusChain()
     f = -1
-    if focused and m.btn >= 0 then f = m.btn
-    onTitle = focused and m.btn < 0
-    if m.hero.titleFocused <> onTitle then m.hero.titleFocused = onTitle
+    if focused then f = m.btn
     if m.hero.focusIndex <> f then m.hero.focusIndex = f
     added = false
     if m.heroes.count() > 0 and m.heroIndex < m.heroes.count() then added = m.heroes[m.heroIndex].favorite = true
@@ -823,7 +825,8 @@ end sub
 
 sub onHeroTimer(ev = invalid as dynamic)
     if ev <> invalid and not ev.getRoSGNode().isSameNode(m.heroTimer) then return
-    if m.heroHeld or m.picker <> invalid or m.timersPaused = true or m.top.released = true then return
+    if m.heroHeld or m.picker <> invalid or m.top.suspended = true or m.top.released = true then return
+    if m.timersPaused = true and m.top.barActive <> true then return
     if (m.state = "hero" or m.bannerMarquee = true) and m.heroes.count() > 1 then showHero(m.heroIndex + 1)
 end sub
 
@@ -853,12 +856,6 @@ sub useButton()
     ' (SC5-11) no banner titles (left behind by a reload): nothing to act on
     if m.heroIndex < 0 or m.heroIndex >= m.heroes.count() then return
     it = m.heroes[m.heroIndex]
-    ' (review19 PR4) OK on the banner title: its details page, never playback (the Resume / Play pill and the Play
-    ' key are the play actions)
-    if m.btn < 0
-        m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title }
-        return
-    end if
     use = QuickPlay.heroUse(m.btn, Util.toText(it.itemType))
     ' (v1.10.4 UX-3) Play on a series plays it (next up / first unwatched) as the Play key does; its page only
     ' when there is nothing to play
@@ -998,26 +995,45 @@ sub animateTo(rowsY as integer, heroOp as float, infoOp as float, bdOp as float,
     m.slide.control = "start"
 end sub
 
-sub enterHero(animate = true as boolean, takeFocus = true as boolean)
+sub enterHero(animate = true as boolean, takeFocus = true as boolean, it = invalid as dynamic)
     if m.heroes.count() = 0
         enterRows(animate, takeFocus)
         return
     end if
     ' (the banner's logo shown above the rows comes back to the hero, which fades in with it)
     returnHeroLogo()
+    ' From Home Rows can display a card outside the sampled eight.
+    if m.marquee = true and m.bannerMarquee <> true and it <> invalid
+        matchIndex = -1
+        for i = 0 to m.heroes.count() - 1
+            if m.heroes[i].itemId = it.itemId then matchIndex = i
+        end for
+        if matchIndex < 0
+            m.heroes.unshift(it)
+            if m.heroes.count() > 8 then m.heroes.pop()
+            matchIndex = 0
+        end if
+        m.heroIndex = matchIndex
+    end if
     m.state = "hero"
-    ' (review19 PR4) the banner title first: OK there opens its details page
-    m.btn = -1
+    m.marquee = false
+    m.bannerMarquee = false
+    m.heroHeld = takeFocus
+    if m.heroTimer <> invalid then m.heroTimer.control = "stop"
+    m.btn = 0
     ' the first row (Continue Watching) under the hero again, as on the Mac
     f = m.rows.rowItemFocused
     if m.rows.content <> invalid and m.rows.content.getChildCount() > 0 and f <> invalid and f.count() >= 2 and f[0] <> 0 then m.rows.jumpToRowItem = [0, 0]
     ' (a node of its own: setFocus on the screen itself doesn't take the focus back from the rows)
     if takeFocus then m.top.findNode("heroKeys").setFocus(true)
     goTop(animate)
-    if m.top.inShell <> true then showBackdrop(m.heroes[m.heroIndex].backdrop)
+    if m.top.inShell = true
+        showHero(m.heroIndex)
+    else
+        showBackdrop(m.heroes[m.heroIndex].backdrop)
+    end if
     paintButtons()
     if not takeFocus then return
-    startHeroTimer()
     speakHero(true)
 end sub
 
@@ -1029,11 +1045,6 @@ sub speakHero(withTitle as boolean)
     names = ["Play", "Add to Favorites", "More Information"]
     if QuickPlay.heroUse(0, Util.toText(it.itemType)) = "open" then names[0] = "Open"
     if it.favorite then names[1] = "Remove from Favorites"
-    ' (review19 PR4) the banner title focused: the title, then what OK does there
-    if m.btn < 0
-        Speak.say(Speak.clean(it.title + ", " + it.heroMeta) + ". OK for details")
-        return
-    end if
     text = Speak.button(names[m.btn]) + Speak.position(m.btn, 3)
     if withTitle then text = Speak.clean(it.title + ", " + it.heroMeta) + ". " + text
     Speak.say(text)
@@ -1058,6 +1069,7 @@ end sub
 ' Rows: they slide up, the hero fades, the backdrop dims and follows the focused card
 sub enterRows(animate = true as boolean, takeFocus = true as boolean)
     m.state = "rows"
+    m.heroHeld = false
     m.bannerMarquee = false
     m.spokenRow = -1
     m.heroTimer.control = "stop"
@@ -1158,7 +1170,7 @@ sub queueBannerArt(it as object)
     m.backdropTimer.duration = 0.15
     m.backdropTimer.addFields({ token: m.artGeneration })
     m.backdropTimer.observeField("fire", "onBackdropTimer")
-    if (m.state = "hero" or m.bannerMarquee = true) and m.top.isInFocusChain() then m.backdropTimer.control = "start"
+    if (m.state = "hero" or m.bannerMarquee = true) and (m.top.isInFocusChain() or m.top.barActive = true) then m.backdropTimer.control = "start"
 end sub
 
 sub updateMarquee(it as object)
@@ -1202,7 +1214,7 @@ end sub
 sub onBackdropTimer(ev = invalid as dynamic)
     if ev <> invalid and ev.getRoSGNode().token <> m.artGeneration then return
     ' (v1.8.2 H-1) no image decoding on a hidden Home
-    if not m.top.isInFocusChain() or m.top.released = true then return
+    if (not m.top.isInFocusChain() and m.top.barActive <> true) or m.top.released = true or m.top.suspended = true then return
     if (m.state = "hero" or m.bannerMarquee = true) and m.heroes.count() > 0
         it = m.heroes[m.heroIndex]
         showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
@@ -1248,10 +1260,11 @@ sub onFocusChanged()
     ' Hidden under another screen (details, player, a dialog): no hero rotation, backdrop loads or session
     ' polling until Home has the focus again
     if not m.top.isInFocusChain()
+        m.awaitBanner = false
         if not m.timersPaused
             m.timersPaused = true
             stopSessionsPush()
-            m.heroTimer.control = "stop"
+            if m.top.barActive <> true then m.heroTimer.control = "stop"
             m.sessionsTimer.control = "stop"
             m.backdropTimer.control = "stop"
             m.bannerTick.control = "stop"
@@ -1260,8 +1273,8 @@ sub onFocusChanged()
     end if
     if m.timersPaused
         m.timersPaused = false
-        ' (NV-5) back on Home from another page: the hero rotates again
-        m.heroHeld = false
+        ' Keep actions stable when returning from another page.
+        m.heroHeld = m.state = "hero"
         if m.rows.visible
             loadSessions()
             m.sessionsTimer.control = "start"
@@ -1292,6 +1305,15 @@ end sub
 
 ' Instant Resume: the app went to the background / came back. Back in front, the timers start again as
 ' when Home gets the focus back (only if Home is the page on top).
+sub onBarActive()
+    if m.top.barActive and m.state = "hero" and not m.top.suspended
+        m.heroHeld = false
+        startHeroTimer()
+    else if m.timersPaused
+        m.heroTimer.control = "stop"
+    end if
+end sub
+
 sub onSuspended()
     if m.top.suspended
         m.timersPaused = true
@@ -1327,6 +1349,7 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    m.awaitBanner = false
     ' Keep the title steady while operating the banner. Row navigation leaves the carousel running.
     if m.state = "hero" or (m.state = "rows" and m.bannerMarquee <> true) then holdHero()
     if key = "options"
@@ -1360,10 +1383,8 @@ function onKeyEvent(key as string, press as boolean) as boolean
         return a <> invalid or isUpcomingCard(card)
     end if
     if m.state = "hero"
-        ' (review19 PR4) Left / Right along title, Resume / Play, +, info; Left from the title: the previous banner
-        ' title, Right from info: the next one, on its title
         if key = "left"
-            if m.btn > -1
+            if m.btn > 0
                 m.btn = m.btn - 1
                 paintButtons()
                 speakHero(false)
@@ -1386,7 +1407,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
                 paintButtons()
                 speakHero(false)
             else
-                m.btn = -1
+                m.btn = 0
                 showHero(m.heroIndex + 1)
                 paintButtons()
                 speakHero(true)
@@ -1408,9 +1429,9 @@ function onKeyEvent(key as string, press as boolean) as boolean
             pageRow(key = "fastforward")
             return true
         end if
-        if key = "up" and m.top.inShell <> true and m.heroes.count() > 0
-            ' (Up from the first row: the hero on its banner title, then the top bar; without a banner the bar at once)
-            enterHero()
+        if key = "up" and m.heroes.count() > 0
+            ' (Up from the first row: Play, then the top bar; without a banner the bar at once)
+            enterHero(true, true, focusedItem())
             return true
         end if
     end if
@@ -1419,14 +1440,10 @@ function onKeyEvent(key as string, press as boolean) as boolean
     return false
 end function
 
-' The bar always returns to the first card.
 sub onShellDown()
     if (m.state = "rows" or m.state = "hero") and m.picker = invalid and m.rows.visible
-        m.rows.jumpToRowItem = [0, 0]
-        m.state = "rows"
-        m.rows.setFocus(true)
-        paintButtons()
-        onItemFocused()
+        if m.heroes.count() = 0 then m.rows.jumpToRowItem = [0, 0]
+        enterHero(true, true, focusedItem())
         return
     end if
     m.top.setFocus(true)
@@ -1537,23 +1554,7 @@ sub onItemChosen(ev as object)
     else if id = "open"
         m.top.action = openAction(it)
     else if id = "banners" and m.heroes.count() > 0
-        ' From Home Rows can display a card outside the sampled eight.
-        if m.marquee = true and m.bannerMarquee <> true
-            matchIndex = -1
-            for i = 0 to m.heroes.count() - 1
-                if m.heroes[i].itemId = it.itemId then matchIndex = i
-            end for
-            if matchIndex < 0
-                m.heroes.unshift(it)
-                if m.heroes.count() > 8 then m.heroes.pop()
-                matchIndex = 0
-            end if
-            m.heroIndex = matchIndex
-        end if
-        m.marquee = false
-        m.bannerMarquee = false
-        enterHero()
-        showHero(m.heroIndex)
+        enterHero(true, true, it)
     else if id = "more"
         showOptions()
     end if

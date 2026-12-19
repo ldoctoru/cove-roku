@@ -10,6 +10,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Down from the bar goes to Play, then to your rows.
 - Home banner shows recently added movies and series by default. Choose From Home Rows to follow the focused first-row card.
 - Library, Browse, See All and Favorites poster grids now fit six posters per row.
 - Shared loading, empty and error panels keep placeholders out of the focus path. Retry in Search and Favorites requests only failed lists.

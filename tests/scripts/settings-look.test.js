@@ -81,10 +81,10 @@ test("settings registry and labels: every tab, row, default, choice and written 
     const first = remote.indexOf("head||Home||||false||||") + 1;
     assert.ok(first > 0);
     remote.splice(first, 6,
-        "keys||OK||||false|||On a card: its details page. On the active tab: the first card.|",
+        "keys||OK||||false|||On a card: its details page. On the active tab: enter the page.|",
         "keys||Play||||false|||Play or resume the focused card.|",
-        "keys||Up||||false|||From the first row: the selected tab. The banner follows the card.|",
-        "keys||Down||||false|||Enter a library or profile menu, otherwise go to the first card.|",
+        "keys||Up||||false|||From the first row to Play, then the selected tab.|",
+        "keys||Down||||false|||From the Home tab to Play, then your rows. Without a banner, straight to your rows.|",
         "keys||Back||||false|||Close a menu or Search. On the bar, return to Home. Back on the Home tab exits.|",
         "keys||*||||false|||On a card: play, change Favorites or Browse Banners. No shortcut on the bar.|");
     remote[first + 9] = remote[first + 9].replace("Down from the top bar reaches the tabs (from Home's rows: Up from the buttons)", "press Down on the bar and choose a library for its tabs");
