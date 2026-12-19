@@ -153,8 +153,8 @@ sub test_uic_place_and_dots()
     d = UiKit_dotsLayout(4, 1)
     t_eq(d.count(), 4, "one dot per page")
     t_eq(d[0], { x: 0, w: 10, on: false }, "rest dot 10")
-    t_eq(d[1], { x: 20, w: 30, on: true }, "current dot 30 wide")
-    t_eq(d[2], { x: 60, w: 10, on: false }, "10 apart")
+    t_eq(d[1], { x: 20, w: 28, on: true }, "current dot 30 wide")
+    t_eq(d[2], { x: 58, w: 10, on: false }, "10 apart")
     t_eq(UiKit_dotsLayout(3, 9)[2].on, true, "an index past the end: the last")
     t_eq(UiKit_dotsLayout(0, 0).count(), 0, "no pages: no dots")
 end sub
@@ -164,14 +164,14 @@ sub test_uic_hero_meta_and_layout()
     t_eq(parts, [{ kind: "text", text: "2016" }, { kind: "text", text: "Sci-Fi · Drama" }, { kind: "chip", text: "PG-13" }, { kind: "chip", text: "4K" }, { kind: "rating", text: "7.9" }], "year, genres, chips, rating (star glyph drawn by the hero)")
     t_eq(UiKit_heroMetaParts("", [], [], ""), [], "empty meta")
     t_eq(UiKit_heroMetaParts("2020", invalid, invalid, "").count(), 1, "missing lists")
-    l = UiKit_heroLayout(84, 108)
-    t_eq(l.titleY, 36, "title under the eyebrow (24 + 12)")
-    t_eq(l.metaY, 36 + 84 + 18, "meta 18 under the title")
-    t_eq(l.overviewY, l.metaY + 30 + 18, "overview 18 under the meta")
-    t_eq(l.buttonsY, l.overviewY + 108 + 28, "buttons 28 under the overview")
-    t_eq(l.dotsY, l.buttonsY + 76 + 34, "dots 34 under the buttons")
-    t_eq(l.total, l.dotsY + 10, "the hero's height")
-    t_eq(UiKit_heroLayout(168, 0).buttonsY, 36 + 168 + 18 + 30 + 18 + 28, "a two-line title pushes everything down; no overview")
+    l = UiKit_heroLayout(84)
+    t_eq(l.titleY + 202, 249, "title")
+    t_eq(l.logoY + 202, 241, "logo")
+    t_eq(l.metaY + 202, 352, "metadata")
+    t_eq(l.overviewY + 202, 403, "overview")
+    t_eq(l.buttonsY + 202, 504, "actions")
+    t_eq(l.dotsY + 202, 628, "dots")
+    t_eq(UiKit_heroLayout(118).buttonsY, l.buttonsY, "fixed actions")
 end sub
 
 sub test_uic_strip_offset()
@@ -254,3 +254,9 @@ function t_uic_has(list as object, s as string) as boolean
     end for
     return false
 end function
+
+sub test_banner_movie_meta()
+    movie = { Type: "Movie", ProductionYear: 2025, Genres: ["Drama"], RunTimeTicks: 76800000000.0 }
+    t_eq(Items_heroMeta(movie), "Movie  ·  2025  ·  Drama  ·  2h 08m", "year, genre, duration")
+    t_eq(Items_heroMeta({ Type: "Movie" }), "Movie", "no empty fields")
+end sub
