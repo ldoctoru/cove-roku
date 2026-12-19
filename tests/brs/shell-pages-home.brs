@@ -7,6 +7,7 @@ sub init()
     if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
     m.rows = m.top.createChild("Group")
     m.rows.id = "rows"
+    m.rows.addFields({ jumpToRowItem: [0,0] })
     m.rows.focusable = true
     m.rows.addFields({ rowItemFocused: [0, 0] })
     m.rows.addField("content", "node", false)
@@ -117,4 +118,7 @@ sub useButton()
 end sub
 
 sub pageRow(forward as boolean)
+end sub
+
+sub queueBannerArt(it as object)
 end sub

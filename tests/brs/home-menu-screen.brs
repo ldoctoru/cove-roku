@@ -6,6 +6,7 @@
 ' onFocusChanged calls for the hero, the sessions, the banner and the focused card.
 
 sub init()
+    m.heroes = []
     if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
     m.rows = m.top.createChild("Group")
     m.rows.id = "rows"

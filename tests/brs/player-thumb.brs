@@ -22,6 +22,14 @@ sub Main()
     t_pt_version_tiles()
     t_case("same_version_restart_keeps_the_thumbnails")
     t_pt_same_version()
+    t_case("version_without_tiles")
+    p = t_pt_page()
+    p.callFunc("newTitle", "i1")
+    tile = { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 500, Interval: 10000 }
+    a = p.callFunc("stream", { server: "jellyfin", info: { Id: "i1", Trickplay: { sA: { "320": tile } } }, asked: "sA", source: "sA" })
+    t_ok(a.tiles <> "", "A has tiles")
+    b = p.callFunc("stream", { server: "jellyfin", asked: "sB", source: "sB" })
+    t_eq(b.tiles, "", "no metadata for B")
     t_end()
 end sub
 

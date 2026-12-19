@@ -475,7 +475,7 @@ sub enterRows()
 end sub
 
 function rowsMayTakeFocus() as boolean
-    return false
+    return m.allowFocus = true
 end function
 
 sub buildEpisodeNodes()
@@ -505,3 +505,17 @@ end sub
 sub requestCollectionPlay(target as object, start as float)
     rec("collection:" + Util_toText(target.Id))
 end sub
+
+function episodeFocus(a as object) as object
+    openTitle({ id: "A", fresh: true })
+    m.focusEpisodes = true
+    m.jumpToEpisodes = true
+    if a.replace then openTitle({ id: "B" })
+    m.item = { Id: m.top.itemId, Type: "Series" }
+    m.allowFocus = true
+    m.epState = "ok"
+    lists(a)
+    out = build(invalid)
+    out.pending = m.focusEpisodes or m.jumpToEpisodes
+    return out
+end function

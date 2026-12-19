@@ -26,7 +26,6 @@ sub init()
     m.clip.clippingRect = [0, 0, m.viewW, mono.bar.height]
     m.strip = m.top.findNode("strip")
     m.avatar = m.top.findNode("avatar")
-    m.avatar.translation = [m.width - 56, 4]
     m.avatarFill = m.top.findNode("avatarFill")
     m.avatarText = m.top.findNode("avatarText")
     m.avatarText.font = Theme.monoFont("semibold", 26)
@@ -52,7 +51,7 @@ sub layout()
         if kind = "search"
             n = m.strip.createChild("UiPill")
             n.variant = "circle"
-            n.size = "small"
+            n.size = "search"
             n.glyph = "pkg:/images/ui/icon_search_36.png"
         else if kind = "tab"
             n = m.strip.createChild("UiTab")
@@ -69,11 +68,12 @@ sub layout()
         m.ids.push(id)
     end for
     m.avatar.visible = NavUtil.indexOfId(its, "profile") >= 0
-    m.lay = ShellNav.stripLayout(m.widths, m.mono.bar.tabGap, m.viewW)
+    m.lay = ShellNav.stripLayout(m.widths, m.mono.bar.tabGap, m.viewW, m.nodes.doesExist("search"))
     k = 0
     for each id in m.ids
         if m.nodes.doesExist(id)
             m.nodes[id].translation = [m.lay.xs[k], 4]
+            if id = "search" then m.nodes[id].translation = [m.lay.xs[k], 3]
             k = k + 1
         end if
     end for
@@ -122,23 +122,20 @@ sub paint()
         end if
     end for
     avatarOn = on and m.top.cursor = "profile"
-    m.avatarFill.uri = UiKit.capsule(56, avatarState(avatarOn))
-    m.avatarText.color = avatarText(avatarOn)
-    op = 1.0
-    if m.top.dimmed then op = m.mono.bar.dimOpacity
-    m.top.opacity = op
+    a = ShellNav.avatarBounds(avatarOn)
+    m.avatar.translation = [a.x, a.y]
+    ring = m.top.findNode("avatarRing")
+    ring.visible = avatarOn
+    ring.width = a.size
+    ring.height = a.size
+    m.avatarFill.translation = [a.ring, a.ring]
+    m.avatarFill.width = a.size - 2 * a.ring
+    m.avatarFill.height = a.size - 2 * a.ring
+    m.avatarText.width = a.size
+    m.avatarText.height = a.size
+    m.avatarText.color = "0xFFFFFFFF"
     scroll()
 end sub
-
-function avatarState(isFocused as boolean) as string
-    if isFocused then return "focus"
-    return "sel"
-end function
-
-function avatarText(isFocused as boolean) as string
-    if isFocused then return m.mono.chrome.onFocus
-    return "0xFFFFFFFF"
-end function
 
 ' A strip wider than its room: the entry with the cursor (the current page's while the bar isn't focused) in view
 sub scroll()
@@ -159,6 +156,12 @@ sub scroll()
     end if
     m.strip.translation = [m.lay.x0 + shift, 0]
 end sub
+
+function cursorCenter() as integer
+    n = m.nodes[m.top.cursor]
+    if n = invalid then return 1803
+    return Int(m.top.translation[0] + m.stripX + m.strip.translation[0] + n.translation[0] + n.controlWidth / 2)
+end function
 
 sub onFocused()
     paint()

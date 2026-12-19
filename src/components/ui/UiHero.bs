@@ -10,14 +10,16 @@ sub init()
     m.dots = m.top.findNode("dots")
     m.titleCue = m.top.findNode("titleCue")
     m.eyebrowLabel.font = Theme.monoFont("bold", mono.type.heroMeta)
-    m.titleLabel.font = Theme.monoFont("bold", mono.type.hero)
-    m.overviewLabel.font = Theme.monoFont("regular", 26)
-    m.metaFont = Theme.monoFont("medium", mono.type.heroMeta)
+    m.largeTitle = Theme.monoFont("bold", mono.type.hero)
+    m.smallTitle = Theme.monoFont("bold", 60)
+    m.overviewLabel.font = Theme.monoFont("regular", 23)
+    m.metaFont = Theme.monoFont("medium", 22)
     m.chipFont = Theme.monoFont("medium", 18)
     m.metaColor = mono.tabRest
     m.top.focusable = true
     for each g in ["pkg:/images/ui/icon_play_48.png", "pkg:/images/ui/icon_plus_48.png", "pkg:/images/ui/icon_info_48.png"]
         b = m.buttons.createChild("UiPill")
+        if m.buttons.getChildCount() = 1 then b.size = "banner"
         b.glyph = g
         if m.buttons.getChildCount() > 1 then b.variant = "circle"
     end for
@@ -36,29 +38,58 @@ end function
 
 sub layout()
     m.eyebrowLabel.text = UCase(m.top.eyebrow)
-    m.titleLabel.text = m.top.title
+    m.titleLabel.font = m.largeTitle
+    wide = UiKit.textWidth(m.titleLabel, m.top.title) > 900
+    m.titleLabel.width = 900
+    m.titleLabel.wrap = true
     m.overviewLabel.text = m.top.overview
-    titleH = textHeight(m.titleLabel, 84)
-    if titleH > 168 then titleH = 168
-    ' a logo takes the title's place and height (the meta line right under it)
+    m.overviewLabel.maxLines = 2
+    titleH = 100
+    if wide
+        m.titleLabel.font = m.smallTitle
+        titleH = 118
+        m.overviewLabel.maxLines = 1
+    end if
     logo = m.top.logo
-    if logo <> invalid then titleH = Int(logo.height)
+    if logo <> invalid
+        titleH = Int(logo.height)
+        m.overviewLabel.maxLines = 2
+    end if
     if logo = invalid and m.top.titleHidden and m.top.titleRoom > 0 then titleH = m.top.titleRoom
     m.titleLabel.visible = logo = invalid and not m.top.titleHidden
     ovH = textHeight(m.overviewLabel, 36)
-    if ovH > 108 then ovH = 108
-    l = UiKit.heroLayout(titleH, ovH)
+    if ovH > 64 then ovH = 64
+    l = UiKit.heroLayout(titleH)
     m.titleLabel.translation = [0, l.titleY]
     m.titleLabel.height = titleH
+    if m.mask <> invalid and (logo = invalid or not m.maskedLogo.isSameNode(logo))
+        m.top.removeChild(m.mask)
+        m.mask = invalid
+        m.maskedLogo = invalid
+    end if
     if logo <> invalid
-        logo.translation = [0, l.titleY]
-        logo.visible = true
+        logo.translation = [0, l.logoY]
+        logo.visible = not m.top.whiteArt
+        if m.top.whiteArt and m.mask = invalid
+            ' Use only the decoded logo's alpha. A detached mask cannot repaint a later title.
+            m.maskedLogo = logo
+            m.mask = m.top.createChild("MaskGroup")
+            m.mask.translation = [0, l.logoY]
+            m.mask.maskSize = [logo.width, logo.height]
+            m.mask.maskUri = logo.uri
+            ink = m.mask.createChild("Rectangle")
+            ink.color = "0xFFFFFFFF"
+            ink.width = logo.width
+            ink.height = logo.height
+        end if
     end if
     ' (the title's focus bar: 24 px left of it, 8 px in from the top and bottom of its lines; at least 16 px high,
     ' centred on a short logo instead, so it always shows)
     cueH = titleH - 16
     if cueH < 16 then cueH = 16
-    m.titleCue.translation = [-24, l.titleY + Int((titleH - cueH) / 2)]
+    cueY = l.titleY
+    if logo <> invalid then cueY = l.logoY
+    m.titleCue.translation = [-24, cueY + Int((titleH - cueH) / 2)]
     m.titleCue.height = cueH
     m.overviewLabel.translation = [0, l.overviewY]
     m.overviewLabel.height = ovH
@@ -124,8 +155,11 @@ sub layoutMeta()
     end for
 end sub
 
-' The dots banner: a rest dot is one white 35 % disc; the current one a 30 x 10 capsule (two discs + a bar)
+' The dots banner: a rest dot is one white 35 % disc; the current one a 28 x 10 capsule (two discs + a bar)
 sub layoutDots()
+    if m.lastCount = m.top.dotCount and m.lastIndex = m.top.dotIndex then return
+    m.lastCount = m.top.dotCount
+    m.lastIndex = m.top.dotIndex
     m.dots.removeChildrenIndex(m.dots.getChildCount(), 0)
     for each d in UiKit.dotsLayout(m.top.dotCount, m.top.dotIndex)
         g = m.dots.createChild("Group")

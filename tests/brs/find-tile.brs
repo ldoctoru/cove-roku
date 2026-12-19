@@ -218,6 +218,13 @@ sub t_ft_session()
     t_eq(s.getChild(4).text, "S1:E2  ·  Pilot", "the episode")
     t_eq(s.getChild(5).text, "ann   ·   TV  ·  Cove", "who and where")
     t_eq(s.getChild(7).width, 109, "the fill a quarter of the track (1 px inside)")
+    t_case("session_fill_bounds")
+    for each sample in [[0.0, 0], [0.001, 0], [0.25, 109], [1.5, 438]]
+        c.frac = sample[0]
+        c.liveRev = c.liveRev + 1
+        t_eq(s.getChild(7).visible, sample[1] > 0, "only nonzero fill visible")
+        t_eq(s.getChild(7).width, sample[1], "bounded fill")
+    end for
     t_eq(s.getChild(8).text, "15:00 / 1:00:00", "the position")
     t_eq(s.getChild(9).text, "Paused   ·   Direct play", "paused and how it plays")
     t_ok(not s.getChild(10).visible, "no outline at rest")

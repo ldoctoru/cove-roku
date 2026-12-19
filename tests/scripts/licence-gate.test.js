@@ -202,3 +202,9 @@ test("LICENSE keeps the GPL-3.0 text", () => {
     assert.match(lic, /GNU GENERAL PUBLIC LICENSE\s+Version 3, 29 June 2007/);
     assert.doesNotMatch(lic.slice(0, 200), /AFFERO/);
 });
+
+test("no green status colours or legacy accent tokens anywhere in packaged source", () => {
+    for (const file of walk(path.join(ROOT, "src")).filter(f => /\.(bs|brs|xml)$/i.test(f))) {
+        assert.doesNotMatch(fs.readFileSync(file, "utf8"), /52B54B|30D158|32D74B|0A1F14|\.(?:onAccent|accent)\b/i, file);
+    }
+});

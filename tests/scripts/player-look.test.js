@@ -104,7 +104,7 @@ test("player overlay: late thumbnail answers and the preview's picture", async (
             },
         ],
     });
-    assert.equal(r.cases, 8);
+    assert.equal(r.cases, 9);
     assert.ok(r.checks >= 43, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -126,7 +126,7 @@ test("player overlay: the buffer follows downloaded segments of the stream and p
             }],
         }],
     });
-    assert.equal(r.cases, 4);
+    assert.equal(r.cases, 6);
     assert.ok(r.checks >= 27, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -140,10 +140,10 @@ test("player overlay: item details replies belong to their visit", async (t) => 
             {
                 name: "PlayerVisitPage", stub: "player-visit-page.brs",
                 iface: '<field id="item" type="assocarray" onChange="begin" /><field id="server" type="assocarray" /><field id="info" type="assocarray" />'
-                    + '<function name="visit" /><function name="toFilm" /><function name="answer" /><function name="seen" /><function name="leave" />',
+                    + '<function name="askEpisodes" /><function name="visit" /><function name="toFilm" /><function name="answer" /><function name="seen" /><function name="leave" />',
                 parts: [{
                     component: player,
-                    names: ["begin", "requestInfo", "askIntros", "get", "onResponse", "startWhenReady", "takePreInfo", "onIntrosAnswer", "discardPending"],
+                    names: ["requestEpisodes", "useEpisodes", "begin", "requestInfo", "askIntros", "get", "onResponse", "startWhenReady", "takePreInfo", "onIntrosAnswer", "discardPending"],
                 }],
             },
             {
@@ -152,7 +152,7 @@ test("player overlay: item details replies belong to their visit", async (t) => 
             },
         ],
     });
-    assert.equal(r.cases, 5);
+    assert.equal(r.cases, 6);
     assert.ok(r.checks >= 12, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

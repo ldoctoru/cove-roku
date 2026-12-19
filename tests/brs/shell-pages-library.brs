@@ -43,7 +43,7 @@ sub init()
     m.grid.id = "grid"
     m.grid.focusable = true
     m.grid.translation = [60, 256]
-    m.grid.addFields({ itemSize: [300, 490], itemFocused: 0 })
+    m.grid.addFields({ itemSize: [300, 490], itemFocused: 0, jumpToItem: 0 })
     m.grid.addField("content", "node", false)
     root = createObject("roSGNode", "ContentNode")
     card = root.createChild("ContentNode")
@@ -53,7 +53,7 @@ sub init()
     m.shelves.id = "shelves"
     m.shelves.focusable = true
     m.shelves.visible = false
-    m.shelves.addFields({ rowItemFocused: [0, 0], rowItemSelected: [0, 0] })
+    m.shelves.addFields({ rowItemFocused: [0, 0], rowItemSelected: [0, 0], jumpToRowItem: [0, 0] })
     m.shelves.addField("content", "node", false)
     shelfRoot = createObject("roSGNode", "ContentNode")
     shelfRoot.createChild("ContentNode").createChild("ContentNode")

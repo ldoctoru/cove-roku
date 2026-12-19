@@ -13,12 +13,42 @@ sub Main()
     t_pb_replace()
     t_case("streaming_segment_keeps_subtitle_sync_and_draws_nothing")
     t_pb_streaming()
+    t_case("same_position_hls_ownership")
+    p = t_pb_page()
+    p.callFunc("feed", { own: { from: 100.0, live: true, id: "old" }, position: 100.0, duration: 1000.0 })
+    p.callFunc("feed", { own: { from: 100.0, live: false } })
+    p.callFunc("feed", { own: { from: 100.0, live: true, id: "new" } })
+    old = t_pb_seg(98.0, 6000)
+    old.SegUrl = "main.ts?PlaySessionId=old"
+    r = p.callFunc("feed", { seg: old })
+    t_eq(r.buffer, 0, "old stream covers target")
+    r = p.callFunc("feed", { seg: t_pb_seg(98.0, 6000) })
+    t_eq(r.buffer, 0, "ambiguous segment")
+    current = t_pb_seg(98.0, 6000)
+    current.SegUrl = "main.ts?PlaySessionId=new"
+    r = p.callFunc("feed", { seg: current })
+    t_eq(r.bufEnd, 104.0, "verified new stream")
+    old.SegStart = 104.0
+    r = p.callFunc("feed", { seg: old })
+    t_eq(r.bufEnd, 104.0, "old stream cannot extend new range")
+    t_case("cached_seek_reanchor")
+    p.callFunc("feed", { jump: 100.0, position: 100.0 })
+    p.callFunc("feed", { position: 109.0, landed: true })
+    current.SegStart = 108.0
+    r = p.callFunc("feed", { seg: current })
+    t_eq(r.bufEnd, 114.0, "range covering advancing playback")
+    p.callFunc("feed", { jump: 100.0, position: 100.0 })
+    current = t_pb_seg(110.0, 6000)
+    current.SegUrl = "main.ts?PlaySessionId=new"
+    r = p.callFunc("feed", { seg: current })
+    t_eq(r.buffer, 0, "future range hidden")
+    r = p.callFunc("feed", { position: 111.0, landed: true })
+    t_eq(r.bufEnd, 116.0, "playback reaches cached range")
     t_end()
 end sub
 
 function t_pb_page() as object
-    if m.pbPage = invalid then m.pbPage = createObject("roSGNode", "PlayerBufferPage")
-    return m.pbPage
+    return createObject("roSGNode", "PlayerBufferPage")
 end function
 
 function t_pb_seg(start as float, ms as dynamic) as object
@@ -88,9 +118,11 @@ sub t_pb_replace()
     r = p.callFunc("feed", { jump: 300.0, position: 300.0 })
     r = p.callFunc("feed", { seg: t_pb_seg(298.0, 6000) })
     t_eq(r.buffer, 0, "a seek in Direct Play keeps it unknown")
-    r = p.callFunc("feed", { own: { from: 300.0, live: true } })
+    r = p.callFunc("feed", { own: { from: 300.0, live: true, id: "new" } })
     t_eq(r.buffer, 0, "a new HLS stream: unknown until its first segment")
-    r = p.callFunc("feed", { seg: t_pb_seg(298.0, 6000) })
+    current = t_pb_seg(298.0, 6000)
+    current.SegUrl = "main.ts?PlaySessionId=new"
+    r = p.callFunc("feed", { seg: current })
     t_eq(r.buffer, 530, "its own segment: 304 s")
 end sub
 

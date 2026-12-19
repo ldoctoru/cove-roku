@@ -40,6 +40,24 @@ sub Main()
     t_bs_queued_dropped()
     t_case("regression_old_rest_timer_fire_after_switch_loads_nothing_while_destination_waits")
     t_bs_old_timer()
+    t_case("shuffle_view_ownership")
+    for each away in [true, false]
+        for each fail in [true, false]
+            p = t_bs_switch()
+            p.callFunc("pick", { id: "main" })
+            r = p.callFunc("race", { away: away, fail: fail })
+            t_eq(r.touched, not away, "only current shuffle touches info")
+            t_eq(r.played, not away and not fail, "only current success plays")
+        end for
+    end for
+    t_case("empty_keep_looking_resume")
+    p = t_bs_switch()
+    p.callFunc("pick", { id: "main" })
+    r = p.callFunc("race", { more: true })
+    t_eq(r.offset, 420, "resume hidden pages")
+    t_eq(r.pages, 1, "keep automatic count")
+    t_case("superseded_inflight_backdrop")
+    t_bs_inflight()
     t_end()
 end sub
 
@@ -589,4 +607,24 @@ sub t_bs_switch_failed()
     r = p.callFunc("press", { id: "retry" })
     t_eq(r.state, "loading", "Try Again asks for the shelves again")
     t_eq(r.reloads, 1, "Browse not asked for again")
+end sub
+
+sub t_bs_inflight()
+    for each last in [2, 9]
+        p = t_bs_switch()
+        p.callFunc("pick", { id: "main" })
+        p.callFunc("deliverPage", { n: 40, bare: 9 })
+        p.callFunc("focusGrid", { i: 2 })
+        p.callFunc("rest", {})
+        r = p.callFunc("loaded", { uri: "http://x/p1_2" })
+        t_eq(r.shown, "http://x/p1_2", "card 2's backdrop shown")
+        r = p.callFunc("focusGrid", { i: 5 })
+        t_eq(r.pending, "http://x/p1_5", "card 5's queued")
+        r = p.callFunc("rest", {})
+        fades = r.fades
+        p.callFunc("focusGrid", { i: last })
+        r = p.callFunc("loaded", { uri: "http://x/p1_5" })
+        t_eq(r.shown, "http://x/p1_2", "keep displayed art")
+        t_eq(r.fades, fades, "no stale fade")
+    end for
 end sub

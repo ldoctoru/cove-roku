@@ -139,7 +139,7 @@ sub t_bc_wide()
     k = t_bc_card(t_bc_item(c, "landscape"))
     t_eq(k.kind, "landscape", "360 x 200")
     t_eq([k.controlWidth, k.cardHeight], [360, 200], "its size")
-    t_eq(Int(k.resume * 100 + 0.5), 30, "the green resume ring")
+    t_eq(Int(k.resume * 100 + 0.5), 30, "the white resume ring")
     t_eq(k.sub, "S1:E2  ·  20m left", "episode and time left")
 end sub
 

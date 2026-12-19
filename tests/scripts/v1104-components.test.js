@@ -50,7 +50,7 @@ test("shuffle: a failed search is an error, an empty answer is an empty pool", a
     const r = await runHarness(t, {
         parts: [
             { component: "components/tasks/ShuffleTask.brs", names: ["work", "pick", "filterPart", "fetchItems", "seriesFailure", "mix"] },
-            { component: "components/library/LibraryScreen.brs", names: ["onShuffle", "onShuffleError"] },
+            { component: "components/library/LibraryScreen.brs", names: ["ownsShuffle", "onShuffle", "onShuffleError"] },
         ],
         stub: "shuffle-failure.brs",
     });

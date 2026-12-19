@@ -90,8 +90,8 @@ sub t_hlr_tall()
     root = createObject("roSGNode", "ContentNode")
     t_hlr_row(root, "Recently Added", { landscape: false })
     sizeRows(root)
-    t_eq(m.heroGroup.translation[1], 136, "a two-line title and long overview: the hero stays under the bar")
-    t_ok(m.rows.translation[1] >= 136 + 600, "and the rows move down below it")
+    t_eq(m.heroGroup.translation[1], 202, "a two-line title and long overview: the hero stays under the bar")
+    t_ok(m.rows.translation[1] >= 638, "fixed controls clear the row")
 end sub
 
 sub t_hlr_no_hero()
