@@ -129,15 +129,6 @@ sub test_a13_cardSig()
     t_eq(l1, l2, "an unchanged push has the same list signature")
 end sub
 
-' ---------------------------------------------------------------- H-6 the menu while Home loads
-sub test_h6_homeNavKey()
-    t_eq(NavUtil_homeNavKey("left", true), true, "sidebar: Left opens it")
-    t_eq(NavUtil_homeNavKey("up", true), false, "sidebar: Up doesn't")
-    t_eq(NavUtil_homeNavKey("up", false), true, "top bar: Up opens it")
-    t_eq(NavUtil_homeNavKey("left", false), false, "top bar: Left doesn't")
-    t_eq(NavUtil_homeNavKey("OK", true), false, "OK never")
-end sub
-
 ' ---------------------------------------------------------------- profiles: A-4, A-6, A-8, A-9
 sub t183_clearReg()
     sec = createObject("roRegistrySection", "Cove")

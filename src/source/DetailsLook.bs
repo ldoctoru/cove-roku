@@ -1,0 +1,315 @@
+import "pkg:/source/Theme.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/Util.bs"
+import "pkg:/source/HomeLook.bs"
+
+' (review19 PR6) The details page (movie, episode, series) and the person page in the monochrome tvOS look,
+' kept pure so the brs tests check them. Reimplemented from the review19 build plan (sections 2 and 3, PR6) and the
+' mockup (05-movie / 06-series): 100 px side inset, the poster (or an episode's still) on the left, the column on
+' its right: logo or title, info line, tagline, description, Director, the buttons (the white Resume / Play
+' capsule and round buttons), the white progress line only for a resume point, the Audio / Subtitles pills; below:
+' the season tabs, the episode rows (stills with 18 px corners), Cast & Crew and More Like This. The data is the
+' page's, unchanged.
+namespace DetailsLook
+
+    ' The page's side inset (mockup .det left 100)
+    function inset() as integer
+        return Theme.mono().inset.details
+    end function
+
+    ' The artwork and column for a kind of title: an episode's 16:9 still (480 x 270), else the 2:3 poster
+    ' (300 x 450); the column starts 56 px right of it and ends at the right inset. { w, h, wide, logoH, colX, colW }
+    function art(itemType as string) as object
+        wide = itemType = "Episode"
+        w = 300
+        h = 450
+        logoH = 150
+        if wide
+            w = 480
+            h = 270
+            logoH = 110
+        end if
+        colX = inset() + w + 56
+        return { w: w, h: h, wide: wide, logoH: logoH, colX: colX, colW: 1920 - inset() - colX }
+    end function
+
+    ' The header's top (mockup .det top 110)
+    function top() as integer
+        return 110
+    end function
+
+    ' Line heights of the column's text (Inter): info 36, tagline 34, a description line 36, Director 32
+    function lineH() as integer
+        return 36
+    end function
+
+    ' The column top to bottom from what it shows: o = { logoH, epLine, tagline, ovLines, credit, progress, media }
+    ' (booleans / counts). Gaps: logo box 12, episode line (44) 8, info (36) 20, tagline (34) 12, description
+    ' (36 a line) 16, Director (32) 28, buttons (76) 18, progress (28) 18, media pills (56).
+    ' { epY, infoY, taglineY, ovY, creditY, buttonsY, progressY, mediaY, bottom }
+    function stack(o as object) as object
+        y = Int(Util.toNumber(o.logoH)) + 12
+        out = { epY: y, infoY: 0, taglineY: 0, ovY: 0, creditY: 0, buttonsY: 0, progressY: 0, mediaY: 0, bottom: 0 }
+        if Util.flag(o, "epLine") then y = y + 44 + 8
+        out.infoY = y
+        y = y + 36 + 20
+        out.taglineY = y
+        if Util.flag(o, "tagline") then y = y + 34 + 12
+        out.ovY = y
+        lines = Int(Util.toNumber(o.ovLines))
+        if lines > 0 then y = y + lines * lineH() + 16
+        out.creditY = y
+        if Util.flag(o, "credit") then y = y + 32 + 28
+        if not Util.flag(o, "credit") and lines > 0 then y = y + 12
+        out.buttonsY = y
+        y = y + UiKit.pillSize("hero").h
+        out.progressY = y + 18
+        if Util.flag(o, "progress") then y = y + 18 + 28
+        out.mediaY = y + 18
+        if Util.flag(o, "media") then y = y + 18 + 56
+        out.bottom = y
+        return out
+    end function
+
+    ' Where the rows below rest while the header has the focus: 40 px under the header, at most 900 (the first
+    ' row's title and the top of its cards still show); a short header lets them come up to 640
+    function restY(headerBottom as integer) as integer
+        y = top() + headerBottom + 40
+        if y < 640 then y = 640
+        if y > 900 then y = 900
+        return y
+    end function
+
+    ' The white progress line and "41m remaining" under the buttons: only when Play resumes (started: the Play
+    ' target's resume point is past 30 s) and the played part is inside (0, 1)
+    function showsProgress(started as boolean, part as float) as boolean
+        return started and part > 0.005 and part < 0.995
+    end function
+
+    ' The logo for a new answer (wantUri), with the one shown (shownUri, shownReady: its picture drawn):
+    ' "keep" the same picture, or a drawn one when the answer has none (the title never flashes back over it);
+    ' "load" another picture into the spare logo (the drawn one, or the title, stays until it is ready);
+    ' "title" no logo drawn and none wanted: the title shows
+    function logoStep(shownUri as string, shownReady as boolean, wantUri as string) as string
+        if wantUri = shownUri and wantUri <> "" then return "keep"
+        if wantUri = ""
+            if shownReady and shownUri <> "" then return "keep"
+            return "title"
+        end if
+        return "load"
+    end function
+
+    ' A logo's drawn size inside maxW x maxH, aspect kept, whole px; 0 x 0 for no picture
+    function logoFit(bw as integer, bh as integer, maxW as integer, maxH as integer) as object
+        if bw <= 0 or bh <= 0 then return { w: 0, h: 0 }
+        ' (integer cross-multiplication: the limiting side is exactly its maximum)
+        if bw * maxH >= bh * maxW then return { w: maxW, h: Int(bh * maxW / bw) }
+        return { w: Int(bw * maxH / bh), h: maxH }
+    end function
+
+    ' The focus stop a key moves to from state ("overview", "buttons", "media", "season", "rows", "about"), for what
+    ' the page has: has = { more (the description is cut: MORE), media (Audio / Subtitles pills), season (the
+    ' season tabs), rows, about }. Up from the top stop is "bar" (the scene's top bar); "" keeps the focus.
+    ' Order top to bottom: MORE, buttons, media, season tabs, rows, About.
+    function nextStop(state as string, key as string, has as object) as string
+        order = ["overview", "buttons", "media", "season", "rows", "about"]
+        on = {
+            overview: Util.flag(has, "more"), buttons: true, media: Util.flag(has, "media"),
+            season: Util.flag(has, "season"), rows: Util.flag(has, "rows"), about: Util.flag(has, "about")
+        }
+        at = -1
+        for i = 0 to order.count() - 1
+            if order[i] = state then at = i
+        end for
+        if at < 0 then return ""
+        if key = "up"
+            for i = at - 1 to 0 step -1
+                if on[order[i]] then return order[i]
+            end for
+            return "bar"
+        end if
+        if key = "down"
+            for i = at + 1 to order.count() - 1
+                if on[order[i]] then return order[i]
+            end for
+        end if
+        return ""
+    end function
+
+    ' A season tab's text: the name, then its unwatched episodes ("Season 2 · 3"), "Watched" when none is left;
+    ' the name alone while the count is unknown (-1)
+    function seasonTabLabel(name as string, unwatched as integer) as string
+        if unwatched < 0 then return name
+        if unwatched = 0 then return name + " · Watched"
+        if unwatched > 99 then return name + " · 99+"
+        return name + " · " + unwatched.toStr()
+    end function
+
+    ' An episode row's title: "1. Departures", a double episode "1-2. Name", no number: the name
+    function episodeTitle(e as object) as string
+        name = Util.toText(Util.field(e, "Name"))
+        n = Util.field(e, "IndexNumber")
+        if n = invalid then return name
+        num = Util.toText(n)
+        upTo = Util.field(e, "IndexNumberEnd")
+        if upTo <> invalid and Util.toNumber(upTo) > Util.toNumber(n) then num = num + "-" + Util.toText(upTo)
+        if name = "" then return num + "."
+        return num + ". " + name
+    end function
+
+    ' An episode row's grey line: the runtime ("48m"), then "Watched" or "In progress" (a resume point), and the
+    ' air date for an episode without a number; parts that are missing drop out
+    function episodeSub(runtime as string, played as boolean, inProgress as boolean, airDate as string) as string
+        parts = []
+        if runtime <> "" then parts.push(runtime)
+        if played
+            parts.push("Watched")
+        else if inProgress
+            parts.push("In progress")
+        end if
+        if airDate <> "" then parts.push(airDate)
+        return Util.join(parts, " · ")
+    end function
+
+    ' An episode row (DetailsCard): the row 1300 x 193 (12 px padding around the 300 x 169 still), the text 26 px
+    ' right of the still; in its RowList tile (1340 x 209) 20 px in and 8 px down, so the outline stays inside
+    function episodeRow() as object
+        return { w: 1300, h: 193, pad: 12, stillW: 300, stillH: 169, textX: 12 + 300 + 26, tileW: 1340, tileH: 209, x: 20, y: 8 }
+    end function
+
+    ' A cast tile (DetailsCard): the 150 px round photo (Settings → Cast & Crew Large: 190), the name and the role
+    ' under it, 40 px wider than the photo
+    function castTile(large as boolean) as object
+        p = 150
+        if large then p = 190
+        return { w: p + 40, h: 12 + p + 10 + 28 + 24 + 10, photo: p, x: 20, y: 12, nameY: 12 + p + 10, roleY: 12 + p + 10 + 28 }
+    end function
+
+    ' A row's RowList tile [w, h] by its kind: an episode row, a cast tile, an extra's landscape card, else the
+    ' poster card of Home's rows (HomeLook.tileSize)
+    function rowTile(kind as string, castLarge as boolean) as object
+        if kind = "episodes"
+            r = episodeRow()
+            return [r.tileW, r.tileH]
+        end if
+        if kind = "cast"
+            c = castTile(castLarge)
+            return [c.w, c.h]
+        end if
+        t = HomeLook.tileSize(kind = "extras")
+        return [t.w, t.h]
+    end function
+
+    ' Episode rows carry no row title (the season tabs above say which); every other row does
+    function rowLabel(kind as string) as boolean
+        return kind <> "episodes"
+    end function
+
+    function rowTitle(kind as string) as string
+        titles = { box: "In This Collection", extras: "Extras", cast: "Cast & Crew", included: "Included In", similar: "More Like This" }
+        t = titles[kind]
+        if t = invalid then return ""
+        return t
+    end function
+
+    ' A header button's look (UiPill) from its entry { id, label, wait } and the title's state: Play the white
+    ' capsule with the play glyph (the placeholder disabled), Play All / Shuffle text capsules, the rest round with
+    ' a glyph (✓ filled once watched, ♥ filled for a favourite). { variant, glyph, text, enabled }
+    function buttonLook(b as object, watched as boolean, fav as boolean) as object
+        ui = "pkg:/images/ui/"
+        id = Util.toText(Util.field(b, "id"))
+        out = { variant: "circle", glyph: "", text: "", enabled: true }
+        if id = "play"
+            out.variant = "pill"
+            out.glyph = ui + "icon_play_28.png"
+            out.text = Util.toText(Util.field(b, "label"))
+            out.enabled = not Util.flag(b, "wait")
+        else if id = "playall" or id = "shuffle"
+            out.variant = "pill"
+            out.text = "Play All"
+            if id = "shuffle" then out.text = "Shuffle"
+        else
+            glyphs = { restart: "icon_restart_28.png", trailer: "icon_film_28.png", more: "icon_dt_more_28.png" }
+            if id = "watched"
+                out.glyph = ui + "icon_check_28.png"
+                if watched then out.glyph = ui + "icon_checkcf_28.png"
+            else if id = "fav"
+                out.glyph = ui + "icon_hearto_28.png"
+                if fav then out.glyph = ui + "icon_heart_28.png"
+            else if glyphs[id] <> invalid
+                out.glyph = ui + glyphs[id]
+            end if
+        end if
+        return out
+    end function
+
+    ' The media pills of a playable title (mockup .picks): Audio with any track, Subtitles with any (Off is a
+    ' choice), Quality always, Version when the title has several files
+    function mediaIds(audioCount as integer, subCount as integer, fileCount as integer) as object
+        ids = []
+        if audioCount > 0 then ids.push("audio")
+        if subCount > 0 then ids.push("subs")
+        ids.push("quality")
+        if fileCount > 1 then ids.push("version")
+        return ids
+    end function
+
+    function mediaCaption(id as string) as string
+        caps = { audio: "AUDIO", subs: "SUBTITLES", quality: "QUALITY", version: "VERSION" }
+        c = caps[id]
+        if c = invalid then return UCase(id)
+        return c
+    end function
+
+    ' The season tabs' x shift (0 or negative) so the cursor tab is whole inside viewW (xs / widths: UiKit.segLayout)
+    function tabsShift(xs as object, widths as object, cursor as integer, viewW as integer) as integer
+        if cursor < 0 or cursor >= xs.count() or cursor >= widths.count() then return 0
+        right = xs[cursor] + widths[cursor]
+        if right <= viewW then return 0
+        return viewW - right
+    end function
+
+    ' The pills after the season tabs: o = { canFilter, showAll, unwatched (-1 unknown), slang ("" no subtitles) }:
+    ' the watched filter (when the season has both), Mark Season Watched / Unwatched (watched once none is left),
+    ' the series' subtitle language. [{ id, text }]
+    function seasonPills(o as object) as object
+        out = []
+        if Util.flag(o, "canFilter")
+            t = "Show All"
+            if Util.flag(o, "showAll") then t = "Hide Watched"
+            out.push({ id: "filter", text: t })
+        end if
+        mark = "Mark Season Watched"
+        if Int(Util.toNumber(Util.field(o, "unwatched"))) = 0 then mark = "Mark Season Unwatched"
+        out.push({ id: "markseason", text: mark })
+        lang = Util.toText(Util.field(o, "slang"))
+        if lang <> "" then out.push({ id: "slang", text: "Subtitles: " + lang })
+        return out
+    end function
+
+    ' A menu's stamp when it opens: the page's title generation and season load; its choice counts only while
+    ' both are still the page's (stampFits)
+    function stamp(pageGen as integer, seasonGen as integer) as object
+        return { pg: pageGen, sg: seasonGen }
+    end function
+
+    function stampFits(s as dynamic, pageGen as integer, seasonGen as integer) as boolean
+        if not Util.isAA(s) then return false
+        return Int(Util.toNumber(s.pg)) = pageGen and Int(Util.toNumber(s.sg)) = seasonGen
+    end function
+
+    ' The RowList's x so the first card's left edge is at the page's inset (the tile holds the card half a gap in)
+    function rowsX() as integer
+        return inset() - Theme.mono().cardGap \ 2
+    end function
+
+    ' An answer belongs to the page's current title (tag gen = the page's generation); an answer without a gen
+    ' (sent before any title) never does
+    function isCurrent(tag as dynamic, pageGen as integer) as boolean
+        if not Util.isAA(tag) then return false
+        g = Util.field(tag, "pg")
+        if g = invalid then return false
+        return Int(Util.toNumber(g)) = pageGen
+    end function
+
+end namespace

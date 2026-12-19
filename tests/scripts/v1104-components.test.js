@@ -7,7 +7,8 @@ const { runHarness } = require("./component-harness");
 test("now playing: a slow poll answer can't overwrite a newer list or a live push", async (t) => {
     const r = await runHarness(t, {
         component: "components/nowplaying/NowPlayingScreen.brs",
-        names: ["refresh", "onSessions", "onLiveSessions", "onReleased"],
+        // (review19 PR8) + the polls no newer than the list shown let go (dropOldPolls)
+        names: ["refresh", "onSessions", "onLiveSessions", "onReleased", "dropOldPolls"],
         stub: "nowplaying-poll.brs",
     });
     assert.equal(r.cases, 6);
@@ -34,8 +35,8 @@ test("home: a live row update changes only the row with its id when two rows sha
 // (up to LibGrid.autoPageMax in a row, then a Keep Looking panel) until a title shows or the server total is reached.
 test("library: a fully hidden first page keeps paging, bounded", async (t) => {
     const r = await runHarness(t, {
-        component: "components/library/LibraryScreen.brs",
-        names: ["onPage", "realCount", "pageMore", "onErrorChosen"],
+        // (review19 PR5 round 3) + the Loading... line drawn from the view (paintStatus), taken when deployed
+        parts: [{ component: "components/library/LibraryScreen.brs", names: ["onPage", "realCount", "pageMore", "onErrorChosen"], optional: ["paintStatus"] }],
         stub: "library-paging.brs",
     });
     assert.equal(r.cases, 6);
@@ -49,7 +50,7 @@ test("shuffle: a failed search is an error, an empty answer is an empty pool", a
     const r = await runHarness(t, {
         parts: [
             { component: "components/tasks/ShuffleTask.brs", names: ["work", "pick", "filterPart", "fetchItems", "seriesFailure", "mix"] },
-            { component: "components/library/LibraryScreen.brs", names: ["onShuffle", "onShuffleError"] },
+            { component: "components/library/LibraryScreen.brs", names: ["ownsShuffle", "onShuffle", "onShuffleError"] },
         ],
         stub: "shuffle-failure.brs",
     });
@@ -94,8 +95,8 @@ test("notices: a failed series lookup fails the check, a healthy retry announces
 // first at most restoreCap, then 96, at most refreshCap in all), collected off screen and shown together.
 test("library: a refresh reloads in normal pages up to the focused card", async (t) => {
     const r = await runHarness(t, {
-        component: "components/library/LibraryScreen.brs",
-        names: ["onRefresh", "refreshPage", "onPage", "onError", "realCount", "removePlaceholders", "pageMore"],
+        // (review19 PR5 round 3) + paintStatus, taken when deployed
+        parts: [{ component: "components/library/LibraryScreen.brs", names: ["onRefresh", "refreshPage", "onPage", "onError", "realCount", "removePlaceholders", "pageMore"], optional: ["paintStatus"] }],
         stub: "library-refresh.brs",
     });
     assert.equal(r.cases, 5);

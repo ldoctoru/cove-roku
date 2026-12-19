@@ -18,6 +18,8 @@
 //   (v1.10.6 SE-04) a number n at "writeMax" refuses every later write of a value longer than n characters (a
 //   full registry refuses what would grow it, yet takes a smaller value), "" turns it off; a plan or switch
 //   that says "fail" still wins;
+//   (Glass3D v2 round 2) "0" at key "isDev" makes roAppInfo.IsDev() answer false (a channel-store install),
+//   "1" or "" true again (brs's own answer, a sideloaded dev channel); reset() too;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -32,9 +34,11 @@ let opLog = [];
 let saved = new Map(); // section name → Map(key → value) as last flushed
 let interleave = null; // { key, fn } (see above)
 let writeMax = -1; // (see above: -1 off)
+let isDev = true; // roAppInfo.IsDev() (see above)
 const FAIL_SECTION = "__mockFail";
 
 function reset() {
+    isDev = true;
     registry = new Map();
     failWrites = false;
     failFlushes = false;
@@ -83,6 +87,7 @@ class RoRegistrySection extends T.BrsComponent {
                         if (op) plans[op] = v.value ? v.value.split(",") : [];
                         if (k.value === "log") opLog = [];
                         if (k.value === "writeMax") writeMax = v.value === "" ? -1 : Number(v.value);
+                        if (k.value === "isDev") isDev = v.value !== "0";
                         if (k.value === "interleave") {
                             const at = v.value.indexOf(":");
                             interleave = at > 0 ? { key: v.value.slice(0, at), fn: v.value.slice(at + 1) } : null;
@@ -221,8 +226,16 @@ function patchedRegex(_interpreter, expression, flags) {
     return re;
 }
 
+// brs's roAppInfo with IsDev() following the "isDev" switch (every other method is brs's own)
+function switchedAppInfo() {
+    const info = new T.RoAppInfo();
+    info.methods.set("isdev", method("isDev", [], T.ValueKind.Boolean, () => T.BrsBoolean.from(isDev)));
+    return info;
+}
+
 function install() {
     // (the third value is the number of CreateObject parameters, as in brs's own table)
+    T.BrsObjects.set("roAppInfo", switchedAppInfo, 0);
     T.BrsObjects.set("roRegistrySection", (_, name) => new RoRegistrySection(name), 1);
     T.BrsObjects.set("roRegistry", () => new RoRegistry(), 0);
     T.BrsObjects.set("roEVPDigest", () => new RoEVPDigest(), 0);

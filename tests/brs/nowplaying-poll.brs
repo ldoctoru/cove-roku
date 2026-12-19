@@ -45,6 +45,8 @@ sub t_np_page()
     m.liveObserved = false
     m.pollGen = 0
     m.shownGen = 0
+    ' (review19 PR8) the polls still out (NowPlayingScreen.init)
+    m.pollTasks = []
 end sub
 
 function startPoll(req as object) as object

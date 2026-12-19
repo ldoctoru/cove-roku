@@ -1,4 +1,53 @@
 ' NavUtil (source/NavUtil.bs): focus and layout helpers of the screens
+
+' (Instant Resume) Back from the Roku home screen (reason "home": the resume's, else the suspend's): the pages over
+' Home close; the screensaver, no reason, any other reason, a deep link, or no Home at the bottom (sign-in, server
+' list, Who's watching?) keep them
+sub test_resumeToHome()
+    t_eq(NavUtil_resumeToHome("", "home", false, true), true, "resumed for home: back to Home")
+    t_eq(NavUtil_resumeToHome("home", "", false, true), true, "no resume reason: the suspend's home")
+    t_eq(NavUtil_resumeToHome("home", "home", false, true), true, "both home")
+    t_eq(NavUtil_resumeToHome("", " Home ", false, true), true, "any case, spaces trimmed")
+    t_eq(NavUtil_resumeToHome("home", "screensaver", false, true), false, "the resume's screensaver wins over the suspend's home")
+    t_eq(NavUtil_resumeToHome("screensaver", "home", false, true), true, "the resume's home wins over the suspend's screensaver")
+    t_eq(NavUtil_resumeToHome("screensaver", "", false, true), false, "suspended for the screensaver: as it was")
+    t_eq(NavUtil_resumeToHome("", "ScreenSaver", false, true), false, "resumed from the screensaver (any case): as it was")
+    t_eq(NavUtil_resumeToHome("", "", false, true), false, "no reason at all: as it was")
+    t_eq(NavUtil_resumeToHome(invalid, invalid, false, true), false, "reasons missing: as it was")
+    t_eq(NavUtil_resumeToHome("home_button", "launch", false, true), false, "undocumented reasons: as it was")
+    t_eq(NavUtil_resumeToHome("", "homescreen", false, true), false, "not an exact home: as it was")
+    t_eq(NavUtil_resumeToHome("home", "home", true, true), false, "launchParams with a link: the link opens as before")
+    t_eq(NavUtil_resumeToHome("home", "home", false, false), false, "Home not at the bottom (sign-in, a gate): untouched")
+end sub
+
+sub test_resumeHasLink()
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "movie" } }), true, "contentId and mediaType")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "" } }), true, "an empty mediaType: onDeepLink opens it")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "", mediaType: "" } }), false, "an empty contentId: onDeepLink opens nothing")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "", mediaType: "movie" } }), false, "an empty contentId with a mediaType: nothing opens")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "../Users", mediaType: "movie" } }), false, "an unsafe contentId: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc", mediaType: "mo vie" } }), false, "an unsafe mediaType: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: 12345, mediaType: "movie" } }), false, "a contentId that isn't text: ignored by onDeepLink")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { contentId: "abc" } }), false, "no mediaType")
+    t_eq(NavUtil_resumeHasLink({ launchParams: { source: "homescreen" } }), false, "an ordinary launch")
+    t_eq(NavUtil_resumeHasLink({}), false, "no launchParams")
+    t_eq(NavUtil_resumeHasLink(invalid), false, "no args")
+end sub
+
+' (Instant Resume) The deep link test onDeepLink opens and customResume's decision share: a plain item id, a plain
+' (or no) media type
+sub test_deepLinkOpens()
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc123", mediaType: "movie" }), true, "a plain id and type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc-123", mediaType: "" }), true, "an empty type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc" }), true, "no type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "", mediaType: "movie" }), false, "an empty id")
+    t_eq(NavUtil_deepLinkOpens({ mediaType: "movie" }), false, "no id")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "a/b", mediaType: "movie" }), false, "an id with a slash")
+    t_eq(NavUtil_deepLinkOpens({ contentId: "abc", mediaType: "movie?x=1" }), false, "an unsafe type")
+    t_eq(NavUtil_deepLinkOpens({ contentId: 7, mediaType: "movie" }), false, "an id that isn't text")
+    t_eq(NavUtil_deepLinkOpens(invalid), false, "no link")
+end sub
+
 sub test_indexOfId()
     btns = [{ id: "play" }, { id: "fav" }, { id: "trailer" }, { id: "tracks" }]
     t_eq(NavUtil_indexOfId(btns, "tracks"), 3, "found")
@@ -53,40 +102,6 @@ sub test_pageKey()
     t_eq(NavUtil_tagPageKey("Genre", "", ""), "", "nothing to match")
 end sub
 
-' (v1.2 NV-7) the sidebar / top bar wrap round
-sub test_wrapStep()
-    t_eq(NavUtil_wrapStep(0, 5, -1), 4, "before the first: the last")
-    t_eq(NavUtil_wrapStep(4, 5, 1), 0, "past the last: the first")
-    t_eq(NavUtil_wrapStep(2, 5, 1), 3, "down one")
-    t_eq(NavUtil_wrapStep(2, 5, -1), 1, "up one")
-    t_eq(NavUtil_wrapStep(0, 1, 1), 0, "one entry stays")
-    t_eq(NavUtil_wrapStep(0, 0, 1), -1, "empty menu")
-end sub
-
-sub test_nextEntry()
-    ' Home, Search, [Library], Recently Added, Movies, [ ], Profile, Settings
-    h = [false, false, true, false, false, true, false, false]
-    t_eq(NavUtil_nextEntry(h, 0, -1), 7, "Up on Home: Settings")
-    t_eq(NavUtil_nextEntry(h, 7, 1), 0, "Down on Settings: Home")
-    t_eq(NavUtil_nextEntry(h, 1, 1), 3, "Down skips the section title")
-    t_eq(NavUtil_nextEntry(h, 6, -1), 4, "Up skips the blank section title")
-    t_eq(NavUtil_nextEntry([true, false, true], 1, 1), 1, "only entry: stays")
-    t_eq(NavUtil_nextEntry([true, false], 1, -1), 1, "a title first: wraps to the only entry")
-    t_eq(NavUtil_nextEntry([true, true], 0, 1), -1, "no entries")
-    t_eq(NavUtil_nextEntry(invalid, 0, 1), -1, "no list")
-end sub
-
-' (v1.2 NV-6) the sidebar opens on the entry last opened from it
-sub test_openEntry()
-    menu = [{ id: "home", label: "Home" }, { header: true, label: "Library" }, { id: "lib:0", label: "Movies" }, { id: "lib:1", label: "TV Shows" }, { id: "settings", label: "Settings" }]
-    t_eq(NavUtil_openEntry(menu, "lib:1", "TV Shows", "home"), 3, "the last opened library")
-    t_eq(NavUtil_openEntry(menu, "lib:1", "Kids", "home"), 0, "that index is another library now: the current page")
-    t_eq(NavUtil_openEntry(menu, "", "", "home"), 0, "nothing opened yet: the current page")
-    t_eq(NavUtil_openEntry(menu, "search", "Search", "home"), 0, "entry hidden since: the current page")
-    t_eq(NavUtil_openEntry(menu, "", "", ""), -1, "nothing to open on (top bar keeps its place)")
-    t_eq(NavUtil_openEntry(invalid, "home", "Home", "home"), -1, "no menu")
-end sub
-
 ' (v1.3.1) after Home playback: the page to open (Cove for macOS returnAfterPlay / openPage)
 sub test_returnPage()
     ep = { id: "e1", type: "Episode", seriesId: "s1", seasonId: "se2" }
@@ -107,15 +122,4 @@ sub test_returnPage()
     t_eq(NavUtil_returnPage({ itemId: "e2", itemType: "" }, ep), invalid, "nothing known: nothing opens")
     t_eq(NavUtil_returnPage(invalid, ep), invalid, "not from Home")
     t_eq(NavUtil_returnPage({}, ep), invalid, "an empty returnTo field")
-end sub
-
-' (v1.5) the top bar: what fits in 1920 px, the rest behind More
-sub test_topBarFit()
-    pins = [true, false, false, false, true, true]
-    t_eq(NavUtil_topBarFit([100, 100, 100, 100, 100, 100], pins, 80, 1000, 6), [0, 1, 2, 3, 4, 5], "everything fits")
-    ' 6 x 106 = 636 > 600: pinned 3 x 106 + More 86 = 404; 100 + 6 fits once (510), twice 616 doesn't
-    t_eq(NavUtil_topBarFit([100, 100, 100, 100, 100, 100], pins, 80, 600, 6), [0, 1, -1, 4, 5], "two cut behind More")
-    ' a wide entry stops the run: the next ones go behind More too (the order stays)
-    t_eq(NavUtil_topBarFit([100, 50, 400, 50, 100, 100], pins, 80, 600, 6), [0, 1, -1, 4, 5], "order kept")
-    t_eq(NavUtil_topBarFit([100, 900, 100, 100], [true, false, true, true], 80, 600, 6), [0, -1, 2, 3], "nothing but More")
 end sub

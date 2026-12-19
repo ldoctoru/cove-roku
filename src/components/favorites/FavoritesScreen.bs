@@ -4,40 +4,79 @@ import "pkg:/source/Items.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Speak.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/SearchLook.bs"
 
 sub init()
-    m.rows = m.top.findNode("rows")
+    m.grid = m.top.findNode("grid")
+    m.seg = m.top.findNode("seg")
+    m.segKeys = m.top.findNode("segKeys")
     m.status = m.top.findNode("status")
+    m.hint = m.top.findNode("hint")
+    m.info = m.top.findNode("info")
     m.errorPanel = m.top.findNode("errorPanel")
+    mono = Theme.mono()
+    m.status.font = Theme.monoFont("semibold", 32)
+    m.status.color = mono.text
+    m.hint.font = Theme.monoFont("regular", 24)
+    m.hint.color = mono.text2
+    m.info.font = Theme.monoFont("medium", 24)
+    m.info.color = mono.text2
     m.errorPanel.observeField("chosen", "onErrorChosen")
-    m.rows.observeField("rowItemSelected", "onSelected")
+    m.grid.observeField("itemSelected", "onSelected")
     m.top.observeField("focusedChild", "onFocusChanged")
-    ' (the list may get focus before anything loaded: never leave it without content)
-    m.rows.content = createObject("roSGNode", "ContentNode")
+    ' (the grid may get focus before anything loaded: never leave it without content)
+    m.grid.content = createObject("roSGNode", "ContentNode")
     m.gen = 0
     m.lists = {}
     m.waiting = 0
     m.pending = []
-    m.keep = invalid        ' [row key, column] to focus again after a reload
-    m.rowKeys = []
+    ' (review19 PR8) the lists of the load on screen that answered (only their first answer counts); released: the
+    ' page left the stack
+    m.answered = {}
     m.loadError = invalid
-    ' Audio Guide: Cove says the cards (title, progress) with the row's name
-    m.speakRow = -1
-    m.rows.observeField("rowItemFocused", "onCardFocused")
-    Speak.mute([m.rows])
+    m.released = false
+    ' (review19 PR8) the tabs: the selected one (m.tab), chosen by the user (kept across reloads) or the first one
+    ' with something in it on the first load; the titles by tab once loaded (m.groups); the tabs have the remote
+    ' (m.inSeg), parked there only because the tab had nothing to show (m.parked: the grid takes the remote when its
+    ' cards come)
+    m.tabs = SearchLook.favTabs()
+    m.tab = 0
+    m.tabChosen = false
+    m.loadedOnce = false
+    m.groups = invalid
+    m.inSeg = false
+    m.parked = false
+    m.keep = invalid        ' { tab, index }: the card to focus again after a reload
+    labels = []
+    for each t in m.tabs
+        labels.push(t.label)
+    end for
+    m.seg.items = labels
+    ' Audio Guide: Cove says the cards (title, progress) and the tabs
+    m.grid.observeField("itemFocused", "onCardFocused")
+    Speak.mute([m.grid, m.segKeys])
 end sub
 
 sub onCardFocused()
-    Speak.rowCard(m.rows)
+    if not m.grid.isInFocusChain() or not Speak.isOn() then return
+    c = focusedCard(m.grid)
+    if c <> invalid then Speak.say(Speak.card(c) + Speak.position(m.grid.itemFocused, m.grid.content.getChildCount()))
 end sub
 
 ' Everything marked favourite (Mac Emby.favorites) and the favourite people (Emby.favoritePeople)
 sub loadFavorites()
     srv = m.top.server
-    if srv = invalid then return
+    if srv = invalid or m.released then return
+    ' (review19 PR8) a new load: the earlier load's lists answer nobody
+    for each old in m.pending
+        old.unobserveField("result")
+        old.unobserveField("error")
+    end for
     m.gen = m.gen + 1
     m.lists = {}
     m.pending = []
+    m.answered = {}
+    m.loadError = invalid
     uid = Util.toText(srv.userId)
     q = "Filters=IsFavorite&Recursive=true&IncludeItemTypes=Movie,Series,Episode,BoxSet,Video,MusicVideo&SortBy=SortName&SortOrder=Ascending&Limit=300" + Items.noCount() + "&" + Items.slimFields(false)
     startList("items", "/Users/" + uid + "/Items?" + q, "/Items?userId=" + uid + "&" + q, "")
@@ -60,16 +99,31 @@ sub startList(key as string, path as string, fallback as string, kind as string)
     t.control = "RUN"
 end sub
 
+' (review19 PR8) An answer counts only from a list of the load on screen (the very task node, of this generation),
+' once; nothing after the page left the stack
+function ownsList(t as object) as boolean
+    if m.released or t = invalid or t.gen <> m.gen then return false
+    key = Util.toText(t.listKey)
+    if m.answered.doesExist(key) then return false
+    for each own in m.pending
+        if own.isSameNode(t)
+            m.answered[key] = true
+            return true
+        end if
+    end for
+    return false
+end function
+
 sub onList(ev as object)
     t = ev.getRoSGNode()
-    if t.gen <> m.gen then return
+    if not ownsList(t) then return
     m.lists[t.listKey] = ev.getData().nodes
     listDone()
 end sub
 
 sub onListError(ev as object)
     t = ev.getRoSGNode()
-    if t.gen <> m.gen then return
+    if not ownsList(t) then return
     Log.line("Cove: favorites " + Util.toText(t.listKey) + ": " + Util.toText(ev.getData()))
     if t.listKey = "items" then m.loadError = ev.getData()
     listDone()
@@ -77,118 +131,179 @@ end sub
 
 sub listDone()
     m.waiting = m.waiting - 1
-    if m.waiting <= 0 then buildRows()
+    if m.waiting <= 0 then buildGroups()
 end sub
 
-sub buildRows()
-    ' the titles by kind, in the Mac's order
-    groups = { movies: [], shows: [], episodes: [], collections: [], people: [] }
-    holder = m.lists.items
+' The titles by tab (SearchLook.favTabOf: videos with the films, as before) and the people, each in the server's
+' (name) order; then the selected tab's grid
+sub buildGroups()
+    groups = {}
+    for each t in m.tabs
+        groups[t.id] = []
+    end for
+    ' (only a list that answered: with the titles failed there is no "items" key, and looking it up could name the
+    ' associative array's own Items method)
+    holder = invalid
+    if m.lists.doesExist("items") then holder = m.lists["items"]
     if holder <> invalid
         for i = 0 to holder.getChildCount() - 1
             c = holder.getChild(i)
-            t = c.itemType
-            if t = "Series"
-                groups.shows.push(c)
-            else if t = "Episode"
-                groups.episodes.push(c)
-            else if t = "BoxSet"
-                groups.collections.push(c)
-            else
-                groups.movies.push(c)
-            end if
+            groups[SearchLook.favTabOf(Util.toText(c.itemType))].push(c)
         end for
     end if
-    ppl = m.lists.people
+    ppl = invalid
+    if m.lists.doesExist("people") then ppl = m.lists["people"]
     if ppl <> invalid
         for i = 0 to ppl.getChildCount() - 1
             groups.people.push(ppl.getChild(i))
         end for
     end if
-    titleCount = groups.movies.count() + groups.shows.count() + groups.episodes.count() + groups.collections.count()
-    ' (before the new content: replacing it moves the focus to the first card)
-    f = m.rows.rowItemFocused
-    if m.keep = invalid and m.rowKeys <> invalid and f <> invalid and f.count() >= 2 and f[0] < m.rowKeys.count() then m.keep = [m.rowKeys[f[0]], f[1]]
-    root = createObject("roSGNode", "ContentNode")
-    sizes = []
-    heights = []
-    keys = []
-    for each row in [{ key: "movies", title: "Favorite Movies" }, { key: "shows", title: "Favorite Shows" }, { key: "episodes", title: "Favorite Episodes" }, { key: "collections", title: "Favorite Collections" }, { key: "people", title: "Favorite People" }]
-        list = groups[row.key]
-        if list.count() > 0
-            r = root.createChild("ContentNode")
-            r.title = row.title
-            r.appendChildren(list)
-            keys.push(row.key)
-            if row.key = "people"
-                ' round photos, sized as Cast & Crew (Settings → Libraries → Cast & Crew)
-                if Prefs.castLarge()
-                    sizes.push([236, 356])
-                    heights.push(356)
-                else
-                    sizes.push([180, 296])
-                    heights.push(296)
-                end if
-            else
-                sizes.push([276, 466])
-                ' (v1.1.3) the row is 34 px taller than its tiles: the focused card's year steps 10 px down
-                ' and ran into the next row's label ("2012" under "Favorite Shows")
-                heights.push(500)
-            end if
-        end if
+    titleCount = 0
+    counts = []
+    for each t in m.tabs
+        counts.push(groups[t.id].count())
+        if t.id <> "people" then titleCount = titleCount + groups[t.id].count()
     end for
-    m.rowKeys = keys
+    ' (before the new content: replacing it moves the focus to the first card)
+    if m.keep = invalid and m.grid.content <> invalid and m.grid.content.getChildCount() > 0 then m.keep = { tab: m.tab, index: m.grid.itemFocused }
+    m.groups = groups
     info = ""
     if titleCount = 1 then info = "1 Item"
     if titleCount > 1 then info = titleCount.toStr() + " Items"
-    m.top.findNode("info").text = info
+    m.info.text = info
     Log.line("Cove: favorites " + Util.toText(titleCount) + " titles, " + Util.toText(groups.people.count()) + " people")
-    if root.getChildCount() = 0
-        ' (SC-7) the last favourite was removed: the focus leaves the hidden list
-        if m.rows.isInFocusChain() then m.top.setFocus(true)
-        m.rows.visible = false
-        m.rows.content = createObject("roSGNode", "ContentNode")
-        m.status.text = "No favorites yet"
-        m.status.visible = m.loadError = invalid
-        m.top.findNode("hint").visible = m.loadError = invalid
-        if m.loadError <> invalid
+    ' (the first load opens on the first tab with something in it, unless a tab was chosen meanwhile; a cursor the
+    ' user moved on the tabs without OK stays where it is)
+    if not m.loadedOnce and not m.tabChosen
+        m.tab = SearchLook.firstFilledTab(counts)
+        m.seg.index = m.tab
+        if not m.inSeg or m.parked then m.seg.cursorIndex = m.tab
+    end if
+    if m.loadError = invalid or titleCount + groups.people.count() > 0 then m.loadedOnce = true
+    showTab()
+end sub
+
+' The selected tab's grid: its tile and columns (SearchLook.gridTile), its cards (the card kept by a reload focused
+' again), or its empty line; nothing at all: "No favorites yet" and the hint, or the error panel when the titles
+' failed
+sub showTab()
+    if m.groups = invalid then return
+    id = m.tabs[m.tab].id
+    list = m.groups[id]
+    keep = m.keep
+    m.keep = invalid
+    if list.count() = 0
+        ' (SC-7) the last favourite of the tab was removed: the focus leaves the hidden grid for the tabs
+        if m.grid.isInFocusChain() then enterSeg(true)
+        m.grid.visible = false
+        m.grid.content = createObject("roSGNode", "ContentNode")
+        total = 0
+        for each t in m.tabs
+            total = total + m.groups[t.id].count()
+        end for
+        failed = m.loadError <> invalid and total = 0
+        m.status.text = SearchLook.favEmptyText(id)
+        if total = 0 then m.status.text = "No favorites yet"
+        m.status.visible = not failed
+        m.hint.visible = total = 0 and not failed
+        if failed
             m.errorPanel.message = "Couldn't load your favorites. " + Util.toText(m.loadError)
             m.errorPanel.index = 0
             m.errorPanel.visible = true
-            if m.top.isInFocusChain() then m.errorPanel.setFocus(true)
+            ' (Try Again takes the remote, as before, unless the user is working the tabs)
+            if m.top.isInFocusChain() and (m.parked or not m.inSeg)
+                m.inSeg = false
+                m.parked = false
+                m.errorPanel.setFocus(true)
+                paintSeg()
+            end if
+        else
+            m.errorPanel.visible = false
         end if
-        m.loadError = invalid
-        m.keep = invalid
+        ' (review19 PR8) the load's error (m.loadError) stays for every tab shown until the next load (Try Again, a
+        ' reload): moving or choosing tabs never turns it into "No favorites yet"
         return
     end if
-    m.loadError = invalid
     m.status.visible = false
+    m.hint.visible = false
+    panelHadFocus = m.errorPanel.isInFocusChain()
     m.errorPanel.visible = false
-    m.top.findNode("hint").visible = false
-    m.rows.rowItemSize = sizes
-    m.rows.rowHeights = heights
-    m.rows.content = root
-    m.rows.visible = true
-    if m.keep <> invalid
-        for i = 0 to keys.count() - 1
-            if keys[i] = m.keep[0]
-                col = m.keep[1]
-                n = root.getChild(i).getChildCount()
-                if col > n - 1 then col = n - 1
-                m.rows.jumpToRowItem = [i, col]
-            end if
-        end for
-        m.keep = invalid
+    tile = SearchLook.gridTile(id, Prefs.castLarge())
+    m.grid.itemSize = [tile.w, tile.h]
+    m.grid.numColumns = tile.columns
+    root = createObject("roSGNode", "ContentNode")
+    root.appendChildren(list)
+    m.grid.content = root
+    m.grid.visible = true
+    if keep <> invalid and keep.tab = m.tab
+        i = keep.index
+        if i > list.count() - 1 then i = list.count() - 1
+        if i >= 0 then m.grid.jumpToItem = i
     end if
-    if m.top.isInFocusChain() then m.rows.setFocus(true)
+    ' (the grid takes the remote unless the user is on the tabs: parked there for an empty tab, it moves on)
+    if m.top.isInFocusChain() and (panelHadFocus or not m.inSeg or m.parked)
+        m.inSeg = false
+        m.parked = false
+        m.seg.cursorIndex = m.seg.index
+        m.grid.setFocus(true)
+        paintSeg()
+    end if
+end sub
+
+' OK on a tab: its grid (the focus stays on the tabs)
+sub selectTab(i as integer)
+    m.tabChosen = true
+    if i = m.tab then return
+    m.tab = i
+    m.seg.index = i
+    Log.line("Cove: favorites tab " + m.tabs[i].id)
+    showTab()
+end sub
+
+' The tabs get the remote, the cursor on the selected tab (parked: only because there was nothing else to focus)
+sub enterSeg(parked as boolean)
+    m.inSeg = true
+    m.parked = parked
+    m.seg.cursorIndex = m.seg.index
+    m.segKeys.setFocus(true)
+    paintSeg()
+    speakSeg()
+end sub
+
+' Down from the tabs: the selected tab's grid, when it has cards; (review19 PR8) Try Again when the load failed
+sub leaveSegDown()
+    if m.errorPanel.visible
+        m.inSeg = false
+        m.parked = false
+        m.seg.cursorIndex = m.seg.index
+        m.errorPanel.setFocus(true)
+        paintSeg()
+        return
+    end if
+    if not m.grid.visible or m.grid.content = invalid or m.grid.content.getChildCount() = 0 then return
+    m.inSeg = false
+    m.parked = false
+    m.seg.cursorIndex = m.seg.index
+    m.grid.setFocus(true)
+    paintSeg()
+end sub
+
+' The tabs' cursor drawn while they really have the remote (not while the top bar or a page over this one has it)
+sub paintSeg()
+    want = m.inSeg and m.segKeys.hasFocus()
+    if m.seg.focused <> want then m.seg.focused = want
+end sub
+
+sub speakSeg()
+    if not Speak.isOn() then return
+    i = m.seg.cursorIndex
+    if i < 0 or i >= m.tabs.count() then return
+    Speak.say(m.tabs[i].label + Speak.position(i, m.tabs.count()))
 end sub
 
 sub onSelected()
-    s = m.rows.rowItemSelected
-    if s = invalid or s.count() < 2 or m.rows.content = invalid then return
-    row = m.rows.content.getChild(s[0])
-    if row = invalid then return
-    it = row.getChild(s[1])
+    if m.grid.content = invalid then return
+    it = m.grid.content.getChild(m.grid.itemSelected)
     if it = invalid then return
     ct = ""
     if it.hasField("collectionType") then ct = it.collectionType
@@ -197,17 +312,24 @@ sub onSelected()
 end sub
 
 sub onFocusChanged()
+    paintSeg()
     ' back from a page where a favourite changed (MainScene sets "stale"): load again, keeping the card
     if m.top.stale and m.top.isInFocusChain()
         m.top.stale = false
         loadFavorites()
     end if
-    if m.top.hasFocus() and m.rows.content <> invalid and m.rows.content.getChildCount() > 0
-        m.rows.setFocus(true)
-        m.speakRow = -1
-        Speak.rowCard(m.rows)
-    else if m.top.hasFocus() and m.errorPanel.visible
+    if not m.top.hasFocus() then return
+    ' (the page itself got the remote: shown, back from a page, Down from the top bar) where it was
+    if m.inSeg
+        m.segKeys.setFocus(true)
+        paintSeg()
+    else if m.grid.visible and m.grid.content <> invalid and m.grid.content.getChildCount() > 0
+        m.grid.setFocus(true)
+        onCardFocused()
+    else if m.errorPanel.visible
         m.errorPanel.setFocus(true)
+    else
+        enterSeg(true)
     end if
 end sub
 
@@ -217,6 +339,7 @@ sub onErrorChosen(ev as object)
         m.errorPanel.visible = false
         m.status.text = "Loading..."
         m.status.visible = true
+        m.hint.visible = false
         m.top.setFocus(true)
         loadFavorites()
     else
@@ -224,19 +347,64 @@ sub onErrorChosen(ev as object)
     end if
 end sub
 
-' (v1.1 U-1) The focused card of a RowList, or invalid
-function focusedCard(list as object) as dynamic
-    f = list.rowItemFocused
-    if f = invalid or f.count() < 2 or list.content = invalid then return invalid
-    row = list.content.getChild(f[0])
-    if row = invalid then return invalid
-    return row.getChild(f[1])
+' (review19 PR8) The page left the stack (Back, a reset such as starting over on Home): the lists still out answer
+' nobody
+sub onReleased()
+    if m.top.released <> true then return
+    m.released = true
+    for each t in m.pending
+        t.unobserveField("result")
+        t.unobserveField("error")
+    end for
+    m.pending = []
+end sub
+
+' (v1.1 U-1) The Play key's action for a card (QuickPlay.cardAction; the seam the tests stand in for, as the
+' library's)
+function quickAction(card as dynamic) as dynamic
+    return QuickPlay.cardAction(card)
 end function
 
-' (v1.1 U-1) Play on a card: play it (a series its next episode) without opening its page
-function onKeyEvent(key as string, press as boolean) as boolean
-    if not press or key <> "play" or not m.rows.isInFocusChain() then return false
-    a = QuickPlay.cardAction(focusedCard(m.rows))
-    if a <> invalid then m.top.action = a
-    return a <> invalid
+' The focused card of the grid, or invalid
+function focusedCard(list as object) as dynamic
+    if list.content = invalid then return invalid
+    return list.content.getChild(list.itemFocused)
 end function
+
+' The tabs: Left / Right move the cursor, OK selects, Down the grid; Up / Back: the scene's (the top bar). Up from the
+' grid's first row (the grid passes it on): the tabs. (v1.1 U-1) Play on a card: play it (a series its next
+' episode) without opening its page
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    if m.inSeg and m.segKeys.hasFocus()
+        if key = "left" or key = "right"
+            m.parked = false
+            if m.seg.callFunc("handleKey", key) then speakSeg()
+            return true
+        else if key = "OK"
+            m.parked = false
+            if m.seg.callFunc("handleKey", "OK") then selectTab(m.seg.index)
+            return true
+        else if key = "down"
+            leaveSegDown()
+            return true
+        end if
+        return false
+    end if
+    if not m.grid.isInFocusChain() then return false
+    if key = "play"
+        a = quickAction(focusedCard(m.grid))
+        if a <> invalid then m.top.action = a
+        return a <> invalid
+    else if key = "up"
+        enterSeg(false)
+        return true
+    end if
+    return false
+end function
+
+sub onShellDown()
+    m.inSeg = false
+    if m.grid.visible then m.grid.jumpToItem = 0
+    m.top.setFocus(true)
+end sub

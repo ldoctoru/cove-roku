@@ -1,0 +1,226 @@
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/ShellNav.bs"
+import "pkg:/source/NavUtil.bs"
+import "pkg:/source/Speak.bs"
+
+' (review19 PR3) The top bar (see UiTopBar.xml). Reimplemented from the review19 build plan and mockup CSS.
+
+sub init()
+    mono = Theme.mono()
+    m.mono = mono
+    m.width = 1920 - mono.inset.bar * 2
+    ' (the strip's room: the same margin on both sides, so a strip that fits is centred on the screen)
+    m.stripX = 200
+    m.viewW = m.width - m.stripX * 2
+    m.top.translation = [mono.inset.bar, mono.bar.top]
+    m.top.controlWidth = m.width
+    m.top.controlHeight = mono.bar.height
+    m.top.focusable = true
+    ' (the plain "Cove" wordmark in Inter: text only)
+    wm = m.top.findNode("wordmark")
+    wm.text = "Cove"
+    wm.font = Theme.monoFont("bold", 36)
+    wm.color = mono.text
+    m.clip = m.top.findNode("clip")
+    m.clip.translation = [m.stripX, 0]
+    m.clip.clippingRect = [0, 0, m.viewW, mono.bar.height]
+    m.strip = m.top.findNode("strip")
+    m.avatar = m.top.findNode("avatar")
+    m.avatarFill = m.top.findNode("avatarFill")
+    m.avatarText = m.top.findNode("avatarText")
+    m.avatarText.font = Theme.monoFont("semibold", 26)
+    m.nodes = {}
+    m.ids = []
+    m.lay = { xs: [], total: 0, x0: 0 }
+    m.widths = []
+    Speak.mute([m.top])
+    layout()
+end sub
+
+' One node per entry: the Search circle and the tabs in the strip, the avatar on the right
+sub layout()
+    m.strip.removeChildrenIndex(m.strip.getChildCount(), 0)
+    m.nodes = {}
+    m.ids = []
+    m.widths = []
+    its = m.top.items
+    if type(its) <> "roArray" then its = []
+    for each it in its
+        id = Util.toText(it.id)
+        kind = Util.toText(it.kind)
+        if kind = "search"
+            n = m.strip.createChild("UiPill")
+            n.variant = "circle"
+            n.size = "search"
+            n.glyph = "pkg:/images/ui/icon_search_36.png"
+        else if kind = "tab"
+            n = m.strip.createChild("UiTab")
+            n.text = ShellNav.tabText(it)
+        else
+            n = invalid
+            m.avatarText.text = Util.toText(it.initial)
+        end if
+        if n <> invalid
+            n.translation = [0, 4]
+            m.nodes[id] = n
+            m.widths.push(n.controlWidth)
+        end if
+        m.ids.push(id)
+    end for
+    m.avatar.visible = NavUtil.indexOfId(its, "profile") >= 0
+    m.lay = ShellNav.stripLayout(m.widths, m.mono.bar.tabGap, m.viewW, m.nodes.doesExist("search"))
+    k = 0
+    for each id in m.ids
+        if m.nodes.doesExist(id)
+            m.nodes[id].translation = [m.lay.xs[k], 4]
+            if id = "search" then m.nodes[id].translation = [m.lay.xs[k], 3]
+            k = k + 1
+        end if
+    end for
+    keepCursor()
+    paint()
+end sub
+
+' The cursor stays on its entry; when that entry is gone: the current page's, else Home, else the first
+sub keepCursor()
+    if m.ids.count() = 0 then return
+    want = m.top.cursor
+    if not hasId(want) then want = m.top.current
+    if not hasId(want) then want = "home"
+    if not hasId(want) then want = m.ids[0]
+    if m.top.cursor <> want then m.top.cursor = want
+end sub
+
+' The cursor set from outside (MainScene: the current tab): an entry the bar shows, else keepCursor's fallback
+sub onCursor()
+    keepCursor()
+    paint()
+end sub
+
+function hasId(id as string) as boolean
+    for each i in m.ids
+        if i = id then return true
+    end for
+    return false
+end function
+
+function cursorAt() as integer
+    for i = 0 to m.ids.count() - 1
+        if m.ids[i] = m.top.cursor then return i
+    end for
+    return -1
+end function
+
+sub paint()
+    if m.nodes = invalid then return
+    on = m.top.focused
+    for each id in m.ids
+        n = m.nodes[id]
+        if n <> invalid
+            n.selected = id = m.top.current
+            n.focused = on and id = m.top.cursor
+        end if
+    end for
+    avatarOn = on and m.top.cursor = "profile"
+    a = ShellNav.avatarBounds(avatarOn)
+    m.avatar.translation = [a.x, a.y]
+    ring = m.top.findNode("avatarRing")
+    ring.visible = avatarOn
+    ring.width = a.size
+    ring.height = a.size
+    m.avatarFill.translation = [a.ring, a.ring]
+    m.avatarFill.width = a.size - 2 * a.ring
+    m.avatarFill.height = a.size - 2 * a.ring
+    m.avatarText.width = a.size
+    m.avatarText.height = a.size
+    m.avatarText.color = "0xFFFFFFFF"
+    scroll()
+end sub
+
+' A strip wider than its room: the entry with the cursor (the current page's while the bar isn't focused) in view
+sub scroll()
+    shift = 0
+    if m.lay.total > m.viewW
+        id = m.top.current
+        if m.top.focused then id = m.top.cursor
+        k = 0
+        for each i in m.ids
+            if m.nodes.doesExist(i)
+                if i = id
+                    left = m.lay.xs[k]
+                    shift = NavUtil.buttonShift(left, left + m.widths[k], m.viewW)
+                end if
+                k = k + 1
+            end if
+        end for
+    end if
+    m.strip.translation = [m.lay.x0 + shift, 0]
+end sub
+
+function cursorCenter() as integer
+    n = m.nodes[m.top.cursor]
+    if n = invalid then return 1803
+    return Int(m.top.translation[0] + m.stripX + m.strip.translation[0] + n.translation[0] + n.controlWidth / 2)
+end function
+
+sub onFocused()
+    paint()
+    if m.top.focused then speakCursor("Menu. ")
+end sub
+
+' Audio Guide: "Movies, current page, 3 of 7"
+sub speakCursor(prefix as string)
+    if not Speak.isOn() then return
+    i = cursorAt()
+    if i < 0 then return
+    its = m.top.items
+    text = ShellNav.tabText(its[i])
+    if m.ids[i] = "profile" then text = Util.toText(its[i].label) + ", profile menu"
+    if m.ids[i] = m.top.current then text = text + ", current page"
+    Speak.say(prefix + text + Speak.position(i, m.ids.count()))
+end sub
+
+' What each entry shows, for the tests: { wordmark, current, focusId, <id>: { fill, text, focused, x } }
+' (x: where the entry is drawn in the strip; the avatar's: the bar's right end)
+function paintState() as object
+    out = { wordmark: m.top.findNode("wordmark").text, current: m.top.current, focusId: "" }
+    if m.top.focused then out.focusId = m.top.cursor
+    for each id in m.ids
+        n = m.nodes[id]
+        if n = invalid
+            st = { fill: m.avatarFill.uri, text: m.avatarText.color, focused: m.top.focused and m.top.cursor = id, x: m.width }
+        else if n.subtype() = "UiTab"
+            p = UiKit.tabPaint(n.focused, n.selected)
+            st = { fill: p.fill, text: p.text, focused: n.focused, x: Int(n.translation[0]) }
+        else
+            st = { fill: "", text: "", focused: n.focused, selected: n.selected, x: Int(n.translation[0]) }
+        end if
+        out[id] = st
+    end for
+    return out
+end function
+
+' Parent-owned keys (see UiTopBar.xml): Left / Right move the cursor, OK chooses its entry; while focused
+function handleKey(key as string) as boolean
+    n = m.ids.count()
+    if not m.top.focused or n = 0 then return false
+    if key = "left" or key = "right"
+        d = 1
+        if key = "left" then d = -1
+        i = UiKit.stepIndex(cursorAt(), d, n)
+        if m.ids[i] <> m.top.cursor
+            m.top.cursor = m.ids[i]
+            speakCursor("")
+        end if
+        return true
+    else if key = "OK"
+        m.top.chosen = { id: m.top.cursor }
+        return true
+    end if
+    return false
+end function
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return false
+    return handleKey(key)
+end function

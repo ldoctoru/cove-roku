@@ -1,0 +1,49 @@
+# Changelog
+
+This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## [1.13.0] - 2026-12-19
+
+### Fixed
+
+- Fixed a stall before playback when Roku returns the item request number as a boxed integer.
+- Playback now offers Try Again when the server returns missing, mismatched or unavailable item details.
+- Home now shows title logos in their original colours and keeps the text title when artwork is missing or fails to load.
+
+### Changed
+
+- Monochrome controls and a full-width Home banner follow the focused card. Play resumes, OK opens details and Options includes Favorites.
+- Up goes directly to the selected tab. Down enters a library or profile menu, or resets the page to its first card. OK on the active tab resets it too.
+- Search leads the strip when enabled and opens over the current page. Back restores the caller. Details and person pages stay full screen.
+- Back on the bar returns to Home. Only Back on Home with the Home tab focused exits. Selecting Home from another tab keeps focus on the bar. Removed the bar’s Options shortcut.
+- Text tabs are centered separately from Search. The bar fades when browsing and previews menus after a short pause.
+
+### Fixed
+
+- Switching library tabs cancels Shuffle and preserves filtered paging. Backdrops follow the focused card.
+- Series pages respect confirmed seasons and keep focus when changing titles.
+- Fixed stale buffer indicators, seek previews for alternate versions, and late Up Next replies.
+- Favorites keeps the selected row visible and opens the first populated tab after Retry. Now Playing hides empty progress fills.
+
+## [1.12.0] - Not released separately (shipped in 1.13.0)
+
+### Changed
+
+- A top bar replaces the sidebar. Each profile can hide and reorder tabs and open Settings from the profile menu.
+- Home features a larger banner with title artwork, Play or Resume and page dots. Outlined cards and green progress rings make it easier to find where you left off.
+- Movies and Series have refreshed recommendations, a larger Browse grid and an alphabet rail.
+- Details groups playback choices beside the title. The player has a white timeline, chapter marks, updated subtitle controls and episode prompts.
+- Search, Favorites, Now Playing and the nine Settings tabs share the same typography and focus cues.
+
+### Fixed
+
+- Home keeps focus and spacing as logos load, shows time remaining on long episode captions and returns to Home when the app resumes.
+- Library tabs keep their own results, and Browse can recover while shelves load.
+- Details restores one focus indicator and refreshes the More menu after changes.
+- Late replies no longer overwrite newer results in Search, Favorites, Now Playing, playback overlays, administration and Diagnostics.
+
+### Removed
+
+- The old Glass3D preview and its unused artwork. Sideloaded builds still include the monochrome gallery under Settings → About → Diagnostics.
+
+[1.12.0]: https://github.com/ldoctoru/cove-roku/compare/v1.11.3...Development

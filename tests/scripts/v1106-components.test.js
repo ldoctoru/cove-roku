@@ -18,7 +18,7 @@ test("parent PIN: a cancelled switch, Add profile or server list keeps the lock"
     assert.doesNotMatch(home[0], /m\.lock = invalid/);
     const r = await runHarness(t, {
         component: "components/MainScene.brs",
-        names: ["runAct", "chooseProfile", "switchProfile", "openSignIn", "pop", "lockServer", "lockCommitted", "endLockPass", "noteLock",
+        names: ["runAct", "chooseProfile", "switchProfile", "openSignIn", "pop", "restoreCaller", "barTopIsTab", "settingsClosed", "lockServer", "lockCommitted", "endLockPass", "noteLock",
             "profileLimited", "guardedAct", "pickerGuard", "onWhoChosen", "onPinResult", "onSettingsAction"],
         stub: "parent-unlock.brs",
     });

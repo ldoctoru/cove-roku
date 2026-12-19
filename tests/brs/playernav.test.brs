@@ -43,21 +43,3 @@ sub test_carryIndex()
     t_eq(PlayerNav_carryIndex(invalid, 0, after), 2, "no old row: play / pause")
     t_eq(PlayerNav_carryIndex(before, 9, after), 2, "a bad old index: play / pause")
 end sub
-
-sub test_controlGeometry()
-    t_eq(PlayerNav_controlSize("play"), 90, "play / pause 90")
-    t_eq(PlayerNav_controlSize("jumpFwd"), 69, "jumps 69")
-    t_eq(PlayerNav_controlSize("prev"), 63, "previous / next 63")
-    t_eq(PlayerNav_controlXs(PlayerNav_controlIds(true), 96), [96, 189, 288, 408, 507], "30 px apart from the 96 px keyline")
-    t_eq(PlayerNav_controlXs(PlayerNav_controlIds(false), 96), [96, 195, 315], "a film")
-end sub
-
-sub test_toolsGeometry()
-    t_eq(PlayerNav_toolsWidth(0), 0, "no tools")
-    t_eq(PlayerNav_toolsWidth(1), 84, "one cell and the padding")
-    t_eq(PlayerNav_toolsWidth(6), 454, "six cells, five dividers")
-    t_eq(PlayerNav_toolCellX(0), 6, "first cell after the padding")
-    t_eq(PlayerNav_toolCellX(2), 154, "72 px cells with 2 px dividers")
-    ' the widest bar (9 tools) still ends at x 1824 without reaching the controls (which end at 570)
-    t_ok(1824 - PlayerNav_toolsWidth(9) > 570 + 300, "room for the caption between the controls and the tools")
-end sub

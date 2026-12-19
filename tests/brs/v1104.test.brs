@@ -445,7 +445,7 @@ end function
 sub test_v1104_ux1_refresh_requests()
     t_eq(LibGrid_refreshCap(), 1956, "36 + 20 x 96")
     t_eq(LibGrid_cardsToShow(-1), 0, "no card")
-    t_eq(LibGrid_cardsToShow(1500), 1519, "card 1500's row and two more")
+    t_eq(LibGrid_cardsToShow(1500), 1515, "card 1500's row and two more (5 across)")
     t_eq(LibGrid_refreshFirst(1500), 420, "card 1500: the first request at most restoreCap (was one of 1560)")
     t_eq(LibGrid_refreshFirst(10), 36, "near the top: the first page")
     t_eq(LibGrid_refreshFirst(0), 36, "the first card")

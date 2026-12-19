@@ -1,0 +1,275 @@
+import "pkg:/source/DetailsLook.bs"
+import "pkg:/source/HomeLook.bs"
+import "pkg:/source/Backdrop.bs"
+import "pkg:/source/PicMem.bs"
+import "pkg:/source/Util.bs"
+
+sub init()
+    ' (children by position: the test interpreter's findNode searches every instance)
+    m.card = m.top.getChild(0)
+    m.person = m.top.getChild(1)
+    m.ep = m.top.getChild(2)
+    p = m.person
+    m.pDisc = p.getChild(0)
+    m.pInitial = p.getChild(1)
+    m.pPhoto = p.getChild(2)
+    m.pMask = p.getChild(3)
+    m.pRing = p.getChild(4)
+    m.pName = p.getChild(5)
+    m.pRole = p.getChild(6)
+    e = m.ep
+    m.eFill = e.getChild(0)
+    m.ePh = e.getChild(1)
+    m.eStill = e.getChild(2)
+    m.eMask = e.getChild(3)
+    m.eTrack = e.getChild(4)
+    m.eBar = e.getChild(5)
+    m.eCheck = e.getChild(6)
+    m.eTitle = e.getChild(7)
+    m.eSub = e.getChild(8)
+    m.eOv = e.getChild(9)
+    m.eRing = e.getChild(10)
+    mono = Theme.mono()
+    ' (UiCard's art Poster: body > shadow, ph, art; for the failed-picture report)
+    m.art = m.card.getChild(0).getChild(2)
+    m.art.observeField("loadStatus", "onArtLoad")
+    m.pPhoto.observeField("loadStatus", "onPhotoLoad")
+    m.eStill.observeField("loadStatus", "onArtLoad")
+    ' the person's tile (placed for its size in layoutPerson)
+    m.pDisc.blendColor = mono.surfaceRaised
+    m.pInitial.font = Theme.monoFont("bold", 48)
+    m.pInitial.color = mono.text2
+    m.pMask.uri = maskOf("maskCircle", "pkg:/images/ui/mask_circle_black_144.png")
+    m.personLarge = invalid
+    layoutPerson(false)
+    m.pName.font = Theme.monoFont("semibold", 20)
+    m.pRole.font = Theme.monoFont("regular", 17)
+    m.pRole.color = "0xFFFFFF66"
+    ' the episode row
+    r = DetailsLook.episodeRow()
+    m.ep.translation = [r.x, r.y]
+    m.eFill.width = r.w
+    m.eFill.height = r.h
+    m.eFill.blendColor = "0xFFFFFF1A"
+    m.eRing.width = r.w
+    m.eRing.height = r.h
+    m.eRing.opacity = 0.7
+    for each n in [m.ePh, m.eStill, m.eMask]
+        n.width = r.stillW
+        n.height = r.stillH
+        n.translation = [r.pad, r.pad]
+    end for
+    m.ePh.color = mono.surfaceRaised
+    m.eStill.loadWidth = r.stillW
+    m.eStill.loadHeight = r.stillH
+    m.eMask.uri = maskOf("maskCard", "pkg:/images/ui/mask_r18_black.9.png")
+    m.eTrack.uri = mono.images.progressTrack
+    m.eBar.uri = mono.images.progressFill
+    m.eCheck.uri = mono.images.check
+    m.eCheck.blendColor = mono.chrome.focus
+    m.eCheck.translation = [r.pad + 10, r.pad + 10]
+    textW = r.w - r.textX - 24
+    m.eTitle.font = Theme.monoFont("semibold", 26)
+    m.eTitle.color = mono.text
+    m.eSub.font = Theme.monoFont("regular", 20)
+    m.eSub.color = "0xFFFFFF66"
+    m.eOv.font = Theme.monoFont("regular", 21)
+    m.eOv.color = "0xFFFFFF9E"
+    for each l in [m.eTitle, m.eSub, m.eOv]
+        l.width = textW
+    end for
+    m.liveNode = invalid
+    m.kind = ""
+end sub
+
+' The page colour's corner mask (Theme.get's), else the black one
+function maskOf(key as string, fallback as string) as string
+    if m.global <> invalid and m.global.hasField("theme") and m.global.theme <> invalid
+        u = Util.toText(m.global.theme[key])
+        if u <> "" then return u
+    end if
+    return fallback
+end function
+
+function pictureOf(c as object) as string
+    style = ""
+    if m.global <> invalid and m.global.hasField("backdropStyle") then style = Util.toText(m.global.backdropStyle)
+    fallback = ""
+    if c.hasField("nonBackdropArt") then fallback = Util.toText(c.nonBackdropArt)
+    return Backdrop.card(Util.toText(c.hdPosterUrl), fallback, style)
+end function
+
+sub onContent()
+    c = m.top.itemContent
+    if c = invalid then return
+    watchLiveRev(c)
+    k = "card"
+    if c.hasField("kind") and Util.toText(c.kind) = "person" then k = "person"
+    if c.hasField("epRow") and c.epRow = true then k = "episode"
+    m.kind = k
+    m.top.look = k
+    m.card.visible = k = "card"
+    m.person.visible = k = "person"
+    m.ep.visible = k = "episode"
+    if k = "person"
+        drawPerson(c)
+    else if k = "episode"
+        drawEpisode(c)
+    else
+        drawCard(c)
+    end if
+    onFocus()
+end sub
+
+sub drawCard(c as object)
+    dim_ = true
+    if m.global <> invalid and m.global.hasField("theme") and m.global.theme <> invalid
+        dv = m.global.theme.dimWatched
+        dim_ = not (dv <> invalid and not dv)
+    end if
+    v = HomeLook.cardView(c, dim_)
+    m.card.translation = [HomeLook.tileCardX(), HomeLook.tilePadTop()]
+    uri = pictureOf(c)
+    ' (v1.9.2) the same picture again after a failed load: cleared first, or the Poster ignores it
+    if PicMem.needsRetry(m.art.uri, uri, m.art.loadStatus) then m.card.uri = ""
+    ' (lower-case keys: the brs test interpreter's setFields drops camelCase names)
+    m.card.setFields({ kind: v.kind, uri: uri, title: v.title, sub: v.sub, progress: v.progress, resume: v.resume, watched: v.watched, badge: v.badge, dim: v.dim })
+end sub
+
+' The cast tile's photo, ring, name and role for its size (DetailsLook.castTile: Settings → Cast & Crew Large gives
+' the wider tile)
+sub layoutPerson(large as boolean)
+    if m.personLarge = large then return
+    m.personLarge = large
+    ct = DetailsLook.castTile(large)
+    m.person.translation = [ct.x, ct.y]
+    for each n in [m.pDisc, m.pInitial, m.pPhoto, m.pMask]
+        n.width = ct.photo
+        n.height = ct.photo
+    end for
+    m.pPhoto.loadWidth = ct.photo
+    m.pPhoto.loadHeight = ct.photo
+    m.pRing.translation = [-6, -6]
+    m.pRing.width = ct.photo + 12
+    m.pRing.height = ct.photo + 12
+    x = Int((ct.photo - (ct.w - 10)) / 2)
+    for each l in [m.pName, m.pRole]
+        l.width = ct.w - 10
+    end for
+    m.pName.translation = [x, ct.nameY - ct.y]
+    m.pRole.translation = [x, ct.roleY - ct.y]
+end sub
+
+sub drawPerson(c as object)
+    layoutPerson(m.top.width > DetailsLook.castTile(false).w)
+    name = Util.toText(c.title)
+    m.pName.text = name
+    role = ""
+    if c.hasField("shortDescriptionLine2") then role = Util.toText(c.shortDescriptionLine2)
+    m.pRole.text = role
+    m.pInitial.text = UCase(Left(name.trim(), 1))
+    uri = Util.toText(c.hdPosterUrl)
+    if PicMem.needsRetry(m.pPhoto.uri, uri, m.pPhoto.loadStatus) then m.pPhoto.uri = ""
+    m.pPhoto.uri = uri
+    showInitial()
+end sub
+
+' The initial on the raised disc until the photo is drawn (and for good without one)
+sub showInitial()
+    m.pInitial.visible = m.pPhoto.loadStatus <> "ready" or m.pPhoto.uri = ""
+end sub
+
+sub drawEpisode(c as object)
+    r = DetailsLook.episodeRow()
+    status = c.hasField("statusCard") and c.statusCard = true
+    m.eTitle.text = Util.toText(c.title)
+    sub_ = ""
+    if c.hasField("epSub") then sub_ = Util.toText(c.epSub)
+    m.eSub.text = sub_
+    ov = ""
+    if c.hasField("overview") then ov = Util.toText(c.overview)
+    m.eOv.text = ov
+    ' a status card (loading / couldn't load) has no still: its text from the row's left
+    x = r.textX
+    if status then x = r.pad + 14
+    m.eTitle.translation = [x, 0]
+    m.eSub.translation = [x, 0]
+    m.eOv.translation = [x, 0]
+    w = r.w - x - 24
+    for each l in [m.eTitle, m.eSub, m.eOv]
+        l.width = w
+    end for
+    ' the text block centred on the row: title 34, sub 28, 6, then up to two lines of 26
+    lines = 0
+    if ov <> "" then lines = 2
+    blockH = 34 + 28
+    if lines > 0 then blockH = blockH + 6 + lines * 26
+    y = Int((r.h - blockH) / 2)
+    if y < r.pad then y = r.pad
+    m.eTitle.translation = [x, y]
+    m.eSub.translation = [x, y + 34]
+    m.eOv.translation = [x, y + 34 + 28 + 6]
+    m.eOv.height = 2 * 26 + 2
+    for each n in [m.ePh, m.eStill, m.eMask]
+        n.visible = not status
+    end for
+    uri = ""
+    if not status then uri = pictureOf(c)
+    if PicMem.needsRetry(m.eStill.uri, uri, m.eStill.loadStatus) then m.eStill.uri = ""
+    m.eStill.uri = uri
+    played = c.hasField("played") and c.played = true
+    p = 0.0
+    if c.hasField("progress") then p = Util.toNumber(c.progress)
+    inProgress = p > 0.01 and p < 0.99
+    if c.hasField("resumable") then inProgress = c.resumable = true and p > 0
+    m.eCheck.visible = played and not status
+    pr = UiKit.progressRect(r.stillW, r.stillH, p * 100)
+    showBar = inProgress and not status and pr.visible
+    m.eTrack.visible = showBar
+    m.eBar.visible = showBar
+    if showBar
+        m.eTrack.translation = [r.pad + pr.x, r.pad + pr.y]
+        m.eTrack.width = pr.trackW
+        m.eBar.translation = [r.pad + pr.fillX, r.pad + pr.fillY]
+        m.eBar.width = pr.fillW
+    end if
+end sub
+
+sub onFocus()
+    f = 0.0
+    if m.top.rowListHasFocus then f = m.top.focusPercent * m.top.rowFocusPercent
+    lit = f > 0.5
+    if m.kind = "card"
+        if m.card.focused <> lit then m.card.focused = lit
+    else if m.kind = "person"
+        m.pRing.visible = lit
+        if lit
+            m.pName.color = "0xFFFFFFFF"
+        else
+            m.pName.color = Theme.mono().text
+        end if
+    else if m.kind = "episode"
+        m.eFill.visible = lit
+        m.eRing.visible = lit
+    end if
+end sub
+
+sub onArtLoad(ev as object)
+    p = ev.getRoSGNode()
+    if p.loadStatus = "failed" then PicMem.reportFail(p, "card")
+end sub
+
+sub onPhotoLoad()
+    if m.pPhoto.loadStatus = "failed" then PicMem.reportFail(m.pPhoto, "card")
+    showInitial()
+end sub
+
+' (v1.9.0 JA-3) A live watched / progress change patches the card's node in place and bumps its liveRev: the card
+' on screen draws again. One observer, on the node this card shows now.
+sub watchLiveRev(c as object)
+    if m.liveNode <> invalid and m.liveNode.isSameNode(c) then return
+    if m.liveNode <> invalid then m.liveNode.unobserveFieldScoped("liveRev")
+    m.liveNode = c
+    if not c.hasField("liveRev") then c.addFields({ liveRev: 0 })
+    c.observeFieldScoped("liveRev", "onContent")
+end sub

@@ -1,0 +1,94 @@
+import "pkg:/source/UiKit.bs"
+
+sub init()
+    mono = Theme.mono()
+    m.rest = mono.tabRest
+    m.onFocus = mono.chrome.onFocus
+    m.band = m.top.findNode("band")
+    m.cursor = m.top.findNode("cursor")
+    m.labels = m.top.findNode("labels")
+    m.band.uri = UiKit.capsule(56, "sel")
+    m.cursor.uri = UiKit.capsule(56, "focus")
+    m.font = Theme.monoFont("semibold", 24)
+    m.top.focusable = false
+    m.seg = { xs: [], widths: [], total: 0 }
+    layout()
+end sub
+
+' One Label per tab, measured and placed
+sub layout()
+    m.labels.removeChildrenIndex(m.labels.getChildCount(), 0)
+    items = m.top.items
+    if items = invalid then items = []
+    widths = []
+    for each t in items
+        l = m.labels.createChild("Label")
+        l.font = m.font
+        l.height = 56
+        l.vertAlign = "center"
+        widths.push(UiKit.textWidth(l, t))
+    end for
+    m.seg = UiKit.segLayout(widths)
+    for i = 0 to m.labels.getChildCount() - 1
+        l = m.labels.getChild(i)
+        l.translation = [m.seg.xs[i] + 28, 0]
+        l.width = widths[i] + 2
+    end for
+    m.top.controlWidth = m.seg.total
+    m.top.controlHeight = 56
+    reconcile()
+    paint()
+end sub
+
+' Keeps the cursor and the selection on a real tab after the items change (0 when there are none)
+sub reconcile()
+    n = m.labels.getChildCount()
+    cur = UiKit.stepIndex(m.top.cursorIndex, 0, n)
+    if m.top.cursorIndex <> cur then m.top.cursorIndex = cur
+    sel = UiKit.stepIndex(m.top.index, 0, n)
+    if m.top.index <> sel then m.top.index = sel
+end sub
+
+sub place(n as object, i as integer)
+    n.translation = [m.seg.xs[i], 0]
+    n.width = m.seg.widths[i]
+end sub
+
+sub paint()
+    n = m.labels.getChildCount()
+    sel = m.top.index
+    cur = UiKit.stepIndex(m.top.cursorIndex, 0, n)
+    f = m.top.focused and n > 0
+    m.band.visible = sel >= 0 and sel < n
+    if m.band.visible then place(m.band, sel)
+    m.cursor.visible = f
+    if f then place(m.cursor, cur)
+    for i = 0 to n - 1
+        c = m.rest
+        if i = sel then c = "0xFFFFFFFF"
+        if f and i = cur then c = m.onFocus
+        m.labels.getChild(i).color = c
+    end for
+end sub
+
+' Parent-owned keys (see UiSegTabs.xml): Left / Right move the cursor (false at either end), OK selects it; only
+' while focused and with tabs. Keys act on the same clamped cursor paint() draws.
+function handleKey(key as string) as boolean
+    n = m.labels.getChildCount()
+    if not m.top.focused or n = 0 then return false
+    cur = UiKit.stepIndex(m.top.cursorIndex, 0, n)
+    if m.top.cursorIndex <> cur then m.top.cursorIndex = cur
+    if key = "left" or key = "right"
+        d = 1
+        if key = "left" then d = -1
+        nx = UiKit.stepIndex(cur, d, n)
+        if nx = cur then return false
+        m.top.cursorIndex = nx
+        return true
+    else if key = "OK"
+        m.top.index = cur
+        m.top.pressed = true
+        return true
+    end if
+    return false
+end function

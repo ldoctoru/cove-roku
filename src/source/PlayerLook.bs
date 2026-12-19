@@ -1,0 +1,310 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Theme.bs"
+import "pkg:/source/Playback.bs"
+import "pkg:/source/MediaInfo.bs"
+
+' (review19 PR7) The player overlay in the monochrome look, as pure rules the brs tests check. Reimplemented from the
+' review19 build plan and the mockup's player and Up Next screens (1920 x 1080 px, no scaling): the title block top
+' left (title, then one meta line), and at the bottom, 88 px in and 70 px up: a white scrubber (8 px track white
+' 25 %, buffer white 30 %, played white, 3 px dark chapter gaps, a 28 px knob with a 5 px halo), the time row
+' (elapsed left, the time left as a negative time right) and one row of 76 px round buttons (transport left, tools
+' right). Layout is width-bounded (fixed boxes, no measured text). Every key path stays the player's own.
+namespace PlayerLook
+
+    ' The overlay's boxes (px): the inset, the scrubber's span and centre line, the time row, the button row's top
+    function geometry() as object
+        return {
+            inset: 88, width: 1744,
+            titleY: 60, titleH: 54, metaY: 118, metaH: 30,
+            barY: 864, barH: 8, barFocusH: 12, knob: 28, knobFocus: 36, halo: 5,
+            timesY: 880, timesH: 32,
+            rowY: 934, btn: 76, gap: 20,
+            previewY: 600
+        }
+    end function
+
+    ' A number (any BrightScript number type)
+    function isNum(v as dynamic) as boolean
+        t = type(v)
+        return t = "Integer" or t = "roInteger" or t = "Float" or t = "roFloat" or t = "Double" or t = "roDouble" or t = "LongInteger" or t = "roLongInteger"
+    end function
+
+    ' The played part's px along the scrubber for atSec of d seconds (0 without a duration)
+    function barX(atSec as float, d as float) as integer
+        w = geometry().width
+        if d <= 0 then return 0
+        f = atSec / d
+        if f < 0 then f = 0
+        if f > 1 then f = 1
+        return Int(w * f)
+    end function
+
+    ' The buffered part's px: up to bufEnd when it is ahead of atSec, else none (0)
+    function bufferX(bufEnd as float, atSec as float, d as float) as integer
+        if d <= 0 or bufEnd <= atSec or bufEnd <= 0 then return 0
+        return barX(bufEnd, d)
+    end function
+
+    ' (round 1) The part of the stream one finished download holds, from the Video node's downloadedSegment (Roku
+    ' docs: Status 0 = success; SegType 0 mux, 1 audio, 2 video, 3 captions; SegStart in seconds from the start of
+    ' the video, the position's timeline; SegDuration in milliseconds, typed as a string): { start, end } in seconds
+    ' for a successful video or mux segment, else invalid (unknown: draws nothing)
+    function downloadedRange(seg as dynamic) as dynamic
+        if not Util.isAA(seg) then return invalid
+        st = Util.field(seg, "Status")
+        if not isNum(st) then return invalid
+        if st <> 0 then return invalid
+        kind = Util.field(seg, "SegType")
+        if not isNum(kind) then return invalid
+        if kind <> 0 and kind <> 2 then return invalid
+        s = Util.field(seg, "SegStart")
+        if not isNum(s) then return invalid
+        if s < 0 then return invalid
+        ms = Util.field(seg, "SegDuration")
+        if GetInterface(ms, "ifString") <> invalid
+            if not CreateObject("roRegex", "^[0-9]+(\.[0-9]+)?$", "").isMatch(ms) then return invalid
+            ms = ms.toFloat()
+        end if
+        if not isNum(ms) then return invalid
+        if ms <= 0 then return invalid
+        return { start: s * 1.0, end: s + ms / 1000.0 }
+    end function
+
+    ' (round 1) The buffer's end after a downloaded range r, for the owner that starts at from (the stream's start or
+    ' the jump's target): the first range must hold from (or begin within 1 s after it), later ones continue the
+    ' buffer (begin at most 1 s after its end); anything else (the old position's or the old stream's late segments,
+    ' a range again at another bitrate) leaves it as it is (cur, -1 = unknown)
+    function bufferGrow(cur as float, from as float, r as dynamic) as float
+        if not Util.isAA(r) then return cur
+        if cur < 0
+            if r.start <= from + 1 and r.end > from then return r.end
+            return cur
+        end if
+        if r.start <= cur + 1 and r.end > cur then return r.end
+        return cur
+    end function
+
+    ' (round 1) A segmented stream (the Video node reports downloaded segments only for these): HLS, DASH
+    function segmented(streamFormat as string) as boolean
+        f = LCase(streamFormat)
+        return f = "hls" or f = "dash"
+    end function
+
+    ' The chapter gaps: 3 px wide, centred on each start, left x in ascending order; none within 1 s of either end,
+    ' none closer than 4 px to an end or to the gap before it (duplicates once); non-numbers skipped
+    function chapterTicks(starts as dynamic, d as float) as object
+        out = []
+        if type(starts) <> "roArray" or d <= 0 then return out
+        w = geometry().width
+        xs = []
+        for each s in starts
+            if isNum(s)
+                if s > 1 and s < d - 1 then xs.push(Int(w * s / d + 0.5))
+            end if
+        end for
+        xs.sort()
+        last = -100
+        for each c in xs
+            if c >= 4 and c <= w - 4 and c - last >= 4
+                out.push(c - 1)
+                last = c
+            end if
+        end for
+        return out
+    end function
+
+    ' The knob on the played edge x (bar-relative, centred on the bar's middle line): 28 px with a 5 px white 30 %
+    ' halo, 36 px with a 45 % halo while the scrubber has the focus
+    function knobRect(x as integer, focused as boolean) as object
+        g = geometry()
+        s = g.knob
+        o = 0.3
+        if focused
+            s = g.knobFocus
+            o = 0.45
+        end if
+        h = s + g.halo * 2
+        return { x: x - s \ 2, y: -(s \ 2), size: s, haloX: x - h \ 2, haloY: -(h \ 2), haloSize: h, haloOpacity: o }
+    end function
+
+    ' The time left as a negative time ("−1:26:48", the real minus sign); "" without a duration
+    function remainingText(atSec as float, d as float) as string
+        if d <= 0 then return ""
+        r = d - atSec
+        if r < 0 then r = 0
+        return Chr(8722) + Playback.clock(r)
+    end function
+
+    ' The right of the time row: the Roku's "Ends at" clock, then the time left ("" without a duration)
+    function timesRight(remaining as string, endsAt as string) as string
+        if remaining = "" then return ""
+        if endsAt = "" then return remaining
+        return endsAt + "  ·  " + remaining
+    end function
+
+    ' The title's meta line: episode line, year, rating, resolution, range and play method, as known (" · ")
+    function metaLine(p as object) as string
+        out = []
+        for each k in ["episode", "year", "rating", "resolution", "range", "method"]
+            v = Util.toText(Util.field(p, k))
+            if v <> "" and v <> "0" then out.push(v)
+        end for
+        return Util.join(out, " · ")
+    end function
+
+    ' The title block's facts from the item's details, tolerant of anything a server or a fixture sends (drawn from
+    ' the stream and details callbacks, so it must never stop them): year, rating, and the resolution and range of the
+    ' version playing (sourceId, else the first); "" for whatever is missing or not the expected kind
+    function titleFacts(info as dynamic, sourceId as string) as object
+        out = { year: "", rating: "", resolution: "", range: "" }
+        if not Util.isAA(info) then return out
+        out.year = plainText(Util.field(info, "ProductionYear"))
+        out.rating = plainText(Util.field(info, "OfficialRating"))
+        sources = Util.field(info, "MediaSources")
+        if type(sources) <> "roArray" then return out
+        src = invalid
+        for each s in sources
+            if Util.isAA(s)
+                if src = invalid then src = s
+                if sourceId <> "" and Util.toText(Util.field(s, "Id")) = sourceId
+                    src = s
+                    exit for
+                end if
+            end if
+        end for
+        if src = invalid then return out
+        streams = Util.field(src, "MediaStreams")
+        if type(streams) <> "roArray" then return out
+        for each st in streams
+            if Util.isAA(st) and Util.toText(Util.field(st, "Type")) = "Video"
+                out.resolution = MediaInfo.resolutionText(Util.field(st, "Width"), Util.field(st, "Height"))
+                out.range = MediaInfo.rangeFact(st)
+                exit for
+            end if
+        end for
+        return out
+    end function
+
+    ' A string or a whole number as text ("" for anything else, 0 included)
+    function plainText(v as dynamic) as string
+        if GetInterface(v, "ifString") <> invalid then return v
+        if isNum(v) and v <> 0 then return Util.toText(Int(v))
+        return ""
+    end function
+
+    ' (seek thumbnails) The Emby BIF download's file: one per item and load generation, so a load of the same title
+    ' started again never shares (or deletes) the earlier load's file
+    function bifFile(itemId as string, gen as integer) as string
+        return "tmp:/cove-" + itemId + "-" + Util.toText(gen) + ".bif"
+    end function
+
+    ' (round 1) A reply belongs to its owner: the same item and the same generation (an answer without a generation
+    ' never does), so a late reply of the same title's earlier visit or load is told apart
+    function ownedAnswer(tag as dynamic, itemId as string, gen as integer) as boolean
+        if not Util.isAA(tag) then return false
+        g = Util.field(tag, "gen")
+        if type(g) = "roInt" then g = g.getInt()
+        if not isNum(g) then return false
+        return Util.toText(Util.field(tag, "itemId")) = itemId and Int(g) = gen
+    end function
+
+    ' A thumbnail answer belongs to the load in use: the same item, load generation and (round 1) media source
+    function thumbAnswerFits(tag as dynamic, itemId as string, gen as integer, sourceId as string) as boolean
+        if not ownedAnswer(tag, itemId, gen) then return false
+        return Util.toText(Util.field(tag, "sourceId")) = sourceId
+    end function
+
+    ' The button row: the transport controls from the left inset, the tools ending on the right inset, 76 px
+    ' circles 20 apart; the focused button's caption between the two blocks, 24 px clear of each
+    function rowXs(ctlCount as integer, toolCount as integer) as object
+        g = geometry()
+        rightX = g.inset + g.width
+        pitch = g.btn + g.gap
+        ctl = []
+        for i = 0 to ctlCount - 1
+            ctl.push(g.inset + i * pitch)
+        end for
+        ctlEnd = g.inset
+        if ctlCount > 0 then ctlEnd = ctl[ctlCount - 1] + g.btn
+        tools = []
+        toolsX = rightX
+        if toolCount > 0 then toolsX = rightX - toolCount * g.btn - (toolCount - 1) * g.gap
+        for i = 0 to toolCount - 1
+            tools.push(toolsX + i * pitch)
+        end for
+        cx = ctlEnd + 24
+        cw = toolsX - 24 - cx
+        if cw < 0 then cw = 0
+        return { ctl: ctl, ctlEnd: ctlEnd, tools: tools, toolsX: toolsX, captionX: cx, captionW: cw }
+    end function
+
+    ' Which Up Next card: the new one for the series' next episode; a collection's next film (and a film from a
+    ' Shuffle queue) keeps the legacy card
+    function cardLook(nextIsEpisode as boolean, inCollection as boolean) as string
+        if nextIsEpisode and not inCollection then return "episode"
+        return "legacy"
+    end function
+
+    ' The episode card's text: the series (on the still), "3. The Long Table", "S2 · E3 · 47 min"
+    function upNextText(n as dynamic) as object
+        out = { series: "", title: "", meta: "" }
+        if not Util.isAA(n) then return out
+        out.series = Util.toText(n.SeriesName)
+        name = Util.toText(n.Name)
+        num = Util.field(n, "IndexNumber")
+        if isNum(num) and name <> ""
+            out.title = Util.toText(num) + ". " + name
+        else if name <> ""
+            out.title = name
+        else if isNum(num)
+            out.title = "Episode " + Util.toText(num)
+        end if
+        parts = []
+        sn = Util.field(n, "ParentIndexNumber")
+        if isNum(sn) then parts.push("S" + Util.toText(sn))
+        if isNum(num) then parts.push("E" + Util.toText(num))
+        ticks = Util.toNumber(Util.field(n, "RunTimeTicks"))
+        mins = Int(ticks / 600000000 + 0.5)
+        if mins > 0 then parts.push(Util.toText(mins) + " min")
+        out.meta = Util.join(parts, " · ")
+        return out
+    end function
+
+    ' The card's head, with the seconds left while it counts down
+    function upNextHead(count as integer) as string
+        if count > 0 then return "UP NEXT · " + Util.toText(count) + " s"
+        return "UP NEXT"
+    end function
+
+    ' The episode card, bottom right (88 px in, 90 up): 20 px padding; head, the 16:9 still (radius 18), title,
+    ' meta, then Play Now and the second button (Back to Credits, or the "Back: stop" hint) across its width
+    function upNextLayout() as object
+        w = 450
+        artW = w - 40
+        artH = Int(artW * 9 / 16 + 0.5)
+        headY = 20
+        artY = headY + 24 + 10
+        titleY = artY + artH + 12
+        metaY = titleY + 34 + 4
+        btnY = metaY + 28 + 16
+        btnH = 56
+        h = btnY + btnH + 20
+        playW = 182
+        return {
+            x: 1832 - w, y: 990 - h, w: w, h: h, pad: 20,
+            headY: headY, artY: artY, artW: artW, artH: artH, radius: Theme.mono().radius.still,
+            titleY: titleY, metaY: metaY, btnY: btnY, btnH: btnH, playW: playW, altW: artW - playW - 12
+        }
+    end function
+
+    ' The flat card / panel: the white r18 9-patch tinted an opaque charcoal (so the r18 still mask in the same colour
+    ' melts into it), a white 12 % hairline, and the subtitle / audio panels' slightly translucent dark
+    function panel() as object
+        ui = "pkg:/images/ui/"
+        return {
+            uri: ui + "white_r18.9.png", border: ui + "card_border_r18.9.png", mask: ui + "mask_r18_charcoal.9.png",
+            card: "0x1C1C1CFF", side: "0x15171CF2", dim: "0x00000066"
+        }
+    end function
+
+end namespace

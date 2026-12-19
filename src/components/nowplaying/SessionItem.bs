@@ -1,5 +1,39 @@
 import "pkg:/source/Backdrop.bs"
+import "pkg:/source/Theme.bs"
 import "pkg:/source/Util.bs"
+
+sub init()
+    ' (children by position: the test interpreter's findNode searches every instance)
+    m.panel = m.top.getChild(0)
+    m.ph = m.top.getChild(1)
+    m.poster = m.top.getChild(2)
+    m.title = m.top.getChild(3)
+    m.line2 = m.top.getChild(4)
+    m.who = m.top.getChild(5)
+    m.track = m.top.getChild(6)
+    m.fill = m.top.getChild(7)
+    m.pos = m.top.getChild(8)
+    m.state = m.top.getChild(9)
+    m.outline = m.top.getChild(10)
+    mono = Theme.mono()
+    m.mono = mono
+    m.panel.blendColor = mono.chrome.rest
+    m.ph.color = mono.surfaceRaised
+    m.track.uri = mono.images.progressTrack
+    m.fill.uri = mono.images.progressFill
+    m.outline.uri = mono.images.outline
+    m.title.font = Theme.monoFont("semibold", 28)
+    m.title.color = mono.text
+    m.line2.font = Theme.monoFont("regular", 22)
+    m.line2.color = mono.text2
+    m.who.font = Theme.monoFont("medium", 22)
+    m.who.color = mono.text
+    m.pos.font = Theme.monoFont("regular", 20)
+    m.pos.color = mono.text2
+    m.state.font = Theme.monoFont("regular", 20)
+    m.state.color = mono.text2
+    m.shown = invalid
+end sub
 
 sub onContent()
     c = m.top.itemContent
@@ -17,18 +51,25 @@ sub onContent()
         end for
     end if
     ' (v1.8.3 A-13) the poster only when its address changed (a push redraws the text, never the image)
-    poster = m.top.findNode("poster")
     fallback = ""
     if c.hasField("nonBackdropArt") then fallback = Util.toText(c.nonBackdropArt)
-    uri = Backdrop.card(Util.toText(c.hdPosterUrl), fallback, m.global.backdropStyle)
-    if poster.uri <> uri then poster.uri = uri
-    m.top.findNode("title").text = c.title
-    m.top.findNode("line2").text = c.line2
+    style = ""
+    if m.global <> invalid and m.global.hasField("backdropStyle") then style = Util.toText(m.global.backdropStyle)
+    uri = Backdrop.card(Util.toText(c.hdPosterUrl), fallback, style)
+    if m.poster.uri <> uri then m.poster.uri = uri
+    m.title.text = c.title
+    m.line2.text = c.line2
     who = c.who
     if c.where <> "" then who = who + "   ·   " + c.where
-    m.top.findNode("who").text = who
-    m.top.findNode("fill").width = Int(440 * c.frac)
-    m.top.findNode("pos").text = c.pos
+    m.who.text = who
+    ' (the white fill 1 px inside the track, as on the cards)
+    span = m.track.width - 2
+    filled = Int(span * c.frac)
+    if filled < 0 then filled = 0
+    if filled > span then filled = span
+    m.fill.visible = filled > 0
+    m.fill.width = filled
+    m.pos.text = c.pos
     st = c.method
     if c.paused
         if st <> ""
@@ -37,11 +78,15 @@ sub onContent()
             st = "Paused"
         end if
     end if
-    m.top.findNode("state").text = st
+    m.state.text = st
 end sub
 
 sub onFocus()
-    f = 0.0
-    if m.top.gridHasFocus then f = m.top.focusPercent
-    m.top.findNode("ring").opacity = f
+    lit = m.top.gridHasFocus and m.top.focusPercent > 0.5
+    m.outline.visible = lit
+    if lit
+        m.panel.blendColor = m.mono.chrome.selected
+    else
+        m.panel.blendColor = m.mono.chrome.rest
+    end if
 end sub

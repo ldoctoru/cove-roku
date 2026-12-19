@@ -4,14 +4,21 @@ import "pkg:/source/Items.bs"
 import "pkg:/source/Playback.bs"
 import "pkg:/source/Speak.bs"
 import "pkg:/source/Ratings.bs"
-import "pkg:/source/NavUtil.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/Live.bs"
+import "pkg:/source/SearchLook.bs"
 
 sub init()
     m.top.findNode("bg").color = m.global.theme.bg
     m.grid = m.top.findNode("grid")
     m.status = m.top.findNode("status")
+    ' (review19 PR8) the monochrome look: Inter, the mono text colours
+    mono = Theme.mono()
+    m.status.font = Theme.monoFont("medium", 28)
+    m.status.color = mono.text2
+    cnt = m.top.findNode("count")
+    cnt.font = Theme.monoFont("medium", 24)
+    cnt.color = mono.text2
     m.timer = m.top.findNode("timer")
     m.timer.observeField("fire", "refresh")
     m.grid.observeField("itemSelected", "onSelected")
@@ -36,6 +43,8 @@ sub init()
     ' list on screen. A poll answer older than it (a slow poll after a newer poll or a live push) is dropped
     m.pollGen = 0
     m.shownGen = 0
+    ' (review19 PR8) the polls still out (each newer than the list on screen); the rest are let go
+    m.pollTasks = []
 end sub
 
 ' (v1.8.2 A-14) The page left the stack (also through a reset, with no focus change): no more session push, no
@@ -45,12 +54,26 @@ sub onReleased()
     m.timer.control = "stop"
     observeLive(false)
     wantLive(false)
-    ' (v1.10.4 UX-9) a poll still running answers nobody
-    if m.task <> invalid
-        m.task.unobserveField("response")
-        m.task.control = "stop"
-        m.task = invalid
-    end if
+    ' (v1.10.4 UX-9) a poll still running answers nobody; (review19 PR8) every one still out, not only the last
+    for each t in m.pollTasks
+        t.unobserveField("response")
+        t.control = "stop"
+    end for
+    m.pollTasks = []
+    m.task = invalid
+end sub
+
+' (review19 PR8) The polls no newer than the list on screen (m.shownGen) can change nothing: let go
+sub dropOldPolls()
+    kept = []
+    for each t in m.pollTasks
+        if Util.toNumber(Util.field(Util.field(t.request, "tag"), "gen")) > m.shownGen
+            kept.push(t)
+        else
+            t.unobserveField("response")
+        end if
+    end for
+    m.pollTasks = kept
 end sub
 
 sub observeLive(isOn as boolean)
@@ -77,7 +100,7 @@ sub onCardFocused()
 end sub
 
 sub refresh()
-    if m.top.server = invalid then return
+    if m.top.server = invalid or m.top.released = true then return
     wantLive(m.top.isInFocusChain() and not m.top.suspended)
     ' (v1.7 LIVE) the live connection pushed the list in the last 20 s: no request this round
     if m.liveAt > 0 and nowSecs() - m.liveAt < 20
@@ -86,6 +109,7 @@ sub refresh()
     end if
     m.pollGen = m.pollGen + 1
     m.task = startPoll({ method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?ActiveWithinSeconds=960", headers: Api.headers(m.top.server, true), body: "", tag: { kind: "sessions", gen: m.pollGen }, timeout: 15000 })
+    m.pollTasks.push(m.task)
     m.timer.control = "start"
 end sub
 
@@ -99,7 +123,8 @@ end function
 
 sub onSessions(ev as object)
     r = ev.getData()
-    if not Util.isAA(r) then return
+    ' (review19 PR8) a page that left the stack draws nothing
+    if not Util.isAA(r) or m.top.released = true then return
     ' (v1.10.4 AP-3 / UX-9) an answer older than the list on screen (a newer poll or a live push came first)
     gen = Util.toNumber(Util.field(r.tag, "gen"))
     if gen <= m.shownGen
@@ -107,6 +132,7 @@ sub onSessions(ev as object)
         return
     end if
     m.shownGen = gen
+    dropOldPolls()
     if r.code <> 200 or type(r.json) <> "roArray"
         if m.grid.content.getChildCount() = 0
             m.status.text = "Couldn't load what's playing. " + Api.describeFailure(r)
@@ -127,13 +153,15 @@ sub showSessions(sessions as object, srv as object)
     end for
     list.sortBy("UserName")
     ' (v1.7.1 CR-5) the same sessions in the same order: the cards stay and only their position / pause / method
-    ' change, so a push every 1.5 s doesn't move the focus or redraw the posters
-    keys = Live.sessionKeysOf(list)
+    ' change, so a push every 1.5 s doesn't move the focus or redraw the posters; (review19 PR8) the sessions told
+    ' apart by their server Id too (two identical sessions swapping places rebuild the cards)
+    keys = SearchLook.sessionListKey(list)
     old = m.grid.content
     same = keys <> "" and keys = m.cardKeys and old <> invalid and old.getChildCount() = list.count()
     m.cardKeys = keys
     if not same then m.cardSigs = []
     root = createObject("roSGNode", "ContentNode")
+    newKeys = []
     i = 0
     for each s in list
         ' (v1.8.3 A-13) a card whose data didn't change since the last push keeps every field (no redraw)
@@ -145,19 +173,28 @@ sub showSessions(sessions as object, srv as object)
             end if
         else
             c = root.createChild("ContentNode")
-            c.addFields({ itemId: "", itemType: "", line2: "", who: "", where: "", pos: "", frac: 0.0, paused: false, method: "", liveRev: 0, nonBackdropArt: "" })
+            c.addFields({ itemId: "", itemType: "", line2: "", who: "", where: "", pos: "", frac: 0.0, paused: false, method: "", liveRev: 0, nonBackdropArt: "", sessionKey: "" })
+            ' (review19 PR8) the session it shows (its server Id; without one, what it shows), for the focus across a
+            ' refresh
+            c.sessionKey = SearchLook.sessionKey(s)
+            newKeys.push(c.sessionKey)
             m.cardSigs.push(sig)
             fillCard(c, s, srv)
         end if
         i = i + 1
     end for
     if same then return
-    ' keep the focus where it was
+    ' (review19 PR8) keep the focus on the session it was on, wherever the refresh put it; when that session ended
+    ' the card at its place (SC-12: the one before it when it was the last)
     keep = m.grid.itemFocused
+    keepKey = ""
+    if old <> invalid and keep >= 0
+        was = old.getChild(keep)
+        if was <> invalid and was.hasField("sessionKey") then keepKey = Util.toText(was.sessionKey)
+    end if
     m.grid.content = root
     n = root.getChildCount()
-    ' (SC-12: when the last session ends, the one before it rather than the first card)
-    if keep >= 0 then keep = NavUtil.clampIndex(keep, n)
+    keep = SearchLook.sessionFocus(keepKey, keep, newKeys)
     if keep >= 0 then m.grid.jumpToItem = keep
     m.status.visible = n = 0
     m.status.text = "Nothing is playing right now."
@@ -282,9 +319,15 @@ sub onLiveSessions()
     m.liveAt = nowSecs()
     ' (v1.10.4 AP-3) every poll sent so far is older than this push
     m.shownGen = m.pollGen
+    dropOldPolls()
     showSessions(d.list, srv)
 end sub
 
 function nowSecs() as integer
     return createObject("roDateTime").asSeconds()
 end function
+
+sub onShellDown()
+    if m.grid.visible then m.grid.jumpToItem = 0
+    m.top.setFocus(true)
+end sub
