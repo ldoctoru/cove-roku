@@ -168,7 +168,7 @@ sub push(s as object)
     else if sid0 = "settings"
         logBackdropStyle()
     end if
-    ' (v1.9.2 leak) only the pages near the top keep their card pictures
+    ' Keep the visible page decoded. Covered pages restore their cards on return.
     holdDeepCards()
     s.setFocus(true)
     ' the server list / sign-in shown before Home is a dialog for Roku's launch timing
@@ -3594,6 +3594,10 @@ sub releaseBackdrops(s as object)
         p = s.findNode(id)
         if p <> invalid and p.subtype() = "Poster" and p.uri <> ""
             ' (both posters of a cross-fade come back as they were, so the page's fade state still holds)
+            ' A hidden redraw can replace a pending restore. Keep one URL per surface.
+            for i = kept.count() - 1 to 0 step -1
+                if kept[i].id = id then kept.delete(i)
+            end for
             if m.global.backdropStyle <> "off" then kept.push({ id: id, uri: p.uri, style: m.global.backdropStyle })
             p.uri = ""
             n = n + 1
@@ -3682,6 +3686,7 @@ sub onMemEvent()
     lvl = Util.toText(d.level)
     Log.line(PicMem.memLine(d.avail, lvl, invalid, m.stack.count(), d.pct, Util.toText(d.why)))
     if not PicMem.isLow(lvl) then return
+    Log.line("Cove: PicMem warning level=" + lvl + " screens=" + Util.toText(m.stack.count()))
     now = nowSecs()
     m.memWarnAt = now
     m.failsSinceWarn = 0

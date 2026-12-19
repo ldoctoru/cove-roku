@@ -18,6 +18,7 @@ import "pkg:/source/PicMem.bs"
 import "pkg:/source/HomeLook.bs"
 
 sub init()
+    m.firstRowClock = createObject("roTimespan")
     Clock.startupMark("HomeScreen init")
     m.readySent = false     ' Home told MainScene it is ready (AppLaunchComplete)
     m.partialShown = false   ' (v1.2) the rows on screen are a first part; the full rows are still to come
@@ -302,6 +303,10 @@ sub onContent(ev as object)
         m.awaitBanner = (onTop or m.top.barActive = true) and m.heroes.count() = 0
         enterHero(false, onTop)
     end if
+    if m.firstRowClock <> invalid and content.getChild(0).getChildCount() > 0
+        Log.line("Cove: first usable row ms=" + Util.toText(m.firstRowClock.totalMilliseconds()))
+        m.firstRowClock = invalid
+    end if
     Clock.startupMark("home rows drawn")
     ' (no backdrop to wait for: the startup steps end here)
     if m.heroes.count() = 0 or m.global.backdropStyle = "off" then m.global.startupDone = true
@@ -539,6 +544,7 @@ sub onHeroItems(ev as object)
     if node = invalid then return
     nodes = []
     for i = 0 to node.getChildCount() - 1
+        if nodes.count() = 8 then exit for
         nodes.push(node.getChild(i))
     end for
     if nodes.count() = 0 then return
