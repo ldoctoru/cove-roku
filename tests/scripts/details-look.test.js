@@ -141,3 +141,26 @@ test("details look: option A (reimplemented, no ported code, no trademark)", () 
     }
     assert.match(read("src/source/DetailsLook.bs"), /Reimplemented from the review19 build plan/, "says where the look comes from");
 });
+
+test("Details OK and Play deliver the selected episode or movie to the player", async (t) => {
+    const r = await runSceneHarness(t, {
+        main: "details-play.brs", nodes: ["components/ui/UiSegTabs"],
+        components: [{
+            name: "DetailsPlayScene", stub: "details-play-scene.brs",
+            iface: '<function name="watch" />',
+            parts: [{ component: "components/MainScene.brs", names: ["onPlay", "isTopScreen", "top", "startPlayer", "openPlayer"] }],
+        }, {
+            name: "PlayerScreen", stub: "details-play-player.brs",
+            iface: '<field id="server" type="assocarray" /><field id="item" type="assocarray" />'
+                + '<field id="info" type="assocarray" /><field id="done" type="boolean" />',
+        }, {
+            name: "DetailsPlayPage", stub: "details-play-page.brs",
+            iface: '<function name="prepare" /><field id="play" type="assocarray" alwaysNotify="true" />',
+            parts: [{ component: details, names: ["onKeyEvent", "useButton", "playKey", "playTarget", "seriesTarget",
+                "requestPlay", "buildButtons", "targetPending", "seasonBarKey", "stopsHave", "goStop", "enterButtons", "enterSeason"] }],
+        }],
+    });
+    assert.equal(r.cases, 8);
+    assert.equal(r.checks, 41);
+    t.diagnostic(`${r.checks} checks passed`);
+});
