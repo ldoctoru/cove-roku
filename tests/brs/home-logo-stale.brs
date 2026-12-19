@@ -41,10 +41,10 @@ sub t_hls_same_uri()
     h.callFunc("deliver", first, "ready")
     p = h.callFunc("probe", invalid)
     t_ok(p.shown = invalid, "a queued ready of the retired load: no logo")
-    t_ok(not p.titleVisible, "the current load still pending: blank")
+    t_ok(p.titleVisible, "the current load still pending: text visible")
     h.callFunc("deliver", first, "failed")
     p = h.callFunc("probe", invalid)
-    t_ok(not p.titleVisible, "a queued failure of the retired load: still blank")
+    t_ok(p.titleVisible, "a queued failure of the retired load: still text visible")
     t_eq(p.posters, 1, "only the current load in the hero")
     second.bitmapWidth = 280.0
     second.bitmapHeight = 80.0

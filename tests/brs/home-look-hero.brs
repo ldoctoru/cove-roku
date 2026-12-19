@@ -17,6 +17,8 @@ sub Main()
     t_hlh_long()
     t_case("buttons_lit_only_while_the_hero_has_the_remote")
     t_hlh_focus()
+    t_case("first_row_marquee_actions_and_generation")
+    t_hlh_marquee()
     t_end()
 end sub
 
@@ -119,6 +121,9 @@ sub t_hlh_long()
     t_hlh_page([mv])
     m.firstTileH = HomeLook_tileSize(false).h
     showHero(0)
+    t_eq(m.hero.getChild(1).font.size, 60, "two-line title font")
+    t_eq(m.hero.getChild(3).maxLines, 1, "shorter synopsis")
+    t_eq(m.hero.getChild(4).translation[1], 302, "fixed buttons")
     t_eq(m.hero.title, long, "the whole title (UiHero wraps it, 2 lines at most)")
     t_eq(m.heroGroup.translation[0], 88, "88 px in")
     t_ok(m.heroGroup.translation[1] >= HomeLook_contentTop(), "under the top bar")
@@ -150,3 +155,58 @@ end sub
 sub showBackdrop(url as string)
     m.backdropShown = url
 end sub
+
+sub t_hlh_marquee()
+    first = t_hlh_card({ itemId: "a", title: "First" })
+    second = t_hlh_card({ itemId: "b", title: "Second", resumeAt: 60.0, favorite: true })
+    t_hlh_page([first])
+    m.state = "rows"
+    m.top = createObject("roSGNode", "Group")
+    m.top.focusable = true
+    m.top.addFields({ inShell: true, released: false })
+    for each id in ["heroKeys","hero","info","rowsBg","bdLayer"]
+        m.top.createChild("Group").id = id
+    end for
+    m.top.setFocus(true)
+    m.rowsX = 60
+    m.rows.addFields({ rowItemFocused: [0,0] })
+    m.rows.addField("content", "node", false)
+    root = createObject("roSGNode", "ContentNode")
+    row = root.createChild("ContentNode")
+    row.appendChild(first)
+    row.appendChild(second)
+    m.rows.content = root
+    m.artGeneration = 0
+    m.backdropTimer = m.top.createChild("Timer")
+    m.heroLogoKey = ""
+    m.heroLogo = invalid
+    m.infoLogoOn = false
+    m.rowsTop = 701
+    updateMarquee(first)
+    old = m.backdropTimer
+    t_eq(m.hero.title, "First", "first card")
+    t_eq(m.hero.resumeText, "Play", "no progress")
+    m.rows.rowItemFocused = [0,1]
+    updateMarquee(second)
+    t_eq(m.hero.title, "Second", "text follows focus")
+    t_eq(m.hero.dotIndex, 1, "indicator follows focus")
+    t_eq(m.hero.dotCount, 2, "card count")
+    t_ok(m.hero.added, "favorite check")
+    t_eq(m.hero.resumeText, "Resume 1:00", "elapsed")
+    t_eq(t_hlh_pill(0).controlWidth, 300, "fixed capsule")
+    t_eq(m.rows.translation, [60,701], "row stays put")
+    t_eq(m.heroGroup.translation, [88,202], "copy stays put")
+    t_eq(m.backdropTimer.duration, 0.15, "decode delay")
+    t_ok(old.token <> m.backdropTimer.token, "new generation")
+    ev = { timer: old, getRoSGNode: function() as object
+        return m.timer
+    end function }
+    m.pendingBackdrop = "second"
+    onBackdropTimer(ev)
+    t_eq(m.backdropShown, "", "stale timer cannot decode")
+    t_eq(m.pendingBackdrop, "second", "new request kept")
+end sub
+
+function isSeeAllCard(it as object) as boolean
+    return false
+end function

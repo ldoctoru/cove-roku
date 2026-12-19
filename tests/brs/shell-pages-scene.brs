@@ -64,7 +64,7 @@ sub pop()
     forgetBarPage(s)
     t = m.stack.peek()
     t.visible = true
-    t.setFocus(true)
+    restoreCaller(s, t)
     m.pops = m.pops + 1
     syncTopBar()
 end sub
