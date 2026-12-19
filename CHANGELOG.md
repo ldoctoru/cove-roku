@@ -2,6 +2,17 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.14.0] - 2026-12-19
+
+### Added
+
+- Choose Navy in Settings → General → Appearance → Theme. Monochrome remains the default.
+
+### Changed
+
+- Library, Browse, See All and Favorites poster grids now fit six posters per row.
+- Shared loading, empty and error panels keep placeholders out of the focus path. Retry in Search and Favorites requests only failed lists.
+
 ## [1.13.0] - 2026-12-19
 
 ### Fixed
