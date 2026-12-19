@@ -91,6 +91,7 @@ sub init()
     ' (v1.3.2) Settings → Home → Banner: its source and refresh, the fetched titles (nodes), the rows' rotation
     m.bannerPref = Prefs.bannerPref()
     m.bannerNodes = []
+    m.bannerMarquee = false  ' first row visible with an independently rotating banner
     m.bannerRound = 0
     m.bannerLast = 0
     m.bannerTask = invalid
@@ -141,6 +142,12 @@ sub load()
         m.task.unobserveField("authFailed")
         m.task.unobserveField("heroItems")
         m.task.control = "stop"
+    end if
+    ' A full load supersedes an in-flight interval refresh.
+    if m.bannerTask <> invalid
+        m.bannerTask.unobserveField("heroItems")
+        m.bannerTask.control = "stop"
+        m.bannerTask = invalid
     end if
     m.task = createObject("roSGNode", "HomeTask")
     m.libsPending = true
@@ -451,7 +458,7 @@ end sub
 ' banner's own titles (Settings → Home → Banner shows) once fetched; a refresh of From Home Rows takes the
 ' next two of each row (m.bannerRound, wrapping at the row's end).
 sub buildHeroes(content as object)
-    if m.bannerNodes.count() > 0
+    if m.bannerPref.source <> "rows" or m.bannerNodes.count() > 0
         applyHeroes(m.bannerNodes)
         return
     end if
@@ -501,6 +508,7 @@ sub applyHeroes(list as object)
             found = 0
         end if
     end if
+    m.bannerMarquee = false
     m.heroes = heroes
     m.heroIndex = 0
     if found >= 0 then m.heroIndex = found
@@ -521,7 +529,7 @@ sub applyHeroes(list as object)
 end sub
 
 ' (v1.3.2) The banner's own titles arrived (load or refresh): only the hero changes, the focus stays where it
-' is. No children: From Home Rows' fallback (nothing found or a failed request), the rows' titles stay.
+' is. An empty response keeps the previous set, if any.
 sub onHeroItems(ev as object)
     t = ev.getRoSGNode()
     fromLoad = m.task <> invalid and t.isSameNode(m.task)
@@ -533,14 +541,7 @@ sub onHeroItems(ev as object)
     for i = 0 to node.getChildCount() - 1
         nodes.push(node.getChild(i))
     end for
-    if nodes.count() = 0
-        ' (a refresh that found nothing: the rows' next titles, as on the Mac)
-        if fromRefresh and m.rows.content <> invalid and m.bannerNodes.count() = 0
-            m.bannerRound = m.bannerRound + 1
-            applyHeroes(rowHeroes(m.rows.content, m.bannerRound))
-        end if
-        return
-    end if
+    if nodes.count() = 0 then return
     before = ""
     if m.heroes.count() > 0 then before = m.heroes[m.heroIndex].itemId
     wasEmpty = m.heroes.count() = 0
@@ -816,19 +817,30 @@ sub paintButtons()
     if m.hero.focusIndex <> f then m.hero.focusIndex = f
     added = false
     if m.heroes.count() > 0 and m.heroIndex < m.heroes.count() then added = m.heroes[m.heroIndex].favorite = true
-    if m.marquee = true and m.state = "rows" then return
+    if m.marquee = true and m.state = "rows" and m.bannerMarquee <> true then return
     if m.hero.added <> added then m.hero.added = added
 end sub
 
-sub onHeroTimer()
-    if m.heroHeld then return
-    if m.state = "hero" and m.heroes.count() > 1 then showHero(m.heroIndex + 1)
+sub onHeroTimer(ev = invalid as dynamic)
+    if ev <> invalid and not ev.getRoSGNode().isSameNode(m.heroTimer) then return
+    if m.heroHeld or m.picker <> invalid or m.timersPaused = true or m.top.released = true then return
+    if (m.state = "hero" or m.bannerMarquee = true) and m.heroes.count() > 1 then showHero(m.heroIndex + 1)
 end sub
 
 ' (NV-5) the 9 s rotation, unless a key was pressed on Home since it was last reached
 sub startHeroTimer()
     m.heroTimer.control = "stop"
-    if not m.heroHeld then m.heroTimer.control = "start"
+    if m.heroHeld then return
+    ' A queued fire from the previous list or focus session must not advance this one.
+    old = m.heroTimer
+    old.unobserveField("fire")
+    m.top.removeChild(old)
+    m.heroTimer = m.top.createChild("Timer")
+    m.heroTimer.id = "heroTimer"
+    m.heroTimer.duration = old.duration
+    m.heroTimer.repeat = true
+    m.heroTimer.observeField("fire", "onHeroTimer")
+    m.heroTimer.control = "start"
 end sub
 
 ' (NV-5) a key on Home: OK must act on the title on screen, so the hero holds still from now on
@@ -1046,6 +1058,7 @@ end sub
 ' Rows: they slide up, the hero fades, the backdrop dims and follows the focused card
 sub enterRows(animate = true as boolean, takeFocus = true as boolean)
     m.state = "rows"
+    m.bannerMarquee = false
     m.spokenRow = -1
     m.heroTimer.control = "stop"
     if takeFocus then m.rows.setFocus(true)
@@ -1122,6 +1135,7 @@ sub onItemFocused()
         end if
         Speak.say(text)
     end if
+    if m.bannerMarquee = true then return
     ' The backdrop follows only once the focus rests, so scrolling doesn't load every image
     if m.global.backdropStyle = "off" and m.marquee <> true
         showBackdrop(it.backdrop)
@@ -1144,13 +1158,19 @@ sub queueBannerArt(it as object)
     m.backdropTimer.duration = 0.15
     m.backdropTimer.addFields({ token: m.artGeneration })
     m.backdropTimer.observeField("fire", "onBackdropTimer")
-    if m.state = "hero" and m.top.isInFocusChain() then m.backdropTimer.control = "start"
+    if (m.state = "hero" or m.bannerMarquee = true) and m.top.isInFocusChain() then m.backdropTimer.control = "start"
 end sub
 
 sub updateMarquee(it as object)
-    queueBannerArt(it)
     f = m.rows.rowItemFocused
     show = f[0] = 0 and not isSeeAllCard(it) and m.heroes.count() > 0
+    independent = show and m.bannerPref.source <> "rows"
+    if independent and m.bannerMarquee = true then return
+    m.bannerMarquee = independent
+    if not independent
+        m.heroTimer.control = "stop"
+        queueBannerArt(it)
+    end if
     if show
         returnHeroLogo()
         m.slide.control = "stop"
@@ -1160,6 +1180,13 @@ sub updateMarquee(it as object)
         m.top.findNode("rowsBg").opacity = 0.0
         m.top.findNode("bdLayer").opacity = 1.0
         m.rows.translation = [m.rowsX, m.rowsTop]
+        if independent
+            m.marquee = true
+            m.heroHeld = false
+            showHero(m.heroIndex)
+            startHeroTimer()
+            return
+        end if
         row = m.rows.content.getChild(0)
         count = row.getChildCount()
         if count > 1 and isSeeAllCard(row.getChild(count - 1)) then count = count - 1
@@ -1176,7 +1203,7 @@ sub onBackdropTimer(ev = invalid as dynamic)
     if ev <> invalid and ev.getRoSGNode().token <> m.artGeneration then return
     ' (v1.8.2 H-1) no image decoding on a hidden Home
     if not m.top.isInFocusChain() or m.top.released = true then return
-    if m.state = "hero" and m.heroes.count() > 0
+    if (m.state = "hero" or m.bannerMarquee = true) and m.heroes.count() > 0
         it = m.heroes[m.heroIndex]
         showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
         showBackdrop(m.pendingBackdrop)
@@ -1241,7 +1268,7 @@ sub onFocusChanged()
             ' (a refresh missed while hidden happens at the first check)
             startBannerTick()
         end if
-        if m.state = "hero"
+        if m.state = "hero" or m.bannerMarquee = true
             startHeroTimer()
             if m.top.inShell = true and m.heroes.count() > 0 then queueBannerArt(m.heroes[m.heroIndex])
         end if
@@ -1300,8 +1327,8 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
-    ' (NV-5) any key that reaches Home (the hero, the end of a row) stops the rotation
-    if m.state = "hero" or m.state = "rows" then holdHero()
+    ' Keep the title steady while operating the banner. Row navigation leaves the carousel running.
+    if m.state = "hero" or (m.state = "rows" and m.bannerMarquee <> true) then holdHero()
     if key = "options"
         ' (* used once: no more hint for this profile)
         if m.wantHint = invalid or m.wantHint = true
@@ -1510,9 +1537,23 @@ sub onItemChosen(ev as object)
     else if id = "open"
         m.top.action = openAction(it)
     else if id = "banners" and m.heroes.count() > 0
+        ' From Home Rows can display a card outside the sampled eight.
+        if m.marquee = true and m.bannerMarquee <> true
+            matchIndex = -1
+            for i = 0 to m.heroes.count() - 1
+                if m.heroes[i].itemId = it.itemId then matchIndex = i
+            end for
+            if matchIndex < 0
+                m.heroes.unshift(it)
+                if m.heroes.count() > 8 then m.heroes.pop()
+                matchIndex = 0
+            end if
+            m.heroIndex = matchIndex
+        end if
         m.marquee = false
+        m.bannerMarquee = false
         enterHero()
-        showHero(0)
+        showHero(m.heroIndex)
     else if id = "more"
         showOptions()
     end if
@@ -1555,7 +1596,7 @@ sub onFavResponse(ev as object)
             if h.itemId = r.tag.itemId then h.favorite = r.tag.method = "POST"
         end for
         paintButtons()
-        if m.marquee = true
+        if m.marquee = true and m.bannerMarquee <> true
             current = focusedItem()
             if current <> invalid and current.itemId = r.tag.itemId then m.hero.added = r.tag.method = "POST"
         end if

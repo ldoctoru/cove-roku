@@ -20,6 +20,8 @@ sub Main()
     t_hlt_up_back()
     t_case("no_cue_without_the_remote")
     t_hlt_no_remote()
+    t_case("browse_keeps_the_current_banner")
+    t_hlt_browse()
     t_end()
 end sub
 
@@ -247,3 +249,33 @@ end function
 function isUpcomingCard(c as dynamic) as boolean
     return false
 end function
+
+sub closeItemMenu()
+end sub
+
+sub t_hlt_browse()
+    current = t_hlt_card({ itemId: "m7", title: "Ronin", resumeAt: 90.0 })
+    t_hlt_page([t_hlt_movie(), current])
+    m.heroIndex = 1
+    m.menuItem = t_hlt_card({ itemId: "e1", itemType: "Episode" })
+    m.marquee = true
+    m.bannerMarquee = true
+    ev = { getData: function() as object
+        return { id: "banners" }
+    end function }
+    onItemChosen(ev)
+    t_eq(m.heroIndex, 1, "Browse keeps the rotated title")
+    useButton()
+    t_eq(m.top.action.itemId, "m7", "details on current movie")
+    m.btn = 0
+    useButton()
+    t_eq(m.top.action.itemId, "m7", "resume current movie")
+    t_eq(m.top.action.start, 90.0, "current resume position")
+
+    m.state = "rows"
+    m.marquee = true
+    m.bannerMarquee = false
+    onItemChosen(ev)
+    useButton()
+    t_eq(m.top.action.itemId, "e1", "From Home Rows opens the displayed card")
+end sub

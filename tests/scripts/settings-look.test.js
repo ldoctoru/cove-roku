@@ -76,7 +76,7 @@ test("settings registry and labels: every tab, row, default, choice and written 
     const home = base.snap["page:home"].lines;
     const banner = home.findIndex(line => line.startsWith("note||Which titles the banner"));
     assert.ok(banner >= 0);
-    home[banner] = "note||Press * on a Home card and choose Browse Banners to see these titles. The first row normally shows the focused card.||||false||||";
+    home[banner] = "note||Press * on a Home card and choose Browse Banners to explore these titles. From Home Rows follows the focused first-row card.||||false||||";
     const remote = base.snap["page:remote"].lines;
     const first = remote.indexOf("head||Home||||false||||") + 1;
     assert.ok(first > 0);
