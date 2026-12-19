@@ -35,13 +35,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 DEFAULT_OUT = os.path.normpath(os.path.join(HERE, "..", "src", "images", "ui"))
 DEFAULT_FONT = os.path.join(HERE, "fonts", "DejaVuSans-Bold.ttf")
 # Drawn by hand, not by this script: kept by the sync (and by --check) instead of being deleted as stale
-HAND_MADE = {"icon_lock_28.png", "icon_critic_fresh_56.png", "icon_critic_rotten_56.png"}
+HAND_MADE = {"icon_lock_28.png"}
 
 OUT = DEFAULT_OUT     # where save() writes (main() points it at a temporary folder)
 FONT = DEFAULT_FONT
 WRITTEN = []
 S = 4  # supersampling
-BGS = {"black": (0, 0, 0), "charcoal": (28, 28, 28), "navy": (10, 18, 43), "plum": (31, 13, 38), "forest": (10, 31, 20)}
+BGS = {"black": (0, 0, 0), "charcoal": (28, 28, 28), "navy": (10, 18, 43), "plum": (31, 13, 38), "forest": (48, 48, 48)}
 WHITE = (255, 255, 255, 255)
 
 
@@ -429,7 +429,7 @@ def draw_all():
     save(circle(69, WHITE), "white_circle_69.png")
     save(circle(10, WHITE), "dot_10.png")
     save(nine(ring(40, 40, 18, 2, (255, 255, 255, 31))), "card_border_r18.9.png")
-    save(nine(shape(36, 36, 18, (0, 0, 0, 179), (255, 255, 255, 217), 2)), "badge_capsule.9.png")
+    save(nine(shape(36, 36, 18, WHITE, (0, 0, 0, 64), 2)), "badge_capsule.9.png")
     # (v1.5 flat) the watched badge: a solid white disc with a thin 25 % black edge (so it reads on bright
     # posters) under a dark check; no accent, no shadow
     save(circle(36, WHITE, (0, 0, 0, 64), 2), "badge_watched.png")
@@ -475,7 +475,7 @@ def draw_all():
     save(circle(36, WHITE), "switch_knob.png")
     save(circle(70, WHITE), "white_circle_70.png")
     save(nine(shape(40, 40, 18, (0, 0, 0, 204))), "panel_dark_r18.9.png")
-    # player loading: a faint track and the progress arc (white, tinted with the accent) every 4 %
+    # player loading: a faint track and the progress arc (white) every 4 %
     for pct in range(0, 101, 4):
         save(arc(132, 8, pct), "load_arc_%03d.png" % pct)
     save(arc(132, 8, 100, (255, 255, 255, 46)), "load_track.png")
@@ -549,6 +549,10 @@ def main(argv=None):
         draw_player_v14()
         draw_settings_v15()
         draw_details_v15()
+        # Keep the original critic artwork outside the package. Preserve shape and alpha.
+        for name in ("icon_critic_fresh_56.png", "icon_critic_rotten_56.png"):
+            with Image.open(os.path.join(HERE, "art", name)) as artwork:
+                save(artwork.convert("LA").convert("RGBA"), name)
         draw_live_v17()
         draw_library_v184()
         draw_mono()
@@ -763,7 +767,7 @@ def draw_library_v184():
     icon("lib_down", 28, lib_arrow(False))
 
 
-MONO_ACCENT = (82, 181, 75)
+MONO_WHITE = (255, 255, 255)
 MONO_RING_STEP = 5      # resume ring frames every 5 %
 
 
@@ -814,7 +818,7 @@ def mono_fixture_bright(w=8, h=12):
 
 
 def mono_ring(pct, size=44, hole=34):
-    """`.ring` resume ring: accent from 12 o'clock clockwise over a white 25 % track (a hard-stop conic), a black
+    """`.ring` resume ring: white from 12 o'clock clockwise over a white 25 % track (a hard-stop conic), a black
     65 % disc over the middle and the white play glyph (15 px, 1 px right of centre)."""
     img = mono_canvas(size, size)
     n = size * S
@@ -824,7 +828,7 @@ def mono_ring(pct, size=44, hole=34):
     if pct > 0:
         lit = Image.new("L", (n, n), 0)
         ImageDraw.Draw(lit).pieslice([0, 0, n - 1, n - 1], -90, -90 + 360 * pct / 100, fill=255)
-        img = mono_paint(img, MONO_ACCENT, mono_flat(size, size, 255), lit)
+        img = mono_paint(img, MONO_WHITE, mono_flat(size, size, 255), lit)
     disc = Image.new("L", (n, n), 0)
     o = (size - hole) / 2 * S
     ImageDraw.Draw(disc).ellipse([o, o, n - 1 - o, n - 1 - o], fill=255)
@@ -863,11 +867,11 @@ def mono_shadow(card=80, r=12, out=MONO_SHADOW_OUT, blur=20, dy=10, pct=50):
 
 
 def mono_check(size=30):
-    """The watched check: an accent disc with a black tick."""
+    """The watched check: a white disc with a black tick."""
     img = mono_canvas(size, size)
     d = ImageDraw.Draw(img)
     n = size * S
-    d.ellipse([0, 0, n - 1, n - 1], fill=MONO_ACCENT + (255,))
+    d.ellipse([0, 0, n - 1, n - 1], fill=MONO_WHITE + (255,))
     d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=(0, 0, 0, 255), width=int(n * 0.11), joint="curve")
     return down(img, size, size)
 
@@ -891,14 +895,14 @@ def draw_mono():
         save(mono_capsule(h, 14, 10), "mono_capsule_sel_%d.9.png" % h)
         save(mono_capsule(h, 100, 0), "mono_capsule_focus_%d.9.png" % h)
     # Progress: an inset capsule 6 px high, black 55 % with a 1 px black 35 % keyline over it (so its edge is
-    # darker), and the EDEDED fill; sideways only
+    # darker), and the white fill; sideways only
     w, h = 24, 6
     track = mono_box(w, h, h / 2, ((0, 0, 0), mono_flat(w, h, mono_alpha(55))), 1, ((0, 0, 0), mono_alpha(35)))
     save(nine(track, stretch_x=(3, 21), stretch_y=(2, 4)), "mono_progress_track_6.9.png")
-    fill = mono_box(w, h, h / 2, ((237, 237, 237), mono_flat(w, h, 255)), 0, None)
+    fill = mono_box(w, h, h / 2, (MONO_WHITE, mono_flat(w, h, 255)), 0, None)
     save(nine(fill, stretch_x=(3, 21), stretch_y=(2, 4)), "mono_progress_fill_6.9.png")
-    # Accent badge chip ("NEW", "4K"): solid accent, r6, black text; stretches both ways
-    save(nine(mono_box(24, 24, 6, (MONO_ACCENT, mono_flat(24, 24, 255)), 0, None), stretch_x=(6, 18), stretch_y=(6, 18)),
+    # White badge chip ("NEW", "4K"): solid white, r6, black text; stretches both ways
+    save(nine(mono_box(24, 24, 6, (MONO_WHITE, mono_flat(24, 24, 255)), 0, None), stretch_x=(6, 18), stretch_y=(6, 18)),
          "mono_badge_r6.9.png")
     # Watched check, 30 px, 10 px in from the card's top-left
     save(mono_check(30), "mono_check_30.png")

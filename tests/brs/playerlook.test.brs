@@ -219,6 +219,10 @@ end sub
 
 ' (round 1) A reply belongs to the visit of the title that asked: the same item and the same visit generation
 sub test_ownedAnswer()
+    boxed = createObject("roInt")
+    boxed.setInt(3)
+    t_ok(PlayerLook_ownedAnswer({ itemId: "a", gen: boxed }, "a", 3), "boxed visit number")
+    t_ok(not PlayerLook_ownedAnswer({ itemId: "a", gen: boxed }, "a", 4), "stale boxed visit")
     t_ok(PlayerLook_ownedAnswer({ itemId: "a", gen: 3 }, "a", 3), "this visit's reply")
     t_ok(not PlayerLook_ownedAnswer({ itemId: "a", gen: 1 }, "a", 3), "the same title's earlier visit (A, B, A)")
     t_ok(not PlayerLook_ownedAnswer({ itemId: "b", gen: 3 }, "a", 3), "another title")

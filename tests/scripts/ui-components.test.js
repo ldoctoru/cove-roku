@@ -1,6 +1,6 @@
 // (review19 PR2) The monochrome Ui* components: every component the gallery lists has its XML and .bs under
 // src/components/ui/, every Ui XML is in the gallery, the card stays at 2 Poster layers at rest (layer count noted),
-// green appears only on the card's ring / badge / check, and the Diagnostics page (Settings → About → Diagnostics)
+// the monochrome palette covers the card's ring / badge / check, and the Diagnostics page (Settings → About → Diagnostics)
 // has a sideload-only "Monochrome UI gallery" entry (Up at the top of the list, OK) that opens the gallery
 // over it; Back gives the focus back to the entry with the scroll kept.
 const assert = require("node:assert/strict");
@@ -65,11 +65,10 @@ test("card: 2 Poster layers at rest, 10 at most (9 + the On Picture scrim), laye
     assert.match(read("src/components/ui/UiCard.bs"), /UiKit\.cardRect\(/);
 });
 
-test("green only on the card's ring, badge and check; labels never scale", () => {
+test("monochrome art on the card's ring, badge and check; labels never scale", () => {
     for (const f of fs.readdirSync(dir)) {
         const src = fs.readFileSync(path.join(dir, f), "utf8");
         assert.doesNotMatch(src, /52B54B|30D158|\.accent\b(?!\.)/i, `${f}: no green literal or accent token`);
-        if (f !== "UiCard.bs") assert.doesNotMatch(src, /accent\.(ring|badge|check)/, `${f}: accent only on the card`);
         assert.doesNotMatch(noComments(src), /\.scale\s*=|scale="/, `${f}: nothing scales (whole-pixel rule)`);
     }
     const ui = read("src/source/UiKit.bs");

@@ -9,7 +9,7 @@
 ' - a long description cut to three lines with MORE; an empty one without;
 ' - answers of an earlier title, season or episode, or after the page left, are dropped;
 ' - the rows: one row per episode (epIndex), titled rows for the rest, OK on any card opens its page, Play plays,
-'   the focus kept on the same episode across a rebuild, no rows: the buttons; the green line only on resume;
+'   the focus kept on the same episode across a rebuild, no rows: the buttons; the white line only on resume;
 ' - the cards: an episode row without a still, long text, the person's initial, one focus cue.
 sub Main()
     t_begin("details-look")
@@ -31,7 +31,7 @@ sub Main()
     t_dl_replies()
     t_case("rows_one_per_episode_ok_opens_play_plays_focus_kept_empty_rows")
     t_dl_rows()
-    t_case("green_resume_line_only_when_play_resumes")
+    t_case("white_resume_line_only_when_play_resumes")
     t_dl_resume()
     t_case("cards_missing_art_long_text_one_focus_cue")
     t_dl_cards()
@@ -45,6 +45,20 @@ sub Main()
     t_dl_header_back()
     t_case("item_more_menu_counts_across_seasons_not_from_a_replaced_menu")
     t_dl_more_menu()
+    t_case("confirmed_season_vs_late_next_up")
+    for each confirm in [true, false]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        r = d.callFunc("lateSeason", confirm)
+        t_eq(r.selected = 0, confirm, "only confirmation keeps Season 1")
+        t_eq(r.reloads, 0, "no redundant load")
+    end for
+    t_case("go_to_season_item_focus")
+    for each replace in [true, false]
+        c = t_dl_reply_page()
+        r = c.callFunc("episodeFocus", { replace: replace, episodes: t_dl_eps() })
+        t_eq(r.log.instr("enterRows") >= 0, not replace, "only original series takes focus")
+        t_eq(r.pending, false, "no pending jump")
+    end for
     t_end()
 end sub
 
@@ -698,12 +712,12 @@ sub t_dl_resume()
     r = c.callFunc("buttons", invalid)
     t_eq(r.focused, "play", "Play focused first")
     t_eq(r.label, "Resume", "a resume point: Resume")
-    t_ok(r.progress, "the green line under the buttons")
+    t_ok(r.progress, "the white line under the buttons")
     t_eq(r.remain, "50m remaining", "and the time left")
     c.callFunc("setPage", { item: { Id: "mv2", Type: "Movie", Name: "Short Look", RunTimeTicks: 36000000000, UserData: { PlaybackPositionTicks: 200000000 } } })
     r = c.callFunc("buttons", invalid)
     t_eq(r.label, "Play", "20 s in: Play, from the start")
-    t_ok(not r.progress, "no green line when Play doesn't resume")
+    t_ok(not r.progress, "no white line when Play doesn't resume")
     c.callFunc("setPage", { item: { Id: "mv3", Type: "Movie", Name: "Seen", RunTimeTicks: 36000000000, UserData: { Played: true } } })
     r = c.callFunc("buttons", invalid)
     t_ok(not r.progress and r.focused = "play", "watched: Play focused, no line")
@@ -713,7 +727,7 @@ sub t_dl_resume()
     r = s.callFunc("buttons", invalid)
     t_eq(r.focused, "play", "a series: Play focused")
     t_ok(r.label.instr("Resume") = 0, "Resume the next episode")
-    t_ok(r.progress, "its green line")
+    t_ok(r.progress, "its white line")
 end sub
 
 sub t_dl_cards()

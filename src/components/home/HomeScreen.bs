@@ -42,6 +42,9 @@ sub init()
     m.rowsTop = 400
     m.bdA = m.top.findNode("bdA")
     m.bdB = m.top.findNode("bdB")
+    for each surface in [m.bdA, m.bdB]
+        surface.addFields({ artToken: -1 })
+    end for
     m.top.findNode("scrimBottom").uri = t.scrimBottom
     m.top.findNode("rowsFade").uri = t.fade
     m.top.findNode("rowsSolid").color = t.bg
@@ -61,6 +64,7 @@ sub init()
     m.task = invalid
     m.pending = []
     m.heroes = []
+    m.artGeneration = 0
     m.heroIndex = 0
     ' the banner title's logo Poster (loading or shown; invalid: none) and whether it is shown
     m.heroLogo = invalid
@@ -289,11 +293,7 @@ sub onContent(ev as object)
         ' lands on the hero or the rows that arrived meanwhile
         onTop = m.top.isInFocusChain()
         if not onTop then Log.line("Cove: home rows arrived under another screen or the top bar (focus left there)")
-        if m.heroes.count() > 0
-            enterHero(false, onTop)
-        else
-            enterRows(false, onTop)
-        end if
+        enterRows(false, onTop)
     end if
     Clock.startupMark("home rows drawn")
     ' (no backdrop to wait for: the startup steps end here)
@@ -506,7 +506,11 @@ sub applyHeroes(list as object)
     if found >= 0 then m.heroIndex = found
     m.top.findNode("hero").visible = m.heroes.count() > 0
     if m.heroes.count() > 0
-        showHero(m.heroIndex)
+        if m.top.inShell <> true or m.state = "hero"
+            showHero(m.heroIndex)
+        else if m.state = "rows" and m.top.isInFocusChain()
+            onItemFocused()
+        end if
     else
         ' (no banner title left: its logo, loaded or still loading, is retired wherever it is, in the hero or above
         ' the rows on a card of the same title, and the text titles come back; a late event of it changes nothing)
@@ -603,14 +607,19 @@ end function
 
 ' (review19 PR4) The hero is the PR2 UiHero (heroView, 88 px in): the eyebrow ("Continue Watching" for a resume
 ' point, else the kind), the title in 84 px (two lines at most; its logo instead once loaded), the meta line
-' (Items.heroMeta without the kind the eyebrow already says), the overview (3 lines at most), the Resume 41:12 /
+' (Items.heroMeta without the kind the eyebrow already says), the overview (two lines at most), the Resume 41:12 /
 ' Play pill, + (a check when in Favorites), info, and the dots banner (one dot per banner title, the current one
 ' wide). Rotation, the banner sources and what each button does are unchanged.
-sub showHero(i as integer)
+sub showHero(i as integer, card = invalid as dynamic, count = 0 as integer)
     n = m.heroes.count()
     if n = 0 then return
-    m.heroIndex = (i + n) mod n
-    it = m.heroes[m.heroIndex]
+    if card = invalid
+        m.heroIndex = (i + n) mod n
+        it = m.heroes[m.heroIndex]
+    else
+        it = card
+        n = count
+    end if
     v = HomeLook.heroView(Util.toText(it.itemType), Util.toText(it.heroMeta), it.resumeAt > 30)
     ' (v1.4 H1) "Resume 24:10" when there is a resume point
     resume = "Play"
@@ -621,19 +630,34 @@ sub showHero(i as integer)
     m.hero.eyebrow = v.eyebrow
     m.hero.title = Util.toText(it.title)
     m.hero.year = v.meta
+    if it.resumeAt > 30 and Util.toText(it.timeLeft) <> ""
+        suffix = Util.toText(it.timeLeft)
+        if v.meta <> "" then suffix = v.meta + "  ·  " + suffix
+        m.hero.year = suffix
+    end if
     m.hero.overview = Util.toText(it.overview)
     m.hero.resumeText = resume
     m.hero.dotCount = dots
-    m.hero.dotIndex = m.heroIndex
-    showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
+    if card <> invalid
+        m.hero.dotIndex = i
+    else
+        m.hero.dotIndex = m.heroIndex
+    end if
+    if card = invalid
+        if m.top.inShell = true
+            queueBannerArt(it)
+        else
+            showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
+        end if
+    end if
     placeRows()
     paintButtons()
-    if m.state = "hero" then showBackdrop(it.backdrop)
+    if m.state = "hero" and m.top.inShell <> true then showBackdrop(it.backdrop)
 end sub
 
 ' The banner title's logo (Items.logo) in place of its title: each load gets a Poster of its own in the
 ' hero (the one before is retired: its observer and node removed), so a late result of a retired load, even for
-' the same URI, is told apart by its node and never shows. The title is blank while the logo loads, and comes back
+' the same URI, is told apart by its node and never shows. The text stays visible while the logo loads and remains
 ' when there is none or it fails. The same banner title shown again with the same logo (new nodes from a reload, the
 ' banner's own titles, a refresh keeping it; the hero lowered under the rows and back) keeps its load, loaded or
 ' still loading: no new request, no blank title in between. Another title (the rotation) always loads its own.
@@ -646,11 +670,16 @@ sub showHeroLogo(uri as string, key = "" as string)
     end if
     p = m.hero.createChild("Poster")
     p.id = "heroLogo"
+    p.loadWidth = 800
+    p.loadHeight = 92
+    p.loadDisplayMode = "scaleToFit"
+    m.logoGeneration = Int(Util.toNumber(m.logoGeneration)) + 1
+    p.addFields({ logoToken: m.logoGeneration })
     p.visible = false
     p.observeFieldScoped("loadStatus", "onHeroLogoStatus")
     m.heroLogo = p
     m.heroLogoKey = key
-    m.hero.titleHidden = true
+    m.hero.titleHidden = false
     p.uri = uri
 end sub
 
@@ -735,23 +764,24 @@ sub returnHeroLogo()
     m.hero.titleRoom = 0
 end sub
 
-' The current load finished: shown fitted into 560 x 160 (its proportions kept, never enlarged), bottom-anchored
+' The current load finished: shown fitted into 800 x 92 (its proportions kept, never enlarged), bottom-anchored
 ' above the meta line (UiHero), or retired with the title back. Another node's event is a retired load's: ignored.
 sub onHeroLogoStatus(ev as object)
     p = ev.getRoSGNode()
     if p = invalid or m.heroLogo = invalid or m.heroLogoShown or not p.isSameNode(m.heroLogo) then return
+    if p.logoToken <> m.logoGeneration then return
     status = ev.getData()
     if status <> "ready" and status <> "failed" then return
     w = p.bitmapWidth
     h = p.bitmapHeight
     if status = "ready" and w > 0 and h > 0
-        if w > 560
-            h = h * 560 / w
-            w = 560
+        if w > 800
+            h = h * 800 / w
+            w = 800
         end if
-        if h > 160
-            w = w * 160 / h
-            h = 160
+        if h > 92
+            w = w * 92 / h
+            h = 92
         end if
         w = Int(w + 0.5)
         h = Int(h + 0.5)
@@ -764,7 +794,7 @@ sub onHeroLogoStatus(ev as object)
         m.heroLogoFit = [w, h]
         m.hero.logo = p
         ' (landed with the rows up: above them when the banner title's card has the focus)
-        if m.state = "rows" then showInfoTitle(focusedItem())
+        if m.state = "rows" and m.marquee <> true then showInfoTitle(focusedItem())
     else
         if status = "failed" then PicMem.reportFail(p, "logo")
         retireHeroLogo()
@@ -786,6 +816,7 @@ sub paintButtons()
     if m.hero.focusIndex <> f then m.hero.focusIndex = f
     added = false
     if m.heroes.count() > 0 and m.heroIndex < m.heroes.count() then added = m.heroes[m.heroIndex].favorite = true
+    if m.marquee = true and m.state = "rows" then return
     if m.hero.added <> added then m.hero.added = added
 end sub
 
@@ -869,7 +900,14 @@ function syncBackdropStyle() as boolean
 end function
 
 sub showBackdrop(sourceUrl as string)
-    if sourceUrl = "" then return
+    if sourceUrl = ""
+        m.xfade.control = "stop"
+        m.bdA.opacity = 0
+        m.bdB.opacity = 0
+        m.front = invalid
+        m.global.startupDone = true
+        return
+    end if
     if not m.top.visible
         if sourceUrl <> m.backdropSource then m.backdropDirty = true
         m.backdropSource = sourceUrl
@@ -878,9 +916,14 @@ sub showBackdrop(sourceUrl as string)
     m.backdropSource = sourceUrl
     uri = Backdrop.request(sourceUrl, m.global.backdropStyle)
     if uri = "" or uri = m.wantBackdrop then return
+    if m.front <> invalid and m.front.uri = uri and m.front.loadStatus = "ready"
+        m.wantBackdrop = uri
+        return
+    end if
     m.wantBackdrop = uri
     back = m.bdA
     if m.front <> invalid and m.front.isSameNode(m.bdA) then back = m.bdB
+    back.artToken = m.artGeneration
     if back.uri = uri and back.loadStatus = "ready"
         crossfadeTo(back)
     else
@@ -892,8 +935,13 @@ end sub
 
 sub onBackdropLoaded(ev as object)
     p = ev.getRoSGNode()
+    if m.top.released or p.artToken <> m.artGeneration or p.uri <> m.wantBackdrop then return
     if not m.top.visible or m.global.backdropStyle = "off" or p.uri = "" then return
-    if ev.getData() = "failed" then PicMem.reportFail(p, "backdrop")
+    if ev.getData() = "failed" and p.loadStatus = "failed"
+        PicMem.reportFail(p, "backdrop")
+        showBackdrop("")
+        return
+    end if
     if ev.getData() = "ready" and p.loadStatus = "ready"
         Clock.startupMark("first backdrop loaded")
         m.global.startupDone = true
@@ -913,6 +961,15 @@ sub crossfadeTo(p as object)
         ib.keyValue = [m.bdB.opacity, 1.0]
     end if
     m.front = p
+    mem = m.top.getScene().memEvent
+    if Util.isAA(mem) and PicMem.isLow(Util.toText(mem.level))
+        m.bdA.opacity = 0
+        m.bdB.opacity = 0
+        p.opacity = 1
+        if not p.isSameNode(m.bdA) then m.bdA.uri = ""
+        if not p.isSameNode(m.bdB) then m.bdB.uri = ""
+        return
+    end if
     m.xfade.control = "start"
 end sub
 
@@ -945,7 +1002,7 @@ sub enterHero(animate = true as boolean, takeFocus = true as boolean)
     ' (a node of its own: setFocus on the screen itself doesn't take the focus back from the rows)
     if takeFocus then m.top.findNode("heroKeys").setFocus(true)
     goTop(animate)
-    showBackdrop(m.heroes[m.heroIndex].backdrop)
+    if m.top.inShell <> true then showBackdrop(m.heroes[m.heroIndex].backdrop)
     paintButtons()
     if not takeFocus then return
     startHeroTimer()
@@ -1031,8 +1088,11 @@ sub onItemFocused()
     if m.state <> "rows" then return
     it = focusedItem()
     if it = invalid then return
-    ' (the banner's logo for the banner title's card, else the text title: a See All card's too)
-    showInfoTitle(it)
+    if m.top.inShell = true
+        if not m.top.isInFocusChain() then return
+        updateMarquee(it)
+    end if
+    if m.marquee <> true then showInfoTitle(it)
     if isSeeAllCard(it)
         focusSeeAll()
         return
@@ -1063,7 +1123,7 @@ sub onItemFocused()
         Speak.say(text)
     end if
     ' The backdrop follows only once the focus rests, so scrolling doesn't load every image
-    if m.global.backdropStyle = "off"
+    if m.global.backdropStyle = "off" and m.marquee <> true
         showBackdrop(it.backdrop)
         return
     end if
@@ -1072,10 +1132,60 @@ sub onItemFocused()
     m.backdropTimer.control = "start"
 end sub
 
-sub onBackdropTimer()
+sub queueBannerArt(it as object)
+    if m.heroLogoKey <> it.itemId or (m.heroLogo <> invalid and m.heroLogo.uri <> it.logo) then showHeroLogo("")
+    m.pendingBackdrop = Util.toText(it.backdrop)
+    m.artGeneration = m.artGeneration + 1
+    m.wantBackdrop = ""
+    m.backdropTimer.control = "stop"
+    m.backdropTimer.unobserveField("fire")
+    m.top.removeChild(m.backdropTimer)
+    m.backdropTimer = m.top.createChild("Timer")
+    m.backdropTimer.duration = 0.15
+    m.backdropTimer.addFields({ token: m.artGeneration })
+    m.backdropTimer.observeField("fire", "onBackdropTimer")
+    if m.state = "hero" and m.top.isInFocusChain() then m.backdropTimer.control = "start"
+end sub
+
+sub updateMarquee(it as object)
+    queueBannerArt(it)
+    f = m.rows.rowItemFocused
+    show = f[0] = 0 and not isSeeAllCard(it) and m.heroes.count() > 0
+    if show
+        returnHeroLogo()
+        m.slide.control = "stop"
+        m.heroGroup.visible = true
+        m.heroGroup.opacity = 1.0
+        m.top.findNode("info").opacity = 0.0
+        m.top.findNode("rowsBg").opacity = 0.0
+        m.top.findNode("bdLayer").opacity = 1.0
+        m.rows.translation = [m.rowsX, m.rowsTop]
+        row = m.rows.content.getChild(0)
+        count = row.getChildCount()
+        if count > 1 and isSeeAllCard(row.getChild(count - 1)) then count = count - 1
+        showHero(f[1], it, count)
+        m.hero.added = it.favorite = true
+    else if m.marquee = true
+        showHeroLogo("")
+        animateTo(400, 0.0, 1.0, 0.6, 1.0)
+    end if
+    m.marquee = show
+end sub
+
+sub onBackdropTimer(ev = invalid as dynamic)
+    if ev <> invalid and ev.getRoSGNode().token <> m.artGeneration then return
     ' (v1.8.2 H-1) no image decoding on a hidden Home
     if not m.top.isInFocusChain() or m.top.released = true then return
-    if m.state = "rows"
+    if m.state = "hero" and m.heroes.count() > 0
+        it = m.heroes[m.heroIndex]
+        showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
+        showBackdrop(m.pendingBackdrop)
+        m.pendingBackdrop = ""
+    else if m.state = "rows"
+        if m.marquee = true
+            it = focusedItem()
+            if it <> invalid then showHeroLogo(Util.toText(it.logo), Util.toText(it.itemId))
+        end if
         showBackdrop(m.pendingBackdrop)
         m.pendingBackdrop = ""
     end if
@@ -1131,7 +1241,10 @@ sub onFocusChanged()
             ' (a refresh missed while hidden happens at the first check)
             startBannerTick()
         end if
-        if m.state = "hero" then startHeroTimer()
+        if m.state = "hero"
+            startHeroTimer()
+            if m.top.inShell = true and m.heroes.count() > 0 then queueBannerArt(m.heroes[m.heroIndex])
+        end if
     end if
     if not m.top.hasFocus() then return
     if m.picker <> invalid
@@ -1268,7 +1381,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             pageRow(key = "fastforward")
             return true
         end if
-        if key = "up" and m.heroes.count() > 0
+        if key = "up" and m.top.inShell <> true and m.heroes.count() > 0
             ' (Up from the first row: the hero on its banner title, then the top bar; without a banner the bar at once)
             enterHero()
             return true
@@ -1279,22 +1392,14 @@ function onKeyEvent(key as string, press as boolean) as boolean
     return false
 end function
 
-' (review19 PR3) * on the top bar (MainScene): the hero (also Up from the first row's step); without a
-' hero (or with a picker open), the page where its focus was
-sub onShellTop()
-    if m.heroes.count() > 0 and m.picker = invalid and m.state <> "error" and m.state <> "loading"
-        enterHero()
-        return
-    end if
-    m.top.setFocus(true)
-end sub
-
-' Down from the top bar (MainScene): the hero on its banner title when the bar was reached from the rows (Back),
-' as Up from the first row would; the hero, a page without a banner, a picker, the error or loading page: where the
-' focus was (OK on the current tab doesn't come here: always where the focus was)
+' The bar always returns to the first card.
 sub onShellDown()
-    if m.state = "rows" and m.heroes.count() > 0 and m.picker = invalid and m.rows.visible
-        enterHero()
+    if (m.state = "rows" or m.state = "hero") and m.picker = invalid and m.rows.visible
+        m.rows.jumpToRowItem = [0, 0]
+        m.state = "rows"
+        m.rows.setFocus(true)
+        paintButtons()
+        onItemFocused()
         return
     end if
     m.top.setFocus(true)
@@ -1359,6 +1464,7 @@ sub itemMenu(it as object)
         end if
     end if
     o.push({ id: "open", label: "Details" })
+    if m.heroes.count() > 0 then o.push({ id: "banners", label: "Browse Banners" })
     o.push({ id: "more", label: "More Options..." })
     title = it.title
     if it.episode <> "" then title = it.title + "  ·  " + it.episode
@@ -1403,6 +1509,10 @@ sub onItemChosen(ev as object)
         removeFromResume(it)
     else if id = "open"
         m.top.action = openAction(it)
+    else if id = "banners" and m.heroes.count() > 0
+        m.marquee = false
+        enterHero()
+        showHero(0)
     else if id = "more"
         showOptions()
     end if
@@ -1445,6 +1555,10 @@ sub onFavResponse(ev as object)
             if h.itemId = r.tag.itemId then h.favorite = r.tag.method = "POST"
         end for
         paintButtons()
+        if m.marquee = true
+            current = focusedItem()
+            if current <> invalid and current.itemId = r.tag.itemId then m.hero.added = r.tag.method = "POST"
+        end if
         ' the Favourites row and the hearts on the cards change too (also for + on the hero); the reload keeps
         ' the focus and the hero shown
         m.top.reload = true
@@ -1597,7 +1711,7 @@ end sub
 ' new place (a logo landing mid slide) retargets the slide from where the rows are, keeping its fades' ends; the
 ' same place leaves the slide running untouched. The focus stays where it is.
 sub placeRows()
-    p = HomeLook.heroPlace(m.hero.controlHeight, m.firstTileH)
+    p = HomeLook.heroPlace(m.firstTileH)
     m.rowsTop = p.rowsY
     m.heroGroup.translation = [Theme.mono().inset.hero, p.heroY]
     if m.state = "rows" or m.state = "error" or m.heroes.count() = 0 then return
@@ -1737,6 +1851,7 @@ end sub
 ' screen. Release it: the observer, the timers and the running tasks.
 sub onReleased()
     if m.top.released <> true then return
+    m.artGeneration = Int(Util.toNumber(m.artGeneration)) + 1
     if m.global.hasField("noticesCount") then m.global.unobserveFieldScoped("noticesCount")
     if m.global.hasField("liveOpen") then m.global.unobserveFieldScoped("liveOpen")
     if m.global.hasField("liveSessions") then m.global.unobserveFieldScoped("liveSessions")

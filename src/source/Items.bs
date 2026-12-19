@@ -168,13 +168,17 @@ namespace Items
         return ""
     end function
 
-    ' The hero line, as on the Mac home: "TV Show · Comedy · Romance · 2007" / "Movie · Drama · 1979"
+    ' Movies show year, genres and running time. Episodes keep their episode label.
     ' (v1.2) An episode: "S4:E2  ·  The Trip (2)  ·  Comedy  ·  1992" (the season and episode on this line
     ' instead of a boxed "S4, E2" chip above the logo, which Liviu found ugly)
     function heroMeta(it as object) as string
         parts = []
         t = Util.toText(it.Type)
-        if t = "Movie" then parts.push("Movie")
+        y = Util.toText(it.ProductionYear)
+        if t = "Movie"
+            parts.push("Movie")
+            if y <> "" then parts.push(y)
+        end if
         if t = "Series" then parts.push("TV Show")
         maxGenres = 2
         if t = "Episode"
@@ -188,8 +192,15 @@ namespace Items
                 if i < maxGenres then parts.push(Util.toText(it.Genres[i]))
             end for
         end if
-        y = Util.toText(it.ProductionYear)
-        if y <> "" then parts.push(y)
+        if t <> "Movie" and y <> "" then parts.push(y)
+        if t = "Movie" or t = "Episode"
+            mins = Int(Util.toNumber(it.RunTimeTicks) / 600000000)
+            if mins >= 60
+                parts.push((mins \ 60).toStr() + "h " + Right("0" + (mins mod 60).toStr(), 2) + "m")
+            else if mins > 0
+                parts.push(mins.toStr() + "m")
+            end if
+        end if
         return Util.join(parts, "  ·  ")
     end function
 

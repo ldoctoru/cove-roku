@@ -117,7 +117,7 @@ async function runSceneHarness(t, { main, components, nodes, measure }) {
         const code = [fs.readFileSync(path.join(root, "tests/brs", c.stub), "utf8"), ...deployedSubs(c.parts || [])].join("\n");
         fs.writeFileSync(path.join(pkg, "components/test", `${c.name}.brs`), code);
         const xml = ['<?xml version="1.0" encoding="utf-8" ?>', `<component name="${c.name}" extends="${c.extends || "Group"}">`]
-            .concat([...scripts, `pkg:/components/test/${c.name}.brs`].map((u) => `    <script type="text/brightscript" uri="${u}" />`))
+            .concat([...scripts.filter((url) => !c.stubSources?.includes(path.basename(url))), `pkg:/components/test/${c.name}.brs`].map((u) => `    <script type="text/brightscript" uri="${u}" />`))
             .concat(["    <interface>", c.iface || "", "    </interface>"])
             .concat(c.children ? ["    <children>", c.children, "    </children>"] : [])
             .concat(["</component>", ""]);

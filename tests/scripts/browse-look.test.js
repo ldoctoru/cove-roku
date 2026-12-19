@@ -65,6 +65,7 @@ test("Recommended: three existing presets, 20 cards a shelf from a 412-title ans
     const r = await runSceneHarness(t, {
         main: "browse-shelves.brs",
         components: [
+            { name: "ShuffleTask", stub: "browse-shelves-task.brs", iface: '<field id="server" type="assocarray" /><field id="query" type="assocarray" /><field id="control" type="string" /><field id="result" type="assocarray" /><field id="error" type="string" />' },
             { name: "SeeAllTask", stub: "browse-shelves-task.brs", iface: taskFields.map((f) => `<field id="${f.split(":")[0]}" type="${f.split(":")[1]}" />`).join("") },
             {
                 name: "ShelfTestLibrary", stub: "browse-shelves-page.brs",
@@ -72,25 +73,25 @@ test("Recommended: three existing presets, 20 cards a shelf from a 412-title ans
                 parts: [{ component: "components/library/LibraryScreen.brs", names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel"], optional: ["dropShelves", "paintStatus"] }],
             },
             {
-                name: "ShelfSwitchLibrary", stub: "browse-shelves-switch.brs",
-                iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="open" /><function name="pick" /><function name="deliver" /><function name="deliverPage" /><function name="failPage" /><function name="focusGrid" /><function name="focusShelf" /><function name="rest" /><function name="stale" /><function name="press" /><function name="loaded" /><function name="keys" /><function name="fireOld" /><function name="probe" />',
+                name: "ShelfSwitchLibrary", stub: "browse-shelves-switch.brs", stubSources: ["Toasts.brs"],
+                iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="open" /><function name="pick" /><function name="deliver" /><function name="deliverPage" /><function name="failPage" /><function name="focusGrid" /><function name="focusShelf" /><function name="rest" /><function name="stale" /><function name="press" /><function name="loaded" /><function name="keys" /><function name="race" /><function name="fireOld" /><function name="probe" />',
                 parts: [{
                     component: "components/library/LibraryScreen.brs",
                     names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel", "selectSeg", "showView", "focusContent", "showPanel", "hidePanel", "onErrorChosen", "onError", "onShelfFocused", "shelfCard", "onFocusChanged", "reload", "onRefresh", "refreshPage", "onPage", "pageMore", "realCount", "removePlaceholders", "isPlaceholder", "onFocused", "queueBackdrop", "queueCardBackdrop", "onBackdropTimer",
                         // (regressions) the poster's load, OK on a shelf and the Play key, deployed
                         "onBackdropLoaded", "onShelfSelected", "playCard", "onKeyEvent",
                         // (round 4) the tab switch's abandon / resume of the view's work
-                        "abandonViewWork", "resumeGridWork"],
+                        "startShuffle", "onShuffle", "onShuffleError", "abandonViewWork", "resumeGridWork"],
                     // (round 3) helpers the fix adds: taken when deployed, so a run on the older build fails on behaviour
                     optional: ["paintStatus", "bindViewBackdrop", "dropShelves",
                         // (round 4) the rest timer renewed and the other view's picture dropped on a switch (the
                         // timer itself is the stub's newBackdropTimer)
-                        "renewBackdropTimer", "cancelBackdropLoad"],
+                        "ownsShuffle", "renewBackdropTimer", "cancelBackdropLoad"],
                 }],
             },
         ],
     });
-    assert.equal(r.cases, 18);
+    assert.equal(r.cases, 21);
     assert.ok(r.checks >= 160, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -144,7 +145,7 @@ test("library Back, Dim / Off backdrop and Play: the page keeps its rules", () =
     assert.match(bs, /function syncBackdropStyle\(\)/, "Settings → Backdrop Style still followed");
     assert.match(bs, /m\.top\.findNode\("bdGroup"\)\.visible = style <> "off"/, "Off hides the backdrop");
     for (const f of ["src/components/library/BrowseCard.bs", "src/components/library/BrowseCard.xml", "src/source/BrowseLook.bs"]) {
-        assert.doesNotMatch(read(f), /52B54B|30D158/i, `${f}: no green literal (green only inside UiCard)`);
+        assert.doesNotMatch(read(f), /52B54B|30D158/i, `${f}: no green literal`);
         assert.doesNotMatch(noComments(read(f)), /\.scale\s*=|scale="/, `${f}: nothing scales`);
     }
 });

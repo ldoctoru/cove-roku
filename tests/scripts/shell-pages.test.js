@@ -28,7 +28,7 @@ const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "
 const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
 // (review19 PR5) Down from the bar on a library page: its tabs (Movies, Series), else where the focus was
 const libraryDown = '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
-const homeFields = '<field id="inShell" type="boolean" value="false" /><field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" />'
+const homeFields = '<field id="inShell" type="boolean" value="false" />'
     + '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
 
 test("deployed pages declare the shell fields MainScene sets", () => {
@@ -38,7 +38,7 @@ test("deployed pages declare the shell fields MainScene sets", () => {
         assert.match(x, inShell, `${xml}: inShell`);
         assert.doesNotMatch(x, /id="shellFocus"/, `${xml}: Down keeps the page's own focus`);
     }
-    assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellTop" type="boolean" alwaysNotify="true" onChange="onShellTop" \/>/, "Home: * on the bar");
+    assert.doesNotMatch(staged("components/home/HomeScreen.xml"), /shellTop.*type=/);
     assert.match(staged("components/home/HomeScreen.xml"), /<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" \/>/, "Home: Down from the bar");
     assert.ok(staged("components/library/LibraryScreen.xml").includes(libraryDown), "library: Down from the bar (its tabs)");
     for (const xml of ["components/search/SearchScreen.xml", "components/favorites/FavoritesScreen.xml", "components/nowplaying/NowPlayingScreen.xml"]) {
@@ -64,22 +64,22 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestScene", stub: "shell-pages-scene.brs",
                 iface: '<function name="start" /><function name="homeItems" /><function name="pushPage" /><function name="state" />',
-                parts: [{ component: scene, names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar", "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu", "onAvatarChosen", "top", "topIs", "barOverDetail", "barCurrent"] }],
+                parts: [{ component: scene, names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar", "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu", "onAvatarChosen", "top", "topIs", "restoreCaller", "cancelPreview", "onBarMovement", "onPreview", "chooseRoot", "resetContent", "barCurrent"] }],
             },
             {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
                 iface: '<field id="screenId" type="string" value="home" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellTop", "onShellDown", "returnHeroLogo"] }],
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellDown", "returnHeroLogo"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",
-                iface: '<field id="screenId" type="string" value="library" /><field id="library" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="probe" />' + layoutField + libraryDown,
+                iface: '<field id="screenId" type="string" value="library" /><field id="library" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="probe" />' + layoutField + libraryDown + '<field id="shellSections" type="boolean" alwaysNotify="true" onChange="enterSeg" />',
                 parts: [{ component: "components/library/LibraryScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "overlayOpen", "layoutHeader", "onShellDown", ...libraryRenderer], optional: ["onShellLayout", "applyLayout", "paintBarFocus", "paintStatus", "dropShelves"] }],
             },
             {
                 name: "ShellTestNotices", stub: "shell-pages-notices.brs",
-                iface: '<field id="screenId" type="string" value="notices" /><field id="stale" type="boolean" /><field id="server" type="assocarray" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="ask" type="assocarray" alwaysNotify="true" /><function name="markedAll" /><function name="probe" />' + layoutField,
-                parts: [{ component: "components/notices/NoticesScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "showRows", "runTask", "loadList"], optional: ["onShellLayout"] }],
+                iface: '<field id="screenId" type="string" value="notices" /><field id="stale" type="boolean" /><field id="server" type="assocarray" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="ask" type="assocarray" alwaysNotify="true" /><function name="markedAll" /><function name="probe" />' + layoutField + libraryDown,
+                parts: [{ component: "components/notices/NoticesScreen.brs", names: ["onShellDown", "onKeyEvent", "onFocusChanged", "enterBar", "leaveBar", "showRows", "runTask", "loadList"], optional: ["onShellLayout"] }],
             },
             {
                 name: "ShellTestSearch", stub: "shell-pages-search.brs",

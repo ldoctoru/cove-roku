@@ -6,6 +6,7 @@
 
 sub init()
     m.top.server = { url: "https://jf.example.com", userId: "u1", token: "tk", type: "jellyfin" }
+    m.watchdog = {}
     m.pending = []
     m.tasks = []
     m.calls = []
@@ -23,6 +24,9 @@ sub init()
 end sub
 
 sub resetState()
+    m.next = invalid
+    m.epWaiting = invalid
+    m.epPanelWanted = false
     m.pf = { rewind: 0 }
     m.opts = { audio: -1, sub: -1, maxBitrate: 0, sourceId: "" }
     m.closing = false
@@ -80,11 +84,27 @@ end function
 
 ' The titles started so far (onInfo: "id@mark", in order) and the item playing
 function seen() as object
-    return { calls: Util_join(m.calls, ","), item: Util_toText(m.top.item.id) }
+    return { candidate: Util_toText(Util_field(m.next, "Id")), waiting: m.epWaiting <> invalid, calls: Util_join(m.calls, ","), item: Util_toText(m.top.item.id) }
 end function
 
 ' Back / a Home reset (close: closing, the downloads discarded)
 sub leave()
     m.closing = true
     discardPending()
+end sub
+
+function askEpisodes(start as boolean) as object
+    if start
+        srv = m.top.server
+        srv.maxRating = "PG"
+        m.top.server = srv
+        requestEpisodes("series", false)
+    end if
+    return newTasks()
+end function
+
+sub useQueue()
+end sub
+
+sub buildTools()
 end sub

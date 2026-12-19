@@ -1,12 +1,12 @@
 ' Home's hero logo, run by tests/scripts/home-look.test.js on a HomeLogoTestScreen (home-logo-screen.brs:
-' the deployed HomeScreen hero subs on a real UiHero). A banner title with a logo blanks its 84 px title while the
-' logo loads (an isolated Poster per load), then shows the logo 88 px in, bottom-anchored 18 px above the meta
-' line, fitted into 560 x 160 keeping its proportions and never enlarged; no logo or a failed one keeps the title
+' the deployed HomeScreen hero subs on a real UiHero). A banner title with a logo keeps its 84 px title while the
+' logo loads (an isolated Poster per load), then shows the logo 88 px in, at y241 above the meta
+' line, fitted into 800 x 92 keeping its proportions and never enlarged; no logo or a failed one keeps the title
 ' text. The rotation changes the logo with the title; a load retired by the rotation (even for the same URI) can't
 ' show; the rows keep the remote while a logo arrives and the hero takes it back on return.
 sub Main()
     t_begin("home-logo")
-    t_case("logo_pending_blanks_title_then_shows_fitted_and_anchored")
+    t_case("logo_pending_keeps_title_then_shows_fitted_and_anchored")
     t_hlg_success()
     t_case("logo_fit_keeps_aspect_never_upscales")
     t_hlg_fit()
@@ -68,14 +68,14 @@ end sub
 
 ' The text title as UiHero lays it out (84 px line): the meta line under it
 function t_hlg_textMetaY() as integer
-    return UiKit_heroLayout(84, 36).metaY
+    return UiKit_heroLayout(84).metaY
 end function
 
 sub t_hlg_success()
     h = t_hlg_home([{ title: "Arrival", logo: "http://srv/logo/arrival.png" }])
     p = h.callFunc("probe", invalid)
     t_eq(p.title, "Arrival", "pending: the title text kept (Audio Guide, fallback)")
-    t_ok(not p.titleVisible, "pending: the title is blank")
+    t_ok(p.titleVisible, "pending: the title stays visible")
     t_ok(p.shown = invalid, "pending: no logo drawn yet")
     t_eq(p.posters, 1, "pending: one isolated load")
     t_eq(p.metaY, t_hlg_textMetaY(), "pending: laid out as the text title (no jump on failure)")
@@ -86,20 +86,20 @@ sub t_hlg_success()
     t_ok(not p.titleVisible, "ready: no title text beside it")
     if p.shown = invalid then return
     t_eq(p.shown.uri, "http://srv/logo/arrival.png", "the banner title's logo")
-    t_eq(p.shown.w, 560, "fitted to 560 wide")
-    t_eq(p.shown.h, 140, "aspect kept: 1200 x 300 -> 560 x 140")
+    t_eq(p.shown.w, 368, "fitted to 368 wide")
+    t_eq(p.shown.h, 92, "aspect kept: 1200 x 300 -> 368 x 92")
     t_eq(p.heroX + p.shown.x, 88, "88 px in")
-    t_eq(p.shown.y + p.shown.h + 18, p.metaY, "bottom-anchored 18 px above the meta line")
-    t_eq(p.metaY, UiKit_heroLayout(140, 36).metaY, "the meta line moves with the logo height")
+    t_eq(p.shown.y, 39, "at y241 above the meta line")
+    t_eq(p.metaY, UiKit_heroLayout(140).metaY, "the meta line stays fixed")
     t_ok(p.heroY >= HomeLook_contentTop(), "under the top bar")
     t_ok(p.heroY + p.heroH <= p.rowsY, "the hero above the first row")
     t_eq(p.rowsY, p.rowsTop, "the rows placed under the hero")
     t_eq(p.focus, "hero", "the hero keeps the remote")
 end sub
 
-' Fit into 560 x 160: wide, square, small (never enlarged) and very wide
+' Fit into 800 x 92: wide, square, small (never enlarged) and very wide
 sub t_hlg_fit()
-    sizes = [[400.0, 400.0, 160, 160], [300.0, 100.0, 300, 100], [2000.0, 160.0, 560, 45], [700.0, 1000.0, 112, 160]]
+    sizes = [[400.0, 400.0, 92, 92], [300.0, 100.0, 276, 92], [2000.0, 160.0, 800, 64], [700.0, 1000.0, 64, 92]]
     for each s in sizes
         uri = "http://srv/logo/" + Int(s[0]).toStr() + "x" + Int(s[1]).toStr() + ".png"
         h = t_hlg_home([{ title: "Arrival", logo: uri }])
@@ -109,15 +109,15 @@ sub t_hlg_fit()
         if p.shown <> invalid
             t_eq(p.shown.w, s[2], uri + " fitted width")
             t_eq(p.shown.h, s[3], uri + " fitted height")
-            t_ok(p.shown.w <= 560 and p.shown.h <= 160, uri + " inside 560 x 160")
-            t_eq(p.shown.y + p.shown.h + 18, p.metaY, uri + " anchored above the meta line")
+            t_ok(p.shown.w <= 800 and p.shown.h <= 92, uri + " inside 800 x 92")
+            t_eq(p.shown.y, 39, uri + " anchored above the meta line")
         end if
     end for
 end sub
 
 sub t_hlg_failed()
     h = t_hlg_home([{ title: "Arrival", logo: "http://srv/logo/missing.png" }])
-    t_ok(not h.callFunc("probe", invalid).titleVisible, "pending: blank")
+    t_ok(h.callFunc("probe", invalid).titleVisible, "pending: text visible")
     t_hlg_finish(t_hlg_load(h, "http://srv/logo/missing.png"), "failed", 0.0, 0.0, "missing")
     p = h.callFunc("probe", invalid)
     t_ok(p.titleVisible, "failed: the title text shows")
@@ -157,7 +157,7 @@ sub t_hlg_rotation()
     h.callFunc("rotate", invalid)
     p = h.callFunc("probe", invalid)
     t_eq(p.title, "Alien", "rotated to the third title")
-    t_ok(not p.titleVisible and p.shown = invalid, "its logo loading: blank")
+    t_ok(p.titleVisible and p.shown = invalid, "its logo loading: text visible")
     t_hlg_finish(t_hlg_load(h, "http://srv/logo/c.png"), "ready", 500.0, 100.0, "c")
     p = h.callFunc("probe", invalid)
     t_ok(p.shown <> invalid, "its logo")
@@ -165,7 +165,7 @@ sub t_hlg_rotation()
     h.callFunc("rotate", invalid)
     p = h.callFunc("probe", invalid)
     t_eq(p.title, "Arrival", "wrapped to the first title")
-    t_ok(not p.titleVisible and p.shown = invalid, "its logo loads again: blank")
+    t_ok(p.titleVisible and p.shown = invalid, "its logo loads again: text visible")
     t_eq(p.posters, 1, "one load at a time")
 end sub
 
@@ -187,16 +187,16 @@ sub t_hlg_stale_same_uri()
     p = h.callFunc("probe", invalid)
     t_eq(p.title, "Episode 2", "the second title on screen")
     t_ok(p.shown = invalid, "the retired load's result ignored")
-    t_ok(not p.titleVisible, "still pending: blank")
+    t_ok(p.titleVisible, "still pending: text visible")
     t_hlg_finish(second, "ready", 1120.0, 160.0, "second")
     p = h.callFunc("probe", invalid)
     t_ok(p.shown <> invalid, "the current load shows")
-    if p.shown <> invalid then t_eq(p.shown.w * 1000 + p.shown.h, 560080, "with its own size (560 x 80)")
+    if p.shown <> invalid then t_eq(p.shown.w * 1000 + p.shown.h, 644092, "with its own size (644 x 92)")
     h.callFunc("rotate", invalid)
     if second <> invalid then second.loadStatus = "failed"
     p = h.callFunc("probe", invalid)
     t_eq(p.title, "Heat", "the third title")
-    t_ok(not p.titleVisible, "a late failure of the retired logo doesn't bring the text back over a pending load")
+    t_ok(p.titleVisible, "retired failure keeps pending title visible")
     t_eq(p.posters, 1, "only the current load")
 end sub
 
@@ -220,7 +220,7 @@ sub t_hlg_rows()
     t_eq(p.state, "hero", "back up to the hero")
     t_eq(p.focus, "hero", "the hero has the remote again")
     t_ok(p.shown <> invalid and not p.titleVisible, "its logo shows (not loaded again)")
-    if p.shown <> invalid then t_eq(p.shown.w * 1000 + p.shown.h, 320160, "fitted 600 x 300 -> 320 x 160")
+    if p.shown <> invalid then t_eq(p.shown.w * 1000 + p.shown.h, 184092, "fitted 600 x 300 -> 184 x 92")
     t_eq(p.rowsY, p.rowsTop, "the rows back under the hero")
     t_ok(p.heroY + p.heroH <= p.rowsY, "the hero above them")
     h.callFunc("toRows", invalid)
@@ -253,7 +253,7 @@ sub t_hlg_round_trip_reapplied()
     now = t_hlg_load(h, uri)
     t_ok(now <> invalid and first <> invalid and now.isSameNode(first), "expanded: the very Poster loaded before")
     t_ok(p.shown <> invalid and not p.titleVisible, "expanded: the logo shows, the title text stays hidden")
-    if p.shown <> invalid then t_eq(p.shown.w * 1000 + p.shown.h, 560140, "its fitted size kept (800 x 200 -> 560 x 140)")
+    if p.shown <> invalid then t_eq(p.shown.w * 1000 + p.shown.h, 368092, "its fitted size kept (800 x 200 -> 368 x 92)")
     t_eq(p.titleFocused, true, "the banner title focused")
     ' (expanded, the titles again: the logo stays drawn, nothing blanks)
     h.callFunc("reapply", invalid)
@@ -313,7 +313,7 @@ sub t_hlg_rows_info_logo()
     p = h.callFunc("probe", invalid)
     t_eq(p.state, "rows", "Down: the rows have the remote")
     t_eq(p.focus, "rows", "Down: the focused Continue Watching card")
-    ' (the hero's 560 x 140 logo into the 84 px line: 336 x 84)
+    ' (the hero's 368 x 92 logo into the 84 px line: 336 x 84)
     t_hlg_info_logo_ok(p, 336, 84, "Down")
     t_eq(p.posters, 1, "Down: no second load in the hero")
     h.callFunc("toHero", invalid)
@@ -408,14 +408,14 @@ sub t_hlg_slide_retarget()
     mid = h.callFunc("probe", invalid).rowsY
     t_hlg_finish(t_hlg_load(h, uri), "ready", 560.0, 160.0, "tall")
     p = h.callFunc("probe", invalid)
-    t_ok(p.shown <> invalid and p.shown.h = 160, "the 160 px logo shows")
-    t_eq(before, 648, "pending: the rows' place under the text-title hero")
-    t_eq(p.rowsTop, 686, "the 160 px logo pushes the rows' place down")
+    t_ok(p.shown <> invalid and p.shown.h = 92, "the fitted logo shows")
+    t_eq(before, p.rowsTop, "pending: the rows' place under the text-title hero")
+    t_eq(p.rowsTop, before, "fixed row position")
     t_eq(p.state, "hero", "mid slide: still the hero")
     t_eq(p.focus, "hero", "mid slide: the hero keeps the remote")
     t_eq(p.titleFocused, true, "mid slide: the banner title keeps the focus")
     t_eq(p.btn, -1, "mid slide: no button focused")
-    t_eq(p.slideStarts, starts + 1, "the slide retargeted once")
+    t_eq(p.slideStarts, starts, "fixed slide target")
     t_eq(p.rowsY, mid, "the retargeted slide starts where the rows were (no jump)")
     h.callFunc("slideEnd", invalid)
     p = h.callFunc("probe", invalid)
@@ -468,13 +468,13 @@ sub t_hlg_short_cue()
         t_ok(p.shown <> invalid, what + "shows")
         if p.shown <> invalid
             t_eq(p.shown.h, Int(bh), what + "not enlarged")
-            t_eq(p.shown.y + p.shown.h + 18, p.metaY, what + "still anchored above the meta line")
+            t_eq(p.shown.y, 39, what + "still anchored above the meta line")
             t_ok(Abs((p.cueY * 2 + p.cueH) - (p.shown.y * 2 + p.shown.h)) <= 1, what + "the cue centred on the logo (to the px)")
         end if
     end for
     ' (a text title: the cue 8 px in from its lines, as before)
     h = t_hlg_home([{ title: "Arrival", logo: "" }])
     p = h.callFunc("probe", invalid)
-    t_eq(p.cueH, 84 - 16, "text title: the cue 8 px in from top and bottom")
-    t_eq(p.cueY, UiKit_heroLayout(84, 36).titleY + 8, "text title: the cue 8 px below its top")
+    t_eq(p.cueH, 100 - 16, "text title: the cue 8 px in from top and bottom")
+    t_eq(p.cueY, UiKit_heroLayout(84).titleY + 8, "text title: the cue 8 px below its top")
 end sub

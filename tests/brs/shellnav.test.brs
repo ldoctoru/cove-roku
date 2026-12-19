@@ -85,27 +85,34 @@ sub test_scene_key_model()
     t_eq(ShellNav_sceneKey("left", "menu", true), "keep", "other keys stay in the menu")
 end sub
 
-' (review19 PR6) A details or person page over Home: the bar only when Up from its top stop summons it, Back stays
-' the page's (it closes as before) and Back on the bar gives the page its focus back, never the app's exit
-sub test_scene_key_summoned()
-    t_eq(ShellNav_sceneKey("up", "content", true, true), "bar", "Up from the page's top stop: the bar")
-    t_eq(ShellNav_sceneKey("back", "content", true, true), "", "Back in the page: the page closes, as before")
-    t_eq(ShellNav_sceneKey("down", "content", true, true), "", "Down is the page's")
-    t_eq(ShellNav_sceneKey("up", "content", false, true), "", "not over Home or blocked: Up not used")
-    t_eq(ShellNav_sceneKey("down", "bar", true, true), "content", "Down from the bar: the page")
-    t_eq(ShellNav_sceneKey("back", "bar", true, true), "content", "Back on the bar: the page again, not the exit")
-    t_eq(ShellNav_sceneKey("options", "bar", true, true), "top", "* on the bar: as on a tab page")
-    t_eq(ShellNav_sceneKey("play", "bar", true, true), "keep", "other keys swallowed on the bar")
-    t_eq(ShellNav_sceneKey("back", "menu", true, true), "closeMenu", "Back closes the avatar menu")
-end sub
-
-sub test_bar_summons()
-    t_ok(ShellNav_summons("details", true), "details over Home (or a tab page over Home)")
-    t_ok(ShellNav_summons("person", true), "a person over Home")
-    t_ok(not ShellNav_summons("details", false), "no Home at the bottom (a deep link before Home): no bar")
-    t_ok(not ShellNav_summons("seeall", true), "See All keeps its Back, no bar")
-    t_ok(not ShellNav_summons("player", true), "the player: no bar")
-    t_ok(not ShellNav_summons("settings", true), "Settings: no bar")
+sub test_root_key_golden()
+    cases = [
+        ["back","bar","home","home","exit"],
+        ["back","bar","home","search","home"],
+        ["back","bar","recent","home","home"],
+        ["OK","bar","recent","search","push"],
+        ["OK","bar","recent","recent","content"],
+        ["OK","bar","recent","home","home"],
+        ["options","bar","home","home","keep"],
+        ["up","hero","home","home","bar"],
+        ["down","hero","home","home",""],
+        ["up","rows","home","home","bar"],
+        ["down","rows","home","home",""],
+        ["down","bar","home","home","content"]
+    ]
+    for each c in cases
+        t_eq(ShellNav_sceneKey(c[0], c[1], true, c[2], c[3]), c[4], c.join(" "))
+    end for
+    t_ok(not ShellNav_previewReady(1,1,249), "before dwell")
+    t_ok(ShellNav_previewReady(1,1,250), "settled")
+    t_ok(not ShellNav_previewReady(1,2,250), "cancelled generation")
+    t_eq(ShellNav_avatarBounds(false), {x:1686,y:3,size:58,ring:0}, "avatar")
+    t_eq(ShellNav_avatarBounds(true), {x:1684,y:2,size:60,ring:3}, "focus ring")
+    t_eq(ShellNav_dimPlan(0.85,true), {values:[0.85,0.7],duration:0.2}, "dim")
+    t_eq(ShellNav_dimPlan(0.76,false), {values:[0.76,1.0],duration:0.2}, "reverse")
+    t_eq(ShellNav_stripLayout([58,1260],8,1344,true).x0, 18, "last tab fully visible at tight fit")
+    t_eq(ShellNav_stripLayout([58,1300],8,1344,true).x0, 0, "overflow scrolls from the left")
+    t_eq(ShellNav_stripLayout([58,120,180],8,1344,true).x0, 518, "text centred")
 end sub
 
 sub test_bar_shown()

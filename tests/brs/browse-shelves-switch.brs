@@ -392,6 +392,7 @@ function userFiltered() as boolean
 end function
 
 sub updateInfo()
+    m.infoTouched = true
 end sub
 
 sub drawBar()
@@ -429,3 +430,36 @@ end function
 function overlayOpen() as boolean
     return false
 end function
+
+function race(a as object) as object
+    if a.more = true
+        ' Four filtered pages exhaust the automatic allowance. Keep Looking
+        ' starts another batch, with its second request still outstanding.
+        for each served in [36, 96, 96, 96, 96]
+            if m.errorPanel.visible then press({ id: "more" })
+            m.pageTask.result = { nodes: createObject("roSGNode", "ContentNode"), total: 600, served: served, startIndex: m.pageTask.startIndex, gen: m.pageTask.gen, viewGen: m.pageTask.viewGen }
+        end for
+        pick({ id: "recommended" })
+        pick({ id: "main" })
+        return { offset: m.pageTask.startIndex, pages: m.autoPaged }
+    end if
+    startShuffle()
+    t = m.shuffleTask
+    if a.away
+        pick({ id: "recommended" })
+        ' Simulate completions queued before unobserve.
+        t.observeField("error", "onShuffleError")
+        t.observeField("result", "onShuffle")
+    end if
+    m.infoTouched = false
+    if a.fail
+        t.error = "late"
+    else
+        t.result = { queue: [{ Id: "movie", Name: "Title" }] }
+    end if
+    return { touched: m.infoTouched, played: Util_toText(m.top.action.id) = "play" }
+end function
+
+sub Toasts_notify(message as string, icon as string)
+    m.infoTouched = true
+end sub

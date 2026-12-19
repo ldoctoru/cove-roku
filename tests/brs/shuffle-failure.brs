@@ -138,12 +138,16 @@ sub t_sh_page()
     g = GetGlobalAA()
     g.shScene = { toast: invalid, hasField: t_sh_has }
     g.shInfo = { text: "Shuffling..." }
-    m.shuffleTask = { id: "task" }
+    m.viewGen = 1
+    m.shuffleGen = m.viewGen
+    m.shuffleTask = createObject("roSGNode", "Node")
     m.top = { action: invalid, getScene: t_sh_scene, findNode: t_sh_find }
 end sub
 
 function t_sh_ev(data as dynamic) as object
-    return { d: data, getData: function() as dynamic
+    return { task: m.shuffleTask, getRoSGNode: function() as object
+        return m.task
+    end function, d: data, getData: function() as dynamic
         return m.d
     end function }
 end function

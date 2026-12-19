@@ -28,17 +28,15 @@ sub test_mono_chrome_and_focus_fills()
     t_eq(c.focusSoft, "0xEDEDEDFF", "Sort pill focus EDEDED")
 end sub
 
-sub test_mono_accent_only_for_ring_badge_check()
+sub test_mono_status_palette()
     mo = Theme_mono()
-    t_eq(mo.accent.count(), 3, "accent has exactly three uses")
-    t_eq(mo.accent.ring, "0x52B54BFF", "resume ring green")
-    t_eq(mo.accent.badge, "0x52B54BFF", "badge green")
-    t_eq(mo.accent.check, "0x52B54BFF", "watched check green")
-    t_eq(mo.onAccent, "0x000000FF", "badge text black on green")
+    t_ok(not mo.doesExist("accent") and not mo.doesExist("onAccent"), "no accent tokens")
+    t_eq(mo.chrome.focus, "0xFFFFFFFF", "white status art")
+    t_eq(mo.chrome.onFocus, "0x000000FF", "black badge text")
     for each k in mo
         v = mo[k]
         if type(v) = "roString" or type(v) = "String"
-            t_ok(left(v, 8) <> "0x52B54B", k + " is not the accent (accent only under accent.*)")
+            t_ok(left(v, 8) <> "0x52B54B", k + " is not the accent (no exceptions)")
         end if
     end for
     for each k in mo.chrome
@@ -175,8 +173,8 @@ sub test_mono_images()
     t_eq(imgs.capsuleFocus76, "pkg:/images/ui/mono_capsule_focus_76.9.png", "focused capsule 76")
     t_eq(imgs.progressTrack, "pkg:/images/ui/mono_progress_track_6.9.png", "progress track")
     t_eq(imgs.progressFill, "pkg:/images/ui/mono_progress_fill_6.9.png", "progress fill")
-    t_eq(imgs.badge, "pkg:/images/ui/mono_badge_r6.9.png", "accent badge chip")
-    t_eq(imgs.check, "pkg:/images/ui/mono_check_30.png", "accent check circle")
+    t_eq(imgs.badge, "pkg:/images/ui/mono_badge_r6.9.png", "white badge chip")
+    t_eq(imgs.check, "pkg:/images/ui/mono_check_30.png", "white check circle")
 end sub
 
 sub test_mono_ring_frames()

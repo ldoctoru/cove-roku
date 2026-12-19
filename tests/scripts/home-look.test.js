@@ -65,10 +65,10 @@ test("home rows: the RowList in the monochrome look (80 px in, one focus cue, In
 
 test("home hero: UiHero with eyebrow, title, meta, Resume pill, + / check, dots; lit only with the remote", async (t) => {
     const r = await runHarness(t, {
-        component: "components/home/HomeScreen.brs", names: ["showHero", "paintButtons", "placeRows", "clockText", "showHeroLogo", "retireHeroLogo"],
-        stub: "home-look-hero.brs", nodes: ui,
+        component: "components/home/HomeScreen.brs", names: ["showHero", "paintButtons", "placeRows", "clockText", "showHeroLogo", "retireHeroLogo", "queueBannerArt", "updateMarquee", "returnHeroLogo", "onBackdropTimer"],
+        stub: "home-look-hero.brs", nodes: ui, noHostObserve: true, measure: (text, size) => text.length * size * 0.55,
     });
-    assert.equal(r.cases, 6);
+    assert.equal(r.cases, 7);
     assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -93,7 +93,7 @@ const logoScreen = [{
     }],
 }];
 
-test("home hero logo: blank title while loading, fitted 560 x 160 above the meta line, text fallback, rotation, stale loads, rows focus, mid-slide landing, short-logo cue, the logo above the rows on the banner's card", async (t) => {
+test("home hero logo: text while loading, fitted 800 x 92 above the meta line, text fallback, rotation, stale loads, rows focus, mid-slide landing, short-logo cue, the logo above the rows on the banner's card", async (t) => {
     // (the device wraps the long overview onto its 3 lines, 108 px; the interpreter measures no text)
     const measure = (text) => (text.startsWith("Three lines") ? { width: 2460, height: 108 } : 0);
     const r = await runSceneHarness(t, { main: "home-logo.brs", nodes: ui, components: logoScreen, measure });
@@ -177,4 +177,12 @@ test("home cards: Card Text On Picture puts the wide cards' caption on the art; 
     assert.equal(r.cases, 9);
     assert.ok(r.checks >= 60, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("Home loads original title art on every graphics platform without a white mask", () => {
+    const home = read("src/components/home/HomeScreen.bs");
+    const hero = read("src/components/ui/UiHero.bs");
+    assert.doesNotMatch(hero, /MaskGroup|logo\.blendColor/i);
+    assert.doesNotMatch(home, /whiteArt|m\.textOnly/i);
+    assert.match(hero, /logo\.visible = true/);
 });

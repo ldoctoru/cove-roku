@@ -41,10 +41,10 @@ sub t_hls_same_uri()
     h.callFunc("deliver", first, "ready")
     p = h.callFunc("probe", invalid)
     t_ok(p.shown = invalid, "a queued ready of the retired load: no logo")
-    t_ok(not p.titleVisible, "the current load still pending: blank")
+    t_ok(p.titleVisible, "the current load still pending: text visible")
     h.callFunc("deliver", first, "failed")
     p = h.callFunc("probe", invalid)
-    t_ok(not p.titleVisible, "a queued failure of the retired load: still blank")
+    t_ok(p.titleVisible, "a queued failure of the retired load: still text visible")
     t_eq(p.posters, 1, "only the current load in the hero")
     second.bitmapWidth = 280.0
     second.bitmapHeight = 80.0
@@ -60,6 +60,9 @@ sub t_hls_after_shown()
     a = t_hls_load(h, "http://srv/logo/a.png")
     t_ok(a <> invalid, "a load")
     if a = invalid then return
+    t_eq(a.loadWidth, 800, "bounded logo decode width")
+    t_eq(a.loadHeight, 92, "bounded logo decode height")
+    t_eq(a.loadDisplayMode, "scaleToFit", "preserve logo aspect ratio")
     a.bitmapWidth = 560.0
     a.bitmapHeight = 160.0
     h.callFunc("deliver", a, "ready")

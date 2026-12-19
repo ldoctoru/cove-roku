@@ -104,3 +104,18 @@ end function
 function subPrefKey() as string
     return "ser1"
 end function
+
+function lateSeason(confirm as boolean) as object
+    m.top.server = {}
+    m.seasonByUser = false
+    m.seasonWaiting = false
+    m.seasonList.push({ Id: "s2", Name: "Season 2" })
+    drawSeasonBar()
+    if confirm then seasonBarKey("OK")
+    reloads = m.log.count()
+    onNextUp({ Items: [{ Id: "e2", SeasonId: "s2" }] })
+    return { selected: m.seasonIndex, reloads: reloads }
+end function
+
+sub buildButtons()
+end sub
