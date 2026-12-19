@@ -116,3 +116,12 @@ test("Settings → Remote: the shell's keys as displayed", async (t) => {
     assert.ok(r.checks >= 14, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+test("1.13.0 Home key map retains the card Options route to Browse Banners", () => {
+    const home = fs.readFileSync("src/components/home/HomeScreen.bs", "utf8");
+    for (const [step, route] of [
+        ["Options on card", /key = "options"[\s\S]*?itemMenu\(focusedItem\(\)\)/],
+        ["Available banners", /if m.heroes.count\(\) > 0 then o.push\(\{ id: "banners", label: "Browse Banners" \}\)/],
+        ["Choose Browse Banners", /id = "banners" and m.heroes.count\(\) > 0\s+m.marquee = false\s+enterHero\(\)\s+showHero\(0\)/],
+    ]) assert.match(home, route, step);
+});

@@ -86,7 +86,12 @@ sub test_scene_key_model()
 end sub
 
 sub test_root_key_golden()
+    ' v1.13.0 shell contract. Search Back bubbles to the stack (shell-pages.brs).
     cases = [
+        ["up","content","recent","recent","bar"],
+        ["back","bar","recent","recent","home"],
+        ["OK","bar","home","search","push"],
+        ["OK","bar","home","home","content"],
         ["back","bar","home","home","exit"],
         ["back","bar","home","search","home"],
         ["back","bar","recent","home","home"],
