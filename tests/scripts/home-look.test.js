@@ -178,3 +178,11 @@ test("home cards: Card Text On Picture puts the wide cards' caption on the art; 
     assert.ok(r.checks >= 60, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+test("Home loads original title art on every graphics platform without a white mask", () => {
+    const home = read("src/components/home/HomeScreen.bs");
+    const hero = read("src/components/ui/UiHero.bs");
+    assert.doesNotMatch(hero, /MaskGroup|logo\.blendColor/i);
+    assert.doesNotMatch(home, /whiteArt|m\.textOnly/i);
+    assert.match(hero, /logo\.visible = true/);
+});

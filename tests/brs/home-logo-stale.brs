@@ -60,6 +60,9 @@ sub t_hls_after_shown()
     a = t_hls_load(h, "http://srv/logo/a.png")
     t_ok(a <> invalid, "a load")
     if a = invalid then return
+    t_eq(a.loadWidth, 800, "bounded logo decode width")
+    t_eq(a.loadHeight, 92, "bounded logo decode height")
+    t_eq(a.loadDisplayMode, "scaleToFit", "preserve logo aspect ratio")
     a.bitmapWidth = 560.0
     a.bitmapHeight = 160.0
     h.callFunc("deliver", a, "ready")

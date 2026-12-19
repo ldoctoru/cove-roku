@@ -4,6 +4,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [1.13.0] - Unreleased
 
+### Fixed
+
+- Home now shows title logos in their original colours and keeps the text title when artwork is missing or fails to load.
+
 ### Changed
 
 - Monochrome controls and a full-width Home banner follow the focused card. Play resumes, OK opens details and Options includes Favorites.
