@@ -538,11 +538,11 @@ sub t_bs_switch_ready()
     r = p.callFunc("pick",{ id: "main" })
     t_eq(r.view, "grid", "Browse shown")
     t_eq(r.reloads, 1, "Browse's first page asked for")
-    t_ok(not r.status, "no Loading... line over Browse")
+    t_ok(r.status, "Browse shows its own loading line until its first page answers")
     t_eq(r.state, "", "(round 4) the shelves still loading dropped by the switch")
     t_eq(r.tasks, 0, "their requests let go")
     r = p.callFunc("failPage", { message: "Couldn't reach the server." })
-    browseErr = "error:Couldn't reach the server.:retry,switch,settings"
+    browseErr = "error:Couldn't load titles from this server.:retry,switch,settings"
     t_eq(r.panel, browseErr, "Browse's error panel")
     t_eq(r.focus, "panel", "the panel has the remote")
     p.callFunc("deliver", { i: 0, error: true })
@@ -586,7 +586,7 @@ sub t_bs_switch_failed()
     p.callFunc("open", { lib: t_bs_lib() })
     p.callFunc("pick",{ id: "main" })
     r = p.callFunc("failPage", { message: "Couldn't reach the server." })
-    browseErr = "error:Couldn't reach the server.:retry,switch,settings"
+    browseErr = "error:Couldn't load titles from this server.:retry,switch,settings"
     t_eq(r.panel, browseErr, "Browse's error panel")
     for i = 0 to 2
         r = p.callFunc("deliver", { i: i, error: true })
