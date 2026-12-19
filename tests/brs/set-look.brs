@@ -29,7 +29,15 @@ sub Main()
     ids = ["general", "home", "libraries", "subtitles", "playback", "connect", "profiles", "remote", "about"]
     labels = ["General", "Home", "Libraries", "Subtitles", "Playback", "Connect", "Profiles", "Remote", "About"]
     for i = 0 to ids.count() - 1
-        r = p.callFunc("go", { tab: ids[i] })
+        if i = 0
+            r = p.callFunc("press", { key: "up" })
+        else
+            r = p.callFunc("press", { key: "back" })
+            t_eq(r.zone, "overview", "Back returns from " + ids[i - 1])
+            r = p.callFunc("press", { key: "down" })
+        end if
+        t_eq(r.tab, ids[i], "overview selection " + ids[i])
+        r = p.callFunc("press", { key: "OK" })
         t_eq(r.tab, ids[i], ids[i] + ": shown")
         t_eq(r.zone, "content", ids[i] + ": its rows have the remote")
         t_ok(r.keys <> "", ids[i] + ": rows to focus")
