@@ -1,28 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Theme.bs"
 
-' (review19 PR3) The shell: one top bar (UiTopBar, in MainScene) over Home and over the page opened from it, with
-' the avatar menu (UiAvatarMenu). Reimplemented from the review19 build plan sections 2-3 and the approved key model:
-' - Up from a page's first row (a key the page leaves to the scene) and Back in the page: the bar, on the current tab
-' - on the bar: Left / Right between Search, the tabs and the avatar (UiTopBar); OK opens a tab (its page replaces
-'   the previous tab page over Home) or the avatar menu; Down: the page again, where its focus was; * (Options):
-'   the page's top control when it has one for it (Home's hero, shellTop); Back: not handled, so the app's usual
-'   exit (as Back on Home always was)
-' - a page in the shell (its inShell field set) makes room for the bar itself (its shade stays full screen); any
-'   other tab page is moved down by pageInset
-' - every other page (details, player, Settings, See All, pickers, dialogs) keeps its Back, and has no bar; a
-'   details or person page over Home calls it with Up from its top stop (summons): Down / Back on it give the page
-'   its focus again, an entry takes the stack back to Home first.
-' Kept pure so the brs tests check them (tests/brs/shellnav.test.brs).
 namespace ShellNav
-
-    ' The bar's entries left to right, the Left / Right order: Home, New while there are new episodes, the Settings →
-    ' General → Top Bar list (entries switched on, in its order; a library only while the server lists it), then the
-    ' avatar. The Search circle keeps its place in that list (Change Order): before Home while no shown entry comes
-    ' before it in the list (the default), else among the entries, after the one before it.
-    ' entries: NavPrefs.entries("top", libs); libs: the server's libraries [{ id, title, collectionType }] (a
-    ' library entry opens "lib:<index in libs>", as HomeScreen.openNavPage reads it); who: the profile's name.
-    ' Each: { id, label, kind: "search" | "tab" | "avatar", badge?, libId?, initial? }
     function barItems(entries as dynamic, libs as dynamic, newCount as integer, nowPlaying as integer, who as string) as object
         tabs = [{ id: "home", label: "Home", kind: "tab" }]
         if newCount > 0 then tabs.push({ id: "new", label: "New", kind: "tab", badge: newCount })
@@ -33,27 +12,20 @@ namespace ShellNav
             end for
         end if
         searchFirst = false
-        shown = 0
         if type(entries) = "roArray"
             for each e in entries
                 if Util.isAA(e) and e.on = true
                     id = Util.toText(e.id)
-                    n = tabs.count()
                     if id = "search"
-                        if shown = 0
-                            searchFirst = true
-                        else
-                            tabs.push({ id: "search", label: "Search", kind: "search" })
-                        end if
+                        searchFirst = true
                     else if id = "favorites" or id = "recent"
                         tabs.push({ id: id, label: Util.toText(e.label), kind: "tab" })
                     else if id = "nowplaying"
                         tabs.push({ id: id, label: Util.toText(e.label), kind: "tab", badge: nowPlaying })
                     else if e.isLibrary = true and libAt.doesExist(id)
                         at = libAt[id]
-                        tabs.push({ id: "lib:" + at.toStr(), label: Util.toText(e.label), kind: "tab", libId: Util.toText(libs[at].id) })
+                        tabs.push({ id: "lib:" + at.toStr(), label: Util.toText(e.label), kind: "tab", libId: Util.toText(libs[at].id), family: LCase(Util.toText(libs[at].collectionType)) })
                     end if
-                    if tabs.count() > n then shown = shown + 1
                 end if
             end for
         end if
@@ -104,40 +76,63 @@ namespace ShellNav
         return UCase(n.left(1))
     end function
 
-    ' What a key that reached the scene does with the shell. zone: "menu" (the avatar menu is open), "bar" (the bar
-    ' has the focus) or "content" (a page has it); onBar: the bar shows over that page (barShown).
-    ' "closeMenu" (back to the bar, on the avatar), "content" (back to the page), "bar" (to the bar, on the current
-    ' tab), "exit" (leave the key unhandled: the app's usual exit), "keep" (swallowed), "" (not the shell's).
-    ' summoned: a page the bar shows over only when Up from its top stop calls it (summons): Back stays the page's
-    ' (it closes as before) and Back on the bar gives the page its focus again, never the exit; onBar then says
-    ' whether the bar may come (the page has the focus, nothing of its own open)
-    function sceneKey(key as string, zone as string, onBar as boolean, summoned = false as boolean) as string
+    function sceneKey(key as string, zone as string, onBar as boolean, current = "home" as string, cursor = "home" as string) as string
         if zone = "menu"
             if key = "back" then return "closeMenu"
             return "keep"
         end if
         if zone = "bar"
             if key = "down" then return "content"
-            if key = "options" then return "top"
             if key = "back"
-                if summoned then return "content"
-                return "exit"
+                if current = "home" and cursor = "home" then return "exit"
+                return "home"
+            end if
+            if key = "OK"
+                if cursor = "search" then return "push"
+                if cursor = current then return "content"
+                if cursor = "home" then return "home"
+                return "select"
             end if
             return "keep"
-        end if
-        if summoned
-            if onBar and key = "up" then return "bar"
-            return ""
         end if
         if onBar and (key = "up" or key = "back") then return "bar"
         return ""
     end function
 
-    ' Whether a page of this kind calls the bar over itself with Up from its top stop: details and person pages,
-    ' while Home is at the bottom of the stack (not a deep link opened before Home)
-    function summons(kind as string, homeAtBottom as boolean) as boolean
-        if not homeAtBottom then return false
-        return kind = "details" or kind = "person"
+    function panel(entries as object, cursor as string) as object
+        if cursor = "profile" then return avatarMenuItems()
+        family = ""
+        for each it in entries
+            if it.id = cursor then family = Util.toText(it.family)
+        end for
+        rows = []
+        if family = "movies" or family = "tvshows"
+            for each it in entries
+                if it.family = family then rows.push({ id: it.id, label: it.label })
+            end for
+        end if
+        return rows
+    end function
+
+    function previewReady(token as integer, generation as integer, elapsed as integer) as boolean
+        return token = generation and elapsed >= 250
+    end function
+
+    function avatarBounds(focus as boolean) as object
+        bar = Theme.mono().bar
+        size = bar.avatar
+        ring = 0
+        if focus
+            size = bar.avatarFocus
+            ring = bar.avatarRing
+        end if
+        return { x: 1744 - size, y: (64 - size) \ 2, size: size, ring: ring }
+    end function
+
+    function dimPlan(opacity as float, dimmed as boolean) as object
+        target = 1.0
+        if dimmed then target = Theme.mono().bar.dimOpacity
+        return { values: [opacity, target], duration: Theme.mono().bar.dimTime }
     end function
 
     ' Whether the bar shows: over Home alone, or over the page opened from the bar right over Home (the stack
@@ -160,7 +155,7 @@ namespace ShellNav
 
     ' The Search circle and the tabs as one strip, gap apart: x of each, the total, and x0 = where the strip starts
     ' in viewW (centred while it fits; from the left when it doesn't, and the bar scrolls it)
-    function stripLayout(widths as object, gap as integer, viewW as integer) as object
+    function stripLayout(widths as object, gap as integer, viewW as integer, leading = false as boolean) as object
         xs = []
         x = 0
         for i = 0 to widths.count() - 1
@@ -170,6 +165,8 @@ namespace ShellNav
         end for
         x0 = 0
         if x <= viewW then x0 = Int((viewW - x) / 2)
+        if leading and x <= viewW and widths.count() > 1 then x0 = Int((viewW - x + widths[0] + gap) / 2)
+        if x <= viewW and x0 + x > viewW then x0 = viewW - x
         return { xs: xs, total: x, x0: x0 }
     end function
 
