@@ -64,12 +64,27 @@ function screenComponents() {
 
 const uiNodes = ["components/ui/UiToggle", "components/ui/UiTab"];
 
-test("settings registry and labels: every tab, row, default, choice and written value as at df85a52 except Graphite", async (t) => {
+test("settings registry and labels: every tab, row, default, choice and written value as at df85a52 except Graphite and 1.13 navigation help", async (t) => {
     const base = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8"));
     assert.equal(base.base, "df85a52", "the snapshot was taken before the restyle");
     // Keep the historical snapshot intact and require the new swatch under the saved ID.
     const general = base.snap["page:general"];
     general.lines = general.lines.map(line => line.replace("forest=Forest#0x0A1F14FF", "forest=Graphite#0x303030FF"));
+    const home = base.snap["page:home"].lines;
+    const banner = home.findIndex(line => line.startsWith("note||Which titles the banner"));
+    assert.ok(banner >= 0);
+    home[banner] = "note||Press * on a Home card and choose Browse Banners to see these titles. The first row normally shows the focused card.||||false||||";
+    const remote = base.snap["page:remote"].lines;
+    const first = remote.indexOf("head||Home||||false||||") + 1;
+    assert.ok(first > 0);
+    remote.splice(first, 6,
+        "keys||OK||||false|||On a card: its details page. On the active tab: the first card.|",
+        "keys||Play||||false|||Play or resume the focused card.|",
+        "keys||Up||||false|||From the first row: the selected tab. The banner follows the card.|",
+        "keys||Down||||false|||Enter a library or profile menu, otherwise go to the first card.|",
+        "keys||Back||||false|||Close a menu or Search. On the bar, return to Home. Back on the Home tab exits.|",
+        "keys||*||||false|||On a card: play, change Favorites or Browse Banners. No shortcut on the bar.|");
+    remote[first + 9] = remote[first + 9].replace("Down from the top bar reaches the tabs (from Home's rows: Up from the buttons)", "press Down on the bar and choose a library for its tabs");
     const { snap, cases } = await settingsSnapshot(t);
     assert.equal(cases, 1);
     assert.deepEqual(Object.keys(snap).sort(), Object.keys(base.snap).sort(), "the same tabs and pages");
