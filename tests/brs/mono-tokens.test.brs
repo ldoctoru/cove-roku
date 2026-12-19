@@ -30,7 +30,7 @@ end sub
 
 sub test_mono_status_palette()
     mo = Theme_mono()
-    t_eq(mo.accent, "0xFFFFFFFF", "white selection")
+    t_eq(mo.selection, "0xFFFFFFFF", "white selection")
     t_eq(mo.chrome.focus, "0xFFFFFFFF", "white status art")
     t_eq(mo.chrome.onFocus, "0x000000FF", "black badge text")
     for each k in mo
@@ -199,7 +199,7 @@ sub test_navy_theme()
     n = Theme_palette("navy")
     t_eq([n.bg, n.text, n.text2], ["0x08121FFF", "0xF7FAFCFF", "0xB7C7D7FF"], "Navy base")
     t_eq([n.chrome.rest, n.chrome.selected, n.surfaceRaised], ["0x233245FF", "0x193C47FF", "0x122133FF"], "Navy controls")
-    t_eq([n.accent, n.progress.fill, n.chrome.focus, n.chrome.onFocus], ["0x76EBD3FF", "0x76EBD3FF", "0xFFFFFFFF", n.bg], "selection and focus")
+    t_eq([n.selection, n.progress.fill, n.chrome.focus, n.chrome.onFocus], ["0x76EBD3FF", "0x76EBD3FF", "0xFFFFFFFF", n.bg], "selection and focus")
     t_eq(n.posterBrowse, Theme_palette("").posterBrowse, "geometry unchanged")
     t_eq(Theme_palette("unknown").bg, "0x000000FF", "unknown preference falls back")
     t_eq(n.images.check, "pkg:/images/ui/navy_check_30.png", "watched art")
