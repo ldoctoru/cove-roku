@@ -47,6 +47,9 @@ sub init()
     t = m.global.theme
     m.rows = m.top.findNode("rows")
     m.lower = m.top.findNode("lower")
+    m.guide = m.top.findNode("episodeGuide")
+    m.guide.font = Theme.monoFont("semibold", 22)
+    m.guide.color = Theme.mono().selection
     m.seasonBar = m.top.findNode("seasonBar")
     m.barIds = []
     m.barIdx = 0
@@ -361,6 +364,7 @@ sub beginItem()
     m.rows.visible = false
     m.rows.content = createObject("roSGNode", "ContentNode")
     m.seasonBar.visible = false
+    if m.guide <> invalid then m.guide.visible = false
     m.tabSig = ""
     m.pillSig = ""
     m.barIdx = 0
@@ -3178,6 +3182,10 @@ end function
 ' Season Watched / Unwatched and the series' subtitles. Focus (state "season"): barIdx 0 the tabs (their cursor
 ' pure white), 1.. a pill; one cue at a time. Many seasons: the tabs move so the cursor tab stays in view.
 sub drawSeasonBar()
+    if m.guide <> invalid
+        m.guide.visible = m.state = "season" or m.state = "rows"
+        m.guide.text = "EPISODE GUIDE     /     " + UCase(seasonName())
+    end if
     labels = []
     for i = 0 to m.seasonList.count() - 1
         labels.push(DetailsLook.seasonTabLabel(seasonNameOf(i), unwatchedIn(i)))
@@ -3498,6 +3506,18 @@ end function
 
 sub animate(rowsY as integer, headerOp as float, miniOp as float, bgOp as float)
     m.slide.control = "stop"
+    if m.guide <> invalid
+        guideOn = m.seasonBar.visible and (m.state = "season" or m.state = "rows")
+        m.guide.visible = guideOn
+        if guideOn
+            rowsY = 178
+            m.top.findNode("miniTitle").translation = [100, 88]
+            m.top.findNode("rowsBg").translation = [0, 128]
+        else
+            m.top.findNode("miniTitle").translation = [100, 60]
+            m.top.findNode("rowsBg").translation = [0, 0]
+        end if
+    end if
     m.top.findNode("rowsMove").keyValue = [m.lower.translation, [DetailsLook.rowsX(), rowsY]]
     m.top.findNode("headerFade").keyValue = [m.top.findNode("header").opacity, headerOp]
     m.top.findNode("miniFade").keyValue = [m.top.findNode("miniTitle").opacity, miniOp]
