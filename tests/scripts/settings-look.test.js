@@ -69,6 +69,9 @@ test("settings registry and labels: every tab, row, default, choice and written 
     assert.equal(base.base, "df85a52", "the snapshot was taken before the restyle");
     // Keep the historical snapshot intact and require the new swatch under the saved ID.
     const general = base.snap["page:general"];
+    general.lines.splice(2, 0, "choice|uiTheme|Theme|Monochrome|mono||false||mono=Monochrome,navy=Navy||");
+    base.snap["apply:general"].lines.unshift(...["mono", "navy"].map(value =>
+        `uiTheme=${value} -> Cove/uiTheme=<none>>${value} ; theme true ; action  ; `));
     general.lines = general.lines.map(line => line.replace("forest=Forest#0x0A1F14FF", "forest=Graphite#0x303030FF"));
     const home = base.snap["page:home"].lines;
     const banner = home.findIndex(line => line.startsWith("note||Which titles the banner"));
