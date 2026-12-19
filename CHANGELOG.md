@@ -2,7 +2,7 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.13.0] - Unreleased
+## [1.13.0] - 2026-12-19
 
 ### Fixed
 
@@ -25,7 +25,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Fixed stale buffer indicators, seek previews for alternate versions, and late Up Next replies.
 - Favorites keeps the selected row visible and opens the first populated tab after Retry. Now Playing hides empty progress fills.
 
-## [1.12.0] - Unreleased
+## [1.12.0] - Not released separately (shipped in 1.13.0)
 
 ### Changed
 
