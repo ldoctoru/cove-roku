@@ -111,14 +111,14 @@ test("library and See All components: XML / .bs pairs named as their files", () 
     assert.ok(fs.existsSync(path.join(root, "src/source/BrowseLook.bs")), "the pure rules in source/BrowseLook.bs");
 });
 
-test("library and See All grids: BrowseCard tiles 300 x 490, 5 across, 80 px in, no list focus feedback", () => {
+test("library and See All grids: BrowseCard tiles 298 x 505, 6 across, 80 px in, no list focus feedback", () => {
     const lib = noComments(read("src/components/library/LibraryScreen.xml"));
     const grid = /<MarkupGrid id="grid"[^>]*>/.exec(lib)[0];
     assert.match(grid, /itemComponentName="BrowseCard"/);
-    assert.match(grid, /itemSize="\[300,490\]"/);
+    assert.match(grid, /itemSize="\[298,505\]"/);
     assert.match(grid, /itemSpacing="\[0,0\]"/);
-    assert.match(grid, /numColumns="5"/);
-    assert.match(grid, /translation="\[60,/);
+    assert.match(grid, /numColumns="6"/);
+    assert.match(grid, /translation="\[66,/);
     assert.match(grid, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(lib, /<UiSegTabs id="seg"/, "the Recommended / Browse / Collections tabs");
     const shelves = /<RowList id="shelves"[^>]*>/.exec(lib)[0];
@@ -131,8 +131,8 @@ test("library and See All grids: BrowseCard tiles 300 x 490, 5 across, 80 px in,
     const sa = noComments(read("src/components/seeall/SeeAllScreen.xml"));
     const sg = /<MarkupGrid id="grid"[^>]*>/.exec(sa)[0];
     assert.match(sg, /itemComponentName="BrowseCard"/);
-    assert.match(sg, /itemSize="\[300,490\]"/);
-    assert.match(sg, /numColumns="5"/);
+    assert.match(sg, /itemSize="\[298,505\]"/);
+    assert.match(sg, /numColumns="6"/);
     assert.match(sg, /drawFocusFeedback="false"/);
     assert.match(sa, /<Animation id="bdFade"/, "See All's faint backdrop kept");
     const card = read("src/components/library/BrowseCard.xml");

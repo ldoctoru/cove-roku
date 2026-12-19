@@ -51,8 +51,8 @@ test("deployed pages declare the shell fields MainScene sets", () => {
     for (const id of ["bdA", "bdB", "bdScrim", "bdShade"]) assert.match(lib, new RegExp(`id="${id}" width="1920" height="1080"`), id);
     assert.match(lib, /<UiSegTabs id="seg" translation="\[80,116\]" visible="false" \/>/);
     assert.match(lib, /<Group id="bar" translation="\[80,116\]" \/>/);
-    assert.match(lib, /<MarkupGrid id="grid" translation="\[60,256\]" itemComponentName="BrowseCard" itemSize="\[300,490\]"/);
-    assert.match(lib, /<Skeleton id="skeleton" translation="\[80,268\]"[^>]* stepY="490" \/>/);
+    assert.match(lib, /<MarkupGrid id="grid" translation="\[66,256\]" itemComponentName="BrowseCard" itemSize="\[298,505\]"/);
+    assert.match(lib, /<Skeleton id="skeleton" translation="\[80,268\]"[^>]* stepY="505" \/>/);
 });
 
 test("real page key handlers under the top bar and outside it", async (t) => {

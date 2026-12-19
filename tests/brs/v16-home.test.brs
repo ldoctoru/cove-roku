@@ -97,7 +97,7 @@ sub test_seeAll_helpers()
     t_eq(SeeAll_pagePath("/x", 0, 36), "/x?StartIndex=0&Limit=36", "page without a query")
     t_eq(SeeAll_pagePath("", 0, 36), "", "no path")
     t_eq(SeeAll_columns(true), 4, "wide columns")
-    t_eq(SeeAll_columns(false), 5, "Browse card columns")
+    t_eq(SeeAll_columns(false), 6, "Browse card columns")
     t_eq(SeeAll_countText(1), "1 title", "one")
     t_eq(SeeAll_countText(24), "24 titles", "many")
 end sub

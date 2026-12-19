@@ -1,5 +1,5 @@
 ' (review19 PR5) Movies / Series / other libraries and See All in the monochrome look (source/BrowseLook.bs and the
-' grid maths in source/LibGrid.bs): Browse cards 260 x 390 in 300 x 490 tiles (the card, the 40 px gap, the whole-px
+' grid maths in source/LibGrid.bs): Browse cards 270 x 405 in 298 x 505 tiles (the card, the 28 px gap, the whole-px
 ' lift room and the two-line caption), 5 across from x 80; wide See All cards 4 across; the page parts under the
 ' top bar with and without the Recommended / Browse / Collections tabs; the tabs a library gets; the Recommended
 ' shelves (existing presets, capped); the alphabet rail; the card view from existing data only (resume capsule,
@@ -18,19 +18,19 @@ end function
 
 sub test_browse_tiles()
     b = BrowseLook_tileSize("browse")
-    t_eq([b.cardW, b.cardH], [260, 390], "Browse card 260 x 390")
-    t_eq(b.w, 300, "tile: the card and the 40 px gap")
-    t_eq(b.h, 12 + 468 + 10, "tile: lift room above, the card with its two-line caption, room below")
-    t_ok(Theme_monoLift(390) <= BrowseLook_tilePadTop(), "the 1.05 lift fits above the card")
-    t_ok(Theme_monoLift(260) <= BrowseLook_tileCardX(), "and beside it")
+    t_eq([b.cardW, b.cardH], [270, 405], "Browse card 270 x 405")
+    t_eq(b.w, 298, "tile: the card and the 28 px gap")
+    t_eq(b.h, 12 + 483 + 10, "tile: lift room above, the card with its two-line caption, room below")
+    t_ok(Theme_monoLift(405) <= BrowseLook_tilePadTop(), "the 1.05 lift fits above the card")
+    t_ok(Theme_monoLift(270) <= BrowseLook_tileCardX(), "and beside it")
     w = BrowseLook_tileSize("landscape")
     t_eq([w.cardW, w.cardH, w.w], [360, 200, 400], "wide See All card 360 x 200 in a 400 tile")
-    t_eq(BrowseLook_columns("browse"), 5, "5 Browse cards across")
+    t_eq(BrowseLook_columns("browse"), 6, "6 Browse cards across")
     t_eq(BrowseLook_columns("landscape"), 4, "4 wide cards across")
-    t_eq(BrowseLook_gridX(), 60, "the grid 80 px in, less the tile's half gap")
+    t_eq(BrowseLook_gridX(), 66, "the grid 80 px in, less the tile's half gap")
     t_eq(BrowseLook_gridX() + BrowseLook_tileCardX(), 80, "the first card at x 80")
-    right = BrowseLook_gridX() + BrowseLook_tileCardX() + 5 * 300 - 40
-    t_ok(right <= 1920 - 80, "5 cards end inside the 80 px right inset (" + Util_toText(right) + ")")
+    right = BrowseLook_gridX() + BrowseLook_tileCardX() + 6 * b.w - 28
+    t_ok(right = 1920 - 80, "6 cards end inside the 80 px right inset (" + Util_toText(right) + ")")
     t_eq(BrowseLook_cardKind(300), "browse", "a 300 tile: Browse card")
     t_eq(BrowseLook_cardKind(400), "landscape", "a 400 tile: wide card")
     t_eq(BrowseLook_cardKind(0), "browse", "before the size is known: Browse")
@@ -41,14 +41,14 @@ sub test_browse_layout_in_shell()
     t_eq(seg.header, false, "under the top bar: no header of its own")
     t_ok(seg.segY >= ShellNav_barBottom(), "the tabs under the top bar")
     t_ok(seg.barY >= seg.segY + 56 + 8, "the buttons under the tabs")
-    t_ok(seg.gridY + BrowseLook_tilePadTop() - Theme_monoLift(390) >= seg.barY + 56 + 8, "the lifted first row clear of the buttons")
+    t_ok(seg.gridY + BrowseLook_tilePadTop() - Theme_monoLift(405) >= seg.barY + 56 + 8, "the lifted first row clear of the buttons")
     t_eq(seg.barX, 80, "tabs and buttons 80 px in")
     t_eq(seg.skeletonY, seg.gridY + BrowseLook_tilePadTop(), "loading cards where the cards go")
     t_ok(seg.gridY + BrowseLook_tileSize("browse").h <= 1026, "the focused row with its caption inside action-safe")
     t_ok(seg.infoX + seg.infoW <= 1824, "the count inside the right margin")
     t_ok(seg.barX + seg.barRoom <= seg.infoX, "the buttons' room ends before the count")
     t_eq(seg.shelvesY, seg.barY, "Recommended's shelves where the buttons would be")
-    t_ok(seg.railX >= BrowseLook_gridX() + 5 * 300, "the alphabet rail right of the fifth column")
+    t_ok(seg.railX >= BrowseLook_gridX() + 6 * BrowseLook_tileSize("browse").w, "the alphabet rail right of the sixth column")
     t_ok(seg.railY + 28 * BrowseLook_railStep() <= 1040, "all 28 rail entries on screen")
     plain = LibGrid_layout(true, false)
     t_eq(plain.barY, seg.segY, "no tabs (Recently Added, a folder): the buttons take their place")
@@ -151,7 +151,7 @@ end sub
 
 ' (400+ titles) the paging, placeholders, jumps and restore maths for 5 columns over a 412-title library
 sub test_browse_412_titles()
-    t_eq(LibGrid_cols(), 5, "5 columns")
+    t_eq(LibGrid_cols(), 6, "6 columns")
     total = 412
     loaded = LibGrid_firstPage()
     asks = 1
@@ -168,9 +168,9 @@ sub test_browse_412_titles()
     t_eq(LibGrid_placeholderCount(36, 5), 9, "rest of the row (4) + one row")
     t_eq(LibGrid_placeholderCount(35, 5), 5, "a full row: one row")
     screen = LibGrid_cols() * 2
-    t_eq(LibGrid_jumpTarget(3, total, LibGrid_jumpSize(0, screen), true), 13, "Fast Forward: a screen on, same column")
+    t_eq(LibGrid_jumpTarget(3, total, LibGrid_jumpSize(0, screen), true), 15, "Fast Forward: a screen on, same column")
     t_eq(LibGrid_jumpTarget(405, total, screen, true), 411, "stops at the last title")
-    t_eq(LibGrid_cardsToShow(411), (82 + 3) * 5, "the last title's row and two more")
+    t_eq(LibGrid_cardsToShow(411), (68 + 3) * 6, "the last title's row and two more")
     t_eq(LibGrid_restoreLimit(411, LibGrid_restoreCap()), 420, "back on the last title: one request reaches it")
     t_eq(LibGrid_restoreTarget(411, total), 411, "landed on it")
 end sub

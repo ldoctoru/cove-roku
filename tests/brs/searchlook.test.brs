@@ -80,9 +80,9 @@ end sub
 
 sub test_pr8_fav_grid_tiles()
     b = SearchLook_gridTile("movies", false)
-    t_eq(b.w, 300, "library card tile")
-    t_eq(b.h, 490, "library card tile height")
-    t_eq(b.columns, 5, "five across")
+    t_eq(b.w, 298, "library card tile")
+    t_eq(b.h, 505, "library card tile height")
+    t_eq(b.columns, 6, "six across")
     e = SearchLook_gridTile("episodes", false)
     t_eq(e.w, 400, "episodes: wide")
     t_eq(e.columns, 4, "four across")
@@ -91,7 +91,7 @@ sub test_pr8_fav_grid_tiles()
     t_eq(pp.columns, 9, "nine across")
     pl = SearchLook_gridTile("people", true)
     t_eq(pl.columns, 7, "Cast & Crew Large: seven across")
-    t_eq(SearchLook_gridTile("collections", false).w, 300, "collections: library cards")
+    t_eq(SearchLook_gridTile("collections", false).w, 298, "collections: library cards")
 end sub
 
 sub test_pr8_first_filled_tab()
