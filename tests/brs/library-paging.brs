@@ -100,7 +100,7 @@ function t_lp_answer(startIndex as integer, total as integer, served as integer,
         c = holder.createChild("ContentNode")
         c.addFields({ itemId: "i" + (startIndex + i).toStr() })
     end for
-    d = { nodes: holder, total: total, served: served, startIndex: startIndex, gen: 1, kind: "poster" }
+    d = { nodes: holder, total: total, served: served, startIndex: startIndex, gen: m.gen, kind: "poster" }
     return { d: d, getData: function() as object
         return m.d
     end function }
@@ -129,10 +129,12 @@ sub t_lp_pages_on()
     t_eq(m.panels.count(), 0, "no empty panel")
     t_eq(m.skeleton.active, true, "still loading")
     t_eq(m.autoPaged, 1, "one page in a row")
+    onErrorChosen(t_lp_choose("retryPage"))
+    t_eq(t_lp_loads(), "36,36", "retry stays at the failed server offset")
     onPage(t_lp_answer(36, 100, 64, 2))
     t_eq(m.grid.content.getChildCount(), 2, "the 2 visible titles shown")
     t_eq(m.panels.count(), 0, "still no empty panel")
-    t_eq(t_lp_loads(), "36", "the end reached: nothing more")
+    t_eq(t_lp_loads(), "36,36", "the end reached: nothing more")
 end sub
 
 sub t_lp_capped()

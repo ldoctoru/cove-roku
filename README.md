@@ -8,7 +8,7 @@ Licence: GPL-3.0, with OFL fonts; future AGPL-3.0 view-layer ports stay AGPL-3.0
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.13.0](CHANGELOG.md)
+[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.14.0](CHANGELOG.md)
 
 ## Features
 

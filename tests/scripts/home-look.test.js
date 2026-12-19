@@ -41,15 +41,15 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
             },
             {
                 name: "HomeLoadTestScreen", stub: "home-load-screen.brs",
-                iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><function name="currentTask" /><function name="probe" />',
+                iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><field id="barActive" type="boolean" /><field id="suspended" type="boolean" onChange="onSuspended" /><field id="resetHome" type="boolean" alwaysNotify="true" onChange="onResetHome" /><function name="currentTask" /><function name="probe" />',
                 parts: [{ component: home, names: ["load", "showError", "hideError", "onErrorChosen", "onContent", "onError", "signalReady", "sizeRows", "placeRows",
-                    "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
+                    "onHeroItems", "onResetHome", "onSuspended", "onBarActive", "stopSessionsPush", "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
                     "rowTitlesOf", "bannerNowSecs"], optional: ["returnHeroLogo"] }],
             },
         ],
     });
-    assert.equal(r.cases, 5);
-    assert.ok(r.checks >= 48, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 55, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -65,7 +65,7 @@ test("home rows: the RowList in the monochrome look (80 px in, one focus cue, In
 
 test("home hero: UiHero with eyebrow, title, meta, Resume pill, + / check, dots; lit only with the remote", async (t) => {
     const r = await runHarness(t, {
-        component: "components/home/HomeScreen.brs", names: ["showHero", "paintButtons", "placeRows", "clockText", "showHeroLogo", "retireHeroLogo", "queueBannerArt", "updateMarquee", "returnHeroLogo", "onBackdropTimer"],
+        component: "components/home/HomeScreen.brs", names: ["showHero", "paintButtons", "placeRows", "clockText", "showHeroLogo", "retireHeroLogo", "queueBannerArt", "updateMarquee", "onHeroTimer", "startHeroTimer", "returnHeroLogo", "onBackdropTimer"],
         stub: "home-look-hero.brs", nodes: ui, noHostObserve: true, measure: (text, size) => text.length * size * 0.55,
     });
     assert.equal(r.cases, 7);
@@ -139,12 +139,12 @@ test("home cards: Home's rows and a library's Recommended shelves use HomeCard; 
     }
 });
 
-test("home hero: the banner title is the default focus stop; OK there opens details, the pills stay explicit", async (t) => {
+test("home hero: Play first, pause rotation and act on the displayed title", async (t) => {
     const r = await runHarness(t, {
-        parts: [{ component: "components/home/HomeScreen.brs", names: ["enterHero", "onKeyEvent", "useButton", "paintButtons"], optional: ["returnHeroLogo"] }],
+        parts: [{ component: "components/home/HomeScreen.brs", names: ["enterHero", "onHeroTimer", "onKeyEvent", "useButton", "paintButtons", "onItemChosen"], optional: ["returnHeroLogo"] }],
         stub: "home-look-title.brs", nodes: ui,
     });
-    assert.equal(r.cases, 7);
+    assert.equal(r.cases, 8);
     assert.ok(r.checks >= 45, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

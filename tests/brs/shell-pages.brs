@@ -6,7 +6,7 @@
 ' Up keeps its local step.
 sub Main()
     t_begin("shell-pages")
-    t_case("home_first_row_up_reaches_selected_tab")
+    t_case("home_first_row_up_via_play_to_selected_tab")
     t_sp_home()
     t_case("home_outside_the_shell_keeps_up_to_the_hero")
     t_sp_home_local()
@@ -107,8 +107,18 @@ end function
 
 sub t_sp_home()
     sp_scene(true, 0)
-    m.home.callFunc("prime", { state: "rows" })
+    m.home.callFunc("prime", { state: "hero" })
+    m.scene.callFunc("focusTopBar", invalid)
+    t_ok(sp_onBar() and m.topBar.cursor = "home", "launch on Home tab")
+    sp_key("down")
+    t_eq(m.home.callFunc("probe", {}).lit, "btnPlay", "Home tab Down to Play")
+    sp_key("down")
+    t_eq(m.home.callFunc("probe", {}).focus, "rows", "Play Down to Continue Watching")
+    sp_scene(true, 0)
+    m.home.callFunc("prime", { state: "rows", column: 3 })
     t_eq(m.home.callFunc("probe", {}).focus, "rows", "Home: the focus on the first row")
+    sp_key("up")
+    t_eq(m.home.callFunc("probe", {}).lit, "btnPlay", "first row Up to Play")
     sp_key("up")
     for each k in ["down", "OK"]
         t_eq(sp_kinds(), "home", "same root")
@@ -116,12 +126,17 @@ sub t_sp_home()
         t_ok(m.topBar.visible, "root bar visible")
         t_ok(m.topBar.focused, "bar owns keys")
         t_ok(not m.topBar.dimmed, "focused bar bright")
-        t_ok(sp_onBar(), "first row directly to bar")
+        t_ok(sp_onBar(), "banner to bar")
+        t_eq(m.home.callFunc("probe", {}).held, false, "bar releases rotation")
         t_eq(m.topBar.cursor, "home", "selected tab")
         sp_key("options")
         t_ok(sp_onBar(), "Options stays on bar")
         sp_key(k)
-        t_eq(m.home.callFunc("probe", {}).focus, "rows", k + " to first card")
+        t_eq(m.home.callFunc("probe", {}).lit, "btnPlay", k + " to Play")
+        t_eq(m.home.callFunc("probe", {}).held, true, "actions hold rotation")
+        sp_key("down")
+        t_eq(m.home.callFunc("probe", {}).jump, [0, 3], "last column retained")
+        t_eq(m.home.callFunc("probe", {}).focus, "rows", "Down to first row")
         t_eq(m.home.callFunc("probe", {}).lit, "", "passive marquee")
         t_ok(m.topBar.dimmed, "bar dims in content")
         t_ok(not m.topBar.focused, "bar releases focus")
@@ -129,6 +144,25 @@ sub t_sp_home()
         t_eq(sp_kinds(), "home", "no page pushed")
         sp_key("back")
     end for
+    ' 1.13.0 Options on a real card opens the item menu. Select by ID, never by position.
+    sp_scene(true, 0)
+    m.home.callFunc("prime", { state: "rows", card: true })
+    sp_key("options")
+    picker = m.home.callFunc("probe", {}).picker
+    t_ok(picker <> invalid, "Options opens the card menu")
+    if picker <> invalid
+        for each option in picker.options
+            if option.id = "banners"
+                t_eq(option.label, "Browse Banners", "menu label")
+                picker.chosen = option
+                exit for
+            end if
+        end for
+        result = m.home.callFunc("probe", {})
+        t_eq(result.focus, "hero", "Browse Banners takes the remote")
+        t_eq(result.marquee, false, "passive marquee ends")
+        t_eq(result.used, ["banner 0"], "first banner shown once")
+    end if
     ' (Home without a banner: Up from the first row reaches the bar in one press, Down returns to the rows)
     sp_scene(true, 0)
     m.home.callFunc("prime", { state: "rows", noHero: true })
@@ -175,7 +209,7 @@ sub sp_checkLayout(page as object, what as string)
     t_ok(p.barY + 56 <= p.gridY + BrowseLook_tilePadTop() - Theme_monoLift(390), what + ": the buttons above the first row's lifted card")
     t_eq(p.info[1], p.barY, what + ": the count on the buttons' row")
     t_ok(p.infoRight <= 1824, what + ": the count inside the right margin")
-    t_eq([p.gridX, p.tileW, p.tileH], [60, 300, 490], what + ": Browse tiles, the first card 80 px in")
+    t_eq([p.gridX, p.tileW, p.tileH], [66, 298, 505], what + ": Browse tiles, the first card 80 px in")
     t_ok(p.gridY + p.tileH <= 1026, what + ": the focused row's caption ends at " + Util_toText(p.gridY + p.tileH) + " (action-safe 1026)")
     t_eq(p.gridY, LibGrid_layout(true, p.hasSeg).gridY, what + ": as LibGrid.layout says")
     t_eq([p.skeletonY, p.stepY], [p.gridY + BrowseLook_tilePadTop(), p.tileH], what + ": the loading cards follow the grid")
@@ -237,7 +271,7 @@ sub t_sp_library_local()
     t_eq(p.translation, [0, 0], "full screen")
     t_eq(p.header, true, "its own header")
     full = LibGrid_layout(false, true)
-    t_eq([p.segY, p.barY, p.gridY, p.tileH], [full.segY, full.barY, full.gridY, 490], "the full-screen layout under its header")
+    t_eq([p.segY, p.barY, p.gridY, p.tileH], [full.segY, full.barY, full.gridY, 505], "the full-screen layout under its header")
     t_eq(m.topBar.visible, false, "no bar over it")
     sp_key("up")
     p = m.lib.callFunc("probe", {})
@@ -348,7 +382,7 @@ sub t_sp_search_dismissed()
     t_eq(sp_kinds(), "home", "keyboard Back pops Search")
     t_ok(sp_onBar(), "bar restored")
     sp_key("down")
-    t_eq(m.home.callFunc("probe", {}).focus, "rows", "Down reaches Home")
+    t_eq(m.home.callFunc("probe", {}).lit, "btnPlay", "Down reaches Home Play")
 end sub
 
 ' ---------------------------------------------------------------- (round 3) drawn focus follows the actual focus
@@ -371,7 +405,7 @@ sub t_sp_home_paint()
         t_ok(sp_onBar(), way + " to bar")
         t_eq(m.home.callFunc("probe", {}).lit, "", "hero unlit")
         sp_key("down")
-        t_eq(m.home.callFunc("probe", {}).focus, "rows", "Down skips hero")
+        t_eq(m.home.callFunc("probe", {}).lit, "btnPlay", "Down to Play")
     end for
 end sub
 

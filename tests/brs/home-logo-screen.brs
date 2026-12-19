@@ -136,6 +136,8 @@ end function
 
 ' Interface: the 9 s rotation fires
 function rotate(x = invalid as dynamic) as object
+    ' Simulate a timer tick while the bar has the remote.
+    m.heroHeld = false
     onHeroTimer()
     return invalid
 end function

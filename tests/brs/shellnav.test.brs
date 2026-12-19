@@ -86,7 +86,15 @@ sub test_scene_key_model()
 end sub
 
 sub test_root_key_golden()
+    ' Launch and resume start on Home. shell-pages.brs checks Down to Play, then Continue Watching.
     cases = [
+        ["down","bar","home","home","content"],
+        ["up","bar","home","home","keep"],
+        ["play","bar","home","home","keep"],
+        ["up","content","recent","recent","bar"],
+        ["back","bar","recent","recent","home"],
+        ["OK","bar","home","search","push"],
+        ["OK","bar","home","home","content"],
         ["back","bar","home","home","exit"],
         ["back","bar","home","search","home"],
         ["back","bar","recent","home","home"],
@@ -97,8 +105,7 @@ sub test_root_key_golden()
         ["up","hero","home","home","bar"],
         ["down","hero","home","home",""],
         ["up","rows","home","home","bar"],
-        ["down","rows","home","home",""],
-        ["down","bar","home","home","content"]
+        ["down","rows","home","home",""]
     ]
     for each c in cases
         t_eq(ShellNav_sceneKey(c[0], c[1], true, c[2], c[3]), c[4], c.join(" "))

@@ -182,6 +182,11 @@ sub t_hlh_marquee()
     m.heroLogo = invalid
     m.infoLogoOn = false
     m.rowsTop = 701
+    m.bannerPref = { source: "rows" }
+    m.heroTimer = m.top.createChild("Timer")
+    m.heroTimer.duration = 9
+    m.heroTimer.repeat = true
+    m.heroHeld = false
     updateMarquee(first)
     old = m.backdropTimer
     t_eq(m.hero.title, "First", "first card")
@@ -205,8 +210,36 @@ sub t_hlh_marquee()
     onBackdropTimer(ev)
     t_eq(m.backdropShown, "", "stale timer cannot decode")
     t_eq(m.pendingBackdrop, "second", "new request kept")
+
+    m.bannerPref.source = "newest"
+    m.marquee = false
+    m.heroes = [t_hlh_card({ itemId: "m", title: "Movie", backdrop: "film" }), t_hlh_card({ itemId: "s", title: "Series", backdrop: "show" })]
+    updateMarquee(second)
+    t_eq(m.hero.title, "Movie", "Newest ignores resume card")
+    old = m.backdropTimer
+    updateMarquee(first)
+    t_eq(m.hero.title, "Movie", "horizontal focus keeps banner")
+    t_eq(m.heroTimer.control, "start", "rotation active")
+    ev.timer = m.heroTimer
+    startHeroTimer()
+    onHeroTimer(ev)
+    t_eq(m.hero.title, "Movie", "retired rotation cannot advance banner")
+    ev.timer = m.heroTimer
+    onHeroTimer(ev)
+    t_eq(m.hero.title, "Series", "rotation while rows focused")
+    t_eq(m.hero.dotIndex, 1, "rotation advances dot")
+    ev.timer = old
+    onBackdropTimer(ev)
+    t_eq(m.pendingBackdrop, "show", "late movie art ignored")
+    ev.timer = m.backdropTimer
+    onBackdropTimer(ev)
+    t_eq(m.backdropShown, "show", "series art displayed")
 end sub
 
 function isSeeAllCard(it as object) as boolean
     return false
+end function
+
+function focusedItem() as object
+    return m.rows.content.getChild(0).getChild(m.rows.rowItemFocused[1])
 end function

@@ -37,6 +37,7 @@ sub Main()
     p.callFunc("fail", { run: r.gen, key: "items" })
     p.callFunc("deliver", { run: r.gen, key: "people", items: [] })
     r = p.callFunc("retry", {})
+    t_eq(r.requests, 1, "only the failed titles request")
     r = t_ff_answer(p, r.gen, [t_ff_items()[0]], [])
     t_eq(r.tab, 1, "first success selects Series")
     t_eq(r.cards, "Iron Orchard", "Series visible")
@@ -55,7 +56,8 @@ end function
 
 ' Both lists of run gen answer
 function t_ff_answer(p as object, gen as integer, items as object, people as object) as object
-    p.callFunc("deliver", { run: gen, key: "items", items: items })
+    r = p.callFunc("deliver", { run: gen, key: "items", items: items })
+    if r.requests = 1 then return r
     return p.callFunc("deliver", { run: gen, key: "people", items: people })
 end function
 
@@ -67,8 +69,8 @@ sub t_ff_tabs()
     r = t_ff_answer(p, r.gen, t_ff_items(), [{ id: "p1", type: "Person", title: "Nora North" }])
     t_eq(r.tab, 0, "Movies selected")
     t_eq(r.cards, "Paper Moons|Dark Meridian|Salt & Ember", "its films (a video with them), the server's order")
-    t_eq(r.size, "300x490", "the library's grid cards")
-    t_eq(r.columns, 5, "five across")
+    t_eq(r.size, "298x505", "the library's grid cards")
+    t_eq(r.columns, 6, "six across")
     t_ok(r.gridShown, "the grid shows")
     t_eq(r.focus, "grid", "the grid has the remote")
     t_eq(r.info, "6 Items", "the titles counted")
@@ -155,6 +157,7 @@ sub t_ff_error()
     t_ok(not r.hint, "no empty hint over it")
     before = r.gen
     r = p.callFunc("retry", {})
+    t_eq(r.requests, 1, "only the failed titles request")
     t_ok(r.gen > before, "loaded again")
     t_ok(not r.panel, "the panel goes")
     t_eq(r.status, "Loading...", "loading")
@@ -192,6 +195,7 @@ sub t_ff_error_tabs()
     t_ok(not k.p.segLit, "the tabs drawn unfocused")
     before = k.p.gen
     r = p.callFunc("retry", {})
+    t_eq(r.requests, 1, "only the failed titles request")
     t_ok(r.gen > before, "Try Again loads again")
     t_ok(not r.panel, "the panel goes")
     t_eq(r.status, "Loading...", "loading")
@@ -291,8 +295,8 @@ sub t_ff_tiles()
     p.callFunc("press", { key: "right" })
     k = p.callFunc("press", { key: "OK" })
     t_eq(k.p.cards, "Nordic Set", "Collections")
-    t_eq(k.p.size, "300x490", "library cards")
-    t_eq(k.p.columns, 5, "five across")
+    t_eq(k.p.size, "298x505", "library cards")
+    t_eq(k.p.columns, 6, "six across")
 end sub
 
 sub t_ff_bar()

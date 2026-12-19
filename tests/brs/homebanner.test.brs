@@ -40,6 +40,12 @@ sub test_newestFirst_mergesFilmsAndShows()
     t_eq(hb_ids(HomeBanner_newestFirst(list)), ["s2", "m2", "s1", "m1"], "a show's new episode counts; no DateLastContentAdded uses DateCreated")
 end sub
 
+sub test_newestMixedBanner()
+    items = [hb_it("film", "Movie", "2026-03-01"), hb_it("show", "Series", "2020-01-01", "2026-04-01"), hb_it("new", "Series", "2026-02-01"), hb_it("ep", "Episode", "2026-05-01"), hb_it("blank", "Movie", "2026-06-01", "", false, false)]
+    picked = HomeBanner_resolveTitles("newest", HomeBanner_newestFirst(items))
+    t_eq(hb_ids(picked), ["show", "film", "new"], "latest episode moves series up, no episode or missing art")
+end sub
+
 sub test_newestFirst_stableOnTies()
     list = [hb_it("a", "Movie", "2026-01-01"), hb_it("b", "Movie", "2026-01-01"), hb_it("c", "Movie", "2026-01-02")]
     t_eq(hb_ids(HomeBanner_newestFirst(list)), ["c", "a", "b"], "equal dates keep order")

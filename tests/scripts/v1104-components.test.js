@@ -96,7 +96,7 @@ test("notices: a failed series lookup fails the check, a healthy retry announces
 test("library: a refresh reloads in normal pages up to the focused card", async (t) => {
     const r = await runHarness(t, {
         // (review19 PR5 round 3) + paintStatus, taken when deployed
-        parts: [{ component: "components/library/LibraryScreen.brs", names: ["onRefresh", "refreshPage", "onPage", "onError", "realCount", "removePlaceholders", "pageMore"], optional: ["paintStatus"] }],
+        parts: [{ component: "components/library/LibraryScreen.brs", names: ["onRefresh", "refreshPage", "onPage", "onError", "realCount", "pageMore"], optional: ["paintStatus"] }],
         stub: "library-refresh.brs",
     });
     assert.equal(r.cases, 5);

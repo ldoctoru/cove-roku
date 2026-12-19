@@ -18,6 +18,7 @@ sub init()
     end if
     m.status.font = Theme.monoFont("regular", 24)
     m.status.color = Theme.mono().text2
+    m.grid.rowLabelColor = Theme.mono().text
     m.errorPanel = m.top.findNode("errorPanel")
     m.errorPanel.observeField("chosen", "onErrorChosen")
     m.debounce = m.top.findNode("debounce")
@@ -125,8 +126,13 @@ sub hideResults()
 end sub
 
 sub search()
+    searchRequests(false)
+end sub
+
+sub searchRequests(retryFailed as boolean)
     if m.released then return
     term = m.keyboard.text.trim()
+    if retryFailed and (term <> m.runTerm or not m.errorPanel.visible) then return
     keepTerm(term)
     m.gen = m.gen + 1
     m.runTasks = []
@@ -149,12 +155,12 @@ sub search()
         old.unobserveField("result")
         old.unobserveField("error")
     end for
-    m.found = {}
+    if not retryFailed then m.found = {}
     m.failed = 0
     m.failedKeys = []
     m.lastError = ""
     ' (v1.8.6 D-7) four queries: titles, episodes, people and collections
-    m.waiting = 4
+    m.waiting = 0
     uid = Util.toText(m.top.server.userId)
     enc = term.encodeUriComponent()
     ' (v1.1.1 SP-7: only the fields the cards read, and no total count, which nobody reads here)
@@ -170,6 +176,8 @@ sub search()
 end sub
 
 sub runSearch(key as string, kind as string, path as string, fallback as string)
+    if m.found.doesExist(key) then return
+    m.waiting = m.waiting + 1
     t = createObject("roSGNode", "ItemsTask")
     t.server = m.top.server
     t.path = path
@@ -273,7 +281,7 @@ sub showResults()
         ' Again (Right)
         if m.failed > 0
             m.status.text = Items.searchStatus(0, failedRows, m.shownTerm)
-            m.errorPanel.message = Items.searchStatus(0, failedRows, m.shownTerm) + " " + m.lastError
+            m.errorPanel.message = Items.searchStatus(0, failedRows, m.shownTerm)
             m.errorPanel.index = 0
             m.errorPanel.visible = true
             Log.line("Cove: search failed rows " + Util.join(m.failedKeys, ",") + " -> " + m.lastError)
@@ -368,7 +376,7 @@ end sub
 sub onErrorChosen(ev as object)
     id = ev.getData().id
     if id = "retry"
-        search()
+        searchRequests(true)
     else
         m.top.action = { id: id }
     end if

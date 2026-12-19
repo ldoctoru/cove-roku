@@ -29,13 +29,13 @@ sub init()
     m.state = "rows"
     m.heroes = [{ title: "Hero", backdrop: "", favorite: false }]
     m.heroIndex = 0
-    ' (review19 PR4) as HomeScreen.init: -1, the banner title (the hero's default focus stop); Right: Play (0), then + (1)
-    m.btn = -1
+    m.btn = 0
     m.picker = invalid
     m.timersPaused = false
     m.heroHeld = false
     m.rowsX = 78
     m.spokenRow = -1
+    m.hintBar = { show: false }
     m.wantHint = false
     m.used = []
     m.spoken = 0
@@ -45,6 +45,19 @@ end sub
 ' Interface: the page on its first row (state "rows") or on the hero
 function prime(args as object) as boolean
     m.state = args.state
+    if args.column <> invalid
+        m.rows.rowItemFocused = [0, args.column]
+        m.rows.jumpToRowItem = [0, args.column]
+    end if
+    if args.card = true
+        m.top.server = { userId: "test" }
+        root = createObject("roSGNode", "ContentNode")
+        card = root.createChild("ContentNode").createChild("ContentNode")
+        card.addFields({ itemType: "Series", favorite: false, played: false, resumeAt: 0, episode: "" })
+        card.title = "Iron Orchard"
+        m.rows.content = root
+        m.marquee = true
+    end if
     ' (noHero: Home without a banner, its rows alone)
     if args.noHero = true then m.heroes = []
     if m.state = "hero"
@@ -75,7 +88,7 @@ function probe(x = invalid as dynamic) as object
     for i = 0 to pills.getChildCount() - 1
         if pills.getChild(i).getChild(0).getChild(0).uri = focusFill then lit.push(names[i])
     end for
-    return { state: m.state, focus: f, used: m.used, spoken: m.spoken, lit: lit.join(","), playRest: pills.getChild(0).getChild(0).getChild(0).uri }
+    return { held: m.heroHeld, jump: m.rows.jumpToRowItem, state: m.state, picker: m.picker, marquee: m.marquee, focus: f, used: m.used, spoken: m.spoken, lit: lit.join(","), playRest: pills.getChild(0).getChild(0).getChild(0).uri }
 end function
 
 sub holdHero()
@@ -111,6 +124,11 @@ sub showBackdrop(url as dynamic)
 end sub
 
 sub showHero(index as integer)
+    m.used.push("banner " + index.toStr())
+end sub
+
+sub restoreFocus()
+    m.rows.setFocus(true)
 end sub
 
 sub useButton()

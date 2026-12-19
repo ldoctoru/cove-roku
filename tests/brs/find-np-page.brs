@@ -15,6 +15,8 @@ sub init()
     m.grid.observeField("content", "fn_gridReset")
     m.grid.observeField("jumpToItem", "fn_gridJump")
     m.grid.observeField("itemSelected", "onSelected")
+    m.errorPanel = m.top.createChild("Group")
+    m.errorPanel.visible = false
     m.status = m.top.createChild("Label")
     m.status.text = "Loading..."
     cnt = m.top.createChild("Label")

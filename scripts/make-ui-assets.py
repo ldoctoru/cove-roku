@@ -41,7 +41,7 @@ OUT = DEFAULT_OUT     # where save() writes (main() points it at a temporary fol
 FONT = DEFAULT_FONT
 WRITTEN = []
 S = 4  # supersampling
-BGS = {"black": (0, 0, 0), "charcoal": (28, 28, 28), "navy": (10, 18, 43), "plum": (31, 13, 38), "forest": (48, 48, 48)}
+BGS = {"deepnavy": (8, 18, 31), "black": (0, 0, 0), "charcoal": (28, 28, 28), "navy": (10, 18, 43), "plum": (31, 13, 38), "forest": (48, 48, 48)}
 WHITE = (255, 255, 255, 255)
 
 
@@ -866,13 +866,13 @@ def mono_shadow(card=80, r=12, out=MONO_SHADOW_OUT, blur=20, dy=10, pct=50):
     return img
 
 
-def mono_check(size=30):
+def mono_check(size=30, disc=MONO_WHITE + (255,), tick=(0, 0, 0, 255)):
     """The watched check: a white disc with a black tick."""
     img = mono_canvas(size, size)
     d = ImageDraw.Draw(img)
     n = size * S
-    d.ellipse([0, 0, n - 1, n - 1], fill=MONO_WHITE + (255,))
-    d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=(0, 0, 0, 255), width=int(n * 0.11), joint="curve")
+    d.ellipse([0, 0, n - 1, n - 1], fill=disc)
+    d.line([(n * 0.28, n * 0.52), (n * 0.44, n * 0.68), (n * 0.72, n * 0.36)], fill=tick, width=int(n * 0.11), joint="curve")
     return down(img, size, size)
 
 
@@ -906,6 +906,15 @@ def draw_mono():
          "mono_badge_r6.9.png")
     # Watched check, 30 px, 10 px in from the card's top-left
     save(mono_check(30), "mono_check_30.png")
+    ink = (6, 17, 27, 230)
+    save(mono_check(30, ink, WHITE), "navy_check_30.png")
+    save(nine(shape(24, 24, 6, ink), stretch_x=(6, 18), stretch_y=(6, 18)), "navy_badge_r6.9.png")
+    save(nine(shape(24, 6, 3, (118, 235, 211, 255)), stretch_x=(3, 21), stretch_y=(2, 4)), "navy_progress_fill_6.9.png")
+    save(nine(ring(40, 40, 12, 4, WHITE)), "navy_outline_r12.9.png")
+    for h in (56, 76):
+        for state, rgb in (("rest", (35, 50, 69)), ("sel", (25, 60, 71))):
+            save(nine(shape(2*h, h, h//2, rgb + (255,)), stretch_x=(h//2, 3*h//2),
+                      stretch_y=(h//2-1, h//2+1)), f"navy_capsule_{state}_{h}.9.png")
 
 
 if __name__ == "__main__":

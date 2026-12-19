@@ -1,8 +1,4 @@
-' NavUtil (source/NavUtil.bs): focus and layout helpers of the screens
-
-' (Instant Resume) Back from the Roku home screen (reason "home": the resume's, else the suspend's): the pages over
-' Home close; the screensaver, no reason, any other reason, a deep link, or no Home at the bottom (sign-in, server
-' list, Who's watching?) keep them
+' Only screensaver wake and gates preserve the previous page.
 sub test_resumeToHome()
     t_eq(NavUtil_resumeToHome("", "home", false, true), true, "resumed for home: back to Home")
     t_eq(NavUtil_resumeToHome("home", "", false, true), true, "no resume reason: the suspend's home")
@@ -12,11 +8,11 @@ sub test_resumeToHome()
     t_eq(NavUtil_resumeToHome("screensaver", "home", false, true), true, "the resume's home wins over the suspend's screensaver")
     t_eq(NavUtil_resumeToHome("screensaver", "", false, true), false, "suspended for the screensaver: as it was")
     t_eq(NavUtil_resumeToHome("", "ScreenSaver", false, true), false, "resumed from the screensaver (any case): as it was")
-    t_eq(NavUtil_resumeToHome("", "", false, true), false, "no reason at all: as it was")
-    t_eq(NavUtil_resumeToHome(invalid, invalid, false, true), false, "reasons missing: as it was")
-    t_eq(NavUtil_resumeToHome("home_button", "launch", false, true), false, "undocumented reasons: as it was")
-    t_eq(NavUtil_resumeToHome("", "homescreen", false, true), false, "not an exact home: as it was")
-    t_eq(NavUtil_resumeToHome("home", "home", true, true), false, "launchParams with a link: the link opens as before")
+    t_eq(NavUtil_resumeToHome("", "", false, true), true, "no reason at all: Home")
+    t_eq(NavUtil_resumeToHome(invalid, invalid, false, true), true, "reasons missing: Home")
+    t_eq(NavUtil_resumeToHome("home_button", "launch", false, true), true, "undocumented reasons: Home")
+    t_eq(NavUtil_resumeToHome("", "homescreen", false, true), true, "not an exact home: Home")
+    t_eq(NavUtil_resumeToHome("home", "home", true, true), true, "launchParams with a link: reset before opening the link")
     t_eq(NavUtil_resumeToHome("home", "home", false, false), false, "Home not at the bottom (sign-in, a gate): untouched")
 end sub
 
