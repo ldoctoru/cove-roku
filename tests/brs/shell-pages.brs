@@ -129,6 +129,25 @@ sub t_sp_home()
         t_eq(sp_kinds(), "home", "no page pushed")
         sp_key("back")
     end for
+    ' 1.13.0 Options on a real card opens the item menu. Select by ID, never by position.
+    sp_scene(true, 0)
+    m.home.callFunc("prime", { state: "rows", card: true })
+    sp_key("options")
+    picker = m.home.callFunc("probe", {}).picker
+    t_ok(picker <> invalid, "Options opens the card menu")
+    if picker <> invalid
+        for each option in picker.options
+            if option.id = "banners"
+                t_eq(option.label, "Browse Banners", "menu label")
+                picker.chosen = option
+                exit for
+            end if
+        end for
+        result = m.home.callFunc("probe", {})
+        t_eq(result.focus, "hero", "Browse Banners takes the remote")
+        t_eq(result.marquee, false, "passive marquee ends")
+        t_eq(result.used, ["banner 0"], "first banner shown once")
+    end if
     ' (Home without a banner: Up from the first row reaches the bar in one press, Down returns to the rows)
     sp_scene(true, 0)
     m.home.callFunc("prime", { state: "rows", noHero: true })

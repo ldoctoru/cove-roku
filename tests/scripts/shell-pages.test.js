@@ -67,9 +67,13 @@ test("real page key handlers under the top bar and outside it", async (t) => {
                 parts: [{ component: scene, names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar", "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu", "onAvatarChosen", "top", "topIs", "restoreCaller", "cancelPreview", "onBarMovement", "onPreview", "chooseRoot", "resetContent", "barCurrent"] }],
             },
             {
+                name: "Picker", stub: "browse-shelves-task.brs",
+                iface: '<field id="purpose" type="string" /><field id="title" type="string" /><field id="options" type="array" /><field id="chosen" type="assocarray" /><field id="cancelled" type="boolean" />',
+            },
+            {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
-                iface: '<field id="screenId" type="string" value="home" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellDown", "returnHeroLogo"] }],
+                iface: '<field id="screenId" type="string" value="home" /><field id="server" type="assocarray" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons", "focusedItem", "isSeeAllCard", "itemMenu", "isFolderKind", "isUpcomingCard", "onItemChosen", "closeItemMenu"], optional: ["onShellDown", "returnHeroLogo"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",
@@ -115,13 +119,4 @@ test("Settings → Remote: the shell's keys as displayed", async (t) => {
     assert.equal(r.cases, 1);
     assert.ok(r.checks >= 14, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
-});
-
-test("1.13.0 Home key map retains the card Options route to Browse Banners", () => {
-    const home = fs.readFileSync("src/components/home/HomeScreen.bs", "utf8");
-    for (const [step, route] of [
-        ["Options on card", /key = "options"[\s\S]*?itemMenu\(focusedItem\(\)\)/],
-        ["Available banners", /if m.heroes.count\(\) > 0 then o.push\(\{ id: "banners", label: "Browse Banners" \}\)/],
-        ["Choose Browse Banners", /id = "banners" and m.heroes.count\(\) > 0\s+m.marquee = false\s+enterHero\(\)\s+showHero\(0\)/],
-    ]) assert.match(home, route, step);
 });
