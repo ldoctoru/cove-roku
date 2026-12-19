@@ -153,13 +153,13 @@ end sub
 
 ' Back from the Roku home screen with a page over Home: a launch link onDeepLink would ignore (an empty or unsafe
 ' id, an unsafe type, an id that isn't text) asks for nothing, so it doesn't keep the page: Home, as without a link.
-' A valid one (the control) keeps the page and asks for its title.
+' A valid one (the control) closes the page and asks for its title.
 sub t_rr_bad_link()
     s = t_rr_scene(["home", "library"])
     s.callFunc("suspend", { lastSuspendOrResumeReason: "home" })
     s.callFunc("resume", { lastSuspendOrResumeReason: "home", launchParams: { contentId: "ok1", mediaType: "movie" } })
     p = s.callFunc("probe", invalid)
-    t_eq(p.kinds, "home,library", "a valid launch link: the page kept, the link opens over it")
+    t_eq(p.kinds, "home", "a valid launch link starts over Home")
     t_eq(p.requests, "resumeCheck,deeplink", "a valid launch link: its title asked for")
     bad = [{ contentId: "", mediaType: "movie" }, { contentId: "", mediaType: "" }, { contentId: "../Users/u1", mediaType: "movie" }, { contentId: "ok2", mediaType: "movie/../x" }, { contentId: 42, mediaType: "movie" }]
     for each lp in bad

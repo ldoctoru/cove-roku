@@ -60,6 +60,7 @@ function t_page(kind as string) as object
     p.focusable = true
     p.addField("screenId", "string", false)
     p.screenId = kind
+    if kind = "home" then p.addField("resetHome", "boolean", false)
     for each f in ["suspended", "reload", "released", "stopNow"]
         p.addField(f, "boolean", false)
     end for

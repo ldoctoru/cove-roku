@@ -28,7 +28,8 @@ const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "
 const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
 // (review19 PR5) Down from the bar on a library page: its tabs (Movies, Series), else where the focus was
 const libraryDown = '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
-const homeFields = '<field id="inShell" type="boolean" value="false" />'
+const homeFields = '<field id="barActive" type="boolean" onChange="onBarActive" /><field id="suspended" type="boolean" />'
+    + '<field id="inShell" type="boolean" value="false" />'
     + '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
 
 test("deployed pages declare the shell fields MainScene sets", () => {
@@ -73,7 +74,7 @@ test("real page key handlers under the top bar and outside it", async (t) => {
             {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
                 iface: '<field id="screenId" type="string" value="home" /><field id="server" type="assocarray" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons", "focusedItem", "isSeeAllCard", "itemMenu", "isFolderKind", "isUpcomingCard", "onItemChosen", "closeItemMenu"], optional: ["onShellDown", "returnHeroLogo"] }],
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons", "focusedItem", "isSeeAllCard", "itemMenu", "isFolderKind", "isUpcomingCard", "onItemChosen", "closeItemMenu"], optional: ["onShellDown", "returnHeroLogo", "onBarActive"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",

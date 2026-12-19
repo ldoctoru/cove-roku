@@ -179,22 +179,15 @@ namespace NavUtil
         return at
     end function
 
-    ' (Instant Resume) Cove brought back from memory after the Roku home screen: whether the pages over Home close,
-    ' so the user is on Home (the same profile and server) instead of the page left behind. Roku documents two
-    ' lastSuspendOrResumeReason values, "home" and "screensaver": only "home" closes them, read from the resume, or
-    ' from the suspend when the resume gives none. The screensaver (the user never left), no reason at all or any
-    ' other value keep the pages as they were. Never when Home isn't at the bottom of the stack (sign-in, server
-    ' list, Who's watching?, a PIN: those stay as they are) or with a deep link (it opens over the pages as before).
+    ' Waking the screensaver alone is not a launch. A launch link also needs a clean Home beneath it.
     function resumeToHome(suspendReason as dynamic, resumeReason as dynamic, hasLink as boolean, homeAtBottom as boolean) as boolean
-        if not homeAtBottom or hasLink then return false
+        if not homeAtBottom then return false
         r = LCase(Util.toText(resumeReason).trim())
         if r = "" then r = LCase(Util.toText(suspendReason).trim())
-        return r = "home"
+        return hasLink or r <> "screensaver"
     end function
 
-    ' (Instant Resume) The resume's launch carries a deep link MainScene opens: launchParams with contentId and
-    ' mediaType (customResume's hand-over to onDeepLink) that onDeepLink accepts (deepLinkOpens). A malformed one
-    ' (an empty or unsafe id or type) opens nothing, so it doesn't keep the pages over Home either.
+    ' Only treat a link accepted by onDeepLink as a launch.
     function resumeHasLink(args as dynamic) as boolean
         if not Util.isAA(args) or not Util.isAA(args.launchParams) then return false
         lp = args.launchParams

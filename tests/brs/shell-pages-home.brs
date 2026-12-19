@@ -29,8 +29,7 @@ sub init()
     m.state = "rows"
     m.heroes = [{ title: "Hero", backdrop: "", favorite: false }]
     m.heroIndex = 0
-    ' (review19 PR4) as HomeScreen.init: -1, the banner title (the hero's default focus stop); Right: Play (0), then + (1)
-    m.btn = -1
+    m.btn = 0
     m.picker = invalid
     m.timersPaused = false
     m.heroHeld = false
@@ -46,6 +45,10 @@ end sub
 ' Interface: the page on its first row (state "rows") or on the hero
 function prime(args as object) as boolean
     m.state = args.state
+    if args.column <> invalid
+        m.rows.rowItemFocused = [0, args.column]
+        m.rows.jumpToRowItem = [0, args.column]
+    end if
     if args.card = true
         m.top.server = { userId: "test" }
         root = createObject("roSGNode", "ContentNode")
@@ -85,7 +88,7 @@ function probe(x = invalid as dynamic) as object
     for i = 0 to pills.getChildCount() - 1
         if pills.getChild(i).getChild(0).getChild(0).uri = focusFill then lit.push(names[i])
     end for
-    return { state: m.state, picker: m.picker, marquee: m.marquee, focus: f, used: m.used, spoken: m.spoken, lit: lit.join(","), playRest: pills.getChild(0).getChild(0).getChild(0).uri }
+    return { held: m.heroHeld, jump: m.rows.jumpToRowItem, state: m.state, picker: m.picker, marquee: m.marquee, focus: f, used: m.used, spoken: m.spoken, lit: lit.join(","), playRest: pills.getChild(0).getChild(0).getChild(0).uri }
 end function
 
 sub holdHero()

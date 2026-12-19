@@ -90,7 +90,7 @@ function probe(x = invalid as dynamic) as object
     card = ""
     it = focusedItem()
     if it <> invalid then card = Util_toText(it.title)
-    return { state: m.state, focus: f, rowsVisible: m.rows.visible, rowsFocusable: m.rows.visible and m.rows.focusable, statusVisible: m.status.visible, errorVisible: m.errorPanel.visible, icon: m.errorPanel.icon, message: m.errorPanel.message, rowCount: n, rowHeights: m.rows.rowHeights.count(), emptyRows: empty, focusedCard: card, actions: m.actions.join(","), heroVisible: m.heroGroup.visible }
+    return { btn: m.btn, jump: m.rows.jumpToRowItem, state: m.state, focus: f, rowsVisible: m.rows.visible, rowsFocusable: m.rows.visible and m.rows.focusable, statusVisible: m.status.visible, errorVisible: m.errorPanel.visible, icon: m.errorPanel.icon, message: m.errorPanel.message, rowCount: n, rowHeights: m.rows.rowHeights.count(), emptyRows: empty, focusedCard: card, actions: m.actions.join(","), heroVisible: m.heroGroup.visible }
 end function
 
 ' ---- fakes for what the HomeScreen subs call

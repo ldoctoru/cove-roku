@@ -554,6 +554,7 @@ sub showHome(server as object)
     h.observeField("action", "onHomeAction")
     ' (review19 PR3) this Home's entries are the top bar's; Home is in the shell (Up from its first row: the banner, then the bar)
     m.topBar.items = []
+    m.topBar.cursor = "home"
     m.barRaw = []
     m.barSig = ""
     h.inShell = true
@@ -2394,12 +2395,7 @@ sub customSuspend(args as dynamic)
     end try
 end sub
 
-' The app is launched again from memory: back from the Roku home screen (the resume's reason "home", or the
-' suspend's when the resume gives none) the pages over Home close (resumeHome: the same profile and server, nothing
-' resumes playing); after the screensaver, with a deep link or for any other reason they stay as they were. The
-' screens pick up their timers, the saved sign-in is checked (it may have been revoked meanwhile), Who's watching?
-' as before, Home reloads its rows if they are older than a few minutes, and a deep link that came with the launch
-' is opened.
+' Reset the stack before processing this launch's profile checks and any fresh deep link.
 sub customResume(args as dynamic)
     away = 0
     if m.suspendedAt > 0 then away = nowSecs() - m.suspendedAt
@@ -2410,10 +2406,10 @@ sub customResume(args as dynamic)
     ' (one suspend's reason for its own resume only)
     m.suspendReason = ""
     try
-        atHome = homeIsBase()
-        ' (back from the Roku home screen, a link with the launch or not: before anything new is asked for)
-        if NavUtil.resumeToHome(suspendReason, reason, false, atHome) then retireForHome("resumed")
-        if NavUtil.resumeToHome(suspendReason, reason, NavUtil.resumeHasLink(args), atHome) then resumeHome()
+        if NavUtil.resumeToHome(suspendReason, reason, NavUtil.resumeHasLink(args), homeIsBase())
+            retireForHome("resumed")
+            resumeHome()
+        end if
         ' (v1.9.2) a long time in the background: Home loads its pictures again once (a texture that failed
         ' meanwhile would otherwise stay blank until a restart)
         if PicMem.reloadOnResume(away) and m.homeReady then reloadHomePictures("resumed after " + Util.toText(Int(away / 60)) + " min")
@@ -2481,8 +2477,7 @@ sub resumeBeacon()
 end sub
 
 ' (Instant Resume) Back on Home after the Roku home screen: the pages over it close (a player left is ended as on
-' Back, never resumed), a dialog, What's New and the avatar menu close, Home gets the remote where its own focus
-' was, and a parent PIN's pass ends as on any return to Home. The profile and server stay; Home itself is kept,
+' Back, never resumed), a dialog, What's New and the avatar menu close, Home resets to the top, and a parent PIN's pass ends as on any return to Home. The profile and server stay; Home itself is kept,
 ' unless Settings was among the pages and changed the colours, the top bar's list or Home's rows: then a fresh
 ' Home, as when Settings closes with Back (its Live Connection changes apply either way).
 sub resumeHome()
@@ -2508,7 +2503,9 @@ sub resumeHome()
     h.visible = true
     ' (Home's own * menu, a Picker on Home, closes first: the remote goes to Home's rows or hero)
     if h.hasField("dismissMenus") then h.dismissMenus = true
+    if m.topBar <> invalid then m.topBar.cursor = "home"
     h.setFocus(true)
+    if h.hasField("resetHome") then h.resetHome = true
     endLockPass("resumed on Home")
     if m.homeStale
         m.homeStale = false

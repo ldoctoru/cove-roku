@@ -1,8 +1,6 @@
 // (Instant Resume) MainScene's deployed suspend / resume handlers (customSuspend, customResume, resumeHome,
 // settingsClosed, pop, stopPlayers, dropTop, ...) in a test scene (tests/brs/resume-scene.brs) with stand-in pages:
-// back from the Roku home screen (reason "home") the stack returns to the same Home (profile, server and its gates
-// kept, nothing resumes playing; Settings closed applies its changes as with Back); the screensaver, no or an
-// unknown reason, a deep link and a stack without Home are left as before. MainScene.xml names the handlers.
+// Each launch closes old pages before a fresh link. Screensaver wake and profile gates stay in place.
 // The second test adds the Play key, season card, deep link and PIN subs, MainScene's real PinFlow and Home's
 // deployed * menu with the real Picker: what was asked for before leaving for the Roku home screen is retired.
 const assert = require("node:assert/strict");
@@ -34,7 +32,7 @@ test("MainScene.xml wires the Instant Resume handlers; the manifest asks for Ins
     assert.match(fs.readFileSync(path.join(root, "build/staging/manifest"), "utf8"), /^sdk_instant_resume=1$/m);
 });
 
-test("Instant Resume: back from the Roku home screen on Home; screensaver, no / unknown reason, deep link and sign-in unchanged; Settings' close effects kept", async (t) => {
+test("Instant Resume: back from the Roku home screen on Home; missing and unknown reasons reset Home, links open over Home, screensaver and sign-in unchanged; Settings' close effects kept", async (t) => {
     const r = await runSceneHarness(t, {
         main: "resume-home.brs",
         nodes: ["components/profiles/PinFlow"],

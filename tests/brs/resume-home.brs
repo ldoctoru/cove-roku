@@ -1,9 +1,4 @@
-' (Instant Resume) Run by tests/scripts/instant-resume.test.js on a ResumeTestScene (resume-scene.brs: the deployed
-' MainScene suspend / resume handlers). Back from the Roku home screen (reason "home": the resume's, else the
-' suspend's) the pages over Home close and Home has the remote (the same Home node, profile and server; a player
-' left is ended, never resumed; the sign-in check and Who's watching? still run; a parent PIN's pass ends; Settings
-' closed applies its changes as with Back). After the screensaver, with no or an unknown reason, with a deep link, or
-' without Home at the bottom (sign-in) the stack stays as it was.
+' A launch clears the previous stack. Screensaver wake and sign-in gates keep their pages.
 sub Main()
     t_begin("resume-home")
     t_case("roku_home_then_back_lands_on_home")
@@ -14,13 +9,13 @@ sub Main()
     t_rh_dialog_who()
     t_case("screensaver_keeps_the_pages")
     t_rh_screensaver()
-    t_case("deep_link_keeps_the_pages_and_opens")
+    t_case("deep_link_opens_over_clean_home")
     t_rh_link()
     t_case("not_signed_in_untouched")
     t_rh_signin()
     t_case("home_from_the_suspend_only_when_the_resume_gives_none")
     t_rh_suspend_reason()
-    t_case("no_or_unknown_reason_keeps_the_pages")
+    t_case("no_or_unknown_reason_resets_home")
     t_rh_unknown()
     t_case("settings_closed_on_resume_applies_its_changes")
     t_rh_settings()
@@ -55,8 +50,9 @@ sub t_rh_unknown()
         s.callFunc("resume", ra)
         p = s.callFunc("probe", invalid)
         what = "reasons '" + Util_toText(r[0]) + "' / '" + Util_toText(r[1]) + "': "
-        t_eq(p.kinds, "home,library,details", what + "the pages kept")
-        t_eq(p.focus, "details", what + "the page on top keeps the remote")
+        t_eq(p.kinds, "home", what + "pages closed")
+        t_ok(s.callFunc("nodes", invalid)[0].resetHome, what + "reset Home position")
+        t_eq(p.focus, "home", what + "Home has the remote")
         t_eq(p.requests, "resumeCheck", what + "the sign-in still checked")
         t_eq(p.beacons, "AppResumeComplete;", what + "the resume beacon")
     end for
@@ -118,20 +114,20 @@ sub t_rh_settings()
     t_eq(p.themeDirty, true, "screensaver: the change waits for Settings to close")
 end sub
 
-' A suspend's reason belongs to its own resume: a later suspend / resume without reasons keeps the pages
+' A suspend's reason belongs to its own resume: a later suspend / resume without reasons resets Home
 sub t_rh_stale_reason()
     s = t_rh_scene(["home", "library"])
     s.callFunc("suspend", { lastSuspendOrResumeReason: "screensaver" })
     s.callFunc("resume", { lastSuspendOrResumeReason: "screensaver" })
     t_eq(s.callFunc("probe", invalid).suspendReason, "", "cleared on resume")
     s.callFunc("resume", {})
-    t_eq(s.callFunc("probe", invalid).kinds, "home,library", "a second resume alone: kept")
+    t_eq(s.callFunc("probe", invalid).kinds, "home", "second resume has no screensaver reason")
     s2 = t_rh_scene(["home", "library"])
     s2.callFunc("suspend", { lastSuspendOrResumeReason: "home" })
     s2.callFunc("resume", { lastSuspendOrResumeReason: "screensaver" })
     t_eq(s2.callFunc("probe", invalid).kinds, "home,library", "the screensaver resume: kept")
     s2.callFunc("resume", {})
-    t_eq(s2.callFunc("probe", invalid).kinds, "home,library", "an earlier suspend's home not reused")
+    t_eq(s2.callFunc("probe", invalid).kinds, "home", "missing reason resets Home")
 end sub
 
 function t_rh_server() as object
@@ -213,7 +209,7 @@ sub t_rh_link()
     s.callFunc("suspend", { lastSuspendOrResumeReason: "home" })
     s.callFunc("resume", { lastSuspendOrResumeReason: "home", launchParams: { contentId: "abc123", mediaType: "movie" } })
     p = s.callFunc("probe", invalid)
-    t_eq(p.kinds, "home,library", "a deep link: the pages kept, the link opens over them")
+    t_eq(p.kinds, "home", "fresh base for a launch link")
     t_ok(p.deepLink <> invalid and p.deepLink.contentId = "abc123", "the deep link handed on")
 end sub
 

@@ -41,15 +41,15 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
             },
             {
                 name: "HomeLoadTestScreen", stub: "home-load-screen.brs",
-                iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><function name="currentTask" /><function name="probe" />',
+                iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><field id="resetHome" type="boolean" alwaysNotify="true" onChange="onResetHome" /><function name="currentTask" /><function name="probe" />',
                 parts: [{ component: home, names: ["load", "showError", "hideError", "onErrorChosen", "onContent", "onError", "signalReady", "sizeRows", "placeRows",
-                    "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
+                    "onHeroItems", "onResetHome", "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
                     "rowTitlesOf", "bannerNowSecs"], optional: ["returnHeroLogo"] }],
             },
         ],
     });
-    assert.equal(r.cases, 5);
-    assert.ok(r.checks >= 48, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 55, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
