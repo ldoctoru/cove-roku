@@ -41,7 +41,7 @@ test("UiTopBar and UiAvatarMenu: XML and .bs pairs with their interface", () => 
     const barBs = read("src/components/ui/UiTopBar.bs");
     assert.match(barBs, /createChild\("UiTab"\)/, "tabs are PR2 UiTab");
     assert.match(barBs, /createChild\("UiPill"\)/, "the Search circle is a PR2 UiPill");
-    assert.match(barBs, /UiKit\.capsule\(/, "the avatar uses the PR2 capsules");
+    assert.match(barBs, /ShellNav\.avatarBounds\(/, "avatar bounds");
     assert.match(barBs, /Theme\.monoFont\(/, "Inter");
     assert.match(barBs, /"Cove"/, "plain Cove wordmark");
     assert.doesNotMatch(read("src/components/ui/UiTopBar.xml") + barBs, /logo|wordmark\.png|brand/i, "no brand art");
@@ -95,12 +95,12 @@ test("deployed MainScene routing with the real bar and menu: every entry, Back t
         component: "components/MainScene.brs",
         names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar",
             "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu",
-            "onAvatarChosen", "top", "topIs", "barOverDetail", "barCurrent", "inStack", "dropTop", "detachScreen", "isTopScreen"],
+            "onAvatarChosen", "top", "topIs", "restoreCaller", "cancelPreview", "onBarMovement", "onPreview", "chooseRoot", "resetContent", "barCurrent", "inStack", "dropTop", "detachScreen", "isTopScreen"],
         stub: "shell-bar-nav.brs",
         nodes: ["components/ui/UiTopBar", "components/ui/UiAvatarMenu", "components/ui/UiTab", "components/ui/UiPill",
             "components/details/DetailsMenu"],
     });
-    assert.equal(r.cases, 13);
+    assert.equal(r.cases, 14);
     assert.ok(r.checks >= 316, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

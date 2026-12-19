@@ -251,6 +251,15 @@ sub onThemeChanged()
     m.themeDirty = true
 end sub
 
+sub restoreCaller(s as object, t as object)
+    if s.screenId = "search" and (barTopIsTab(t) or t.screenId = "home")
+        focusTopBar()
+        m.topBar.cursor = "search"
+    else
+        t.setFocus(true)
+    end if
+end sub
+
 sub pop()
     s = m.stack.pop()
     m.screens.removeChild(s)
@@ -261,7 +270,7 @@ sub pop()
     end if
     t = m.stack.peek()
     t.visible = true
-    t.setFocus(true)
+    restoreCaller(s, t)
     ' (v1.10.6) back on Home without a new one committed: a parent PIN's pass ends, the lock is as before
     if Util.toText(t.screenId) = "home" then endLockPass("back on Home")
     ' Continue Watching / Next Up changed while something was played
@@ -2623,12 +2632,7 @@ end sub
 
 ' ---------------------------------------------------------------- review19 PR3: the top bar shell
 
-' (review19 PR3) The top bar (UiTopBar), the app's only menu, and its avatar menu (UiAvatarMenu); the model is
-' ShellNav's. The bar shows over Home and over the page opened from it (the tab page, right over Home, moved down
-' under the bar); details, the player, Settings, See All and the pages opened from Home's content keep their Back
-' and have no bar. Up from a page's first row and Back in it reach the scene: the bar, on the current tab. Down
-' gives the page the focus back (it keeps its own); * on the bar gives Home its hero (shellTop); Back on the bar is
-' the app's usual exit (not handled).
+' Root navigation and cancellable passive panels.
 sub initTopBar()
     m.topBar = m.top.findNode("topBar")
     m.avatarMenu = m.top.findNode("avatarMenu")
@@ -2639,6 +2643,9 @@ sub initTopBar()
     m.barRaw = []               ' Home's entries (navItems); the bar shows them with ShellNav.withActive
     m.barLog = ""
     m.avatarMenu.items = ShellNav.avatarMenuItems()
+    m.previewGeneration = 0
+    m.quietCursor = ""
+    m.topBar.observeField("cursor", "onBarMovement")
     m.topBar.observeField("chosen", "onTopBarChosen")
     m.avatarMenu.observeField("chosen", "onAvatarChosen")
     ' (any focus move: a page pushed or closed, a picker opened on the page, the bar or the menu focused)
@@ -2671,14 +2678,35 @@ function barTopIsTab(t as dynamic) as boolean
     return t <> invalid and m.barPage <> invalid and m.barPage.isSameNode(t)
 end function
 
-' (review19 PR6) The top page is a details or person page over Home (ShellNav.summons) with nothing of its own open:
-' Up from its top stop summons the bar over it
-function barOverDetail() as boolean
-    t = top()
-    if t = invalid or m.stack.count() < 2 then return false
-    if not ShellNav.summons(Util.toText(t.screenId), Util.toText(m.stack[0].screenId) = "home") then return false
-    return not barBlocked(t)
-end function
+sub cancelPreview()
+    m.previewGeneration = m.previewGeneration + 1
+    if m.previewTimer <> invalid
+        m.previewTimer.control = "stop"
+        m.previewTimer.unobserveField("fire")
+        m.top.removeChild(m.previewTimer)
+        m.previewTimer = invalid
+    end if
+    if not m.avatarMenu.focused then m.avatarMenu.visible = false
+end sub
+
+sub onBarMovement()
+    cancelPreview()
+    m.quietCursor = ""
+    if not m.topBar.isInFocusChain() then return
+    if ShellNav.panel(m.topBar.items, m.topBar.cursor).count() = 0 then return
+    tm = m.top.createChild("Timer")
+    tm.duration = 0.25
+    tm.addFields({ token: m.previewGeneration, cursorId: m.topBar.cursor })
+    m.previewTimer = tm
+    tm.observeField("fire", "onPreview")
+    tm.control = "start"
+end sub
+
+sub onPreview(ev as object)
+    tm = ev.getRoSGNode()
+    if not ShellNav.previewReady(tm.token, m.previewGeneration, Int(tm.duration * 1000)) then return
+    if m.topBar.isInFocusChain() and tm.cursorId = m.topBar.cursor and m.quietCursor = "" then openAvatarMenu(false)
+end sub
 
 ' The entry the bar shows as current: the tab page right over Home while it is in the stack, else Home
 function barCurrent() as string
@@ -2691,12 +2719,9 @@ sub syncTopBar()
     t = top()
     want = false
     if t <> invalid then want = ShellNav.barShown(m.stack.count(), Util.toText(t.screenId) = "home", barTopIsTab(t), barBlocked(t))
-    ' (review19 PR6) over details / person: only while the bar (or its avatar menu) has the focus
-    if not want and (m.topBar.isInFocusChain() or m.avatarMenu.isInFocusChain()) then want = barOverDetail()
-    ' (the avatar menu goes when the focus went elsewhere: a page pushed over it, a deep link)
-    if m.avatarMenu.visible and (not want or not m.avatarMenu.isInFocusChain())
-        m.avatarMenu.visible = false
+    if not want or (not m.topBar.isInFocusChain() and not m.avatarMenu.isInFocusChain())
         m.avatarMenu.focused = false
+        cancelPreview()
     end if
     cur = m.topBar.current
     if want then cur = barCurrent()
@@ -2705,13 +2730,24 @@ sub syncTopBar()
     items = ShellNav.withActive(m.barRaw, cur)
     barSig = formatJson(items)
     if barSig <> Util.toText(m.barSig)
+        cancelPreview()
         m.barSig = barSig
         m.topBar.items = items
     end if
     if want and m.topBar.current <> cur then m.topBar.current = cur
     inBar = want and (m.topBar.isInFocusChain() or m.avatarMenu.isInFocusChain())
     if m.topBar.focused <> inBar then m.topBar.focused = inBar
-    if m.topBar.dimmed = inBar then m.topBar.dimmed = not inBar
+    if m.topBar.dimmed = inBar
+        m.topBar.dimmed = not inBar
+        anim = m.top.findNode("dimBar")
+        if anim <> invalid
+            anim.control = "stop"
+            plan = ShellNav.dimPlan(m.topBar.opacity, not inBar)
+            anim.duration = plan.duration
+            m.top.findNode("barOpacity").keyValue = plan.values
+            anim.control = "start"
+        end if
+    end if
     if m.topBar.visible <> want then m.topBar.visible = want
     sig = "hidden"
     if want then sig = "on " + Util.toText(t.screenId)
@@ -2728,29 +2764,31 @@ function topBarKey(key as string) as string
     if m.avatarMenu.visible and m.avatarMenu.isInFocusChain()
         zone = "menu"
     else if m.topBar.isInFocusChain()
+        if key = "back" and m.avatarMenu.visible
+            closeAvatarMenu()
+            return "used"
+        end if
         zone = "bar"
     end if
     ' (the page's own keys only: not What's New or another panel of the scene)
     t = top()
-    ' (review19 PR6) a details / person page over Home: the bar comes with Up from its top stop only
-    summoned = barOverDetail()
-    onBar = (m.topBar.visible or summoned) and t <> invalid and (zone <> "content" or t.isInFocusChain())
-    act = ShellNav.sceneKey(key, zone, onBar, summoned)
+    onBar = m.topBar.visible and t <> invalid and (zone <> "content" or t.isInFocusChain())
+    act = ShellNav.sceneKey(key, zone, onBar, barCurrent(), m.topBar.cursor)
     if act = "bar"
         focusTopBar()
-    else if act = "content"
-        ' (Down: a page that takes it this way decides where the focus goes, e.g. Home from its rows: its hero)
-        if t <> invalid and t.hasField("shellDown")
-            t.shellDown = true
-            syncTopBar()
+        if key = "back"
+            cancelPreview()
+            m.quietCursor = m.topBar.cursor
         else
-            leaveTopBar()
+            onBarMovement()
         end if
-    else if act = "top"
-        ' (* on the bar: the page's top control, when it takes one this way; else the key is kept)
-        if t <> invalid and t.hasField("shellTop")
-            t.shellTop = true
-            syncTopBar()
+    else if act = "home"
+        chooseRoot("home", true)
+    else if act = "content"
+        if m.quietCursor <> m.topBar.cursor and ShellNav.panel(m.topBar.items, m.topBar.cursor).count() > 0
+            openAvatarMenu()
+        else
+            resetContent()
         end if
     else if act = "closeMenu"
         closeAvatarMenu()
@@ -2779,14 +2817,30 @@ sub leaveTopBar()
     syncTopBar()
 end sub
 
-' An entry: the tab page over Home closes (no redraw), then Home opens the entry as it opens its other pages;
-' OK on the current tab gives its page the focus back; the avatar opens the avatar menu
+sub resetContent()
+    t = top()
+    if t <> invalid and t.hasField("shellDown")
+        t.shellDown = true
+        syncTopBar()
+    else
+        leaveTopBar()
+    end if
+end sub
+
 sub onTopBarChosen(ev as object)
-    d = ev.getData()
-    if not Util.isAA(d) then return
-    id = Util.toText(d.id)
-    if id = "" then return
-    if id = "profile"
+    chooseRoot(Util.toText(ev.getData().id))
+end sub
+
+sub chooseRoot(id as string, backHome = false as boolean)
+    action = ShellNav.sceneKey("OK", "bar", true, barCurrent(), id)
+    if backHome then action = "home"
+    if action = "push"
+        barOpen(m.stack[0], id)
+        return
+    else if action = "content"
+        resetContent()
+        return
+    else if id = "profile"
         openAvatarMenu()
         return
     end if
@@ -2797,24 +2851,7 @@ sub onTopBarChosen(ev as object)
             exit for
         end if
     end for
-    t = top()
-    overPage = t <> invalid and Util.toText(t.screenId) <> "home" and not barTopIsTab(t)
-    if homeAt < 0 or (id = m.topBar.current and m.topBar.visible and not overPage)
-        leaveTopBar()
-        return
-    end if
-    ' (review19 PR6) the current tab, chosen on the bar over details / person: its page as it was, every page
-    ' over it dropped (each told it left, a player stopped)
-    if id <> "home" and id = m.topBar.current and m.barPage <> invalid and inStack(m.barPage)
-        Log.line(Util.toText("Cove: top bar back to " + id))
-        while m.stack.count() > 0 and not m.stack.peek().isSameNode(m.barPage)
-            dropTop()
-        end while
-        m.barPage.visible = true
-        m.barPage.setFocus(true)
-        syncTopBar()
-        return
-    end if
+    if homeAt < 0 then return
     Log.line(Util.toText("Cove: top bar chose " + id))
     while m.stack.count() - 1 > homeAt
         dropTop()
@@ -2822,7 +2859,7 @@ sub onTopBarChosen(ev as object)
     h = m.stack.peek()
     h.visible = true
     if id = "home"
-        h.setFocus(true)
+        focusTopBar()
         ' (as Back to Home: rows changed by what was played meanwhile load again)
         if m.homeStale
             m.homeStale = false
@@ -2845,6 +2882,13 @@ end sub
 
 ' Home opens the entry's page (HomeScreen.onNavOpen -> openNavPage -> onHomeAction, which pushes it)
 sub barOpen(h as object, id as string)
+    if id = "search"
+        page = createObject("roSGNode", "SearchScreen")
+        page.server = m.server
+        page.observeField("action", "onHomeAction")
+        push(page)
+        return
+    end if
     h.navOpen = id
 end sub
 
@@ -2873,28 +2917,48 @@ sub forgetBarPage(s as dynamic)
     m.barPageId = ""
 end sub
 
-sub openAvatarMenu()
+sub openAvatarMenu(enter = true as boolean)
+    cursor = m.topBar.cursor
+    rows = ShellNav.panel(m.topBar.items, cursor)
+    if rows.count() = 0 then return
+    cancelPreview()
+    m.avatarMenu.items = rows
     who = ""
     where = ""
     if Util.isAA(m.server)
         who = Util.toText(m.server.userName)
         where = Util.toText(m.server.name)
     end if
+    if cursor <> "profile"
+        who = "Libraries"
+        where = ""
+    end if
     m.avatarMenu.title = who
     m.avatarMenu.subtitle = where
     m.avatarMenu.index = 0
+    m.avatarMenu.translation = [1372, 132]
+    if cursor <> "profile"
+        at = m.topBar.callFunc("cursorCenter") - 230
+        if at < 88 then at = 88
+        if at > 1372 then at = 1372
+        m.avatarMenu.translation = [at, 132]
+        for i = 0 to rows.count() - 1
+            if rows[i].id = cursor then m.avatarMenu.index = i
+        end for
+    end if
     m.avatarMenu.visible = true
+    if not enter then return
     m.avatarMenu.setFocus(true)
     m.avatarMenu.focused = true
-    m.topBar.cursor = "profile"
     syncTopBar()
 end sub
 
 ' Back in the avatar menu: the bar, on the avatar
 sub closeAvatarMenu()
+    cancelPreview()
     m.avatarMenu.visible = false
     m.avatarMenu.focused = false
-    m.topBar.cursor = "profile"
+    m.quietCursor = m.topBar.cursor
     m.topBar.setFocus(true)
     syncTopBar()
 end sub
@@ -2907,6 +2971,12 @@ sub onAvatarChosen(ev as object)
     if Util.isAA(d) then id = Util.toText(d.id)
     m.avatarMenu.visible = false
     m.avatarMenu.focused = false
+    if id.startsWith("lib:")
+        chooseRoot(id)
+        page = top()
+        if page <> invalid and page.hasField("shellSections") then page.shellSections = true
+        return
+    end if
     t = top()
     if t <> invalid then t.setFocus(true)
     Log.line(Util.toText("Cove: avatar menu chose " + id))

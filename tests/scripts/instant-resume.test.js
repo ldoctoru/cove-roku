@@ -13,7 +13,7 @@ const { runSceneHarness } = require("./component-harness");
 
 const root = path.resolve(__dirname, "../..");
 
-const resumeNames = ["customSuspend", "customResume", "pop", "stopPlayers", "dropTop", "top", "topIs", "closeDialog", "endLockPass", "stopNextAsk", "nowSecs"];
+const resumeNames = ["customSuspend", "customResume", "pop", "restoreCaller", "barTopIsTab", "stopPlayers", "dropTop", "top", "topIs", "closeDialog", "endLockPass", "stopNextAsk", "nowSecs"];
 const resumeOptional = ["resumeHome", "settingsClosed", "retireForHome", "homeIsBase"];
 
 function resumeScene(iface, names) {
