@@ -8,13 +8,13 @@ Licence: GPL-3.0, with OFL fonts; future AGPL-3.0 view-layer ports stay AGPL-3.0
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.12.0](CHANGELOG.md)
+[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.13.0](CHANGELOG.md)
 
 ## Features
 
 **Look and screenshots**
 
-Screenshots from earlier versions may show a sidebar. In 1.12.0, navigation runs across the top of the screen.
+Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation runs across the top of the screen.
 
 - **Home** opens with a large featured title, Play or Resume and a row of dots showing your place in the banner.
 - **Movies and Series** pair recommended rows with a larger Browse grid. The selected card lifts slightly and has a white outline. Green rings show resume progress, and green badges mark new, 4K or watched titles.
