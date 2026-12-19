@@ -2,6 +2,20 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.15.0] - 2026-12-19
+
+### Added
+
+- Clear Search below the keyboard. Clearing cancels pending requests and forgets the session query.
+- Open any of the nine Settings categories from an overview. Back returns to the overview.
+- Measure time to the first usable Home row and log memory warnings on Roku.
+
+### Changed
+
+- Server selection, sign-in and Quick Connect use the current theme and larger row backgrounds.
+- The episode guide shows the confirmed season above the tabs and highlights the focused episode.
+- Covered pages release card pictures sooner. Home retains up to eight banner previews.
+
 ## [1.14.0] - 2026-12-19
 
 ### Added
