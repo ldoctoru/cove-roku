@@ -37,6 +37,7 @@ sub Main()
     p.callFunc("fail", { run: r.gen, key: "items" })
     p.callFunc("deliver", { run: r.gen, key: "people", items: [] })
     r = p.callFunc("retry", {})
+    t_eq(r.requests, 1, "only the failed titles request")
     r = t_ff_answer(p, r.gen, [t_ff_items()[0]], [])
     t_eq(r.tab, 1, "first success selects Series")
     t_eq(r.cards, "Iron Orchard", "Series visible")
@@ -55,7 +56,8 @@ end function
 
 ' Both lists of run gen answer
 function t_ff_answer(p as object, gen as integer, items as object, people as object) as object
-    p.callFunc("deliver", { run: gen, key: "items", items: items })
+    r = p.callFunc("deliver", { run: gen, key: "items", items: items })
+    if r.requests = 1 then return r
     return p.callFunc("deliver", { run: gen, key: "people", items: people })
 end function
 
@@ -155,6 +157,7 @@ sub t_ff_error()
     t_ok(not r.hint, "no empty hint over it")
     before = r.gen
     r = p.callFunc("retry", {})
+    t_eq(r.requests, 1, "only the failed titles request")
     t_ok(r.gen > before, "loaded again")
     t_ok(not r.panel, "the panel goes")
     t_eq(r.status, "Loading...", "loading")
@@ -192,6 +195,7 @@ sub t_ff_error_tabs()
     t_ok(not k.p.segLit, "the tabs drawn unfocused")
     before = k.p.gen
     r = p.callFunc("retry", {})
+    t_eq(r.requests, 1, "only the failed titles request")
     t_ok(r.gen > before, "Try Again loads again")
     t_ok(not r.panel, "the panel goes")
     t_eq(r.status, "Loading...", "loading")

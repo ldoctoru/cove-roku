@@ -12,6 +12,9 @@ sub init()
     m.top.findNode("bg").color = m.global.theme.bg
     m.grid = m.top.findNode("grid")
     m.status = m.top.findNode("status")
+    m.errorPanel = m.top.findNode("errorPanel")
+    m.errorPanel.buttons = [{ id: "retry", label: "Try Again" }]
+    m.errorPanel.observeField("chosen", "retrySessions")
     ' (review19 PR8) the monochrome look: Inter, the mono text colours
     mono = Theme.mono()
     m.status.font = Theme.monoFont("medium", 28)
@@ -121,6 +124,17 @@ function startPoll(req as object) as object
     return t
 end function
 
+sub retrySessions()
+    if not m.errorPanel.visible or m.top.released then return
+    m.errorPanel.visible = false
+    m.status.text = "Loading..."
+    m.status.visible = true
+    m.shownGen = m.pollGen
+    dropOldPolls()
+    m.liveAt = 0
+    m.top.setFocus(true)
+end sub
+
 sub onSessions(ev as object)
     r = ev.getData()
     ' (review19 PR8) a page that left the stack draws nothing
@@ -135,8 +149,10 @@ sub onSessions(ev as object)
     dropOldPolls()
     if r.code <> 200 or type(r.json) <> "roArray"
         if m.grid.content.getChildCount() = 0
-            m.status.text = "Couldn't load what's playing. " + Api.describeFailure(r)
-            m.status.visible = true
+            m.status.visible = false
+            m.errorPanel.message = "Couldn't load what's playing on this server."
+            m.errorPanel.visible = true
+            if m.top.isInFocusChain() then m.errorPanel.setFocus(true)
         end if
         return
     end if
@@ -196,6 +212,10 @@ sub showSessions(sessions as object, srv as object)
     n = root.getChildCount()
     keep = SearchLook.sessionFocus(keepKey, keep, newKeys)
     if keep >= 0 then m.grid.jumpToItem = keep
+    if m.errorPanel.visible
+        m.errorPanel.visible = false
+        if n = 0 and m.errorPanel.isInFocusChain() then m.top.setFocus(true)
+    end if
     m.status.visible = n = 0
     m.status.text = "Nothing is playing right now."
     m.top.findNode("count").text = ""
@@ -284,6 +304,7 @@ sub onFocusChanged()
     end if
     if m.top.hasFocus()
         refresh()
+        if m.errorPanel.visible then m.errorPanel.setFocus(true)
         if m.grid.content <> invalid and m.grid.content.getChildCount() > 0
             m.grid.setFocus(true)
             m.spokenKey = ""

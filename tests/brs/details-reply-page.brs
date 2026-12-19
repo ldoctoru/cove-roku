@@ -102,6 +102,7 @@ sub headerNodes()
     hl = m.top.createChild("Poster")
     hl.id = "ovFocus"
     m.status = m.top.createChild("Label")
+    m.episodeStatus = m.top.createChild("Label")
     m.btnGroup = m.top.createChild("Group")
     m.btnKeys = m.top.createChild("Group")
     m.btnKeys.focusable = true
