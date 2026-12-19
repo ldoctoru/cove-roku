@@ -28,7 +28,8 @@ const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "
 const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
 // (review19 PR5) Down from the bar on a library page: its tabs (Movies, Series), else where the focus was
 const libraryDown = '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
-const homeFields = '<field id="inShell" type="boolean" value="false" />'
+const homeFields = '<field id="barActive" type="boolean" onChange="onBarActive" /><field id="suspended" type="boolean" />'
+    + '<field id="inShell" type="boolean" value="false" />'
     + '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
 
 test("deployed pages declare the shell fields MainScene sets", () => {
@@ -51,8 +52,8 @@ test("deployed pages declare the shell fields MainScene sets", () => {
     for (const id of ["bdA", "bdB", "bdScrim", "bdShade"]) assert.match(lib, new RegExp(`id="${id}" width="1920" height="1080"`), id);
     assert.match(lib, /<UiSegTabs id="seg" translation="\[80,116\]" visible="false" \/>/);
     assert.match(lib, /<Group id="bar" translation="\[80,116\]" \/>/);
-    assert.match(lib, /<MarkupGrid id="grid" translation="\[60,256\]" itemComponentName="BrowseCard" itemSize="\[300,490\]"/);
-    assert.match(lib, /<Skeleton id="skeleton" translation="\[80,268\]"[^>]* stepY="490" \/>/);
+    assert.match(lib, /<MarkupGrid id="grid" translation="\[66,256\]" itemComponentName="BrowseCard" itemSize="\[298,505\]"/);
+    assert.match(lib, /<Skeleton id="skeleton" translation="\[80,268\]"[^>]* stepY="505" \/>/);
 });
 
 test("real page key handlers under the top bar and outside it", async (t) => {
@@ -63,13 +64,17 @@ test("real page key handlers under the top bar and outside it", async (t) => {
         components: [
             {
                 name: "ShellTestScene", stub: "shell-pages-scene.brs",
-                iface: '<function name="start" /><function name="homeItems" /><function name="pushPage" /><function name="state" />',
+                iface: '<function name="start" /><function name="focusTopBar" /><function name="homeItems" /><function name="pushPage" /><function name="state" />',
                 parts: [{ component: scene, names: ["initTopBar", "syncTopBar", "barBlocked", "barTopIsTab", "topBarKey", "onKeyEvent", "focusTopBar", "leaveTopBar", "onTopBarChosen", "markBarPage", "forgetBarPage", "openAvatarMenu", "closeAvatarMenu", "onAvatarChosen", "top", "topIs", "restoreCaller", "cancelPreview", "onBarMovement", "onPreview", "chooseRoot", "resetContent", "barCurrent"] }],
             },
             {
+                name: "Picker", stub: "browse-shelves-task.brs",
+                iface: '<field id="purpose" type="string" /><field id="title" type="string" /><field id="options" type="array" /><field id="chosen" type="assocarray" /><field id="cancelled" type="boolean" />',
+            },
+            {
                 name: "ShellTestHome", stub: "shell-pages-home.brs",
-                iface: '<field id="screenId" type="string" value="home" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
-                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons"], optional: ["onShellDown", "returnHeroLogo"] }],
+                iface: '<field id="screenId" type="string" value="home" /><field id="server" type="assocarray" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="prime" /><function name="probe" />' + homeFields,
+                parts: [{ component: "components/home/HomeScreen.brs", names: ["onKeyEvent", "onFocusChanged", "enterHero", "enterRows", "paintButtons", "focusedItem", "isSeeAllCard", "itemMenu", "isFolderKind", "isUpcomingCard", "onItemChosen", "closeItemMenu"], optional: ["onShellDown", "returnHeroLogo", "onBarActive"] }],
             },
             {
                 name: "ShellTestLibrary", stub: "shell-pages-library.brs",

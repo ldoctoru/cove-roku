@@ -83,7 +83,7 @@ sub t_rr_play_queued()
     p = s.callFunc("probe", invalid)
     t_eq(p.plays, "", "queued: nothing plays after the resume")
     t_eq(p.kinds, "home", "queued: Home")
-    t_eq(p.focus, "home", "queued: Home has the remote")
+    t_eq(p.focus, "tab:home", "queued: Home tab has the remote")
 end sub
 
 sub t_rr_play_resume_reason()
@@ -153,13 +153,13 @@ end sub
 
 ' Back from the Roku home screen with a page over Home: a launch link onDeepLink would ignore (an empty or unsafe
 ' id, an unsafe type, an id that isn't text) asks for nothing, so it doesn't keep the page: Home, as without a link.
-' A valid one (the control) keeps the page and asks for its title.
+' A valid one (the control) closes the page and asks for its title.
 sub t_rr_bad_link()
     s = t_rr_scene(["home", "library"])
     s.callFunc("suspend", { lastSuspendOrResumeReason: "home" })
     s.callFunc("resume", { lastSuspendOrResumeReason: "home", launchParams: { contentId: "ok1", mediaType: "movie" } })
     p = s.callFunc("probe", invalid)
-    t_eq(p.kinds, "home,library", "a valid launch link: the page kept, the link opens over it")
+    t_eq(p.kinds, "home", "a valid launch link starts over Home")
     t_eq(p.requests, "resumeCheck,deeplink", "a valid launch link: its title asked for")
     bad = [{ contentId: "", mediaType: "movie" }, { contentId: "", mediaType: "" }, { contentId: "../Users/u1", mediaType: "movie" }, { contentId: "ok2", mediaType: "movie/../x" }, { contentId: 42, mediaType: "movie" }]
     for each lp in bad
@@ -169,7 +169,7 @@ sub t_rr_bad_link()
         s.callFunc("resume", { lastSuspendOrResumeReason: "home", launchParams: lp })
         p = s.callFunc("probe", invalid)
         t_eq(p.kinds, "home", what + "the pages over Home closed")
-        t_eq(p.focus, "home", what + "Home has the remote")
+        t_eq(p.focus, "tab:home", what + "Home tab has the remote")
         t_eq(p.requests, "resumeCheck", what + "no deep link request, the sign-in checked")
         t_eq(p.plays, "", what + "nothing plays")
     end for
@@ -187,7 +187,7 @@ sub t_rr_pin()
     p = s.callFunc("probe", invalid)
     t_eq(s.callFunc("pinTimer", invalid).control, "stop", "the PIN steps cancelled: no result to come")
     t_eq(p.kinds, "home", "Home")
-    t_eq(p.focus, "home", "Home has the remote")
+    t_eq(p.focus, "tab:home", "Home tab has the remote")
     ' (their result arriving after all: emitted before leaving and queued, or late)
     s.callFunc("pinQueued", invalid)
     p = s.callFunc("probe", invalid)
@@ -243,7 +243,7 @@ sub t_rr_menu()
     t_eq(mp.picker, false, "the menu closed")
     t_eq(mp.pickerChildren, 0, "the Picker taken off Home")
     t_eq(mp.pickerFocused, false, "no remote on a menu")
-    t_eq(mp.rowsFocused, true, "Home's rows have the remote")
+    t_eq(mp.rowsFocused, false, "rows yield to the bar")
     ' (the * menu again afterwards)
     home.callFunc("openMenu", invalid)
     t_ok(home.callFunc("menuProbe", invalid).pickerFocused, "a new * menu opens")

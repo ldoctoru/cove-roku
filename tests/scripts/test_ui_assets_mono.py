@@ -137,6 +137,12 @@ class ProgressTests(unittest.TestCase):
 class StatusTests(unittest.TestCase):
     def test_no_green_art_in_package(self) -> None:
         for path in (ROOT / "src").rglob("*.png"):
+            # These three controls deliberately use the Navy teal palette.
+            # Their exact colours are verified below. Watch status stays neutral.
+            if path.parent == UI and path.name in {
+                "navy_progress_fill_6.9.png", "navy_capsule_sel_56.9.png", "navy_capsule_sel_76.9.png"
+            }:
+                continue
             with self.subTest(path=path), Image.open(path) as image:
                 pixels = image.convert("RGBA").get_flattened_data()
                 self.assertFalse(any(a and g > max(r, b) + 15 for r, g, b, a in pixels))
@@ -171,6 +177,25 @@ class StatusTests(unittest.TestCase):
                 for i in range(0, len(raw), 4):
                     p = tuple(raw[i:i + 4])
                     self.assertFalse(p[3] > 0 and len(set(p[:3])) > 1, "%s is monochrome: %s" % (n, p))
+
+
+class NavyAssetTests(unittest.TestCase):
+    def test_navy_surfaces_keep_the_same_dimensions(self):
+        for state, rgb in (("rest", (35, 50, 69)), ("sel", (25, 60, 71))):
+            for height in (56, 76):
+                name = f"navy_capsule_{state}_{height}.9.png"
+                image = load(name)
+                self.assertEqual(image.size, load(name.replace("navy_", "mono_")).size)
+                self.assertEqual(px(image, name, height, height // 2), rgb + (255,))
+
+    def test_progress_and_badge_are_distinct(self):
+        name = "navy_progress_fill_6.9.png"
+        self.assertEqual(px(load(name), name, 12, 3), (118, 235, 211, 255))
+        name = "navy_badge_r6.9.png"
+        actual = px(load(name), name, 12, 12)
+        # Premultiplied-alpha resampling can round each channel down one level.
+        self.assertTrue(all(near(a, b, 1) for a, b in zip(actual, (6, 17, 27, 230))))
+        self.assertTrue(white(load("navy_check_30.png").getpixel((13, 19)), 12))
 
 
 if __name__ == "__main__":

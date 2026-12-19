@@ -16,6 +16,31 @@ sub Main()
     t_hld_retry_hero()
     t_case("retry_after_empty_restores_card_focus_without_blank_row")
     t_hld_retry_rows()
+    t_case("launch_with_delayed_banner_and_retained_home")
+    h = t_hld_home()
+    bar = createObject("roSGNode", "Group")
+    bar.focusable = true
+    bar.setFocus(true)
+    h.barActive = true
+    task = h.callFunc("currentTask", invalid)
+    task.content = t_hld_two_rows(false)
+    t_ok(bar.hasFocus(), "launch stays on Home tab")
+    h.resetHome = true
+    t_ok(bar.hasFocus(), "resume without a banner")
+    task.heroItems = t_hld_two_rows(true).getChild(0)
+    p = h.callFunc("probe", invalid)
+    t_eq(p.state, "hero", "delayed titles reach banner")
+    t_ok(bar.hasFocus(), "delayed banner leaves focus on tab")
+    t_ok(p.rotating, "delayed banner rotates")
+    h.findNode("rows").rowItemFocused = [1, 0]
+    h.suspended = true
+    h.resetHome = true
+    t_ok(not h.callFunc("probe", invalid).rotating, "paused during reset")
+    h.suspended = false
+    p = h.callFunc("probe", invalid)
+    t_eq(p.jump, [0, 0], "resume resets scroll")
+    t_ok(bar.hasFocus(), "resume stays on Home tab")
+    t_ok(p.rotating, "retained banner rotates")
     t_end()
 end sub
 
@@ -112,8 +137,8 @@ sub t_hld_retry_hero()
     t_eq(p.focus, "hero", "the remote kept on Home (the hero's key node), not on a hidden panel")
     task.content = t_hld_two_rows(true)
     p = h.callFunc("probe", invalid)
-    t_eq(p.state, "rows", "the first card")
-    t_eq(p.focus, "rows", "the rows have the remote")
+    t_eq(p.state, "hero", "the banner")
+    t_eq(p.focus, "hero", "the actions have the remote")
     t_ok(p.heroVisible, "the banner shows")
     t_ok(p.rowsVisible and not p.statusVisible and not p.errorVisible, "the rows, no loading line, no panel")
     t_eq(p.rowCount, 2, "both rows")
@@ -123,7 +148,7 @@ sub t_hld_retry_hero()
     first.error = "late"
     p = h.callFunc("probe", invalid)
     t_ok(p.rowsVisible and not p.errorVisible, "the old task's late error ignored")
-    t_eq(p.focus, "rows", "the focus stays")
+    t_eq(p.focus, "hero", "the focus stays")
 end sub
 
 sub t_hld_retry_rows()

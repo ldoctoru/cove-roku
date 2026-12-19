@@ -11,6 +11,9 @@
 ' A kind "menuhome" is a HomeMenuTestScreen (home-menu-screen.brs: Home's deployed * menu with the real Picker).
 
 sub init()
+    m.topBar = m.top.createChild("Group")
+    m.topBar.focusable = true
+    m.topBar.addFields({ cursor: "search", current: "search" })
     m.screens = m.top.createChild("Group")
     m.screens.id = "screens"
     m.stack = []
@@ -60,6 +63,7 @@ function t_page(kind as string) as object
     p.focusable = true
     p.addField("screenId", "string", false)
     p.screenId = kind
+    if kind = "home" then p.addField("resetHome", "boolean", false)
     for each f in ["suspended", "reload", "released", "stopNow"]
         p.addField(f, "boolean", false)
     end for
@@ -175,6 +179,7 @@ end function
 function probe(x = invalid as dynamic) as object
     kinds = []
     focus = ""
+    if m.topBar.hasFocus() then focus = "tab:" + m.topBar.cursor
     for each s in m.stack
         kinds.push(s.screenId)
         if s.hasFocus() then focus = s.screenId
@@ -198,7 +203,7 @@ sub showHome(server as object)
     h = t_page("home")
     m.screens.appendChild(h)
     m.stack = [h]
-    h.setFocus(true)
+    focusTopBar()
 end sub
 
 ' ---- fakes for what the MainScene subs call

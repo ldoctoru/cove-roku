@@ -38,6 +38,9 @@ sub t_np_page()
     m.drawn = []
     m.top = { server: { id: "s1", url: "http://nas:8096", userId: "u1", type: "emby", token: "tok" }, suspended: false, released: false, isInFocusChain: t_np_true }
     m.timer = { control: "" }
+    m.errorPanel = createObject("roSGNode", "Group")
+    m.errorPanel.addField("message", "string", false)
+    m.errorPanel.visible = false
     m.status = { text: "", visible: false }
     m.grid = { content: { getChildCount: t_np_count } }
     m.task = invalid
@@ -165,7 +168,7 @@ sub t_np_newer_failure()
     refresh()
     refresh()
     onSessions(t_np_ev({ code: 500, json: invalid, error: "", tag: m.polls[1].request.tag }))
-    t_eq(m.status.visible, true, "no cards: the failure shows")
+    t_eq(m.errorPanel.visible, true, "no cards: the Retry panel shows")
     onSessions(t_np_answer(m.polls[0], ["Ann", "Bob"]))
     t_eq(m.drawn.count(), 0, "an answer older than the newest one seen is dropped")
 end sub

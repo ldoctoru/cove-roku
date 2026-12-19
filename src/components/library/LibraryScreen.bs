@@ -52,6 +52,7 @@ sub init()
     m.inSeg = false
     m.view = "grid"
     m.shelves = m.top.findNode("shelves")
+    m.shelves.rowLabelColor = Theme.mono().text
     m.shelves.rowLabelFont = Theme.monoFont("semibold", Theme.mono().type.rowTitle)
     m.shelves.observeField("rowItemSelected", "onShelfSelected")
     m.shelves.observeField("rowItemFocused", "onShelfFocused")
@@ -106,7 +107,6 @@ sub init()
     m.refreshHold = invalid
     m.refreshNext = 0
     m.refreshTotal = 0
-    m.phCount = 0           ' (SP-6) placeholder cards at the end of the grid while the next page loads
     ' (v1.2 NV-14) the card this page was left on, kept for the session (m.global.libPositions, not the registry)
     m.restoring = false
     m.restoreId = ""
@@ -324,13 +324,12 @@ sub reload(restore = false as boolean)
     m.total = 0
     m.nextStart = 0
     m.grid.content = createObject("roSGNode", "ContentNode")
-    m.phCount = 0
     m.lastFocus = 0
     hideLetter()
     m.status.text = "Loading..."
-    ' (U-7: placeholder cards instead of the text; (review19 PR5) on the grid's view only)
-    paintStatus()
+    ' The loading line and skeleton belong only to the active view.
     m.skeleton.active = m.view = "grid"
+    paintStatus()
     if m.view = "grid" then hidePanel()
     ' (v1.1.1 SP-6: a small first page paints sooner; the next 96 are asked for as soon as it is in)
     loadPage(0, firstLimit)
@@ -945,6 +944,7 @@ sub paintPill(pill as object, isFocus as boolean)
     if pill.bg.uri <> uri then pill.bg.uri = uri
     pill.bg.opacity = 1.0
     color = mono.text
+    if mono.navy and pill.active then color = mono.selection
     if isFocus then color = mono.chrome.onFocus
     if pill.ic <> invalid
         pill.ic.blendColor = color
@@ -1152,7 +1152,6 @@ sub abandonViewWork()
     m.refreshHold = invalid
     m.loading = false
     m.skeleton.active = false
-    removePlaceholders()
 end sub
 
 ' (round 4) Back on the grid's view: the request abandoned at a switch asked for again (the refresh from the
@@ -1190,7 +1189,7 @@ end sub
 ' (review19 PR5 round 3) The shared Loading... line: Recommended's while its shelves load and it is shown (the grid
 ' has its loading cards), so a switch or the other view's answer never leaves it on the wrong view
 sub paintStatus()
-    m.status.visible = m.view = "recommended" and m.shelvesState = "loading"
+    m.status.visible = (m.view = "recommended" and m.shelvesState = "loading") or (m.view = "grid" and m.skeleton.active)
 end sub
 
 ' What the view shows: the grid with its buttons, count, rail and loading cards, or the shelves; the panel that
@@ -1281,9 +1280,10 @@ sub paintRail()
         if letter = "" then letter = Items.letterOf("", Util.toText(c.title))
     end if
     at = BrowseLook.railIndex(m.letter, m.sort, letter)
+    mono = Theme.mono()
     for i = 0 to m.railLabels.count() - 1
-        col = Theme.mono().tabRest
-        if i = at then col = "0xFFFFFFFF"
+        col = mono.tabRest
+        if i = at then col = mono.selection
         m.railLabels[i].color = col
     end for
     m.railSel.visible = at >= 0
@@ -1600,38 +1600,13 @@ sub loadPage(startIndex as integer, limit as integer)
     t.observeField("error", "onError")
     m.task = t
     t.control = "RUN"
-    if startIndex > 0 and m.refreshHold = invalid then addPlaceholders()
 end sub
 
-' The cards loaded so far, without the placeholders at the end
+' Only real server results enter the focusable grid. Skeleton is a sibling.
 function realCount() as integer
     if m.grid.content = invalid then return 0
-    n = m.grid.content.getChildCount() - m.phCount
-    if n < 0 then n = 0
-    return n
+    return m.grid.content.getChildCount()
 end function
-
-' (SP-6) Skeleton cards after the last loaded one while the next page loads: the rest of the row plus a row,
-' so scrolling into the end shows that more is coming instead of stopping dead
-sub addPlaceholders()
-    content = m.grid.content
-    if content = invalid or m.phCount > 0 or content.getChildCount() = 0 then return
-    n = LibGrid.placeholderCount(content.getChildCount(), LibGrid.cols())
-    nodes = []
-    for i = 1 to n
-        c = createObject("roSGNode", "ContentNode")
-        c.addFields({ kind: "placeholder", itemId: "", itemType: "", landscape: false })
-        nodes.push(c)
-    end for
-    content.appendChildren(nodes)
-    m.phCount = n
-end sub
-
-sub removePlaceholders()
-    if m.phCount <= 0 or m.grid.content = invalid then return
-    m.grid.content.removeChildrenIndex(m.phCount, realCount())
-    m.phCount = 0
-end sub
 
 sub onPage(ev as object)
     r = ev.getData()
@@ -1658,29 +1633,13 @@ sub onPage(ev as object)
     ' (a refresh replaces what was shown only now, so the grid doesn't go blank while it loads)
     if r.startIndex = 0
         m.grid.content = createObject("roSGNode", "ContentNode")
-        m.phCount = 0
     end if
     nodes = []
     for i = 0 to holder.getChildCount() - 1
         nodes.push(holder.getChild(i))
     end for
-    ' (SP-6) the new cards take the placeholders' places first, so a focus resting on one stays put
     content = m.grid.content
-    firstPh = realCount()
-    used = 0
-    while used < nodes.count() and used < m.phCount
-        content.replaceChild(nodes[used], firstPh + used)
-        used = used + 1
-    end while
-    if used < m.phCount then content.removeChildrenIndex(m.phCount - used, firstPh + used)
-    m.phCount = 0
-    if used < nodes.count()
-        rest = []
-        for i = used to nodes.count() - 1
-            rest.push(nodes[i])
-        end for
-        content.appendChildren(rest)
-    end if
+    if nodes.count() > 0 then content.appendChildren(nodes)
     count = content.getChildCount()
     ' (v1.10.4 AP-6) every title so far hidden by the rating limit, and the server has more: the next page
     if LibGrid.keepLooking(count, served, m.nextStart, m.total, m.autoPaged)
@@ -1759,13 +1718,14 @@ sub onError(ev as object)
     m.restoring = false
     m.loading = false
     m.skeleton.active = false
-    removePlaceholders()
     ' (a refresh or the next page failed while titles are shown: keep them)
     if m.grid.content <> invalid and m.grid.content.getChildCount() > 0
         if m.top.isInFocusChain() then Toasts.notify("Couldn't load more titles. " + Util.toText(ev.getData()), "info")
         return
     end if
-    if m.view = "grid" then showPanel(Util.toText(ev.getData()), "error", [{ id: "retry", label: "Try Again" }, { id: "switch", label: "Switch Server" }, { id: "settings", label: "Settings" }])
+    retryId = "retry"
+    if t.hasField("startIndex") and t.startIndex > 0 then retryId = "retryPage"
+    if m.view = "grid" then showPanel("Couldn't load titles from this server.", "error", [{ id: retryId, label: "Try Again" }, { id: "switch", label: "Switch Server" }, { id: "settings", label: "Settings" }])
 end sub
 
 ' ---------------------------------------------------------------- error / empty panel
@@ -1841,6 +1801,13 @@ sub onErrorChosen(ev as object)
         m.seg.index = BrowseLook.segIndex(BrowseLook.segTabs(Util.toText(m.top.library.collectionType), feed()), "grid", "main")
         selectSeg("main")
         focusContent()
+    else if id = "retryPage"
+        ' Successful pages can be empty after the rating filter. Resume at the failed offset.
+        m.gen = m.gen + 1
+        hidePanel()
+        m.skeleton.active = true
+        paintStatus()
+        loadPage(m.nextStart, LibGrid.nextPage())
     else if id = "more"
         ' (v1.10.4 AP-6) the next pages after the hidden ones, autoPageMax more at most
         m.autoPaged = 0

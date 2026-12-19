@@ -241,7 +241,7 @@ sub t_fs_states()
         r = p.callFunc("fail", { run: r.gen, key: k })
     end for
     t_ok(r.panel, "every query failed: the error panel")
-    t_ok(r.panelText.instr("HTTP 500") >= 0, "with the reason")
+    t_ok(r.panelText.instr("HTTP 500") < 0, "no transport error in the panel")
     t_eq(r.status.left(13), "Search failed", "not 'No results'")
     k = p.callFunc("press", { key: "right" })
     t_eq(k.p.focus, "panel", "Right: Try Again")
@@ -253,6 +253,13 @@ sub t_fs_states()
     t_eq(r.focus, "keyboard", "the remote back on the keyboard")
     r = t_fs_all(p, r.gen)
     t_eq(r.rows.left(7), "Movies:", "results after Try Again")
+    r = p.callFunc("typed", { text: "partial" })
+    for each k in ["titles", "people", "collections"]
+        p.callFunc("deliver", { run: r.gen, key: k, items: [] })
+    end for
+    p.callFunc("fail", { run: r.gen, key: "episodes" })
+    r = p.callFunc("retry", {})
+    t_eq(r.tasks, 1, "only the failed episode query retried")
 end sub
 
 sub t_fs_partial()

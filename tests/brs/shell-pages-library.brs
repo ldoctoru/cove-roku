@@ -42,8 +42,8 @@ sub init()
     m.grid = m.top.createChild("Group")
     m.grid.id = "grid"
     m.grid.focusable = true
-    m.grid.translation = [60, 256]
-    m.grid.addFields({ itemSize: [300, 490], itemFocused: 0, jumpToItem: 0 })
+    m.grid.translation = [66, 256]
+    m.grid.addFields({ itemSize: [298, 505], itemFocused: 0, jumpToItem: 0 })
     m.grid.addField("content", "node", false)
     root = createObject("roSGNode", "ContentNode")
     card = root.createChild("ContentNode")
@@ -63,7 +63,7 @@ sub init()
     m.skeleton = m.top.createChild("Group")
     m.skeleton.id = "skeleton"
     m.skeleton.translation = [80, 268]
-    m.skeleton.addFields({ stepY: 490, active: false })
+    m.skeleton.addFields({ stepY: 505, active: false })
     m.status = m.top.createChild("Label")
     m.errorPanel = m.top.createChild("Group")
     m.errorPanel.id = "errorPanel"

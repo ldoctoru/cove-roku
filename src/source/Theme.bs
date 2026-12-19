@@ -41,9 +41,42 @@ namespace Theme
     ' - check: white disc with a black tick, check.size, check.inset px in from the card's top-left.
     ' - resume ring: monoRingFrame(percent), ring.inset from bottom-right.
     function mono() as object
+        if m.global <> invalid and m.global.hasField("theme")
+            look = m.global.theme
+            if look <> invalid and look.uiTheme = "navy" then return palette("navy")
+        end if
+        return palette("mono")
+    end function
+
+    function palette(name as string) as object
+        p = monochrome()
+        if name <> "navy" then return p
+        p.navy = true
+        p.bg = "0x08121FFF"
+        p.text = "0xF7FAFCFF"
+        p.text2 = "0xB7C7D7FF"
+        p.tabRest = p.text2
+        p.surface = "0x122133FF"
+        p.surfaceRaised = p.surface
+        p.surfaceVariant = "0x233245FF"
+        p.chrome.rest = p.surfaceVariant
+        p.chrome.selected = "0x193C47FF"
+        p.chrome.round = p.chrome.rest
+        p.chrome.onFocus = p.bg
+        p.selection = "0x76EBD3FF"
+        p.progress.fill = p.selection
+        p.focus.outlineColor = p.chrome.focus
+        p.badgeText = p.chrome.focus
+        for each key in ["outline", "capsuleRest56", "capsuleSel56", "capsuleRest76", "capsuleSel76", "progressFill", "badge", "check"]
+            p.images[key] = p.images[key].replace("/mono_", "/navy_")
+        end for
+        return p
+    end function
+
+    function monochrome() as object
         ui = "pkg:/images/ui/"
         return {
-            bg: "0x000000FF",
+            navy: false, bg: "0x000000FF", selection: "0xFFFFFFFF", badgeText: "0x000000FF",
             surface: "0x0A0A0AFF",
             surfaceVariant: "0x0E0F12FF",
             surfaceRaised: "0x15171CFF",
@@ -63,7 +96,7 @@ namespace Theme
             },
             radius: { card: 12, still: 18, badge: 6, panel: 22, flyout: 18 },
             poster: { w: 176, h: 264 },
-            posterBrowse: { w: 260, h: 390 },
+            posterBrowse: { w: 270, h: 405 },
             posterSearch: { w: 240, h: 360 },
             landscape: { w: 360, h: 200 },
             cardGap: 40,
@@ -154,9 +187,15 @@ namespace Theme
         b = backgrounds()
         if b[bgName] = invalid then bgName = "black"
         ui = "pkg:/images/ui/"
-        return {
-            bgName: bgName,
-            bg: b[bgName],
+        name = "mono"
+        saved = bgName
+        if Util.readText("uiTheme") = "navy"
+            name = "navy"
+            bgName = "deepnavy"
+        end if
+        look = {
+            uiTheme: name, bgName: bgName, savedBackground: saved,
+            bg: b[saved],
             text: "0xFFFFFFFF",
             ' (v1.5 flat) Apple TV / Emby-style flat tokens shared by every screen: a focused control is a plain white
             ' fill with dark content (no glow, glass, shine or zoom); unfocused controls are a faint white fill.
@@ -176,6 +215,17 @@ namespace Theme
             scrimBottom: ui + "scrim_bottom_" + bgName + ".png",
             fade: ui + "fade_" + bgName + ".png"
         }
+        if name = "navy"
+            p = palette(name)
+            look.bg = p.bg
+            look.text = p.text
+            look.text1 = p.text
+            look.text2 = p.text2
+            look.placeholder = p.surfaceRaised
+            look.controlFill = p.chrome.rest
+            look.onFocus = p.bg
+        end if
+        return look
     end function
 
 end namespace

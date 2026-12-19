@@ -134,6 +134,21 @@ sub Main()
     r = p.callFunc("press", { key: "OK" })
     t_eq(p.callFunc("saved", { key: "background" }), "charcoal", "Background saved")
     t_eq(p.callFunc("look", {}).bg, "0x1C1C1CFF", "and applied to the page at once")
+    p.callFunc("focusKey", { key: "choice|uiTheme" })
+    for each key in ["OK", "down", "OK"]
+        r = p.callFunc("press", { key: key })
+    end for
+    t_eq(p.callFunc("saved", { key: "uiTheme" }), "navy", "Navy saved separately")
+    lk = p.callFunc("look", {})
+    t_eq(lk.bg, "0x08121FFF", "Navy page")
+    t_eq(lk.focusKey, "choice|uiTheme", "focus kept on Theme")
+    t_eq(lk.row.textColor, "0x08121FFF", "inverted label")
+    t_eq(p.callFunc("look", { at: "choice|background" }).row.fill, "0x233245FF", "idle Navy row")
+    for each key in ["OK", "up", "OK"]
+        r = p.callFunc("press", { key: key })
+    end for
+    t_eq(p.callFunc("look", {}).bg, "0x1C1C1CFF", "Monochrome restores the previous background")
+    p.callFunc("focusKey", { key: "choice|background" })
     r = p.callFunc("press", { key: "OK" })
     r = p.callFunc("press", { key: "up" })
     r = p.callFunc("press", { key: "OK" })

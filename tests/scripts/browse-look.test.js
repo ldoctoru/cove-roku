@@ -1,6 +1,6 @@
 // (review19 PR5) Movies / Series / other libraries and See All in the monochrome look, run on the deployed
 // components (build/staging) through the component harness with real SceneGraph nodes:
-// - the grid card (BrowseCard around the PR2 UiCard: 260 x 390, whole-px lift with the outline, no blur, existing
+// - the grid card (BrowseCard around the PR2 UiCard: 270 x 405, whole-px lift with the outline, no blur, existing
 //   data only), the Recommended shelves (existing presets, capped, loading / empty / error), and
 // - the global rule: OK on every media card list opens the details page and never plays (library, shelves, See All,
 //   the series page's episode cards and extras, Search, Favorites, a person, New); the Play key still plays.
@@ -15,7 +15,7 @@ const root = path.resolve(__dirname, "../..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const noComments = (x) => x.replace(/<!--[\s\S]*?-->/g, "");
 
-test("browse card: content node to the 260 x 390 monochrome card, lift, long titles, placeholders, live change", async (t) => {
+test("browse card: content node to the 270 x 405 monochrome card, fixed outline, long titles, placeholders, live change", async (t) => {
     const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "browse-card.brs", nodes: ["components/library/BrowseCard", "components/ui/UiCard"] });
     assert.equal(r.cases, 8);
     assert.ok(r.checks >= 52, `checks run: ${r.checks}`);
@@ -77,7 +77,7 @@ test("Recommended: three existing presets, 20 cards a shelf from a 412-title ans
                 iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" /><function name="open" /><function name="pick" /><function name="deliver" /><function name="deliverPage" /><function name="failPage" /><function name="focusGrid" /><function name="focusShelf" /><function name="rest" /><function name="stale" /><function name="press" /><function name="loaded" /><function name="keys" /><function name="race" /><function name="fireOld" /><function name="probe" />',
                 parts: [{
                     component: "components/library/LibraryScreen.brs",
-                    names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel", "selectSeg", "showView", "focusContent", "showPanel", "hidePanel", "onErrorChosen", "onError", "onShelfFocused", "shelfCard", "onFocusChanged", "reload", "onRefresh", "refreshPage", "onPage", "pageMore", "realCount", "removePlaceholders", "isPlaceholder", "onFocused", "queueBackdrop", "queueCardBackdrop", "onBackdropTimer",
+                    names: ["loadShelves", "onShelf", "onShelfError", "shelfAnswered", "buildShelves", "showShelvesPanel", "selectSeg", "showView", "focusContent", "showPanel", "hidePanel", "onErrorChosen", "onError", "onShelfFocused", "shelfCard", "onFocusChanged", "reload", "onRefresh", "refreshPage", "onPage", "pageMore", "realCount", "isPlaceholder", "onFocused", "queueBackdrop", "queueCardBackdrop", "onBackdropTimer",
                         // (regressions) the poster's load, OK on a shelf and the Play key, deployed
                         "onBackdropLoaded", "onShelfSelected", "playCard", "onKeyEvent",
                         // (round 4) the tab switch's abandon / resume of the view's work
@@ -111,14 +111,14 @@ test("library and See All components: XML / .bs pairs named as their files", () 
     assert.ok(fs.existsSync(path.join(root, "src/source/BrowseLook.bs")), "the pure rules in source/BrowseLook.bs");
 });
 
-test("library and See All grids: BrowseCard tiles 300 x 490, 5 across, 80 px in, no list focus feedback", () => {
+test("library and See All grids: BrowseCard tiles 298 x 505, 6 across, 80 px in, no list focus feedback", () => {
     const lib = noComments(read("src/components/library/LibraryScreen.xml"));
     const grid = /<MarkupGrid id="grid"[^>]*>/.exec(lib)[0];
     assert.match(grid, /itemComponentName="BrowseCard"/);
-    assert.match(grid, /itemSize="\[300,490\]"/);
+    assert.match(grid, /itemSize="\[298,505\]"/);
     assert.match(grid, /itemSpacing="\[0,0\]"/);
-    assert.match(grid, /numColumns="5"/);
-    assert.match(grid, /translation="\[60,/);
+    assert.match(grid, /numColumns="6"/);
+    assert.match(grid, /translation="\[66,/);
     assert.match(grid, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(lib, /<UiSegTabs id="seg"/, "the Recommended / Browse / Collections tabs");
     const shelves = /<RowList id="shelves"[^>]*>/.exec(lib)[0];
@@ -131,8 +131,8 @@ test("library and See All grids: BrowseCard tiles 300 x 490, 5 across, 80 px in,
     const sa = noComments(read("src/components/seeall/SeeAllScreen.xml"));
     const sg = /<MarkupGrid id="grid"[^>]*>/.exec(sa)[0];
     assert.match(sg, /itemComponentName="BrowseCard"/);
-    assert.match(sg, /itemSize="\[300,490\]"/);
-    assert.match(sg, /numColumns="5"/);
+    assert.match(sg, /itemSize="\[298,505\]"/);
+    assert.match(sg, /numColumns="6"/);
     assert.match(sg, /drawFocusFeedback="false"/);
     assert.match(sa, /<Animation id="bdFade"/, "See All's faint backdrop kept");
     const card = read("src/components/library/BrowseCard.xml");

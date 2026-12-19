@@ -24,7 +24,7 @@ sub Main()
     t_hlg_slide_retarget()
     t_case("logo_landing_mid_slide_up_same_place_keeps_the_slide")
     t_hlg_slide_same()
-    t_case("short_logo_keeps_a_visible_title_focus_cue")
+    t_case("short_logo_keeps_play_focus")
     t_hlg_short_cue()
     t_case("lowered_and_back_keeps_the_loaded_logo_when_the_titles_come_again")
     t_hlg_round_trip_reapplied()
@@ -254,7 +254,7 @@ sub t_hlg_round_trip_reapplied()
     t_ok(now <> invalid and first <> invalid and now.isSameNode(first), "expanded: the very Poster loaded before")
     t_ok(p.shown <> invalid and not p.titleVisible, "expanded: the logo shows, the title text stays hidden")
     if p.shown <> invalid then t_eq(p.shown.w * 1000 + p.shown.h, 368092, "its fitted size kept (800 x 200 -> 368 x 92)")
-    t_eq(p.titleFocused, true, "the banner title focused")
+    t_eq(p.titleFocused, false, "title unlit")
     ' (expanded, the titles again: the logo stays drawn, nothing blanks)
     h.callFunc("reapply", invalid)
     p = h.callFunc("probe", invalid)
@@ -395,13 +395,13 @@ function t_hlg_upPending(uri as string) as object
 end function
 
 ' The logo lands while the slide Up runs and moves the rows' place: the slide ends there, not at the old place
-' (no interpolator left writing the stale target), and the banner title keeps the focus
+' (no interpolator left writing the stale target), and title stays unlit
 sub t_hlg_slide_retarget()
     uri = "http://srv/logo/tall.png"
     h = t_hlg_upPending(uri)
     p = h.callFunc("probe", invalid)
     t_eq(p.slide, "running", "Up: the slide runs")
-    t_eq(p.titleFocused, true, "Up: the banner title focused")
+    t_eq(p.titleFocused, false, "Up: title unlit")
     before = p.rowsTop
     starts = p.slideStarts
     h.callFunc("slideAt", 0.5)
@@ -413,8 +413,8 @@ sub t_hlg_slide_retarget()
     t_eq(p.rowsTop, before, "fixed row position")
     t_eq(p.state, "hero", "mid slide: still the hero")
     t_eq(p.focus, "hero", "mid slide: the hero keeps the remote")
-    t_eq(p.titleFocused, true, "mid slide: the banner title keeps the focus")
-    t_eq(p.btn, -1, "mid slide: no button focused")
+    t_eq(p.titleFocused, false, "mid slide: title stays unlit")
+    t_eq(p.btn, 0, "mid slide: Play focused")
     t_eq(p.slideStarts, starts, "fixed slide target")
     t_eq(p.rowsY, mid, "the retargeted slide starts where the rows were (no jump)")
     h.callFunc("slideEnd", invalid)
@@ -423,8 +423,8 @@ sub t_hlg_slide_retarget()
     t_ok(p.heroY + p.heroH <= p.rowsY, "slide end: the hero (with its logo) above the first row")
     t_eq(p.heroOpacity, 1.0, "slide end: the hero fully shown")
     t_eq(p.focus, "hero", "slide end: the hero has the remote")
-    t_eq(p.titleFocused, true, "slide end: the banner title focused")
-    t_eq(p.btn, -1, "slide end: no button focused")
+    t_eq(p.titleFocused, false, "slide end: title unlit")
+    t_eq(p.btn, 0, "slide end: Play focused")
     t_eq(p.focusedCalls, 1, "the rows' focused card not called again")
 end sub
 
@@ -447,10 +447,10 @@ sub t_hlg_slide_same()
     h.callFunc("slideEnd", invalid)
     p = h.callFunc("probe", invalid)
     t_eq(p.rowsY, p.rowsTop, "slide end: the rows at their place")
-    t_eq(p.titleFocused, true, "slide end: the banner title focused")
+    t_eq(p.titleFocused, false, "slide end: title unlit")
 end sub
 
-' A logo 16 px high or less: back from the rows, the banner title's focus cue still shows (positive height, beside
+' A short logo keeps Play focused. Check the hidden cue geometry (beside
 ' the logo), and the logo keeps its size and place (not enlarged, still 18 px above the meta line)
 sub t_hlg_short_cue()
     for each bh in [16.0, 10.0, 1.0, 24.0, 40.0]
@@ -462,8 +462,8 @@ sub t_hlg_short_cue()
         p = h.callFunc("probe", invalid)
         what = Int(bh).toStr() + " px logo: "
         t_eq(p.focus, "hero", what + "the hero has the remote")
-        t_eq(p.titleFocused, true, what + "the banner title focused")
-        t_ok(p.cueVisible, what + "the focus cue shows")
+        t_eq(p.titleFocused, false, what + "title unlit")
+        t_ok(not p.cueVisible, what + "no second cue")
         t_ok(p.cueH >= 16, what + "the focus cue at least 16 px high (" + p.cueH.toStr() + ")")
         t_ok(p.shown <> invalid, what + "shows")
         if p.shown <> invalid

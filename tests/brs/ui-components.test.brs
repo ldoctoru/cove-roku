@@ -73,7 +73,7 @@ end sub
 
 sub test_uic_card_sizes()
     t_eq(UiKit_cardSize("poster"), { w: 176, h: 264 }, "row poster 176 x 264")
-    t_eq(UiKit_cardSize("browse"), { w: 260, h: 390 }, "browse poster 260 x 390")
+    t_eq(UiKit_cardSize("browse"), { w: 270, h: 405 }, "browse poster 270 x 405")
     t_eq(UiKit_cardSize("landscape"), { w: 360, h: 200 }, "landscape 360 x 200")
     t_eq(UiKit_cardSize(""), { w: 176, h: 264 }, "unknown: row poster")
 end sub
@@ -83,11 +83,11 @@ sub test_uic_card_lift_is_whole_pixel()
     t_eq(r, { x: 0, y: 0, w: 176, h: 264 }, "rest: the card's own rect")
     f = UiKit_cardRect(176, 264, true)
     t_eq(f, { x: -4, y: -7, w: 184, h: 278 }, "poster focus: 1.05 lift, whole px each side")
-    b = UiKit_cardRect(260, 390, true)
-    t_eq(b, { x: -7, y: -10, w: 274, h: 410 }, "browse focus")
+    b = UiKit_cardRect(270, 405, true)
+    t_eq(b, { x: -7, y: -10, w: 284, h: 425 }, "generic lifted rectangle")
     l = UiKit_cardRect(360, 200, true)
     t_eq(l, { x: -9, y: -5, w: 378, h: 210 }, "landscape focus")
-    for each c in [{ r: f, w: 176, h: 264 }, { r: b, w: 260, h: 390 }, { r: l, w: 360, h: 200 }]
+    for each c in [{ r: f, w: 176, h: 264 }, { r: b, w: 270, h: 405 }, { r: l, w: 360, h: 200 }]
         t_eq(c.r.w, c.w - c.r.x * 2, "centred: the same whole px on the left and right")
         t_eq(c.r.h, c.h - c.r.y * 2, "centred: the same whole px top and bottom")
         t_eq(-c.r.x, Theme_monoLift(c.w), "the lift is Theme.monoLift")
@@ -113,7 +113,7 @@ sub test_uic_progress_capsule()
 end sub
 
 sub test_uic_ring_clears_the_bar()
-    for each s in [{ w: 176, h: 264 }, { w: 260, h: 390 }, { w: 360, h: 200 }, { w: 184, h: 278 }, { w: 274, h: 410 }, { w: 378, h: 210 }]
+    for each s in [{ w: 176, h: 264 }, { w: 270, h: 405 }, { w: 360, h: 200 }, { w: 184, h: 278 }, { w: 274, h: 410 }, { w: 378, h: 210 }]
         what = s.w.toStr() + " x " + s.h.toStr()
         bar = UiKit_progressRect(s.w, s.h, 100)
         r = UiKit_ringRect(s.w, s.h, true)

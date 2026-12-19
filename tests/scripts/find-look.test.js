@@ -41,7 +41,7 @@ test("search: grouped results, late and repeated answers, focus, OK / Play, empt
                 + fns(["typed", "typing", "setText", "fire", "deliver", "fail", "focusResults", "focusKeyboard", "press", "choose", "retry", "backStale", "release", "probe"]),
             parts: [{
                 component: "components/search/SearchScreen.brs",
-                names: ["onText", "search", "runSearch", "onResult", "onError", "showResults", "undim", "onSelected", "onKeyEvent", "hidePanel", "onErrorChosen", "onFocusChanged", "focusedCard", "keepTerm"],
+                names: ["onText", "search", "searchRequests", "runSearch", "onResult", "onError", "showResults", "undim", "onSelected", "onKeyEvent", "hidePanel", "onErrorChosen", "onFocusChanged", "focusedCard", "keepTerm"],
                 optional: ["onReleased", "ownsTask", "dropRun", "hideResults"],
             }],
         }],
@@ -61,7 +61,7 @@ test("favorites: five tabs, tab switch while loading, reloads, removed / empty, 
                 + fns(["open", "deliver", "fail", "focusGrid", "press", "choose", "retry", "backStale", "barAndBack", "release", "probe"]),
             parts: [{
                 component: "components/favorites/FavoritesScreen.brs",
-                names: ["loadFavorites", "startList", "onList", "onListError", "listDone", "onSelected", "onFocusChanged", "onErrorChosen", "onKeyEvent", "focusedCard"],
+                names: ["loadFavorites", "loadFavoritesRequests", "startList", "onList", "onListError", "listDone", "onSelected", "onFocusChanged", "onErrorChosen", "onKeyEvent", "focusedCard"],
                 optional: ["buildRows", "buildGroups", "showTab", "selectTab", "enterSeg", "leaveSegDown", "paintSeg", "speakSeg", "onReleased", "ownsList", "onCardFocused"],
             }],
         }],
@@ -124,7 +124,7 @@ test("search, favorites and now playing markup: the cards, one focus cue, the ke
     assert.match(rows, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(search, /<DynamicMiniKeyboard id="keyboard"/, "the voice-capable keyboard kept (restyled)");
     assert.match(search, /<Timer id="debounce" duration="0\.45" repeat="false" \/>/, "the debounce kept");
-    assert.match(search, /<ErrorPanel id="errorPanel"/, "Try Again kept");
+    assert.match(search, /<StatusPanel id="errorPanel"/, "Try Again kept");
     assert.match(search, /<field id="released" type="boolean" onChange="onReleased" \/>/, "told when it leaves the stack");
     assert.match(read("src/components/search/SearchScreen.bs"), /voiceEnabled = true/, "voice entry kept");
     const fav = noComments(read("src/components/favorites/FavoritesScreen.xml"));
@@ -133,7 +133,7 @@ test("search, favorites and now playing markup: the cards, one focus cue, the ke
     assert.match(grid, /itemComponentName="CatalogTile"/, "Favorites' grid: the catalog tiles");
     assert.match(grid, /vertFocusAnimationStyle="fixedFocus"/, "favorites_scroll_second_row");
     assert.match(grid, /drawFocusFeedback="false"/);
-    assert.match(fav, /<ErrorPanel id="errorPanel"/, "Try Again kept");
+    assert.match(fav, /<StatusPanel id="errorPanel"/, "Try Again kept");
     assert.match(fav, /<field id="released" type="boolean" onChange="onReleased" \/>/);
     const np = noComments(read("src/components/nowplaying/NowPlayingScreen.xml"));
     const npGrid = /<MarkupGrid id="grid"[^>]*>/.exec(np)[0];
