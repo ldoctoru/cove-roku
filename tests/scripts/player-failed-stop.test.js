@@ -17,7 +17,7 @@ const staging = path.join(root, "build/staging");
 const SUBS = ["report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
     "onVideoError", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
-    "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
+    "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
 
 test("player: a failed session's Stopped carries Failed and goes out before a retry replaces it; only an ordinary stop after the first frame marks watched; user stops unchanged; chapter seeks wait for the first frame", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/player-failed-stop-test-"));

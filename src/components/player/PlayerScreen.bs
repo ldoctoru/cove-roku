@@ -1956,6 +1956,7 @@ function errorFallback(atSec as float, why as string) as boolean
 end function
 
 sub retryConverted(atSec as float, why as string)
+    cancelAudioCheck()
     ' (v1.8 fix 3c) the cause and the decision on one line, with the Video node's error (redacted)
     was = "none"
     if m.session <> invalid then was = Util.toText(m.session.method) + " " + Util.toText(m.session.streamFormat) + " remux " + Util.toText(Util.flag(m.session, "remux"))
@@ -2824,6 +2825,11 @@ function switchAudioInPlace(index as integer) as boolean
     return true
 end function
 
+sub cancelAudioCheck()
+    if m.audioCheckTimer <> invalid then m.audioCheckTimer.control = "stop"
+    m.audioSwitchId = ""
+end sub
+
 sub onAudioSwitchCheck()
     want = Util.toText(m.audioSwitchId)
     if want = "" or not m.started or m.closing then return
@@ -2844,6 +2850,7 @@ end sub
 sub restartAt(atSec as float)
     ' (v1.8.2 P-3) the player is closing: no second Stopped, no new stream request
     if m.closing then return
+    cancelAudioCheck()
     ' (PL-1: still loading, the Video node's position is 0 until PlayStart applies: keep the resume point)
     if not m.started then atSec = m.startAt
     ' (PL-15: a video the user had paused stays paused once the new stream plays; v1.8.5 R-8: also the v1.8.3

@@ -362,6 +362,7 @@ sub t_pfs_user_back()
 end sub
 
 sub t_pfs_user_restart()
+    t_audio_replacement()
     ' (an audio switch through the server while playing)
     t_player()
     t_playing()
@@ -485,4 +486,31 @@ sub t_pfs_started_chapters()
     t_eq(m.seekTarget, 0, "previous chapter: 0:00 queued (20:34 is past the first chapter's start)")
     applySeek()
     t_eq(m.video.seek, 0, "previous chapter: applied")
+end sub
+
+function t_hasField(name as string) as boolean
+    return m.doesExist(name)
+end function
+
+sub t_audio_replacement()
+    for each mode in ["same", "quality", "convert"]
+        t_player()
+        t_playing()
+        m.tracks = { audio: [{ index: 2, language: "eng" }] }
+        m.video.hasField = t_hasField
+        m.video.availableAudioTracks = [{ Track: "wanted", Language: "eng" }]
+        m.video.audioTrack = ""
+        m.video.currentAudioTrack = "other"
+        m.audioCheckTimer = t_timer()
+        t_ok(switchAudioInPlace(2), "Direct Play verification armed")
+        if mode = "quality" then restartAt(m.video.position)
+        if mode = "convert" then retryConverted(m.video.position, "test")
+        if mode <> "same"
+            m.session.playSessionId = "ps2"
+            t_playing()
+            m.events = []
+        end if
+        onAudioSwitchCheck()
+        t_eq(t_at("start") >= 0, mode = "same", "only current audio mismatch restarts: " + mode)
+    end for
 end sub
