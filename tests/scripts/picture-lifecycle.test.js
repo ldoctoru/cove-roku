@@ -13,3 +13,20 @@ test("covered content, crossfades, Details layers and warning recovery", async t
     assert.ok(r.checks >= 20);
     for (const line of r.stdout.split("\n").filter(s => s.startsWith("operations "))) t.diagnostic(line);
 });
+
+for (const screen of ["home/HomeScreen", "library/LibraryScreen", "seeall/SeeAllScreen"]) {
+    test(screen + " completes the pending backdrop after memory recovery", async t => {
+        const home = screen.startsWith("home/");
+        const r = await runHarness(t, {
+            stub: home ? "home-backdrop-recovery.brs" : "backdrop-recovery.brs",
+            noHostObserve: true,
+            parts: [
+                { component: "components/MainScene.brs", names: ["clearHiddenBackdrops"] },
+                { component: "components/" + screen + ".brs", names: home
+                    ? ["showBackdrop", "onBackdropLoaded", "crossfadeTo"]
+                    : ["onBackdropTimer", "onBackdropLoaded"] },
+            ],
+        });
+        assert.ok(r.checks >= 3);
+    });
+}
