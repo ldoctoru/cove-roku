@@ -132,6 +132,11 @@ end function
 
 ' (round 3) The title's ⋯ More menu (the deployed openMenu, a real DetailsMenu): Favourite and Watched
 function openMore(a as dynamic) as object
+    if m.state = "media" and m.inlineMedia
+        m.menuBack = "media"
+        openMenu("subs", "Subtitles", [{ id: "off", label: "Off" }], "off", [850, 400], invalid, 560)
+        return menuInfo(invalid)
+    end if
     m.menuBack = "buttons"
     openMenu("more", "More", [{ id: "fav", label: "Add to Favourites" }, { id: "watched", label: "Mark Watched" }], "", [456, 400], invalid, 560)
     return menuInfo(invalid)
@@ -238,6 +243,7 @@ sub enterAbout()
 end sub
 
 sub focusPlayButton()
+    m.btn = 0
     enterButtons(false)
 end sub
 
