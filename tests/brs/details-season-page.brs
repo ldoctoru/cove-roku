@@ -12,10 +12,17 @@ sub init()
     m.seasonTabs = clip.createChild("UiSegTabs")
     m.barPills = m.seasonBar.createChild("Group")
     meas = m.top.createChild("Label")
+    m.guide = m.top.createChild("Label")
+    meas.font = Theme_monoFont("semibold", 24)
     meas.id = "tabMeasure"
     ' (one season: Right from the tabs goes straight to the pills)
     m.seasonList = [{ Id: "s1", Name: "Season 1", UserData: { UnplayedItemCount: 2 } }]
     m.seasonIndex = 0
+    m.seasonGen = 0
+    m.rowGen = 0
+    m.rowGens = {}
+    m.status = { text: "" }
+    m.episodeStatus = {}
     m.episodesSeason = 0
     m.epFetched = 3
     m.epTotal = 3
@@ -56,6 +63,19 @@ end function
 
 ' The bar drawn again (an answer redraws it); its controls and the focused one
 function redraw(a as dynamic) as object
+    if a <> invalid
+        if a.multi = true
+            m.tabsViewW = 260
+            m.seasonList.push({ Id: "s2", Name: "Season 2" })
+            m.seasonList.push({ Id: "s3", Name: "Season 3" })
+        end if
+        if a.state <> invalid then m.state = a.state
+        if a.countReply = true
+            updated = { Id: "s2", Name: "Season 2", UserData: { UnplayedItemCount: 7 } }
+            onSeasonCounts({ Items: [m.seasonList[0], updated, m.seasonList[2]] })
+            return bar(invalid)
+        end if
+    end if
     drawSeasonBar()
     return bar(invalid)
 end function
@@ -75,7 +95,20 @@ function bar(a as dynamic) as object
     for i = 0 to m.barPills.getChildCount() - 1
         if m.barPills.getChild(i).focused then lit = m.barIds[i + 1]
     end for
-    return { ids: Util_join(m.barIds, ","), at: m.barIds[m.barIdx], tabsOn: m.seasonTabs.focused, lit: lit }
+    tabs = m.seasonTabs
+    cursor = tabs.findNode("cursor")
+    band = tabs.findNode("band")
+    labels = tabs.findNode("labels")
+    episode = ""
+    if m.episodeList.count() > 0 then episode = m.episodeList[0].Id
+    return {
+        guide: m.guide.text, selected: m.seasonIndex, episode: episode
+        cur: tabs.cursorIndex, band: band.visible, bandX: band.translation[0]
+        cursor: cursor.visible, x: cursor.translation[0], shift: tabs.translation[0]
+        rightEdge: cursor.translation[0] + cursor.width + tabs.translation[0]
+        firstRest: labels.getChild(0).color = Theme_mono().tabRest
+        ids: Util_join(m.barIds, ","), at: m.barIds[m.barIdx], tabsOn: m.seasonTabs.focused, lit: lit
+    }
 end function
 
 ' ---- fakes
@@ -88,9 +121,12 @@ sub rebuildRowsNow()
     rec("rows")
 end sub
 
-sub selectSeason(i as integer, byUser as boolean)
-    m.seasonIndex = i
-    rec("select:" + i.toStr())
+sub getEpisodePage(seasonId as string, startIndex as integer)
+    rec("load:" + seasonId)
+end sub
+
+sub rebuildRows()
+    drawSeasonBar()
 end sub
 
 sub openPicker(purpose as string, title as string, options as object, selectedId as string, width = 620 as integer)

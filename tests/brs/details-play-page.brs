@@ -22,10 +22,11 @@ function prepare(a as object) as string
     if a.confirmSeason = true
         m.seasonBar = m.top.createChild("Group")
         m.seasonTabs = m.seasonBar.createChild("UiSegTabs")
-        m.seasonTabs.items = ["Season 1"]
+        m.seasonTabs.items = ["Season 1", "Season 2"]
         m.seasonIndex = 0
         m.barIdx = 0
-        m.seasonList = [{ Id: "s1" }]
+        m.seasonList = [{ Id: "s1" }, { Id: "s2" }]
+        m.barIds = ["tabs"]
         m.hasMedia = false
         m.mediaPills = []
         m.rows = { visible: false }

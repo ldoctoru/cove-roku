@@ -39,7 +39,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 // (fix round) the season bar's control kept by id across redraws
                 name: "DetailsSeasonPage", stub: "details-season-page.brs",
                 iface: '<field id="server" type="assocarray" /><function name="lateSeason" /><function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
-                parts: [{ component: details, names: ["drawSeasonBar", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
+                parts: [{ component: details, names: ["drawSeasonBar", "onSeasonCounts", "selectSeason", "clearEpisodes", "loadEpisodes", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
             },
             {
                 // (fix round) the page's cue while the summoned top bar has the remote (a real focus move)
@@ -78,7 +78,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             },
         ],
     });
-    assert.equal(r.cases, 18);
+    assert.equal(r.cases, 19);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
