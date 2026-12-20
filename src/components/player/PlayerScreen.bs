@@ -164,6 +164,8 @@ sub init()
     m.pbInfo = invalid      ' Playback info overlay (* menu), m.pbTimer refreshes it
     m.pbTimer = invalid
     m.pbTask = invalid
+    m.infoEpoch = 0
+    m.infoSeq = 0
     m.pbServer = invalid
     m.pbTick = 0
     ' Are you still watching?: episodes started by the countdown since the last key press, and the time
@@ -870,6 +872,7 @@ end sub
 sub start(startSeconds as float, forceTranscode as boolean)
     ' (v1.8.2 P-3) never a new stream request for a closed player
     if m.closing then return
+    resetSessionInfo()
     m.startAt = startSeconds
     ' (review19 PR7 round 1) the stream playing is being replaced: its buffer and late segments no longer count
     ownBuffer(startSeconds, false)
@@ -4449,7 +4452,6 @@ sub togglePlaybackInfo()
         m.top.appendChild(m.pbTimer)
     end if
     m.pbTick = 0
-    m.pbServer = invalid
     m.pbTimer.control = "start"
     Log.line("Cove: playback info on")
     refreshPlaybackInfo()
@@ -4462,15 +4464,51 @@ sub refreshPlaybackInfo()
         return
     end if
     ' the server's view of a conversion (TranscodingInfo) every 3 s
-    if m.pbTick mod 2 = 0 and m.session <> invalid and m.session.method <> "DirectPlay" then askSessionInfo()
+    if m.pbTick mod 2 = 0 then askSessionInfo()
     m.pbTick = m.pbTick + 1
     m.pbInfo.lines = playbackInfoLines()
 end sub
 
+sub resetSessionInfo()
+    ' The old session stays available for stop reporting until onStream replaces it.
+    m.infoEpoch = m.infoEpoch + 1
+    m.factSeq = 0
+    m.pbServer = invalid
+    if m.methodTimer <> invalid then m.methodTimer.control = "stop"
+    if m.pbInfo <> invalid then m.pbInfo.lines = [{ k: "Play method", v: "Starting..." }]
+end sub
+
+function sessionTag(kind as string) as object
+    m.infoSeq = m.infoSeq + 1
+    return { kind: kind, itemId: m.top.item.id, playSessionId: Util.toText(m.session.playSessionId), deviceId: Util.deviceId(), epoch: m.infoEpoch, seq: m.infoSeq }
+end function
+
+function sessionActive() as boolean
+    return not m.closing and m.session <> invalid and m.playTask = invalid and not m.errorBox.visible and m.session.method <> "DirectPlay"
+end function
+
+function currentSessionReply(tag as object) as boolean
+    return sessionActive() and tag.epoch = m.infoEpoch and tag.itemId = m.top.item.id and tag.playSessionId = Util.toText(m.session.playSessionId)
+end function
+
+' Both requests feed one cache. An older method check can use newer facts, never replace them.
+function updateSessionFacts(r as object) as dynamic
+    if r.tag.seq <= m.factSeq then return Util.field(m.pbServer, "info")
+    m.factSeq = r.tag.seq
+    if r.code = 200
+        ti = Playback.sessionFacts(r.json, m.session, r.tag.deviceId)
+        m.pbServer = invalid
+        if ti <> invalid then m.pbServer = { itemId: r.tag.itemId, info: ti }
+    end if
+    return Util.field(m.pbServer, "info")
+end function
+
 sub askSessionInfo()
+    if not sessionActive() then return
     if m.pbTask <> invalid and m.pbTask.state = "run" then return
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + Util.deviceId(), headers: Api.headers(m.top.server, true), body: "", tag: { kind: "pbSession", itemId: m.top.item.id }, timeout: 8000 }
+    tag = sessionTag("pbSession")
+    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + tag.deviceId, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: 8000 }
     t.observeField("response", "onPbSession")
     m.pbTask = t
     t.control = "RUN"
@@ -4497,10 +4535,11 @@ sub startMethodCheck()
 end sub
 
 sub askMethodInfo()
-    if m.session = invalid or m.closing then return
+    if not sessionActive() or not m.started then return
     m.methodTries = m.methodTries + 1
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + Util.deviceId(), headers: Api.headers(m.top.server, true), body: "", tag: { kind: "methodCheck", itemId: m.top.item.id, playSessionId: Util.toText(m.session.playSessionId) }, timeout: 8000 }
+    tag = sessionTag("methodCheck")
+    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + tag.deviceId, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: 8000 }
     t.observeField("response", "onMethodInfo")
     m.methodTask = t
     t.control = "RUN"
@@ -4509,15 +4548,13 @@ end sub
 sub onMethodInfo(ev as object)
     r = ev.getData()
     s = m.session
-    if s = invalid or m.closing or r.tag.itemId <> m.top.item.id or Util.toText(r.tag.playSessionId) <> Util.toText(s.playSessionId) then return
-    ti = invalid
-    if r.code = 200 and type(r.json) = "roArray" and r.json.count() > 0 and Util.isAA(r.json[0]) then ti = r.json[0].TranscodingInfo
+    if not currentSessionReply(r.tag) then return
+    ti = updateSessionFacts(r)
     known = Util.isAA(ti) and (ti.IsVideoDirect <> invalid or ti.IsAudioDirect <> invalid)
     if not known and m.methodTries < 3
         m.methodTimer.control = "start"
         return
     end if
-    if Util.isAA(ti) then m.pbServer = { itemId: r.tag.itemId, info: ti }
     fixed = Playback.classifyMethod(Util.toText(s.url), ti, Util.toText(s.sourceAudioCodec))
     vid = "?"
     aud = "?"
@@ -4539,13 +4576,7 @@ end sub
 
 sub onPbSession(ev as object)
     r = ev.getData()
-    if r.tag.itemId <> m.top.item.id or r.code <> 200 or type(r.json) <> "roArray" or r.json.count() = 0 then return
-    ti = r.json[0].TranscodingInfo
-    if ti <> invalid and GetInterface(ti, "ifAssociativeArray") <> invalid
-        m.pbServer = { itemId: r.tag.itemId, info: ti }
-    else
-        m.pbServer = invalid
-    end if
+    if currentSessionReply(r.tag) then updateSessionFacts(r)
 end sub
 
 ' [{ k, v }]: play method, why converting, file, source / server video and audio, subtitles, what the Roku gets
@@ -4556,7 +4587,7 @@ function playbackInfoLines() as object
     if shown = "" then shown = Util.toText(m.top.item.title)
     if shown <> "" then out.push({ k: "Title", v: shown })
     s = m.session
-    if s = invalid
+    if s = invalid or m.playTask <> invalid
         out.push({ k: "Play method", v: "Starting..." })
         return out
     end if
@@ -4595,25 +4626,25 @@ function playbackInfoLines() as object
     end if
     out.push({ k: "Subtitles", v: subText })
     if ti <> invalid
-        v = "?"
+        videoParts = []
         if Util.flag(ti, "IsVideoDirect")
-            v = "copied"
+            videoParts.push("copied")
         else if Util.toText(ti.VideoCodec) <> ""
-            v = UCase(Util.toText(ti.VideoCodec))
+            videoParts.push(UCase(Util.toText(ti.VideoCodec)))
         end if
         w = Int(MediaInfo.toNumber(ti.Width))
         h = Int(MediaInfo.toNumber(ti.Height))
-        if w > 0 and h > 0 then v = v + " · " + w.toStr() + "x" + h.toStr()
-        out.push({ k: "Server video", v: v })
-        au = "?"
+        if w > 0 and h > 0 then videoParts.push(w.toStr() + "x" + h.toStr())
+        if videoParts.count() > 0 then out.push({ k: "Server video", v: Util.join(videoParts, " · ") })
+        audioParts = []
         if Util.flag(ti, "IsAudioDirect")
-            au = "copied"
+            audioParts.push("copied")
         else if Util.toText(ti.AudioCodec) <> ""
-            au = UCase(Util.toText(ti.AudioCodec))
+            audioParts.push(UCase(Util.toText(ti.AudioCodec)))
         end if
         ch = Int(MediaInfo.toNumber(ti.AudioChannels))
-        if ch > 0 then au = au + " · " + ch.toStr() + " ch"
-        out.push({ k: "Server audio", v: au })
+        if ch > 0 then audioParts.push(ch.toStr() + " ch")
+        if audioParts.count() > 0 then out.push({ k: "Server audio", v: Util.join(audioParts, " · ") })
         sb = MediaInfo.rateText(ti.Bitrate)
         if sb <> "" then out.push({ k: "Stream bitrate", v: sb })
         fps = MediaInfo.toNumber(ti.Framerate)
