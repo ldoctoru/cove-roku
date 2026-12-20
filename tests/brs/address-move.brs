@@ -18,6 +18,8 @@
 ' PIN counts only for the exact sign-in held now, checked before it lifts the lock.
 sub Main()
     t_begin("address-move")
+    t_case("same_profile_reauthentication")
+    t_auth_checks()
     t_case("confirm_sends_tokenless_identity_check")
     t_move_confirm_matching_id()
     t_case("confirm_answer_without_id_is_rejected")
@@ -963,5 +965,47 @@ sub t_so_last_refused()
         t_eq(fail.read("saved:Cove:servers"), before, c.what + ": after a later save: the profile saved as it was")
         t_eq(fail.read("saved:Cove:active"), "abc", c.what + ": after a later save: still saved as the active server")
         t_eq(Util_readText("active"), "abc", c.what + ": after a later save: still the active server")
+    end for
+end sub
+
+sub authSignIn(source as string)
+    m.topId = "signin"
+end sub
+
+sub t_auth_checks()
+    for each launch in [true, false]
+        for each code in [401, 403]
+            t_scene()
+            t_mv_saved(true)
+            m.server = Servers_find("abc")
+            m.homeReady = true
+            m.topId = "home"
+            m.authPendingKey = ""
+            m.authLastKey = ""
+            m.authLastAt = -1000
+            m.validating = invalid
+            if launch
+                validate(m.server, true)
+            else
+                authExpired("abc", "u1", "test", false)
+            end if
+            old = m.sent.peek().task.tag
+            tag = t_si_send()
+            onSignIn({ code: 200, json: t_si_auth("renewed", "u1"), tag: tag })
+            m.topId = "home"
+            if launch
+                onValidate({ tag: old, code: code })
+            else
+                onAuthExpiredCheck({ tag: old, code: code })
+            end if
+            t_ok(m.server.token = "renewed" and Servers_find("abc").token = "renewed" and topIs("home"), "stale refusal ignored " + old.kind + code.toStr())
+            if topIs("home")
+                authExpired("abc", "u1", "current", false)
+                current = m.sent.peek().task.tag
+                t_eq(current.kind, "authExpired", "fresh check sent")
+                onAuthExpiredCheck({ tag: current, code: code })
+                t_ok(topIs("signin") and Servers_find("abc").token = "", "current refusal expires session")
+            end if
+        end for
     end for
 end sub

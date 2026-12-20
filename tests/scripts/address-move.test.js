@@ -58,6 +58,7 @@ const FAKES = {
 };
 // (v1.10.3 SE-01) and the sign-in answers: password, Quick Connect and the one held for a parent PIN
 const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck", "isTopScreen",
+    "validate", "onValidate", "authExpired", "authConfirmed", "onAuthExpiredCheck", "homeOwnerKey", "nowSecs",
     "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
     "startQuickConnect", "stopQuickConnect", "onQcResult",
     // (round 5) every Quick Connect observer, through the same check
@@ -114,6 +115,6 @@ test("address move: token-free identity check, logouts only to the old origin, n
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 23);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 24);
     t.diagnostic(`${result[1]} checks passed`);
 });

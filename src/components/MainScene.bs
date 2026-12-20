@@ -1912,6 +1912,11 @@ sub saveSignIn(auth as object)
         showNotice("Couldn't Save the Sign-In", Servers.saveFailedNote())
         return
     end if
+    m.authGeneration = Util.toNumber(m.authGeneration) + 1
+    m.validating = invalid
+    m.authPendingKey = ""
+    m.authLastKey = ""
+    m.authAfterPlayer = false
     m.server = s
     showHome(s)
 end sub
@@ -1984,7 +1989,7 @@ sub validate(server as object, homeFirst = false as boolean)
     m.server = server
     if homeFirst
         m.validating = { serverId: Util.toText(server.id), userId: Util.toText(server.userId) }
-        request("GET", server, "/Users/" + Util.toText(server.userId), true, "", { kind: "validate", serverId: Util.toText(server.id), userId: Util.toText(server.userId), homeFirst: true })
+        request("GET", server, "/Users/" + Util.toText(server.userId), true, "", { kind: "validate", generation: Util.toNumber(m.authGeneration), serverId: Util.toText(server.id), userId: Util.toText(server.userId), homeFirst: true })
         Clock.startupMark("sign-in check sent (Home first)")
         showHome(server)
         return
@@ -1993,11 +1998,12 @@ sub validate(server as object, homeFirst = false as boolean)
     sc = newMenu("connecting", Util.toText(server.name), Servers.typeName(server) + "   ·   " + Util.hostOf(Util.toText(server.url)), [])
     sc.status = "Connecting..."
     reset(sc)
-    request("GET", server, "/Users/" + Util.toText(server.userId), true, "", { kind: "validate", serverId: Util.toText(server.id), userId: Util.toText(server.userId) })
+    request("GET", server, "/Users/" + Util.toText(server.userId), true, "", { kind: "validate", generation: Util.toNumber(m.authGeneration), serverId: Util.toText(server.id), userId: Util.toText(server.userId) })
     Clock.startupMark("sign-in check sent")
 end sub
 
 sub onValidate(r as object)
+    if r.tag.generation <> Util.toNumber(m.authGeneration) then return
     ' (v1.2) the launch's check while Home is already on screen
     if r.tag.homeFirst = true
         v = m.validating
@@ -3494,12 +3500,13 @@ sub authExpired(serverId as string, userId as string, source as string, verified
     m.authLastKey = owner
     m.authLastAt = nowSecs()
     Log.line("Cove: sign-in refused (" + source + "): checking the sign-in")
-    request("GET", srv, "/Users/" + userId, true, "", { kind: "authExpired", serverId: serverId, userId: userId, source: source })
+    request("GET", srv, "/Users/" + userId, true, "", { kind: "authExpired", generation: Util.toNumber(m.authGeneration), serverId: serverId, userId: userId, source: source })
 end sub
 
 sub onAuthExpiredCheck(r as object)
     owner = Util.toText(r.tag.serverId) + "/" + Util.toText(r.tag.userId)
-    if m.authPendingKey = owner then m.authPendingKey = ""
+    if r.tag.generation <> Util.toNumber(m.authGeneration) or m.authPendingKey <> owner then return
+    m.authPendingKey = ""
     srv = m.server
     if srv = invalid or homeOwnerKey(srv) <> owner
         Log.line("Cove: ignored a sign-in check for another server or profile")
