@@ -832,7 +832,7 @@ sub placeUpNextCard()
     end for
     head = m.top.findNode("cardHead")
     head.translation = [u.pad, u.headY]
-    head.width = u.artW
+    head.width = u.w - 2 * u.pad
     m.top.findNode("cardArt").translation = [u.pad, u.artY]
     for each id in ["cardArtBg", "cardMask"]
         nd = m.top.findNode(id)
@@ -840,19 +840,15 @@ sub placeUpNextCard()
         nd.height = u.artH
     end for
     sizeCardStill(m.top.findNode("cardStill"))
-    scrimH = Int(u.artH / 2)
-    sc = m.top.findNode("cardScrim")
-    sc.width = u.artW
-    sc.height = scrimH
-    sc.translation = [0, u.artH - scrimH]
-    se = m.top.findNode("cardSeries")
-    se.width = u.artW - 32
-    se.translation = [16, u.artH - 24 - 28]
-    for each id in ["cardTitle", "cardMeta"]
-        m.top.findNode(id).width = u.artW
+    for each id in ["cardSeries", "cardTitle", "cardMeta"]
+        m.top.findNode(id).width = u.textW
     end for
-    m.top.findNode("cardTitle").translation = [u.pad, u.titleY]
-    m.top.findNode("cardMeta").translation = [u.pad, u.metaY]
+    m.top.findNode("cardSeries").translation = [u.textX, u.seriesY]
+    m.top.findNode("cardTitle").translation = [u.textX, u.titleY]
+    m.top.findNode("cardMeta").translation = [u.textX, u.metaY]
+    warning = m.top.findNode("cardWarning")
+    warning.translation = [u.pad, u.warningY]
+    warning.width = head.width
     m.top.findNode("cardPlay").translation = [u.pad, u.btnY]
     m.top.findNode("cardAlt").translation = [u.pad + u.playW + 12, u.btnY]
     for each b in [["cardPlayBg", "cardPlayLabel", u.playW], ["cardAltBg", "cardAltLabel", u.altW]]
@@ -2359,8 +2355,8 @@ sub onFinished()
         ' Settings → Playback → Up Next countdown (v1.0 F-11): Off starts the next one at once
         secs = Prefs.upNextSeconds()
         if secs <= 0
-            m.count = 1
-            onCountdown()
+            m.count = 0
+            autoPlayNext()
             return
         end if
         m.count = secs
@@ -2374,13 +2370,15 @@ sub onFinished()
         m.upNext.visible = true
         m.upNext.setFocus(true)
         m.countdown.control = "start"
-        Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". Play Now, button, plays in " + secs.toStr() + " seconds")
+        Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". Play Now, button, plays in " + secs.toStr() + " seconds. Back to stop.")
     else
         close(m.video.duration)
     end if
 end sub
 
 sub onCountdown()
+    ' Ignore queued timer events after dismissal, handoff or expiry.
+    if m.closing or not m.upNext.visible or m.count <= 0 then return
     m.count = m.count - 1
     if m.count <= 0
         m.countdown.control = "stop"
@@ -2436,7 +2434,9 @@ sub showCreditsCard(p as float)
     src = "last 30 s"
     if m.marks.credits > 0 then src = "credits marker"
     Log.line("Cove: player up next shown at " + Util.toText(Int(p)) + " s (" + Util.toText(src) + ", " + Util.toText(m.count) + " s left" + ")")
-    Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". " + Speak.button("Play Now") + Speak.position(0, 2) + ", plays in " + m.count.toStr() + " seconds")
+    announcement = Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". " + Speak.button("Play Now") + Speak.position(0, 2) + ", plays in " + m.count.toStr() + " seconds"
+    if m.cardLook = "episode" then announcement = announcement + ". " + m.top.findNode("cardWarning").text
+    Speak.say(announcement)
 end sub
 
 ' The card's buttons and countdown bar: credits mode Play Now + Back to Credits (the focused one white),
@@ -2463,6 +2463,7 @@ end sub
 ' (review19 PR7) The episode card: the seconds left in the head and as the capsule along the still's bottom; Play
 ' Now and Back to Credits (credits) or the "Back: stop" hint (after the end); one white focus cue
 sub drawEpisodeCard(playFocused as boolean, inCredits as boolean, frac as float)
+    m.top.findNode("cardWarning").visible = inCredits
     m.top.findNode("cardHead").text = PlayerLook.upNextHead(m.count)
     paintCardButton("cardPlayBg", "cardPlayLabel", playFocused)
     m.top.findNode("cardAlt").visible = inCredits

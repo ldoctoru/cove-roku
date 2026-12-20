@@ -153,7 +153,7 @@ end sub
 sub test_upNextText()
     n = { Name: "The Long Table", IndexNumber: 3, ParentIndexNumber: 2, SeriesName: "Iron Orchard", RunTimeTicks: 28200000000 }
     u = PlayerLook_upNextText(n)
-    t_eq(u.series, "Iron Orchard", "series on the still")
+    t_eq(u.series, "Iron Orchard", "series beside the still")
     t_eq(u.title, "3. The Long Table", "number and name")
     t_eq(u.meta, "S2 · E3 · 47 min", "season, episode, runtime")
     b = PlayerLook_upNextText({ Name: "Pilot" })

@@ -230,7 +230,7 @@ sub t_pl_title()
     r = p.callFunc("title", { item: { id: "e1", title: "Harbour Lights", subtitle: "S2:E3  ·  The Long Table" }, info: { ProductionYear: 2024, OfficialRating: "TV-14" }, session: invalid })
     t_eq(r.meta, "S2:E3  ·  The Long Table · 2024 · TV-14", "an episode, no stream yet")
     r = p.callFunc("title", { item: { id: "x", title: "", subtitle: "" }, info: invalid, session: invalid })
-    t_eq(r.title, "Next episode", "no title")
+    t_eq(r.title, "", "no title")
     t_eq(r.meta, "", "nothing known yet")
 end sub
 
@@ -286,7 +286,7 @@ sub t_pl_card_episode()
     t_eq(r.head, "Next episode · 8 s", "the countdown in the head")
     t_eq(r.title, "3. The Long Table", "number and name")
     t_eq(r.meta, "S2 · E3 · 47 min", "season, episode, runtime")
-    t_eq(r.series, "Iron Orchard", "the series on the still")
+    t_eq(r.series, "Iron Orchard", "the series beside the still")
     t_ok(Instr(1, r.still, "/Items/e3/Images/Primary") > 0, "the episode's still")
     t_eq(r.legacyStill, "", "the legacy still empty")
     t_ok(r.warning, "autoplay warning during credits")
@@ -434,7 +434,7 @@ sub t_pl_title_junk()
     p = t_pl_page()
     r = p.callFunc("titleJunk", { item: {}, info: { MediaSources: [invalid, "x"] }, session: {} })
     t_ok(r.ran, "junk sources: drawn")
-    t_eq(r.title, "Next episode", "no title")
+    t_eq(r.title, "", "no title")
     t_eq(r.meta, "", "nothing to show")
     r = p.callFunc("titleJunk", { item: { title: "T", subtitle: 5 }, info: { MediaSources: [{ Id: "s1", MediaStreams: [invalid, { Type: "Video", Width: "1920", Height: "1080" }] }] }, session: { method: invalid } })
     t_eq(r.meta, "5 · 1080p", "odd field types tolerated")
@@ -445,8 +445,12 @@ end sub
 
 sub t_pl_transition()
     p = t_pl_page()
-    for each scenario in ["cancel", "expire", "visible", "play", "sleep", "disabled", "missing", "still"]
+    for each scenario in ["cancel", "zero", "expire", "visible", "play", "sleep", "disabled", "missing", "still"]
         r = p.callFunc("transition", { scenario: scenario, next: t_pl_episode("e3", "Salt", 3) })
+        eligible = scenario <> "sleep" and scenario <> "disabled" and scenario <> "zero"
+        t_eq(r.due, eligible, scenario + " marker eligibility")
+        t_eq(r.fallback, eligible, scenario + " last 30 seconds")
+        t_ok(not r.last and not r.covered, "final second and controls suppress the card")
         if scenario = "cancel"
             t_ok(r.fresh, "credits Back allows a fresh end timer")
             t_eq(r.trace, "close", "Back cancels end even with late tick")

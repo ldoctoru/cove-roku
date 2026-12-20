@@ -134,6 +134,20 @@ function transition(a as object) as object
     if a.scenario = "still" then m.autoCount = 1
     if a.scenario = "sleep" then m.sleepMode = "episode"
     card({ next: a.next, mode: "credits", count: 1, total: 10 })
+    m.info = { Type: "Episode" }
+    m.marks = { credits: 150 }
+    m.video.duration = 200
+    m.osdShown = false
+    m.picker = invalid
+    m.pf.upNextSecs = 10
+    if a.scenario = "zero" then m.pf.upNextSecs = 0
+    due = creditsCardDue(150)
+    finalSecond = creditsCardDue(199)
+    m.marks.credits = 0
+    fallback = creditsCardDue(170)
+    m.osdShown = true
+    covered = creditsCardDue(170)
+    m.osdShown = false
     fresh = false
     if a.scenario = "play"
         onKeyEvent("right", true)
@@ -141,7 +155,9 @@ function transition(a as object) as object
     else
         if a.scenario <> "visible" then onKeyEvent("back", true)
         if a.scenario = "missing" then m.next = invalid
+        if a.scenario = "zero" then Util_writeText("upNextSecs", "off")
         onFinished()
+        if a.scenario = "zero" then Util_writeText("upNextSecs", "")
         fresh = m.cardMode = "end" and m.upNext.visible and m.count > 1
         if a.scenario = "cancel" then onKeyEvent("back", true)
         if a.scenario = "expire" or a.scenario = "still"
@@ -150,7 +166,7 @@ function transition(a as object) as object
         end if
     end if
     onCountdown()
-    return { trace: Util_join(m.trace, ","), fresh: fresh }
+    return { trace: Util_join(m.trace, ","), fresh: fresh, due: due, last: finalSecond, fallback: fallback, covered: covered }
 end function
 
 sub close(atSec = -1.0 as float)

@@ -50,7 +50,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
                         // the keys and the focus (unchanged)
                         "onKeyEvent", "setArea", "areaSize", "playIndex", "centerIds", "hasEpisodes", "rowReturnIndex", "showOsd",
                         "creditsCardKey", "stillKey", "dismissCreditsCard", "pauseCreditsCard", "onFinished",
-                        "onCountdown", "autoPlayNext", "nextIsEpisodeItem",
+                        "onCountdown", "autoPlayNext", "nextIsEpisodeItem", "creditsCardDue", "isEpisodeNow",
                         // the row
                         "buildTools", "buildRow", "roundButton", "drawControls", "controlGlyph", "drawCaption", "toolIcon",
                         "toolCaption", "captionWithValue", "effectiveAudio", "chapterEntries",
