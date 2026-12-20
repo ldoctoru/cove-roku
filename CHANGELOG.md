@@ -2,6 +2,18 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Customize Home with a reversible row and banner preview, poster density and per-profile rotation.
+
+### Changed
+
+- Home uses compact actions, a single progress bar and row and item IDs to restore selection.
+- Because You Watched uses permitted history. Clearing a saved position requires confirmation.
+- Playback Info moves beside the next episode card and yields to controls and subtitle cues.
+
 ## [1.17.0] - 2026-12-20
 
 ### Added

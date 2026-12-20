@@ -32,9 +32,13 @@ Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation r
 - A **PIN per profile** (only a salted hash is stored) and a **maximum rating per profile** (G, PG, PG-13, R): titles above it are hidden everywhere. PIN checks run in the background, so a wrong PIN never freezes the screen. A limited profile can't change its own limit or PINs, can't see admin tools, needs the parent PIN to hide or rename libraries, and unrated episodes follow their series' rating.
 
 **Home**
+
+- Press **✱ → Customize Home** or **✱ → More Options → Customize Home** on a card. Up/Down selects, Left/Right moves a row or changes a value, and OK toggles a row or selects Apply or Cancel. Back discards the draft. The preview uses loaded titles and placeholders. Apply saves to the current profile.
+- Choose eight or nine posters, logos or text, and rotation off or every 9 or 15 seconds. Rotation cycles the current selection. Refresh fetches a new selection. Server layout controls row order and visibility, with library switches retained. Cove keeps its own order for fallback.
+- Recently Added follows server imports. Recently Released follows premiere dates. Removing a title from Continue Watching asks before clearing its saved position.
 - Use the **top bar** to search and switch pages. Reorder or hide tabs per profile. Open the profile menu for Settings or to switch profiles.
 - A **banner** that shows Newest, Random Picks, Favorites (from the libraries on Home, or the whole server when none has a Home row) or titles from your rows, refreshed when Home loads or every 15 / 30 / 60 minutes.
-- **Continue Watching and Next Up cards** show the title and a grey line ("S2:E3 · Name · 23m left") under the picture, leaving the picture clear except the green resume circle. Settings → Home → Card Text: Under Picture (default) or On Picture, per profile.
+- **Continue Watching and Next Up cards** show the title and a grey line ("S2:E3 · Name · 23m left") under the picture, with a single white progress bar for unfinished titles. Settings → Home → Card Text: Under Picture (default) or On Picture, per profile.
 - Rows: Continue Watching, Next Up, Upcoming Episodes, Recently Added, Recently Released, Favorites, a row per library, and **My Media**: your libraries as wide tiles with their own artwork, like Emby. Turn rows on or off, reorder them, or use the server's Home layout, including **Emby 4.10's Home sections** (Spotlight and Dynamic Media).
 - **Because You Watched** rows (off by default, 1 to 3 rows) from the server's recommendations.
 - A **See All** card at the end of every row opens the whole list as a grid.
