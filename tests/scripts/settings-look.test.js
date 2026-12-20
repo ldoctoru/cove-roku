@@ -88,6 +88,10 @@ test("settings registry and labels: every tab, row, default, choice and written 
         "keys||Back||||false|||Close a menu or Search. On the bar, return to Home. Back on the Home tab exits.|",
         "keys||*||||false|||On a card: play, change Favorites or Browse Banners. No shortcut on the bar.|");
     remote[first + 9] = remote[first + 9].replace("Down from the top bar reaches the tabs (from Home's rows: Up from the buttons)", "press Down on the bar and choose a library for its tabs");
+    const settings = remote.indexOf("head||In Settings||||false||||");
+    assert.ok(settings >= 0);
+    remote.splice(settings + 1, 0, "keys||Up / Down||||false|||On the overview, choose a category. Press OK or Right to open it.|");
+    remote[settings + 6] = "keys||Back||||false|||Close a list or sub-list first. From a category or tabs, return to the overview. From the overview, close Settings.|";
     const { snap, cases } = await settingsSnapshot(t);
     assert.equal(cases, 1);
     assert.deepEqual(Object.keys(snap).sort(), Object.keys(base.snap).sort(), "the same tabs and pages");

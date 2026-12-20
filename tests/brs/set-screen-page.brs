@@ -78,7 +78,11 @@ function go(a as object) as object
     for i = 0 to m.tabList.count() - 1
         if m.tabList[i].id = a.tab then selectTab(i)
     end for
-    enterContent()
+    if m.zone = "overview"
+        onKeyEvent("OK", true)
+    else
+        enterContent()
+    end if
     if Util_toText(a.push) <> "" then pushPage(a.push)
     st_seen()
     return probe()
@@ -200,7 +204,13 @@ function probe(a = invalid as dynamic) as object
     for each row in m.rows
         if row.kind = "note" then labels.push(Util_toText(row.text)) else labels.push(Util_toText(row.label))
     end for
-    return { tab: m.tabList[m.tab].id, zone: m.zone, page: m.stack.peek().id, depth: m.stack.count(), focusKey: fk, keys: Util_join(keys, ","),
+    overviewColor = ""
+    if m.overview.visible then overviewColor = m.overview.getChild(0).color
+    help = ""
+    for each row in m.rows
+        if row.kind = "keys" then help = help + Util_toText(row.sub)
+    end for
+    return { help: help, controls: m.list.getChildCount(), overviewColor: overviewColor, tab: m.tabList[m.tab].id, zone: m.zone, page: m.stack.peek().id, depth: m.stack.count(), focusKey: fk, keys: Util_join(keys, ","),
         labels: Util_join(labels, " / "), bzStatus: m.bzStatus, libsLoaded: m.libsLoaded = true, libError: m.libError, libs: m.libs.count(),
         notices: m.pinFlow.notices, pins: m.pinFlow.asks, retired: m.pinFlow.retired, action: actId, admin: m.v18Admin = true,
         views: m.stSeen.views.count(), admins: m.stSeen.admin.count(), bzTasks: m.stSeen.bazarr.count(), diagReleased: diagReleased, keysFocus: m.keys.hasFocus() }
