@@ -19,6 +19,7 @@ import "pkg:/source/HomeLook.bs"
 
 sub init()
     m.firstRowClock = createObject("roTimespan")
+    m.firstRowRetry = false
     Clock.startupMark("HomeScreen init")
     m.readySent = false     ' Home told MainScene it is ready (AppLaunchComplete)
     m.partialShown = false   ' (v1.2) the rows on screen are a first part; the full rows are still to come
@@ -62,6 +63,7 @@ sub init()
     m.rows.observeField("rowItemFocused", "onItemFocused")
     m.rows.observeField("rowItemSelected", "onItemSelected")
     m.top.observeField("focusedChild", "onFocusChanged")
+    m.top.observeFieldScoped("visible", "markUsableRow")
     m.task = invalid
     m.pending = []
     m.heroes = []
@@ -211,6 +213,7 @@ end sub
 sub onErrorChosen(ev as object)
     id = ev.getData().id
     if id = "retry"
+        m.firstRowRetry = true
         m.state = "loading"
         m.rows.visible = false
         load()
@@ -270,6 +273,10 @@ sub onContent(ev as object)
         keepTitle = Util.toText(old.getChild(keep[0]).title)
     end if
     if wasReload then carryBecauseRows(old, content)
+    if m.firstRowClock <> invalid and m.firstContentLogged <> true and content.getChild(0).getChildCount() > 0
+        Log.line("Cove: home init to content ms=" + Util.toText(m.firstRowClock.totalMilliseconds()))
+        m.firstContentLogged = true
+    end if
     m.rows.content = PicMem.cardRoot(content, m.top.visible)
     if wasReload and keep <> invalid and keep.count() >= 2
         titles = rowTitlesOf(content)
@@ -303,13 +310,23 @@ sub onContent(ev as object)
         m.awaitBanner = (onTop or m.top.barActive = true) and m.heroes.count() = 0
         enterHero(false, onTop)
     end if
-    if m.firstRowClock <> invalid and content.getChild(0).getChildCount() > 0
-        Log.line("Cove: first usable row ms=" + Util.toText(m.firstRowClock.totalMilliseconds()))
-        m.firstRowClock = invalid
-    end if
+    markUsableRow()
     Clock.startupMark("home rows drawn")
     ' (no backdrop to wait for: the startup steps end here)
     if m.heroes.count() = 0 or m.global.backdropStyle = "off" then m.global.startupDone = true
+end sub
+
+' A visible row can be entered from the active Home tab or from Home itself.
+sub markUsableRow()
+    if m.firstRowClock = invalid or not m.top.visible or m.top.suspended or m.top.released then return
+    if not m.top.barActive and not m.top.isInFocusChain() then return
+    if not m.rows.visible or (m.state <> "hero" and m.state <> "rows") then return
+    content = m.rows.content
+    if content = invalid or content.getChildCount() = 0 or content.getChild(0).getChildCount() = 0 then return
+    retry = "false"
+    if m.firstRowRetry = true then retry = "true"
+    m.firstRowClock = invalid
+    Log.line("Cove: first usable row ms=" + Util.toText(Clock.msSinceLaunch()) + " retry=" + retry)
 end sub
 
 sub onError(ev as object)
@@ -1265,6 +1282,7 @@ end function
 ' ---------------------------------------------------------------- keys
 
 sub onFocusChanged()
+    if m.firstRowClock <> invalid then markUsableRow()
     ' (review19 PR3 round 3) the hero's buttons follow where the focus is (Up / Back to the top bar: none lit)
     if m.state = "hero" then paintButtons()
     ' Hidden under another screen (details, player, a dialog): no hero rotation, backdrop loads or session
@@ -1316,6 +1334,7 @@ end sub
 ' Instant Resume: the app went to the background / came back. Back in front, the timers start again as
 ' when Home gets the focus back (only if Home is the page on top).
 sub onBarActive()
+    if m.firstRowClock <> invalid then markUsableRow()
     if m.top.barActive and m.state = "hero" and not m.top.suspended
         m.heroHeld = false
         startHeroTimer()
@@ -1325,6 +1344,7 @@ sub onBarActive()
 end sub
 
 sub onSuspended()
+    if m.firstRowClock <> invalid then markUsableRow()
     if m.top.suspended
         m.timersPaused = true
         stopSessionsPush()
@@ -1821,6 +1841,7 @@ sub onRowsAdded(ev as object)
         if nr <> f[0] or col <> f[1] then m.rows.jumpToRowItem = [nr, col]
     end if
     m.partialShown = false
+    markUsableRow()
     Clock.startupMark("home late row added")
 end sub
 
