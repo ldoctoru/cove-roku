@@ -17,7 +17,7 @@ const staging = path.join(root, "build/staging");
 const SUBS = ["report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
     "onVideoError", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
-    "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
+    "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
 
 test("player: a failed session's Stopped carries Failed and goes out before a retry replaces it; only an ordinary stop after the first frame marks watched; user stops unchanged; chapter seeks wait for the first frame", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/player-failed-stop-test-"));
@@ -28,7 +28,7 @@ test("player: a failed session's Stopped carries Failed and goes out before a re
     const subs = SUBS.map((name) => {
         const match = player.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
         assert.ok(match, `missing deployed ${name}`);
-        return match[0];
+        return match[0].replaceAll("Subs_rokuMode()", '"Instant replay"').replaceAll("Subs_rokuLanguage()", '"english"');
     });
     const main = path.join(pkg, "player-failed-stop.brs");
     fs.writeFileSync(main, [fs.readFileSync(path.join(root, "tests/brs/player-failed-stop.brs"), "utf8"), ...subs].join("\n"));

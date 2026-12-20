@@ -362,6 +362,7 @@ sub t_pfs_user_back()
 end sub
 
 sub t_pfs_user_restart()
+    t_version_replay()
     t_audio_replacement()
     ' (an audio switch through the server while playing)
     t_player()
@@ -512,5 +513,40 @@ sub t_audio_replacement()
         end if
         onAudioSwitchCheck()
         t_eq(t_at("start") >= 0, mode = "same", "only current audio mismatch restarts: " + mode)
+    end for
+end sub
+
+sub chooseStartAudio()
+end sub
+
+sub buildTools()
+end sub
+
+function reuseSubLoad() as boolean
+    return false
+end function
+
+sub clearSubs()
+    m.requestedSub = ""
+end sub
+
+sub startSubLoad(index as integer, forReplay as boolean)
+    if forReplay then m.requestedSub = m.session.mediaSourceId + "/" + index.toStr()
+end sub
+
+sub t_version_replay()
+    for each english in [true, false]
+        t_player()
+        t_playing()
+        other = [{ Type: "Subtitle", Index: 3, Language: "fra", Codec: "srt" }]
+        if english then other.push({ Type: "Subtitle", Index: 5, Language: "eng", Codec: "srt" })
+        m.info = { MediaSources: [{ Id: "ms1", MediaStreams: [{ Type: "Subtitle", Index: 3, Language: "eng", Codec: "srt" }] }, { Id: "ms2", MediaStreams: other }] }
+        m.tracks = Tracks_fromItem(m.info, "ms1")
+        m.replaySub = 3
+        onPicked({ data: { purpose: "version", id: "ms2" }, getData: t_getData })
+        m.session.mediaSourceId = m.opts.sourceId
+        loadTextSub()
+        if english then t_eq(m.requestedSub, "ms2/5", "replay follows English text on replacement version")
+        if not english then t_eq(m.requestedSub, "", "no matching replay subtitle skips download")
     end for
 end sub
