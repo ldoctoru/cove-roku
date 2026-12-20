@@ -113,7 +113,7 @@ function seek(a as object) as object
     m.seekTarget = a.at
     showPreview(a.at, 500)
     pv = m.top.findNode("preview")
-    return { uri: m.top.findNode("previewImg").uri, visible: pv.visible }
+    return { uri: m.top.findNode("previewImg").uri, visible: pv.visible, clock: m.top.findNode("previewTime").text, picture: m.top.findNode("previewClip").visible }
 end function
 
 ' A two-frame BIF (0 s and 10 s)

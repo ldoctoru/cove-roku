@@ -147,7 +147,10 @@ end sub
 sub t_pt_rapid_seek()
     p = t_pt_page()
     tiles = { kind: "tiles", url: "https://jf.example.com/Videos/i1/Trickplay/320/", query: ".jpg?ApiKey=x", interval: 10000, cols: 10, rows: 10, count: 500, width: 320, height: 180 }
+    r = p.callFunc("seek", { at: 61.0, tiles: { kind: "none" } })
+    t_ok(r.visible and not r.picture and r.clock = "1:01", "clock alone without thumbnails")
     r = p.callFunc("seek", { at: 30.0, tiles: tiles })
+    t_ok(r.picture, "picture returns once available")
     t_ok(r.visible, "the preview shows while scrubbing")
     t_eq(r.uri, "https://jf.example.com/Videos/i1/Trickplay/320/0.jpg?ApiKey=x", "the first sheet")
     r = p.callFunc("seek", { at: 1500.0 })
