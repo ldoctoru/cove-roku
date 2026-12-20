@@ -27,6 +27,13 @@ sub init()
     m.seasonWait = m.top.createChild("Timer")
     m.kbTimer = m.top.createChild("Timer")
     headerNodes()
+    m.wideArt = false
+    m.compact = false
+    m.moreW = 0
+    m.lines = 0
+    m.lower = m.top.createChild("Group")
+    m.top.findNode("ovMore").translation = [0, 0]
+    m.btnGroup.translation = [0, 0]
     m.pending = []
     m.sent = []
     m.loadedId = ""
@@ -95,7 +102,7 @@ sub headerNodes()
         l = m.top.createChild("Label")
         l.id = id
     end for
-    for each id in ["infoRow", "ovSkel", "mediaRow", "header", "rowsBg"]
+    for each id in ["ov", "credit", "infoRow", "ovSkel", "mediaRow", "header", "rowsBg"]
         g = m.top.createChild("Group")
         g.id = id
     end for
@@ -462,8 +469,50 @@ end sub
 sub drawButtons()
 end sub
 
-sub layoutHeader()
-end sub
+function panelFit(kind as string) as object
+    a = DetailsLook_art(kind)
+    m.logoH = a.logoH
+    m.colW = a.colW
+    m.wideArt = a.wide
+    m.compact = true
+    m.logoReady = false
+    m.state = "rows"
+    m.moreW = 90
+    m.lines = 3
+    m.top.findNode("epLine").text = "Episode"
+    m.top.findNode("tagline").text = "Tagline"
+    drawInfoRow([{ kind: "text", text: string(200, "W") }])
+    setCredit("Director: " + string(200, "W"))
+    m.top.findNode("progressRow").visible = true
+    m.mediaPills = [{ x: 0, w: 56 }]
+    btn = m.btnGroup.createChild("UiPill")
+    btn.translation = [0, 0]
+    layoutHeader()
+    bg = m.controlBack
+    first = m.top.findNode("infoRow")
+    meta = first.getChild(0)
+    name = m.top.findNode("creditName")
+    if a.wide then first = m.top.findNode("epLine")
+    edge = bg.translation[1] + bg.height
+    result = { visible: bg.visible, gap: bg.translation[1] - a.logoH, pad: first.translation[1] - bg.translation[1],
+        bounded: meta.width = a.colW and name.width + name.translation[0] = a.colW,
+        spans: bg.translation[0] = -16 and bg.width = a.colW + 32, bottom: edge - m.top.findNode("mediaRow").translation[1] - 56,
+        clear: DetailsLook_top() + edge < m.restY }
+    m.mediaPills = []
+    m.lines = 0
+    drawInfoRow([])
+    m.top.findNode("epLine").text = ""
+    m.top.findNode("tagline").text = ""
+    m.top.findNode("creditKey").text = ""
+    m.top.findNode("progressRow").visible = false
+    layoutHeader()
+    result.inset = m.btnY - bg.translation[1]
+    result.sparse = bg.translation[1] + bg.height - m.btnY - 76
+    m.compact = false
+    layoutHeader()
+    result.hidden = not bg.visible
+    return result
+end function
 
 sub drawSeasonBar()
 end sub

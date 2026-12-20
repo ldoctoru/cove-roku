@@ -949,6 +949,10 @@ sub drawInfoRow(segs as object)
     g.removeChildrenIndex(g.getChildCount(), 0)
     x = 0
     for each s in segs
+        if m.compact
+            ' Leave room for an icon or rating frame and its label.
+            if x + 48 > m.colW then exit for
+        end if
         if s.kind = "star"
             ic = g.createChild("Poster")
             ic.uri = "pkg:/images/ui/icon_star_28.png"
@@ -967,6 +971,14 @@ sub drawInfoRow(segs as object)
         end if
         lbl = infoLabel(g, Util.toText(s.text), s.kind = "rating")
         w = Int(lbl.boundingRect().width)
+        if m.compact
+            available = m.colW - x
+            if s.kind = "rating" then available = available - 18
+            if w > available
+                w = available
+                lbl.width = w
+            end if
+        end if
         if s.kind = "rating"
             frame = g.createChild("Poster")
             frame.uri = "pkg:/images/ui/outline_box_r6.9.png"
@@ -1025,6 +1037,8 @@ sub setCredit(text as string)
     k.text = text.left(at + 1)
     n.text = text.mid(at + 2)
     n.translation = [Int(k.boundingRect().width) + 10, 0]
+    n.width = 0
+    if m.compact then n.width = m.colW - n.translation[0]
 end sub
 
 ' (review19 PR6) The column, top to bottom (DetailsLook.stack, mockup 05 / 06): the logo box (logo or title,
@@ -1043,25 +1057,18 @@ sub layoutHeader()
     mr = m.top.findNode("mediaRow")
     mr.visible = m.hasMedia
     if m.compact then mr.visible = m.mediaPills.count() > 0
-    st = DetailsLook.stack({ logoH: m.logoH, epLine: ep.visible, tagline: tl.visible, ovLines: m.lines, credit: m.top.findNode("creditKey").text <> "", progress: pr.visible, media: mr.visible, compact: m.compact })
+    info = m.top.findNode("infoRow")
+    st = DetailsLook.stack({ logoH: m.logoH, hideInfo: m.compact and info.getChildCount() = 0, epLine: ep.visible, tagline: tl.visible, ovLines: m.lines, credit: m.top.findNode("creditKey").text <> "", progress: pr.visible, media: mr.visible, compact: m.compact })
     m.controlBack.visible = m.compact and m.btnGroup.getChildCount() > 0
     if m.controlBack.visible
-        last = m.btnGroup.getChild(m.btnGroup.getChildCount() - 1)
-        w = last.translation[0] + last.controlWidth
-        if pr.visible
-            progressW = 344 + Int(m.top.findNode("progText").boundingRect().width)
-            if progressW > w then w = progressW
-        end if
-        if mr.visible
-            tail = m.mediaPills[m.mediaPills.count() - 1]
-            if tail.x + tail.w > w then w = tail.x + tail.w
-        end if
-        m.controlBack.translation = [-12, st.buttonsY - 10]
-        m.controlBack.width = w + 24
-        m.controlBack.height = st.bottom - st.buttonsY + 20
+        ' epY is the first information line, even when the episode label is absent.
+        pad = st.panelPad
+        m.controlBack.translation = [-pad, st.epY - pad]
+        m.controlBack.width = m.colW + 2 * pad
+        m.controlBack.height = st.bottom - st.epY + 2 * pad
     end if
     ep.translation = [0, st.epY]
-    m.top.findNode("infoRow").translation = [0, st.infoY]
+    info.translation = [0, st.infoY]
     tl.translation = [0, st.taglineY]
     m.top.findNode("ov").translation = [0, st.ovY]
     m.top.findNode("credit").translation = [0, st.creditY]
