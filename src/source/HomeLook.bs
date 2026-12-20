@@ -136,10 +136,10 @@ namespace HomeLook
         if c.hasField("progress") then p = Util.toNumber(c.progress)
         hasProgress = p > 0.01 and p < 0.99
         if c.hasField("resumable") then hasProgress = c.resumable = true and p > 0
-        if hasProgress then v.progress = p
+        if hasProgress and p < 1 then v.progress = p
         wide = v.kind = "landscape"
         isLib = c.hasField("kind") and c.kind = "library"
-        if wide and hasProgress then v.resume = p
+
         if wide
             ep = ""
             if c.hasField("episode") then ep = Util.toText(c.episode)
@@ -202,5 +202,61 @@ namespace HomeLook
         label.width = avail
         label.text = text
         return text
+    end function
+    function canResume(card as object) as boolean
+        if card.resumeAt <= 30 then return false
+        return not card.hasField("progress") or Util.toNumber(card.progress) < 1
+    end function
+
+    function cardKey(card as dynamic) as string
+        if card = invalid then return ""
+        if card.hasField("kind") and card.kind = "seeall" then return ":seeall"
+        return Util.toText(card.itemId)
+    end function
+
+    function anchor(root as dynamic, f as dynamic) as dynamic
+        if root = invalid or f = invalid or f.count() < 2 or f[0] < 0 or f[0] >= root.getChildCount() then return invalid
+        row = root.getChild(f[0])
+        return { row: Util.toText(row.rowId), item: cardKey(row.getChild(f[1])), r: f[0], c: f[1] }
+    end function
+
+    function destination(root as object, a as object) as dynamic
+        rows = []
+        for i = 0 to root.getChildCount() - 1
+            r = root.getChild(i)
+            ids = []
+            for j = 0 to r.getChildCount() - 1
+                ids.push(cardKey(r.getChild(j)))
+            end for
+            rows.push({ id: Util.toText(r.rowId), ids: ids })
+        end for
+        return resolve(rows, a.row, a.item, a.r, a.c)
+    end function
+
+    function resolve(rows as object, rowId as string, item as string, oldRow as integer, oldCol as integer) as dynamic
+        other = invalid
+        nearest = invalid
+        distance = 2147483647
+        for i = 0 to rows.count() - 1
+            row = rows[i]
+            if row.ids.count() > 0
+                col = oldCol
+                if col >= row.ids.count() then col = row.ids.count() - 1
+                if col < 0 then col = 0
+                if Abs(i - oldRow) < distance
+                    nearest = [i, col]
+                    distance = Abs(i - oldRow)
+                end if
+                for j = 0 to row.ids.count() - 1
+                    if item <> "" and row.ids[j] = item
+                        if row.id = rowId then return [i, j]
+                        if other = invalid and item <> ":seeall" then other = [i, j]
+                    end if
+                end for
+                if row.id = rowId and rowId <> "" then return [i, col]
+            end if
+        end for
+        if other <> invalid then return other
+        return nearest
     end function
 end namespace

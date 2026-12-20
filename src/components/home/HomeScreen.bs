@@ -1,3 +1,4 @@
+import "pkg:/source/HomeLayout.bs"
 import "pkg:/source/Backdrop.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/QuickPlay.bs"
@@ -169,8 +170,10 @@ sub load()
     ' (v1.7.1 NV6-1 / NV6-13) a reload carries the Because rows over: the task refreshes them only when they
     ' are older than 10 minutes or something else was watched since
     m.task.becauseAge = -1
+    m.keepBecause = false
     if m.reloading = true and m.becauseAt <> invalid and becauseRowsOf(m.rows.content).count() > 0
-        m.task.becauseAge = bannerNowSecs() - m.becauseAt
+        m.keepBecause = Ratings.limitOf(s) = 0 and HomeLayout.isOn(Util.toText(s.id), "because") and not HomeLayout.useServerLayout(Util.toText(s.id))
+        if m.keepBecause then m.task.becauseAge = bannerNowSecs() - m.becauseAt
         m.task.becausePlayedId = Util.toText(m.becausePlayed)
     end if
     m.task.observeField("heroItems", "onHeroItems")
@@ -264,29 +267,21 @@ sub onContent(ev as object)
     m.partialShown = ev.getRoSGNode().partial = true
     m.reloading = false
     keep = m.rows.rowItemFocused
-    ' (v1.7.1 NV6-1) the focus comes back on the same row by its title (the rows above may differ: Because You
-    ' Watched comes seconds later), and the Because rows on screen are carried over until the task refreshes
-    ' them in place (no flicker, no jump)
-    keepTitle = ""
-    old = m.rows.content
-    if wasReload and old <> invalid and keep <> invalid and keep.count() >= 2 and keep[0] < old.getChildCount()
-        keepTitle = Util.toText(old.getChild(keep[0]).title)
+    saved = invalid
+    if wasReload
+        old = m.rows.content
+        saved = HomeLook.anchor(old, keep)
+        if m.keepBecause = true then carryBecauseRows(old, content)
     end if
-    if wasReload then carryBecauseRows(old, content)
     if m.firstRowClock <> invalid and m.firstContentLogged <> true and content.getChild(0).getChildCount() > 0
         Log.line("Cove: home init to content ms=" + Util.toText(m.firstRowClock.totalMilliseconds()))
         m.firstContentLogged = true
     end if
     m.rows.content = PicMem.cardRoot(content, m.top.visible)
-    if wasReload and keep <> invalid and keep.count() >= 2
-        titles = rowTitlesOf(content)
-        at = NavUtil.rowIndexByTitle(titles, keepTitle, keep[0])
-        if at >= 0
-            r = content.getChild(at)
-            col = keep[1]
-            if col >= r.getChildCount() then col = r.getChildCount() - 1
-            if col >= 0 then m.rows.jumpToRowItem = [at, col]
-        end if
+    if saved <> invalid
+        target = HomeLook.destination(content, saved)
+        now = m.rows.rowItemFocused
+        if target <> invalid and (now = invalid or now.count() < 2 or now[0] <> target[0] or now[1] <> target[1]) then m.rows.jumpToRowItem = target
     end if
     m.rows.visible = true
     m.status.visible = false
@@ -650,17 +645,20 @@ sub showHero(i as integer, card = invalid as dynamic, count = 0 as integer)
         it = card
         n = count
     end if
-    v = HomeLook.heroView(Util.toText(it.itemType), Util.toText(it.heroMeta), it.resumeAt > 30)
+    v = HomeLook.heroView(Util.toText(it.itemType), Util.toText(it.heroMeta), HomeLook.canResume(it))
     ' (v1.4 H1) "Resume 24:10" when there is a resume point
     resume = "Play"
-    if it.resumeAt > 30 then resume = "Resume " + clockText(it.resumeAt)
+    if HomeLook.canResume(it) then resume = "Resume " + clockText(it.resumeAt)
     dots = n
     if n < 2 then dots = 0
     ' (one field at a time: the brs test interpreter's setFields lowercases the names)
     m.hero.eyebrow = v.eyebrow
     m.hero.title = Util.toText(it.title)
+    chips = []
+    if it.hasField("certification") and Util.toText(it.certification) <> "" then chips.push(it.certification)
+    m.hero.chips = chips
     m.hero.year = v.meta
-    if it.resumeAt > 30 and Util.toText(it.timeLeft) <> ""
+    if HomeLook.canResume(it) and Util.toText(it.timeLeft) <> ""
         suffix = Util.toText(it.timeLeft)
         if v.meta <> "" then suffix = v.meta + "  ·  " + suffix
         m.hero.year = suffix
@@ -892,7 +890,7 @@ sub useButton()
         m.top.action = { id: "open", itemId: it.itemId, itemType: it.itemType, collectionType: it.collectionType, title: it.title }
     else
         start = 0.0
-        if it.resumeAt > 30 then start = it.resumeAt
+        if HomeLook.canResume(it) then start = it.resumeAt
         m.top.action = { id: "play", itemId: it.itemId, itemType: Util.toText(it.itemType), title: it.title, subtitle: it.episode, start: start }
     end if
 end sub
@@ -1069,7 +1067,8 @@ sub speakHero(withTitle as boolean)
     ' (v1.8.2 H-1) only while Home is the page on top
     if not Speak.isOn() or m.heroes.count() = 0 or not m.top.isInFocusChain() then return
     it = m.heroes[m.heroIndex]
-    names = ["Play", "Add to Favorites", "More Information"]
+    names = ["Play", "Add to Favorites", "Details"]
+    if HomeLook.canResume(it) then names[0] = "Resume from " + clockText(it.resumeAt)
     if QuickPlay.heroUse(0, Util.toText(it.itemType)) = "open" then names[0] = "Open"
     if it.favorite then names[1] = "Remove from Favorites"
     text = Speak.button(names[m.btn]) + Speak.position(m.btn, 3)
@@ -1140,6 +1139,7 @@ sub onItemFocused()
     if m.state <> "rows" then return
     it = focusedItem()
     if it = invalid then return
+    if m.top.isInFocusChain() then m.selection = HomeLook.anchor(m.rows.content, m.rows.rowItemFocused)
     if m.top.inShell = true
         if not m.top.isInFocusChain() then return
         updateMarquee(it)
@@ -1151,7 +1151,7 @@ sub onItemFocused()
     end if
     m.top.findNode("title").text = it.title
     meta = it.heroMeta
-    if it.episode <> "" then meta = it.episode
+    if meta = "" then meta = it.episode
     m.top.findNode("meta").text = meta
     lines = Util.wrapLines(it.overview, 88, 3)
     for i = 0 to 2
@@ -1525,7 +1525,7 @@ sub itemMenu(it as object)
     o = []
     kind = it.itemType
     if kind <> "Series" and not isFolderKind(kind) and not isUpcomingCard(it)
-        if it.resumeAt > 30
+        if HomeLook.canResume(it)
             o.push({ id: "resume", label: "Resume from " + clockText(it.resumeAt) })
             o.push({ id: "start", label: "Play from the Beginning" })
         else
@@ -1838,6 +1838,13 @@ sub onRowsAdded(ev as object)
         cnt = content.getChild(nr).getChildCount()
         if col >= cnt then col = cnt - 1
         if col < 0 then col = 0
+        if m.selection <> invalid
+            target = HomeLook.destination(content, m.selection)
+            if target <> invalid
+                nr = target[0]
+                col = target[1]
+            end if
+        end if
         if nr <> f[0] or col <> f[1] then m.rows.jumpToRowItem = [nr, col]
     end if
     m.partialShown = false
@@ -2050,13 +2057,7 @@ sub onLiveRows(ev as object)
     content = m.rows.content
     if fresh = invalid or type(okIds) <> "roArray" or content = invalid then return
     f = m.rows.rowItemFocused
-    focusRow = -1
-    focusId = ""
-    if f <> invalid and f.count() >= 2 and f[0] >= 0 and f[0] < content.getChildCount()
-        focusRow = f[0]
-        card = content.getChild(f[0]).getChild(f[1])
-        if card <> invalid and card.hasField("itemId") then focusId = Util.toText(card.itemId)
-    end if
+    saved = HomeLook.anchor(content, f)
     byId = {}
     for i = 0 to fresh.getChildCount() - 1
         r = fresh.getChild(i)
@@ -2077,13 +2078,11 @@ sub onLiveRows(ev as object)
         else if at >= 0
             content.removeChildIndex(at)
             removed = removed + 1
-            if focusRow > at then focusRow = focusRow - 1
         else if nr <> invalid
             putAt = HomeLive.insertAt(m.shownRows, Util.toText(id), rowIdsOf(content))
             fresh.removeChild(nr)
             content.insertChild(nr, putAt)
             added = added + 1
-            if focusRow >= putAt then focusRow = focusRow + 1
         end if
     end for
     Log.line("Cove: home live rows replaced " + Util.toText(replaced) + ", added " + Util.toText(added) + ", removed " + Util.toText(removed))
@@ -2092,22 +2091,10 @@ sub onLiveRows(ev as object)
         return
     end if
     sizeRows(content)
-    if m.state <> "rows" or focusRow < 0 then return
-    if focusRow >= content.getChildCount() then focusRow = content.getChildCount() - 1
-    row = content.getChild(focusRow)
-    col = 0
-    if f.count() >= 2 then col = f[1]
-    ' (the same title in the row again, wherever it moved; else the same column)
-    if focusId <> ""
-        for j = 0 to row.getChildCount() - 1
-            c = row.getChild(j)
-            if c.hasField("itemId") and Util.toText(c.itemId) = focusId then col = j
-        end for
-    end if
-    if col >= row.getChildCount() then col = row.getChildCount() - 1
-    if col < 0 then col = 0
+    if m.state <> "rows" or saved = invalid then return
+    target = HomeLook.destination(content, saved)
     now = m.rows.rowItemFocused
-    if now = invalid or now.count() < 2 or now[0] <> focusRow or now[1] <> col then m.rows.jumpToRowItem = [focusRow, col]
+    if target <> invalid and (now = invalid or now.count() < 2 or now[0] <> target[0] or now[1] <> target[1]) then m.rows.jumpToRowItem = target
 end sub
 
 ' (v1.10.4 AP-5) The index of the row on screen with this row id (-1: none)
