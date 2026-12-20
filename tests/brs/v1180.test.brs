@@ -24,9 +24,9 @@ end sub
 
 sub test_home_return()
     rows = [{id:"a",ids:["x"]},{id:"b",ids:["z","x","y"]}]
-    t_eq(HomeLook_resolve(rows,"b","x",0,0).join(","),"1,1","same id in two rows")
-    t_eq(HomeLook_resolve(rows,"b","gone",0,9).join(","),"1,2","predecessor")
-    t_eq(HomeLook_resolve(rows,"gone","y",0,0).join(","),"1,2","row removed")
+    t_eq(formatJson(HomeLook_resolve(rows,"b","x",0,0)),"[1,1]","same id in two rows")
+    t_eq(formatJson(HomeLook_resolve(rows,"b","gone",0,9)),"[1,2]","predecessor")
+    t_eq(formatJson(HomeLook_resolve(rows,"gone","y",0,0)),"[1,2]","row removed")
     t_eq(HomeLook_resolve([],"gone","y",0,0),invalid,"empty")
 end sub
 
@@ -47,4 +47,40 @@ sub test_editor_draft()
     d.server = true
     HomeLayout_editRow(d,1,-1)
     t_eq(d.order[1],first,"server order locked")
+end sub
+
+sub test_editor_commit_and_rollback()
+    sec = createObject("roRegistrySection", "Cove")
+    sec.write("pscope", "alpha")
+    d = HomeLayout_draft("srvA",[{id:"movies",title:"Movies"}])
+    d.homeDensity = "9"
+    d.homeRotation = "15"
+    d.homeAppearance = "Text"
+    d.source = "favorites"
+    d.refresh = "30"
+    d.cardText = "on"
+    d.flags.recent = true
+    d.flags.Lmovies = false
+    HomeLayout_editRow(d,0,1)
+    mock = createObject("roRegistrySection", "__mockFail")
+    mock.write("flushes","1")
+    t_ok(not HomeLayout_saveDraft(d),"interrupted")
+    mock.write("flushes","0")
+    t_eq(Util_readText("homeDensity"),"","rollback")
+    t_ok(not HomeLayout_isOn("srvA","recent"),"row rollback")
+    t_ok(HomeLayout_saveDraft(d),"apply")
+    fresh = HomeLayout_draft("srvA",[{id:"movies",title:"Movies"}])
+    t_eq(fresh.order[0],"nextup","order")
+    t_ok(not fresh.flags.Lmovies,"pinned exception")
+    t_eq(fresh.refresh,"30","refresh")
+    t_eq(fresh.source,"favorites","source")
+    t_eq(fresh.homeDensity,"9","density")
+    t_eq(fresh.homeRotation,"15","rotation")
+    t_eq(fresh.homeAppearance,"Text","appearance")
+    t_eq(fresh.cardText,"on","captions")
+    t_ok(not HomeLayout_isOn("srvB","recent"),"server isolation")
+    sec.write("pscope","beta")
+    t_eq(HomeLayout_draft("srvA",[]).homeDensity,"8","profile isolation")
+    t_ok(not HomeLayout_saveDraft(fresh),"stale draft")
+    t_ok(not HomeLayout_isOn("srvA","recent"),"second profile")
 end sub

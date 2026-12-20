@@ -92,7 +92,7 @@ sub init()
     m.sessionsTimer = m.top.findNode("sessionsTimer")
     m.sessionsTimer.observeField("fire", "loadSessions")
     ' (v1.3.2) Settings → Home → Banner: its source and refresh, the fetched titles (nodes), the rows' rotation
-    m.bannerPref = Prefs.bannerPref()
+    readPresentation()
     m.bannerNodes = []
     m.bannerMarquee = false  ' first row visible with an independently rotating banner
     m.bannerRound = 0
@@ -283,6 +283,7 @@ sub onContent(ev as object)
         now = m.rows.rowItemFocused
         if target <> invalid and (now = invalid or now.count() < 2 or now[0] <> target[0] or now[1] <> target[1]) then m.rows.jumpToRowItem = target
     end if
+    if m.editor <> invalid then m.editor.content = content
     m.rows.visible = true
     m.status.visible = false
     m.libsPending = false
@@ -586,7 +587,7 @@ end function
 
 ' Settings → Home → Refresh banner: a 30 s check while Home is on top (stopped with the other Home timers)
 sub startBannerTick()
-    if m.bannerPref.minutes > 0 then m.bannerTick.control = "start"
+    if m.editor = invalid and m.bannerPref.minutes > 0 then m.bannerTick.control = "start"
 end sub
 
 sub onBannerTick()
@@ -690,6 +691,7 @@ end sub
 ' banner's own titles, a refresh keeping it; the hero lowered under the rows and back) keeps its load, loaded or
 ' still loading: no new request, no blank title in between. Another title (the rotation) always loads its own.
 sub showHeroLogo(uri as string, key = "" as string)
+    if m.textBanner = true then uri = ""
     if uri <> "" and key <> "" and m.heroLogo <> invalid and m.heroLogoKey = key and m.heroLogo.uri = uri then return
     retireHeroLogo()
     if uri = ""
@@ -854,7 +856,7 @@ end sub
 ' (NV-5) the 9 s rotation, unless a key was pressed on Home since it was last reached
 sub startHeroTimer()
     m.heroTimer.control = "stop"
-    if m.heroHeld then return
+    if m.heroHeld or m.rotation = "0" or m.editor <> invalid then return
     ' A queued fire from the previous list or focus session must not advance this one.
     old = m.heroTimer
     old.unobserveField("fire")
@@ -862,6 +864,8 @@ sub startHeroTimer()
     m.heroTimer = m.top.createChild("Timer")
     m.heroTimer.id = "heroTimer"
     m.heroTimer.duration = old.duration
+    if m.rotation = "15" then m.heroTimer.duration = 15
+    if m.rotation = "9" then m.heroTimer.duration = 9
     m.heroTimer.repeat = true
     m.heroTimer.observeField("fire", "onHeroTimer")
     m.heroTimer.control = "start"
@@ -1136,7 +1140,7 @@ function focusedItem() as dynamic
 end function
 
 sub onItemFocused()
-    if m.state <> "rows" then return
+    if m.state <> "rows" or m.editor <> invalid then return
     it = focusedItem()
     if it = invalid then return
     if m.top.isInFocusChain() then m.selection = HomeLook.anchor(m.rows.content, m.rows.rowItemFocused)
@@ -1315,7 +1319,9 @@ sub onFocusChanged()
         end if
     end if
     if not m.top.hasFocus() then return
-    if m.picker <> invalid
+    if m.editor <> invalid
+        m.editor.setFocus(true)
+    else if m.picker <> invalid
         m.picker.setFocus(true)
     else if m.state = "rows" and m.rows.visible
         m.rows.setFocus(true)
@@ -1346,6 +1352,8 @@ end sub
 sub onSuspended()
     if m.firstRowClock <> invalid then markUsableRow()
     if m.top.suspended
+        if m.editor <> invalid then discardEditor()
+        m.clearRequest = invalid
         m.timersPaused = true
         stopSessionsPush()
         m.heroTimer.control = "stop"
@@ -1533,7 +1541,7 @@ sub itemMenu(it as object)
         end if
     end if
     if not isFolderKind(kind)
-        if isUpcomingCard(it)
+        if isUpcomingCard(it) or not it.hasField("playedKnown") or it.playedKnown <> true
             ' (not aired yet: nothing to mark)
         else if it.played
             o.push({ id: "unwatched", label: "Mark as Unwatched" })
@@ -1541,8 +1549,13 @@ sub itemMenu(it as object)
             o.push({ id: "watched", label: "Mark as Watched" })
         end if
         ' (only the row's own cards: the same title elsewhere on Home keeps the plain menu)
-        if it.resumeAt > 0 and focusedRowTitle() = "Continue Watching" then o.push({ id: "unresume", label: "Remove from Continue Watching" })
-        if it.favorite
+        if it.resumeAt > 0 and it.hasField("playedKnown") and it.playedKnown and it.favoriteKnown
+            here = HomeLook.anchor(m.rows.content, m.rows.rowItemFocused)
+            if here <> invalid and here.row = "resume" then o.push({ id: "unresume", label: "Remove from Continue Watching" })
+        end if
+        if not it.hasField("favoriteKnown") or it.favoriteKnown <> true
+            ' No safe direction for this toggle.
+        else if it.favorite
             o.push({ id: "fav", label: "Remove from Favorites" })
         else
             o.push({ id: "fav", label: "Add to Favorites" })
@@ -1565,6 +1578,7 @@ sub itemMenu(it as object)
 end sub
 
 sub closeItemMenu()
+    m.clearRequest = invalid
     if m.picker <> invalid
         m.picker.unobserveField("chosen")
         m.picker.unobserveField("cancelled")
@@ -1676,6 +1690,18 @@ end sub
 
 sub unresumeStep(tag as object)
     st = tag.steps[tag.at]
+    if st.body <> "" and tag.confirmed <> true
+        if not m.top.isInFocusChain() or m.top.suspended or m.top.released or m.picker <> invalid then return
+        m.clearRequest = tag
+        p = m.top.createChild("Picker")
+        p.title = "Clear saved playback position for " + tag.name + "?"
+        p.options = [{ id: "cancel", label: "Cancel" }, { id: "clear", label: "Clear Position and Remove" }]
+        p.observeField("chosen", "onClearChoice")
+        p.observeField("cancelled", "closeItemMenu")
+        m.picker = p
+        p.setFocus(true)
+        return
+    end if
     Log.line("Cove: remove from Continue Watching: " + Util.toText(st.method) + " " + Util.toText(st.path.split("?")[0]))
     send(st.method, st.path, tag, st.body)
 end sub
@@ -1705,7 +1731,7 @@ sub showOptions()
     d = createObject("roSGNode", "StandardMessageDialog")
     d.title = Util.toText(m.top.server.name)
     d.message = ["Signed in as " + Util.toText(m.top.server.userName) + "  ·  " + Servers.typeName(m.top.server) + " " + Util.toText(m.top.server.version)]
-    d.buttons = ["Search", "Reload", "Switch Server", "Sign Out", "Settings", "Cancel"]
+    d.buttons = ["Search", "Reload", "Customize Home", "Settings", "Switch Server", "Sign Out", "Cancel"]
     d.observeField("buttonSelected", "onOptionsButton")
     d.observeField("wasClosed", "onOptionsClosed")
     m.top.getScene().dialog = d
@@ -1726,11 +1752,13 @@ sub onOptionsButton(ev as object)
         m.rows.visible = false
         load()
     else if b = 2
-        m.top.action = { id: "switch" }
+        openEditor()
     else if b = 3
-        m.top.action = { id: "signout" }
-    else if b = 4
         m.top.action = { id: "settings" }
+    else if b = 4
+        m.top.action = { id: "switch" }
+    else if b = 5
+        m.top.action = { id: "signout" }
     end if
 end sub
 
@@ -1744,7 +1772,9 @@ end sub
 sub restoreFocus()
     ' (v1.8.3 R-1) Home hidden under another page (a deep link opened over a dialog): the remote stays there
     if not m.top.visible then return
-    if m.picker <> invalid
+    if m.editor <> invalid
+        m.editor.setFocus(true)
+    else if m.picker <> invalid
         m.picker.setFocus(true)
     else if m.state = "rows"
         m.rows.setFocus(true)
@@ -1778,6 +1808,13 @@ sub sizeRows(content as object)
         row = content.getChild(i)
         wide = (row.hasField("landscape") and row.landscape = true) or (row.hasField("myMedia") and row.myMedia = true)
         s = HomeLook.tileSize(wide, HomeLook.rowOnPicture(row))
+        if not wide and m.dense = true
+            s.w = 192
+            s.h = s.h - 12
+            for each child in row.getChildren(-1, 0)
+                if not child.hasField("densePoster") then child.addFields({ densePoster: true })
+            end for
+        end if
         sizes.push([s.w, s.h])
         heights.push(s.h)
     end for
@@ -1942,6 +1979,8 @@ end sub
 ' screen. Release it: the observer, the timers and the running tasks.
 sub onReleased()
     if m.top.released <> true then return
+    if m.editor <> invalid then discardEditor()
+    m.clearRequest = invalid
     m.artGeneration = Int(Util.toNumber(m.artGeneration)) + 1
     if m.global.hasField("noticesCount") then m.global.unobserveFieldScoped("noticesCount")
     if m.global.hasField("liveOpen") then m.global.unobserveFieldScoped("liveOpen")
@@ -2132,4 +2171,55 @@ sub onLiveLibrary()
     end if
     Log.line("Cove: live library added: home rows refetched " + Util.join(rows, ","))
     startLiveRows(rows)
+end sub
+
+sub onClearChoice(ev as object)
+    if m.picker = invalid or not ev.getRoSGNode().isSameNode(m.picker) then return
+    tag = m.clearRequest
+    closeItemMenu()
+    if tag = invalid or ev.getData().id <> "clear" or m.top.released or m.top.suspended then return
+    tag.confirmed = true
+    unresumeStep(tag)
+end sub
+
+sub readPresentation()
+    m.bannerPref = Prefs.bannerPref()
+    m.rotation = Util.readText("homeRotation")
+    m.textBanner = Util.readText("homeAppearance") = "Text"
+    m.dense = Util.readText("homeDensity") = "9"
+end sub
+
+sub openEditor()
+    if m.editor <> invalid or m.top.released then return
+    m.heroTimer.control = "stop"
+    m.bannerTick.control = "stop"
+    m.backdropTimer.control = "stop"
+    d = HomeLayout.draft(Util.toText(m.top.server.id), m.loadLibs)
+    d.active = m.task <> invalid and m.task.serverLayoutActive = true
+    m.editor = m.top.createChild("HomeEditor")
+    m.editor.content = m.rows.content
+    m.editor.observeField("applied", "onEditorClosed")
+    m.editor.setFocus(true)
+    m.editor.config = d
+end sub
+
+sub discardEditor()
+    m.editor.unobserveField("applied")
+    m.top.removeChild(m.editor)
+    m.editor = invalid
+end sub
+
+sub onEditorClosed(ev as object)
+    if m.editor = invalid or not ev.getRoSGNode().isSameNode(m.editor) then return
+    discardEditor()
+    if ev.getData() = true
+        readPresentation()
+        m.bannerNodes = []
+        m.bannerMarquee = false
+        m.becauseAt = invalid
+        m.top.reload = true
+    end if
+    restoreFocus()
+    startBannerTick()
+    if m.state = "hero" or m.bannerMarquee then startHeroTimer()
 end sub

@@ -1,3 +1,4 @@
+import "pkg:/source/PrefScope.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/NavPrefs.bs"
@@ -576,5 +577,70 @@ namespace HomeLayout
             end if
         end for
         return out
+    end function
+    function draft(sid as string, libs as object) as object
+        bp = Prefs.bannerPref()
+        d = { sid: sid, owner: PrefScope.current(), order: orderedIds(sid, libs), server: useServerLayout(sid), flags: {}, names: {}, source: bp.source, refresh: bp.minutes.toStr(), homeDensity: "8", homeRotation: "9", homeAppearance: "Logo", cardText: "under" }
+        if not Prefs.cardTextUnder() then d.cardText = "on"
+        if Util.readText("homeDensity") = "9" then d.homeDensity = "9"
+        if Util.readText("homeAppearance") = "Text" then d.homeAppearance = "Text"
+        rotation = Util.readText("homeRotation")
+        if rotation = "0" or rotation = "15" then d.homeRotation = rotation
+        d.names = { resume: "Continue Watching", nextup: "Next Up", libraries: "My Media", upcoming: "Upcoming Episodes", favorites: "Favorites", recent: "Recently Added", released: "Recently Released", because: "Because You Watched" }
+        for each lib in libs
+            d.names[libRowId(lib.id)] = lib.title
+        end for
+        for each id in d.order
+            d.flags[id] = isOn(sid, id)
+        end for
+        d.original = parseJson(formatJson(d))
+        return d
+    end function
+
+    sub editRow(d as object, i as integer, delta as integer)
+        id = d.order[i]
+        if delta = 0
+            if not d.server or id.left(1) = "L" then d.flags[id] = not d.flags[id]
+            return
+        end if
+        j = i + delta
+        if d.server or j < 0 or j >= d.order.count() then return
+        d.order[i] = d.order[j]
+        d.order[j] = id
+    end sub
+
+    function saveDraft(d as object) as boolean
+        if d.owner = "" or PrefScope.current() <> d.owner then return false
+        old = d.original
+        st = readState(d.sid)
+        pairs = []
+        changed = d.order.join(",") <> old.order.join(",")
+        reachable = d.server
+        for each id in d.order
+            if d.flags[id] then reachable = true
+            if d.flags[id] <> old.flags[id]
+                if id.left(1) = "L"
+                    lib = Prefs.library(id.mid(1))
+                    lib.homeOwn = true
+                    lib.home = d.flags[id]
+                    pairs.push({ k: Prefs.libKey(id.mid(1)), v: formatJson(Prefs.compactLibrary(lib)) })
+                else
+                    st.flags[id] = d.flags[id]
+                    changed = true
+                end if
+            end if
+        end for
+        if not reachable then return false
+        if changed then st.order = d.order
+        if changed or d.server <> old.server
+            st.server = d.server
+            pairs.push({ k: regKey(d.sid), v: encodeState(st) })
+        end if
+        for each k in ["homeDensity", "homeAppearance", "homeRotation", "cardText"]
+            if d[k] <> old[k] then pairs.push({ k: k, v: d[k] })
+        end for
+        if d.source <> old.source or d.refresh <> old.refresh then pairs.push({ k: "banner", v: HomeBanner.encodePref(d.source, d.refresh.toInt()) })
+        if pairs.count() = 0 then return true
+        return Util.writeAll(pairs)
     end function
 end namespace
