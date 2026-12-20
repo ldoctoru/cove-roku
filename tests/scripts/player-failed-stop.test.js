@@ -14,7 +14,8 @@ const staging = path.join(root, "build/staging");
 // tests/brs/player-failed-stop.brs: which Stopped reports go out, with which body, before which new stream;
 // and (the real markIfWatched) which stops mark the title watched; and (PL-2) the chapter pick, Previous / Next
 // Chapter and the delayed jump before and after the first frame.
-const SUBS = ["onErrorChoice", "onKeyEvent", "onFocusChanged", "onPbSession", "onMethodInfo", "report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
+const SUBS = ["recoveryCaps", "openRecoveryPicker", "dismissRecovery", "onRecoveryCancel", "onRecoveryPick", "retryFromPanel",
+    "onErrorChoice", "onKeyEvent", "onFocusChanged", "onPbSession", "onMethodInfo", "report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
     "onVideoError", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
     "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
@@ -28,7 +29,7 @@ test("player: a failed session's Stopped carries Failed and goes out before a re
     const subs = SUBS.map((name) => {
         const match = player.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"));
         assert.ok(match, `missing deployed ${name}`);
-        return match[0].replaceAll("Subs_rokuMode()", '"Instant replay"').replaceAll("Subs_rokuLanguage()", '"english"');
+        return match[0].replace('createObject("roSGNode", "Picker")', "t_picker()").replaceAll("Subs_rokuMode()", '"Instant replay"').replaceAll("Subs_rokuLanguage()", '"english"');
     });
     for (const component of ["ErrorPanel", "Picker"]) {
         const child = fs.readFileSync(path.join(staging, "components/common", component + ".brs"), "utf8");

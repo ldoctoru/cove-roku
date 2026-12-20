@@ -1678,6 +1678,7 @@ sub startInMode(atSec as float, mode as string)
 end sub
 
 sub onState()
+    if m.closing = true or (m.errorBox <> invalid and m.errorBox.visible) then return
     st = m.video.state
     ' (v1.8.2 R-5) the state before this one, so an unpause is reported at once
     prevState = Util.toText(m.prevVideoState)
@@ -1781,6 +1782,7 @@ end sub
 
 ' The Roku couldn't play the stream: once, have the server convert the video and continue at the same position
 sub onVideoError()
+    if m.closing or m.errorBox.visible or m.playTask <> invalid then return
     m.failed = true
     ' (the error texts can hold the stream URL with its api_key)
     Log.line("Cove: video error " + videoErrorText())
@@ -1796,10 +1798,10 @@ end sub
 ' (v1.5.2 P5-8) The stream ended early: once, a converted retry from the last position; then the error panel
 sub onEarlyEnd()
     m.failed = true
-    atSec = m.subPos
+    atSec = Playback.errorResumeAt(0, m.subPos, m.startAt)
     if errorFallback(atSec, "early end") then return
     stopEncoding()
-    showPlayError("The video stopped before its end. Try again, or choose a lower quality with *.", atSec, "early end")
+    showPlayError("The video stopped before its end.", atSec, "early end")
 end sub
 
 ' Every 10 s: progress while playing; while paused a ping plus the paused progress, so the server keeps
@@ -1857,7 +1859,7 @@ sub onWatchdog()
     end if
     m.video.control = "stop"
     stopEncoding()
-    showPlayError("The server didn't start the video. Try again, or choose a lower quality with *.", atSec, "no start")
+    showPlayError("The server didn't start the video.", atSec, "no start")
 end sub
 
 ' (v1.3.1 E-7) After the automatic converted retry: the reason with Try Again (converted, at the same
@@ -1873,11 +1875,20 @@ sub showPlayError(text as string, atSec as float, why as string)
     ' (the failed session ends on the server, as before a restart; the position is kept)
     ' (v1.10.3 JX-6) as failed, also before the first frame: Try Again replaces the session
     reportFailedStop(atSec)
+    if why = "early end" or why = "no start"
+        if m.started then m.pauseOnStart = Playback.keepPauseOnRestart(true, Util.toText(m.playState), m.pausedByPicker)
+        m.pausedByPicker = false
+    end if
     m.started = false
     m.progressTimer.control = "stop"
+    cancelAudioCheck()
     m.errorAt = atSec
     m.errorWhy = why
     btns = [{ id: "retry", label: "Try Again" }]
+    if why = "early end" or why = "no start"
+        if atSec >= 0 then text = text + " Retry from " + Playback.clock(atSec) + "."
+        if recoveryCaps().count() > 0 then btns.push({ id: "quality", label: "Choose quality" })
+    end if
     burned = m.opts.burn and m.opts.sub >= 0
     ' (v1.8.2 P-1) no way to play and no other request left (a burned-in subtitle already converted): only
     ' Play Without Subtitles, never the same request again
@@ -1901,7 +1912,74 @@ end sub
 
 sub onErrorChoice(ev as object)
     id = Util.toText(ev.getData().id)
-    if not m.errorBox.visible or m.closing then return
+    if not m.errorBox.visible or m.closing or m.recoveryPicker <> invalid then return
+    if id = "quality"
+        openRecoveryPicker()
+        return
+    end if
+    if id = "retry" or id = "nosubs" then retryFromPanel(id)
+end sub
+
+' Use the normal cap list without suggesting an output resolution.
+function recoveryCaps() as object
+    caps = []
+    if m.errorWhy <> "early end" and m.errorWhy <> "no start" then return caps
+    current = Util.toNumber(m.opts.maxBitrate)
+    for each q in Tracks.qualities()
+        rate = Val(q.id)
+        if rate > 0 and (current = 0 or rate < current)
+            caps.push({ id: q.id, label: Int(rate / 1000000).toStr() + " Mbit/s" })
+        end if
+    end for
+    return caps
+end function
+
+' Keep the error layer active. The ordinary picker can pause, rewind or resume.
+sub openRecoveryPicker()
+    caps = recoveryCaps()
+    if caps.count() = 0 then return
+    p = createObject("roSGNode", "Picker")
+    if p = invalid then return
+    p.purpose = "recovery"
+    p.title = "Choose quality"
+    p.options = caps
+    p.observeField("chosen", "onRecoveryPick")
+    p.observeField("cancelled", "onRecoveryCancel")
+    m.top.appendChild(p)
+    m.recoveryPicker = p
+    m.errorPanel.visible = false
+    p.setFocus(true)
+end sub
+
+function dismissRecovery(ev as object) as boolean
+    p = m.recoveryPicker
+    if m.closing or not m.errorBox.visible or p = invalid or not p.isSameNode(ev.getRoSGNode()) then return false
+    m.recoveryPicker = invalid
+    p.unobserveField("chosen")
+    p.unobserveField("cancelled")
+    m.top.removeChild(p)
+    m.errorPanel.visible = true
+    return true
+end function
+
+sub onRecoveryCancel(ev as object)
+    if dismissRecovery(ev) then m.errorPanel.setFocus(true)
+end sub
+
+sub onRecoveryPick(ev as object)
+    if not dismissRecovery(ev) then return
+    for each q in recoveryCaps()
+        if q.id = Util.toText(ev.getData().id)
+            m.opts.maxBitrate = Int(Val(q.id))
+            m.sessionMaxBitrate = m.opts.maxBitrate
+            retryFromPanel("retry")
+            return
+        end if
+    end for
+    m.errorPanel.setFocus(true)
+end sub
+
+sub retryFromPanel(id as string)
     m.errorBox.visible = false
     if m.errorWhy = "item"
         begin()
@@ -4136,7 +4214,9 @@ end function
 
 sub onFocusChanged()
     if not m.top.hasFocus() then return
-    if m.errorBox.visible
+    if m.recoveryPicker <> invalid
+        m.recoveryPicker.setFocus(true)
+    else if m.errorBox.visible
         m.errorPanel.setFocus(true)
     else if m.picker <> invalid
         m.picker.setFocus(true)

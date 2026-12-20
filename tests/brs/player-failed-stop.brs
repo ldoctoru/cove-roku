@@ -563,7 +563,7 @@ sub draw()
 end sub
 
 sub speakPanel(withMessage as boolean)
-    m.spoken = m.list[m.top.index].label
+    m.spoken = m.errorPanel.buttons[m.errorPanel.index].label
 end sub
 
 function t_yes() as boolean
@@ -605,6 +605,7 @@ sub t_recovery()
         if early
             t_playing()
             m.video.position = 0
+            m.playState = "paused"
             expected = 1234.5
             stamp = "20:34"
             onEarlyEnd()
@@ -620,7 +621,7 @@ sub t_recovery()
             t_ok(not panel.key("left", true) and onKeyEvent("left", true), "bounded")
             t_ok(not panel.key("options", true) and onKeyEvent("options", true), "no star shortcut")
             t_ok(panel.key("right", true), "quality focus")
-            t_eq(panel.spoken, "Choose quality", "speech")
+            t_eq(m.spoken, "Choose quality", "speech")
             before = m.events.count()
             for each key in ["back", "left", "options", "0", "7", "6000000"]
                 t_ok(panel.key("OK", true), "panel OK")
@@ -647,10 +648,35 @@ sub t_recovery()
             t_eq(m.events[before].at, expected, "captured time")
             t_eq(m.events[before].mode, "convert", "conversion retained")
             t_ok(m.opts.audio = 4 and m.opts.sub = 2 and m.opts.burn and m.opts.sourceId = "ms1", "tracks and version")
+            t_eq(m.pauseOnStart, early, "pause intent")
             t_eq(m.sessionMaxBitrate, 6000000, "session cap")
             t_eq(t_stops().count(), 1, "one failed stop")
+            m.startAt = expected
+            onWatchdog()
+            t_ok(m.errorBox.visible and m.events.count() = before + 1, "second failure, no loop")
+            t_eq(recoveryCaps().count(), 1, "only 3 below 6")
+            onRecoveryPick(ev)
+            t_ok(m.errorBox.visible, "late OK ignored")
         end if
     end for
+    t_player()
+    m.retried = true
+    m.subPos = 0
+    onEarlyEnd()
+    t_eq(m.errorAt, 2390, "missing anchor uses request position")
+    t_player()
+    m.opts.burn = true
+    m.opts.sub = 2
+    m.reqMode = "convert"
+    showPlayError("No stream", 0, "nostream")
+    t_eq(m.errorPanel.buttons.count(), 1, "no exhausted retry")
+    t_eq(m.errorPanel.buttons[0].id, "nosubs", "burn only")
+    t_player()
+    m.waitItem = true
+    m.visitGen = 1
+    onWatchdog()
+    t_eq(m.errorPanel.buttons.count(), 1, "item timeout unchanged")
+    m.waitItem = false
     t_player()
     m.opts.maxBitrate = 3000000
     m.retried = true
