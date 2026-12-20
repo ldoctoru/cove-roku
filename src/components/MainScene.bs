@@ -168,7 +168,7 @@ sub push(s as object)
     else if sid0 = "settings"
         logBackdropStyle()
     end if
-    ' (v1.9.2 leak) only the pages near the top keep their card pictures
+    ' Keep the visible page decoded. Covered pages restore their cards on return.
     holdDeepCards()
     s.setFocus(true)
     ' the server list / sign-in shown before Home is a dialog for Roku's launch timing
@@ -418,7 +418,7 @@ sub showServers(status as string, asPush = false as boolean)
     else
         items.push({ id: "add", label: "Add Server..." })
     end if
-    sc = newMenu("servers", "Servers", sub_, items)
+    sc = newMenu("servers", "Choose a server", sub_, items)
     sc.status = status
     if asPush
         push(sc)
@@ -443,7 +443,7 @@ function foundItems(enterId as string) as object
         where = "Found on your network"
         saved = Servers.find(Util.toText(f.id))
         if saved <> invalid and Util.originOf(Util.toText(saved.url)) <> Util.originOf(Util.toText(f.address)) then where = "Found at a new address"
-        items.push({ id: "found:" + i.toStr(), label: Util.toText(f.name) + "   ·   " + foundAddress(f) + "   ·   " + where })
+        items.push({ id: "found:" + i.toStr(), label: Util.toText(f.name) + "   ·   " + Util.hostOf(Util.toText(f.address)) + "   ·   " + where })
     end for
     items.push({ id: enterId, label: "Enter Address..." })
     if m.discovery = invalid then items.push({ id: "rescan", label: "Search Again" })
@@ -1722,7 +1722,7 @@ sub onMoveCheck(r as object)
     else if result = "reject"
         probeStatus("The server at " + newAt + " didn't answer as " + Util.toText(a.prev.name) + ", so the saved address was kept.")
     else
-        probeStatus("Couldn't check the server at " + newAt + ", so the saved address was kept. " + Api.describeFailure(r))
+        probeStatus("Couldn't check the server at " + newAt + ", so the saved address was kept. " + Api.connectionFailure(r))
     end if
 end sub
 
@@ -1766,7 +1766,7 @@ sub openSignIn(server as object, status as string)
     if not m.homeReady or m.server = invalid then m.server = server
     m.users = []
     m.quickConnect = false
-    line = Servers.typeName(server) + " " + Util.toText(server.version) + "   ·   " + Util.toText(server.url)
+    line = Servers.typeName(server) + " " + Util.toText(server.version) + "   ·   " + Util.hostOf(Util.toText(server.url))
     if Util.isPlainHttp(Util.toText(server.url)) then line = line + "   ·   Not encrypted"
     sc = newMenu("signin", "Sign in to " + Util.toText(server.name), line, [{ id: "manual", label: "Enter Username and Password..." }])
     if status = "" and Util.isPlainRemote(Util.toText(server.url)) then status = "This connection isn't encrypted: your password can be read on the networks in between."
@@ -1846,7 +1846,7 @@ sub onSignIn(r as object)
         m.emptyTry = ""
         setStatus("signin", "Wrong username or password.")
     else
-        setStatus("signin", "Sign-in failed. " + Api.describeFailure(r))
+        setStatus("signin", "Sign-in failed. " + Api.connectionFailure(r))
     end if
 end sub
 
@@ -1990,7 +1990,7 @@ sub validate(server as object, homeFirst = false as boolean)
         return
     end if
     m.validating = invalid
-    sc = newMenu("connecting", Util.toText(server.name), Servers.typeName(server) + "   ·   " + Util.toText(server.url), [])
+    sc = newMenu("connecting", Util.toText(server.name), Servers.typeName(server) + "   ·   " + Util.hostOf(Util.toText(server.url)), [])
     sc.status = "Connecting..."
     reset(sc)
     request("GET", server, "/Users/" + Util.toText(server.userId), true, "", { kind: "validate", serverId: Util.toText(server.id), userId: Util.toText(server.userId) })
@@ -2038,7 +2038,7 @@ sub onValidate(r as object)
             { id: "retry", label: "Try Again" },
             { id: "servers", label: "Choose Another Server" }
         ]
-        t.status = "Couldn't reach " + Util.toText(m.server.name) + ". " + Api.describeFailure(r)
+        t.status = "Couldn't reach " + Util.toText(m.server.name) + ". " + Api.connectionFailure(r)
         ' (R-10: the user has to choose here, so Roku's launch timing gets a dialog)
         dialogStarted()
     end if
@@ -3594,6 +3594,10 @@ sub releaseBackdrops(s as object)
         p = s.findNode(id)
         if p <> invalid and p.subtype() = "Poster" and p.uri <> ""
             ' (both posters of a cross-fade come back as they were, so the page's fade state still holds)
+            ' A hidden redraw can replace a pending restore. Keep one URL per surface.
+            for i = kept.count() - 1 to 0 step -1
+                if kept[i].id = id then kept.delete(i)
+            end for
             if m.global.backdropStyle <> "off" then kept.push({ id: id, uri: p.uri, style: m.global.backdropStyle })
             p.uri = ""
             n = n + 1
@@ -3682,6 +3686,7 @@ sub onMemEvent()
     lvl = Util.toText(d.level)
     Log.line(PicMem.memLine(d.avail, lvl, invalid, m.stack.count(), d.pct, Util.toText(d.why)))
     if not PicMem.isLow(lvl) then return
+    Log.line("Cove: PicMem warning level=" + lvl + " screens=" + Util.toText(m.stack.count()))
     now = nowSecs()
     m.memWarnAt = now
     m.failsSinceWarn = 0

@@ -17,6 +17,8 @@ sub init()
     hl = m.top.createChild("Poster")
     hl.id = "ovFocus"
     hl.visible = false
+    m.guide = m.top.createChild("Label")
+    m.guide.visible = false
     m.seasonBar = m.top.createChild("Group")
     m.seasonBar.visible = false
     m.rows = m.top.createChild("Group")
@@ -151,7 +153,7 @@ function cues(a as dynamic) as object
     end for
     return { lit: Util_join(lit, ","), more: more, state: m.state, btn: m.btns[m.btn].id, log: Util_join(m.log, ","),
         head: m.top.findNode("header").opacity, headTo: m.top.findNode("headerFade").keyValue[1], mini: m.top.findNode("miniTitle").opacity,
-        bg: m.top.findNode("rowsBg").opacity, rowsY: m.lower.translation[1], about: m.about.opacity,
+        guide: m.guide.visible, bg: m.top.findNode("rowsBg").opacity, rowsY: m.lower.translation[1], about: m.about.opacity,
         season: m.seasonCue, media: m.mediaCue, rows: rowsCue, aboutCue: aboutCue, n: n }
 end function
 

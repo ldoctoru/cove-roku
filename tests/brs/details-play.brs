@@ -35,7 +35,7 @@ sub t_pressPlay(a as object, label as string, id as string, start as integer, ke
     scene.callFunc("watch", page)
     t_eq(page.callFunc("prepare", a), label, "focused button")
     if a.confirmSeason = true
-        for each stepKey in ["down", "OK", "up"]
+        for each stepKey in ["down", "OK", "right", "up"]
             _brs_.triggerKeyEvent(stepKey, true)
             _brs_.triggerKeyEvent(stepKey, false)
         end for

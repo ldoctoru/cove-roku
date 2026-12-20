@@ -89,13 +89,12 @@ end sub
 
 ' ---- 3: leak fixes
 sub test_v192_keepsPictures()
-    t_eq(PicMem_keptPages(), 4, "top + 3 keep their cards")
-    t_ok(PicMem_keepsPictures(0, 1), "a lone page")
-    t_ok(PicMem_keepsPictures(0, 4), "4 pages: the bottom one keeps them")
-    t_ok(not PicMem_keepsPictures(0, 5), "5 pages: the bottom one gives them up")
-    t_ok(PicMem_keepsPictures(1, 5), "5 pages: the second keeps them")
-    t_ok(not PicMem_keepsPictures(7, 12), "12 pages: index 7 gives them up")
-    t_ok(PicMem_keepsPictures(8, 12), "12 pages: index 8 keeps them")
+    t_eq(PicMem_keptPages(), 1, "only the visible page retains card pictures")
+    for n = 1 to 12
+        for i = 0 to n - 1
+            t_eq(PicMem_keepsPictures(i, n), i = n - 1, "only the top page keeps cards")
+        end for
+    end for
 end sub
 
 sub test_v192_isRemote()

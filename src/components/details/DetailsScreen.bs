@@ -47,6 +47,9 @@ sub init()
     t = m.global.theme
     m.rows = m.top.findNode("rows")
     m.lower = m.top.findNode("lower")
+    m.guide = m.top.findNode("episodeGuide")
+    m.guide.font = Theme.monoFont("semibold", 22)
+    m.guide.color = Theme.mono().selection
     m.seasonBar = m.top.findNode("seasonBar")
     m.barIds = []
     m.barIdx = 0
@@ -154,6 +157,8 @@ sub init()
     ' (v1.1.1 SP-10) a series page waits a moment for Next Up before loading a season's episodes
     m.nextUpPending = false
     m.seasonWaiting = false
+    m.seasonTimer = m.top.findNode("seasonTimer")
+    m.seasonTimer.observeField("fire", "onSeasonTimer")
     m.seasonWait = m.top.findNode("seasonWait")
     m.seasonWait.observeField("fire", "onSeasonWait")
     ' (v1.2 SP-9) each list's cards, built once when it arrives; one rebuild per burst of answers
@@ -220,6 +225,8 @@ sub setGeometry(t as string)
     mask = th.maskPoster
     if m.wideArt then mask = th.maskCard
     m.top.findNode("artMask").uri = mask
+    m.artLow.loadWidth = m.artW
+    m.artLow.loadHeight = m.artH
     m.artImg.loadWidth = m.artW
     m.artImg.loadHeight = m.artH
     m.col.translation = [m.colX, DetailsLook.top()]
@@ -262,6 +269,7 @@ sub onOpenSeason()
     if id = "" or m.item = invalid then return
     k = seasonIndexOf(id)
     if k < 0 then return
+    cancelSeasonMove()
     m.focusEpisodes = true
     if k = m.seasonIndex
         enterRows()
@@ -301,6 +309,7 @@ end sub
 ' (review19 PR6) Another title on this page: the previous one's requests are let go (their answers are dropped by
 ' the generation anyway), its lists, rows, menus, pictures and theme song go, and the header starts over
 sub beginItem()
+    if m.seasonDue <> invalid or m.tabDown = true then cancelSeasonMove()
     m.focusEpisodes = false
     m.jumpToEpisodes = false
     dropPending()
@@ -361,6 +370,7 @@ sub beginItem()
     m.rows.visible = false
     m.rows.content = createObject("roSGNode", "ContentNode")
     m.seasonBar.visible = false
+    if m.guide <> invalid then m.guide.visible = false
     m.tabSig = ""
     m.pillSig = ""
     m.barIdx = 0
@@ -436,6 +446,7 @@ end sub
 sub onReleased()
     if m.top.released <> true or m.isReleased then return
     m.isReleased = true
+    if m.seasonDue <> invalid or m.tabDown = true then cancelSeasonMove()
     m.pageGen = m.pageGen + 1
     dropPending()
     for each tm in [m.rowsTimer, m.seasonWait, m.kbTimer]
@@ -2707,6 +2718,7 @@ sub onNextUp(json as dynamic)
     ' (v1.8.6 D-8) no Next Up: Play goes to the first regular season's first unwatched episode
     if m.nextUp = invalid then ensureFirstEpisode()
     ' (SP-10) the seasons came first and waited: one season load, on the Next Up season
+    if m.seasonDue <> invalid then return
     if m.seasonWaiting
         m.seasonWaiting = false
         m.seasonWait.control = "stop"
@@ -2783,6 +2795,10 @@ end function
 ' (SP-10) Next Up didn't answer in time: the first season now (onNextUp still moves to its season later)
 sub onSeasonWait()
     if not m.seasonWaiting then return
+    if m.seasonDue <> invalid
+        m.seasonWait.control = "start"
+        return
+    end if
     m.seasonWaiting = false
     if not m.seasonByUser and m.seasonList.count() > 0
         detailsMark("Next Up late (0.8 s), episodes of season index " + defaultSeasonIndex().toStr())
@@ -2797,7 +2813,11 @@ sub selectSeason(i as integer, byUser as boolean)
     m.jumpToEpisodes = byUser
     ' (v1.8.6 D-1) another season: the old season's cards go at once ("Loading episodes..." until the answer), so
     ' the pill never names one season over another's episodes and OK / Play in the gap can't start the wrong one
-    if i <> m.episodesSeason then clearEpisodes("loading")
+    if i <> m.episodesSeason
+        m.shownEps = []
+        m.rows.visible = false
+        clearEpisodes("loading")
+    end if
     loadEpisodes(i)
     rebuildRows()
 end sub
@@ -2858,6 +2878,7 @@ sub onEpisodesFailed(r as object)
     m.epMoreLoading = false
     Log.line("Cove: episodes failed, season index " + m.seasonIndex.toStr() + " -> " + Util.toText(Api.describeFailure(r)))
     if m.episodesSeason = m.seasonIndex and m.episodeList.count() > 0 then return
+    m.tabDown = false
     clearEpisodes("error")
     ' (v1.8.6 D-8) Play's first episode: its own small request when it was waiting for this list
     ensureFirstEpisode()
@@ -3021,6 +3042,13 @@ sub buildRowsContent()
         if m.epDesc and m.episodesSeason >= 0 then loadEpisodes(m.episodesSeason)
     end if
     m.shownEps = shownEpisodes()
+    if m.tabDown = true and m.epState <> "loading"
+        m.tabDown = false
+        if m.state = "season" and m.barIdx = 0 and m.epState = "ok" and m.episodesSeason = m.seasonIndex and m.shownEps.count() > 0 and rowsMayTakeFocus()
+            m.jumpToEpisodes = true
+            m.focusEpisodes = true
+        end if
+    end if
     castLarge = Prefs.castLarge()
     epTile = DetailsLook.rowTile("episodes", castLarge)
     specs = []
@@ -3178,6 +3206,7 @@ end function
 ' Season Watched / Unwatched and the series' subtitles. Focus (state "season"): barIdx 0 the tabs (their cursor
 ' pure white), 1.. a pill; one cue at a time. Many seasons: the tabs move so the cursor tab stays in view.
 sub drawSeasonBar()
+    if not m.seasonTabs.cursorOnlyOnFocus then m.seasonTabs.cursorOnlyOnFocus = true
     labels = []
     for i = 0 to m.seasonList.count() - 1
         labels.push(DetailsLook.seasonTabLabel(seasonNameOf(i), unwatchedIn(i)))
@@ -3205,8 +3234,15 @@ sub drawSeasonBar()
     m.barId = ids[m.barIdx]
     focused = m.state = "season" and m.picker = invalid and m.menu = invalid
     tabsOn = focused and m.barIdx = 0
-    if not tabsOn and m.seasonTabs.cursorIndex <> m.seasonIndex and m.seasonIndex >= 0 then m.seasonTabs.cursorIndex = m.seasonIndex
+    if not tabsOn and (m.seasonDue <> invalid or m.tabDown = true) then cancelSeasonMove()
+    if m.seasonDue = invalid and m.seasonTabs.cursorIndex <> m.seasonIndex and m.seasonIndex >= 0 then m.seasonTabs.cursorIndex = m.seasonIndex
     if m.seasonTabs.focused <> tabsOn then m.seasonTabs.focused = tabsOn
+    if m.guide <> invalid
+        m.guide.visible = m.state = "season" or m.state = "rows"
+        guideIndex = m.seasonIndex
+        if tabsOn then guideIndex = m.seasonTabs.cursorIndex
+        m.guide.text = "EPISODE GUIDE     /     " + UCase(seasonNameOf(guideIndex))
+    end if
     ' the tabs up to tabsViewW, then the pills
     viewW = m.tabsViewW
     tabsW = m.seasonTabs.controlWidth
@@ -3269,22 +3305,70 @@ function seasonNameOf(i as integer) as string
     return n
 end function
 
-' Keys on the season bar (state "season"): Left / Right through the tabs and on to the pills; OK on a tab shows
-' that season, on a pill does what it says
+function seasonClockMs() as integer
+    return m.pushClock.totalMilliseconds()
+end function
+
+' Keep the committed rows for a reversal, but never show them under a different guide.
+sub cancelSeasonMove()
+    m.tabDown = false
+    if m.seasonDue = invalid then return
+    m.seasonDue = invalid
+    m.seasonTimer.control = "stop"
+    m.rows.opacity = 1
+    m.episodeStatus.opacity = 1
+    if m.seasonIndex >= 0 then m.seasonTabs.cursorIndex = m.seasonIndex
+end sub
+
+sub onSeasonTimer()
+    if m.seasonDue = invalid then return
+    if m.state <> "season" or m.barIdx <> 0 or not rowsMayTakeFocus()
+        cancelSeasonMove()
+        drawSeasonBar()
+        return
+    end if
+    ' A queued fire from a previous key can arrive after the restart.
+    remaining = m.seasonDue - seasonClockMs()
+    if remaining > 0
+        m.seasonTimer.control = "stop"
+        m.seasonTimer.duration = remaining / 1000.0
+        m.seasonTimer.control = "start"
+        return
+    end if
+    seasonBarKey("OK")
+end sub
+
 sub seasonBarKey(key as string)
+    m.tabDown = false
     if m.barIdx = 0
-        if key = "OK"
-            m.seasonTabs.callFunc("handleKey", key)
-            k = m.seasonTabs.index
+        k = m.seasonTabs.cursorIndex
+        if key = "OK" or key = "down"
+            cancelSeasonMove()
             if k >= 0 and k < m.seasonList.count()
-                if k = m.seasonIndex
-                    m.seasonByUser = true
-                else
-                    selectSeason(k, true)
-                    m.jumpToEpisodes = false
+                m.seasonByUser = true
+                if m.seasonWaiting = true
+                    m.seasonWaiting = false
+                    m.seasonWait.control = "stop"
+                end if
+                if k <> m.seasonIndex then selectSeason(k, true)
+                if key = "down"
+                    m.tabDown = true
+                    if m.epState <> "loading" then rebuildRowsNow()
                 end if
             end if
-        else if not m.seasonTabs.callFunc("handleKey", key) and key = "right" and m.barIds.count() > 1
+        else if m.seasonTabs.callFunc("handleKey", key)
+            m.focusEpisodes = false
+            if m.seasonTabs.cursorIndex = m.seasonIndex
+                cancelSeasonMove()
+            else
+                m.seasonDue = seasonClockMs() + 300
+                m.rows.opacity = 0
+                m.episodeStatus.opacity = 0
+                m.seasonTimer.control = "stop"
+                m.seasonTimer.duration = 0.3
+                m.seasonTimer.control = "start"
+            end if
+        else if key = "right" and m.barIds.count() > 1
             m.barId = m.barIds[1]
         end if
     else if key = "left"
@@ -3498,6 +3582,18 @@ end function
 
 sub animate(rowsY as integer, headerOp as float, miniOp as float, bgOp as float)
     m.slide.control = "stop"
+    if m.guide <> invalid
+        guideOn = m.seasonBar.visible and (m.state = "season" or m.state = "rows")
+        m.guide.visible = guideOn
+        if guideOn
+            rowsY = 178
+            m.top.findNode("miniTitle").translation = [100, 88]
+            m.top.findNode("rowsBg").translation = [0, 128]
+        else
+            m.top.findNode("miniTitle").translation = [100, 60]
+            m.top.findNode("rowsBg").translation = [0, 0]
+        end if
+    end if
     m.top.findNode("rowsMove").keyValue = [m.lower.translation, [DetailsLook.rowsX(), rowsY]]
     m.top.findNode("headerFade").keyValue = [m.top.findNode("header").opacity, headerOp]
     m.top.findNode("miniFade").keyValue = [m.top.findNode("miniTitle").opacity, miniOp]
@@ -3541,6 +3637,18 @@ end sub
 ' the buttons; Back on the buttons (or MORE) leaves the page, as before.
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press or m.picker <> invalid or m.menu <> invalid or m.textPanel <> invalid then return false
+    if m.state = "season" and m.barIdx = 0
+        if key = "down" and (m.seasonDue <> invalid or m.epState = "loading" or (m.epState = "ok" and m.episodeList.count() > 0))
+            seasonBarKey("down")
+            return true
+        end if
+        if key = "up" or key = "back" or key = "options" or key = "play"
+            if m.seasonDue <> invalid or m.tabDown = true
+                cancelSeasonMove()
+                if key = "play" then drawSeasonBar()
+            end if
+        end if
+    end if
     ' (v1.1 U-1) Play: the focused card below, or this title's Play button anywhere else on the page
     if key = "play"
         playKey()
@@ -3718,6 +3826,10 @@ sub onShellDown()
 end sub
 
 sub onFocusChanged()
+    if (m.seasonDue <> invalid or m.tabDown = true) and not m.top.isInFocusChain()
+        cancelSeasonMove()
+        drawSeasonBar()
+    end if
     ' (SC5-12) covered by another screen (MainScene hides a page before it pushes the next one)
     if not m.top.visible and not m.top.isInFocusChain() then m.covered = true
     ' (v1.7 DIAG M-7) the page left (popped, covered, a dialog over it): the theme song stops. (review19 PR6) not
