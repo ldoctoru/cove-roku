@@ -128,3 +128,73 @@ end sub
 function hasSeg() as boolean
     return false
 end function
+
+function Api_headers(server as object, auth as boolean) as object
+    return {}
+end function
+
+sub Toasts_notify(msg as string, icon as string)
+    m.feedback = icon
+end sub
+
+function Toasts_failedText(msg as string) as string
+    return msg
+end function
+
+function Toasts_quoted(msg as string) as string
+    return msg
+end function
+
+function Toasts_watchedText(msg as string, state as boolean) as string
+    return msg
+end function
+
+function Toasts_favoriteText(msg as string, state as boolean) as string
+    return msg
+end function
+
+sub onRefresh()
+    m.calls.push("refresh")
+end sub
+
+function menuStep(a as object) as object
+    if a.start <> invalid
+        m.top.server = {url:"base",userId:"u"}
+        m.top.library = {id:"lib",collectionType:a.start}
+        m.viewGen = 1
+        m.gen = 1
+        m.shelfGen = 1
+        m.tab = "main"
+        m.show = "all"
+        m.isAdmin = false
+        m.feedback = ""
+        m.top.action = {}
+        if m.view = "grid" then m.grid.setFocus(true) else m.shelves.setFocus(true)
+    end if
+    if a.admin <> invalid
+        m.adminKey = MissingArt_adminKey(m.top.server.url, m.top.server.userId)
+        m.isAdmin = true
+        cache = {}
+        cache[m.adminKey] = a.admin
+        if not m.global.hasField("adminCache") then m.global.addFields({adminCache:{}})
+        m.global.adminCache = cache
+    end if
+    if a.move <> invalid then m.grid.itemFocused = a.move
+    if a.filter <> invalid then m.show = a.filter
+    if a.switch <> invalid then m.viewGen = m.viewGen + 1
+    if a.server <> invalid then m.top.server = a.server
+    if a.key <> invalid then onKeyEvent(a.key, true)
+    if a.choice <> invalid then m.menu.chosen = {id:a.choice}
+    if a.cancel <> invalid then m.menu.cancelled = true
+    if a.code <> invalid and m.cardTask <> invalid then m.cardTask.response = {code:a.code,json:a.data}
+    r = {calls:m.calls, feedback:m.feedback, action:m.top.action}
+    if m.menu <> invalid
+        r.title = m.menu.title
+        r.rows = m.menu.options
+        r.look = m.menu.look
+    end if
+    if m.cardTask <> invalid then r.url = m.cardTask.request.url
+    c = playCard()
+    if c <> invalid then r.focus = c.itemId
+    return r
+end function

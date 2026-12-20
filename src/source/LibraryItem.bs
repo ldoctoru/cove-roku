@@ -1,0 +1,52 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/DetailsHead.bs"
+import "pkg:/source/Ratings.bs"
+
+namespace LibraryItem
+    function rows(c as object, server as object, isAdminUser as boolean) as object
+        options = []
+        if c.playedKnown
+            if c.played
+                options.push({ id: "unwatched", label: "Mark as Unwatched" })
+            else
+                options.push({ id: "watched", label: "Mark as Watched" })
+            end if
+        end if
+        if c.favoriteKnown
+            if c.favorite
+                options.push({ id: "remove", label: "Remove from Favorites" })
+            else
+                options.push({ id: "add", label: "Add to Favorites" })
+            end if
+        end if
+        if Ratings.effectiveAdmin(server, isAdminUser) then options.push({ id: "refresh", label: "Refresh Metadata" })
+        options.push({ id: "open", label: "Details" })
+        options.push({ id: "library", label: "Library Options" })
+        return options
+    end function
+
+    function confirm(c as object, action as string) as object
+        state = "Watched"
+        if action = "unwatched" then state = "Unwatched"
+        return [{ id: "cancel", label: "Cancel" }, { id: action, label: "Mark all episodes as " + state + " — " + c.title }]
+    end function
+
+    function request(server as object, id as string, action as string) as dynamic
+        if not Util.isSafeId(id, false) or not Util.isSafeId(server.userId, false) then return invalid
+        if action = "refresh" then return { method: "POST", url: server.url + DetailsHead.refreshPath(id) }
+        if action = "watched" or action = "unwatched"
+            route = "PlayedItems/"
+        else if action = "add" or action = "remove"
+            route = "FavoriteItems/"
+        else
+            return invalid
+        end if
+        method = "POST"
+        if action = "unwatched" or action = "remove" then method = "DELETE"
+        return { method: method, url: server.url + "/Users/" + server.userId + "/" + route + id, fallbackUrl: server.url + "/User" + route + id + "?userId=" + server.userId }
+    end function
+
+    function refilter(shown as string, action as string) as boolean
+        return (shown = "watched" and action = "unwatched") or (shown = "unwatched" and action = "watched") or (shown = "favourites" and action = "remove")
+    end function
+end namespace
