@@ -8,7 +8,7 @@ Licence: GPL-3.0, with OFL fonts; future AGPL-3.0 view-layer ports stay AGPL-3.0
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.16.0](CHANGELOG.md)
+[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [Changelog](CHANGELOG.md)
 
 ## Features
 
@@ -55,8 +55,9 @@ Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation r
 - Direct Play whenever the Roku can, otherwise the server converts; the server is told the real play method. **MKV files start as a stream** (the server repackages them, video and audio copied, HDR kept), so they start in 1–3 seconds instead of 7–8 on Roku OS 16; Settings → Playback → MKV Files turns it off. The device profile comes from what the Roku reports (4K, HDR10, HLG, Dolby Vision, HEVC, audio formats).
 - Player controls in one block at the bottom: timeline with thumbnails, hold-to-seek and Fast Forward / Rewind runs, previous / next episode, jump buttons, episodes, audio, subtitles, quality, chapters, playback speed, "Ends at" and playback info.
 - Subtitles drawn by Cove in your style (or the Roku's caption style), with subtitle delay and always load my language. External subtitle files come first and load in pieces, so they start quickly; subtitles added on the server appear without reopening. A series' subtitle language is used from every start (details page, Home card, next episode), and subtitles stay in sync after pause, seek or buffering.
-- **Up Next** card during the credits, skip intro / recap / credits per segment (Ask, Skip automatically or Don't show), also found from **chapter names** (Intro, Recap, Credits...) when the server has no markers, Are you still watching? (episodes only), sleep timer, Cinema Mode, and search and download subtitles from the player.
-- Switching the audio track during Direct Play changes it in place where the Roku can, instead of restarting. Start quality for home network and internet, maximum audio channels, preferred audio, DTS passthrough, and rewind on resume. A failed play offers **Try Again** and **Play Without Subtitles**.
+- **Next episode** shows the time left, episode details and a thumbnail when available. During credits, Left/Right moves between **Play Now** and **Back to Credits** while the timer runs. OK selects, Play starts the next episode and Back dismisses the card. If the episode finishes with the card visible, autoplay can advance immediately. After dismissal a new countdown can appear at the end. Press Back then to stop, or OK/Play to continue. With autoplay enabled and countdown Off, playback can advance at the end without a countdown.
+- Skip intro / recap / credits per segment (Ask, Skip automatically or Don't show), also found from **chapter names** (Intro, Recap, Credits...) when the server has no markers, Are you still watching? (episodes only), sleep timer, Cinema Mode, and search and download subtitles from the player.
+- Switching the audio track during Direct Play changes it in place where the Roku can, instead of restarting. Start quality for home network and internet, maximum audio channels, preferred audio, DTS passthrough, and rewind on resume. After an early stop or repeated start timeout, **Choose quality** retries from the displayed time when a lower bitrate cap is available. Back cancels the choice. Other recovery options include **Try Again** and, for burned-in subtitles, **Play Without Subtitles**.
 - **Subtitles (Bazarr)**: with your Bazarr server set up in Settings → Connect → Bazarr (https address, Bazarr's Basic authentication user name and password, Test Connection), the player's Subtitles menu and a film's or episode's ⋯ More find the title in Bazarr, search its providers in a language and download a subtitle, or translate one of the title's subtitle files to another language. The new subtitle joins the Subtitles list once the server has added it.
 - **Theme music** (off by default): the server's theme song plays while a show's (or movie's) page is open.
 

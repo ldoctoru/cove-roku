@@ -6,7 +6,7 @@
 '   row), Down returns; dimmed / selected buttons; the caption between the blocks;
 ' - the title block (title, episode / year / rating / stream facts) with parts missing;
 ' - the scrubber: played part, buffer, chapter gaps (ends, duplicates, none, another title's), knob, times;
-' - Up Next: the episode card (16:9 still, radius 18 mask, head with the countdown, one focused pill) vs the legacy
+' - Up Next: the episode card (16:9 still, head with the countdown, one focused pill) vs the legacy
 '   card for a collection's film and a Shuffle film; a card replaced by the next one; a missing still;
 ' - "Are you still watching?": two capsules, one focused, keys unchanged;
 ' - the subtitle panel (choices and keys unchanged, the new look) and the Audio picker's opt-in look.
@@ -30,6 +30,8 @@ sub Main()
     t_pl_bar_stale()
     t_case("up_next_episode_card")
     t_pl_card_episode()
+    t_case("credits_to_end")
+    t_pl_transition()
     t_case("up_next_collection_and_shuffle_keep_the_legacy_card")
     t_pl_card_legacy()
     t_case("up_next_replaced_and_missing_still")
@@ -40,6 +42,17 @@ sub Main()
     t_pl_subs()
     t_case("audio_picker_opt_in_look")
     t_pl_picker()
+    t_case("info_rows_fit_above_transport")
+    info = createObject("roSGNode", "PlaybackInfoOverlay")
+    facts = [{ k: "Missing", v: "" }]
+    for i = 1 to 19
+        facts.push({ k: "Fact", v: String(30, "W") + " " + String(30, "M") })
+    end for
+    info.lines = facts
+    t_ok(info.findNode("bg").height + 64 <= 834, "facts stay clear of transport")
+    t_ok(info.findNode("rows").getChildCount() >= 38, "long values leave space for remaining facts")
+    info.lines = [{ k: "Play method", v: "Direct play" }]
+    t_eq(info.findNode("rows").getChildCount(), 2, "stale facts cleared")
     t_case("card_stills_let_go_with_their_owner")
     t_pl_card_teardown()
     t_case("title_block_from_incomplete_callbacks_never_throws")
@@ -233,7 +246,7 @@ sub t_pl_bar()
     t_eq(r.trackH, 8, "8 px track at rest")
     t_eq(r.knob, 28, "28 px knob")
     t_eq(r.knobX, 858, "on the played edge")
-    t_eq(r.elapsed, "0:50", "elapsed")
+    t_eq(r.elapsed, "0:50 / 1:40", "elapsed")
     t_eq(r.right, "Ends at 9:41 PM  ·  " + Chr(8722) + "0:50", "Ends at, then the negative time left")
     r = p.callFunc("bar", { duration: 100.0, position: 70.0, buffer: 60.0 })
     t_eq(r.buffer, 0, "buffer behind the position: none")
@@ -270,16 +283,16 @@ sub t_pl_card_episode()
     r = p.callFunc("card", { next: t_pl_episode("e3", "The Long Table", 3), mode: "credits", count: 8, total: 10 })
     t_eq(r.look, "episode", "the next episode: the new card")
     t_ok(r.card and not r.legacy, "the new card only")
-    t_eq(r.head, "UP NEXT · 8 s", "the countdown in the head")
+    t_eq(r.head, "Next episode · 8 s", "the countdown in the head")
     t_eq(r.title, "3. The Long Table", "number and name")
     t_eq(r.meta, "S2 · E3 · 47 min", "season, episode, runtime")
-    t_eq(r.series, "Iron Orchard", "the series on the still")
+    t_eq(r.series, "Iron Orchard", "the series beside the still")
     t_ok(Instr(1, r.still, "/Items/e3/Images/Primary") > 0, "the episode's still")
     t_eq(r.legacyStill, "", "the legacy still empty")
-    t_eq(r.mask, "pkg:/images/ui/mask_r18_charcoal.9.png", "radius 18 still mask")
-    t_eq(r.artW, 410, "still 410 wide")
-    t_eq(r.artH, 231, "16:9")
-    t_eq(r.cardX + r.cardW, 1832, "right edge on the inset")
+    t_ok(r.warning, "autoplay warning during credits")
+    t_eq(r.artW, 192, "compact still")
+    t_eq(r.artH, 108, "16:9")
+    t_eq(r.cardX + r.cardW, 1824, "right edge on the inset")
     t_ok(r.playFocus and not r.altFocus, "Play Now has the one cue")
     t_eq(r.playText, "0x000000FF", "black on white")
     t_ok(r.alt and not r.hint, "credits: Back to Credits")
@@ -289,13 +302,13 @@ sub t_pl_card_episode()
     r = p.callFunc("cardKey", { key: "right" })
     t_ok(r.altFocus and not r.playFocus, "Right: Back to Credits has the cue")
     r = p.callFunc("cardKey", { key: "OK" })
-    t_eq(r.trace, "dismissCreditsCard", "OK on it: back to the credits")
+    t_ok(r.dismissed, "OK on it: back to the credits")
     p.callFunc("card", { next: t_pl_episode("e3", "The Long Table", 3), mode: "credits", count: 8, total: 10 })
     t_eq(p.callFunc("cardKey", { key: "OK" }).trace, "playNext", "OK on Play Now")
     r = p.callFunc("tick", { count: 3 })
-    t_eq(r.head, "UP NEXT · 3 s", "the countdown ticks")
+    t_eq(r.head, "Next episode · 3 s", "the countdown ticks")
     r = p.callFunc("card", { next: t_pl_episode("e3", "The Long Table", 3), mode: "end", count: 10, total: 10 })
-    t_ok(r.playFocus and not r.alt and r.hint, "after the end: Play Now and the Back hint")
+    t_ok(r.playFocus and not r.alt and r.hint and not r.warning, "after the end: Play Now and the Back hint")
 end sub
 
 sub t_pl_card_legacy()
@@ -327,7 +340,7 @@ sub t_pl_card_stale()
     t_eq(r.look, "episode", "an episode without details")
     t_eq(r.still, "", "no still")
     t_ok(r.placeholder, "the placeholder art shows")
-    t_eq(r.title, "", "no title")
+    t_eq(r.title, "Next episode", "no title")
     t_eq(r.series, "", "no series")
     t_eq(r.meta, "", "no meta")
 end sub
@@ -371,6 +384,8 @@ sub t_pl_subs()
     _brs_.triggerKeyEvent("down", false)
     _brs_.triggerKeyEvent("OK", true)
     _brs_.triggerKeyEvent("OK", false)
+    t_eq(rows.getChild(1).getChild(1).uri, "pkg:/images/ui/icon_check_28.png", "active check persists after moving focus")
+    t_eq(rows.getChild(2).getChild(0).opacity, 1.0, "focus moves independently")
     t_eq(s.chosen.id, "search", "Down, OK: Search for Subtitles")
     _brs_.triggerKeyEvent("right", true)
     _brs_.triggerKeyEvent("right", false)
@@ -397,6 +412,10 @@ sub t_pl_picker()
     t_eq(a.getChild(1).uri, "pkg:/images/ui/white_r18.9.png", "the Audio panel in the new look")
     t_eq(a.getChild(1).blendColor, "0x15171CF2", "the side panel's dark")
     t_eq(a.getChild(3).content.getChild(1).title, "> French", "the current track marked as before")
+    a.look = "player"
+    a.options = [{ id: "1", label: "English" }, { id: "2", label: "French" }]
+    t_eq(a.getChild(3).content.getChild(1).title, "Active · French", "selection independent of focus")
+    t_eq(a.getChild(1).translation[0] + a.getChild(1).width, 1832, "safe edge")
 end sub
 
 sub t_pl_card_teardown()
@@ -422,4 +441,30 @@ sub t_pl_title_junk()
     r = p.callFunc("titleJunk", { item: { title: "T" }, info: "not json", session: "x" })
     t_eq(r.title, "T", "details not an object")
     t_eq(r.meta, "", "nothing from them")
+end sub
+
+sub t_pl_transition()
+    p = t_pl_page()
+    for each scenario in ["options", "cancel", "zero", "expire", "visible", "play", "sleep", "disabled", "missing", "still"]
+        r = p.callFunc("transition", { scenario: scenario, next: t_pl_episode("e3", "Salt", 3) })
+        eligible = scenario <> "sleep" and scenario <> "disabled" and scenario <> "zero"
+        t_eq(r.due, eligible, scenario + " marker eligibility")
+        t_eq(r.fallback, eligible, scenario + " last 30 seconds")
+        t_ok(not r.last and not r.covered, "final second and controls suppress the card")
+        if scenario = "options"
+            t_eq(r.trace, "showMenu", "star reaches the menu once")
+            t_ok(r.waiting, "temporary hide retains time despite a queued tick")
+        else if scenario = "cancel"
+            t_ok(r.fresh, "credits Back allows a fresh end timer")
+            t_eq(r.trace, "close", "Back cancels end even with late tick")
+        else if scenario = "sleep"
+            t_eq(r.trace, "sleep", "episode sleep wins")
+        else if scenario = "disabled" or scenario = "missing"
+            t_eq(r.trace, "close", "no autoplay")
+        else if scenario = "still"
+            t_eq(r.trace, "still", "automatic expiry checks still watching")
+        else
+            t_eq(r.trace, "playNext", scenario + " advances once including late tick")
+        end if
+    end for
 end sub

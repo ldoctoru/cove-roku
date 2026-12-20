@@ -156,6 +156,7 @@ sub init()
     m.tasksHolder = invalid
     tasksHolder()
     m.picker = invalid
+    m.recoveryPicker = invalid
     m.pausedByPicker = false  ' the picker paused the video (closing it resumes only then)
     m.bifTask = invalid
     m.bifPath = ""
@@ -163,6 +164,8 @@ sub init()
     m.pbInfo = invalid      ' Playback info overlay (* menu), m.pbTimer refreshes it
     m.pbTimer = invalid
     m.pbTask = invalid
+    m.infoEpoch = 0
+    m.infoSeq = 0
     m.pbServer = invalid
     m.pbTick = 0
     ' Are you still watching?: episodes started by the countdown since the last key press, and the time
@@ -829,7 +832,7 @@ sub placeUpNextCard()
     end for
     head = m.top.findNode("cardHead")
     head.translation = [u.pad, u.headY]
-    head.width = u.artW
+    head.width = u.w - 2 * u.pad
     m.top.findNode("cardArt").translation = [u.pad, u.artY]
     for each id in ["cardArtBg", "cardMask"]
         nd = m.top.findNode(id)
@@ -837,19 +840,15 @@ sub placeUpNextCard()
         nd.height = u.artH
     end for
     sizeCardStill(m.top.findNode("cardStill"))
-    scrimH = Int(u.artH / 2)
-    sc = m.top.findNode("cardScrim")
-    sc.width = u.artW
-    sc.height = scrimH
-    sc.translation = [0, u.artH - scrimH]
-    se = m.top.findNode("cardSeries")
-    se.width = u.artW - 32
-    se.translation = [16, u.artH - 24 - 28]
-    for each id in ["cardTitle", "cardMeta"]
-        m.top.findNode(id).width = u.artW
+    for each id in ["cardSeries", "cardTitle", "cardMeta"]
+        m.top.findNode(id).width = u.textW
     end for
-    m.top.findNode("cardTitle").translation = [u.pad, u.titleY]
-    m.top.findNode("cardMeta").translation = [u.pad, u.metaY]
+    m.top.findNode("cardSeries").translation = [u.textX, u.seriesY]
+    m.top.findNode("cardTitle").translation = [u.textX, u.titleY]
+    m.top.findNode("cardMeta").translation = [u.textX, u.metaY]
+    warning = m.top.findNode("cardWarning")
+    warning.translation = [u.pad, u.warningY]
+    warning.width = head.width
     m.top.findNode("cardPlay").translation = [u.pad, u.btnY]
     m.top.findNode("cardAlt").translation = [u.pad + u.playW + 12, u.btnY]
     for each b in [["cardPlayBg", "cardPlayLabel", u.playW], ["cardAltBg", "cardAltLabel", u.altW]]
@@ -869,6 +868,7 @@ end sub
 sub start(startSeconds as float, forceTranscode as boolean)
     ' (v1.8.2 P-3) never a new stream request for a closed player
     if m.closing then return
+    resetSessionInfo()
     m.startAt = startSeconds
     ' (review19 PR7 round 1) the stream playing is being replaced: its buffer and late segments no longer count
     ownBuffer(startSeconds, false)
@@ -1678,6 +1678,7 @@ sub startInMode(atSec as float, mode as string)
 end sub
 
 sub onState()
+    if m.closing = true or (m.errorBox <> invalid and m.errorBox.visible) then return
     st = m.video.state
     ' (v1.8.2 R-5) the state before this one, so an unpause is reported at once
     prevState = Util.toText(m.prevVideoState)
@@ -1781,6 +1782,7 @@ end sub
 
 ' The Roku couldn't play the stream: once, have the server convert the video and continue at the same position
 sub onVideoError()
+    if m.closing or m.errorBox.visible or m.playTask <> invalid then return
     m.failed = true
     ' (the error texts can hold the stream URL with its api_key)
     Log.line("Cove: video error " + videoErrorText())
@@ -1796,10 +1798,10 @@ end sub
 ' (v1.5.2 P5-8) The stream ended early: once, a converted retry from the last position; then the error panel
 sub onEarlyEnd()
     m.failed = true
-    atSec = m.subPos
+    atSec = Playback.errorResumeAt(0, m.subPos, m.startAt)
     if errorFallback(atSec, "early end") then return
     stopEncoding()
-    showPlayError("The video stopped before its end. Try again, or choose a lower quality with *.", atSec, "early end")
+    showPlayError("The video stopped before its end.", atSec, "early end")
 end sub
 
 ' Every 10 s: progress while playing; while paused a ping plus the paused progress, so the server keeps
@@ -1839,7 +1841,7 @@ end sub
 ' The video didn't start: try once with the server converting it, then explain
 sub onWatchdog()
     if m.errorBox.visible then return
-    if m.started or m.closing then return
+    if m.started or m.closing or m.playTask <> invalid then return
     if m.waitItem = true
         ' Retire this visit before a late item reply can start behind the error panel.
         m.visitGen = m.visitGen + 1
@@ -1857,7 +1859,7 @@ sub onWatchdog()
     end if
     m.video.control = "stop"
     stopEncoding()
-    showPlayError("The server didn't start the video. Try again, or choose a lower quality with *.", atSec, "no start")
+    showPlayError("The server didn't start the video.", atSec, "no start")
 end sub
 
 ' (v1.3.1 E-7) After the automatic converted retry: the reason with Try Again (converted, at the same
@@ -1873,11 +1875,21 @@ sub showPlayError(text as string, atSec as float, why as string)
     ' (the failed session ends on the server, as before a restart; the position is kept)
     ' (v1.10.3 JX-6) as failed, also before the first frame: Try Again replaces the session
     reportFailedStop(atSec)
+    recoverable = why = "early end" or why = "no start"
+    if recoverable
+        if m.started then m.pauseOnStart = Playback.keepPauseOnRestart(true, Util.toText(m.playState), m.pausedByPicker)
+        m.pausedByPicker = false
+    end if
     m.started = false
     m.progressTimer.control = "stop"
+    cancelAudioCheck()
     m.errorAt = atSec
     m.errorWhy = why
     btns = [{ id: "retry", label: "Try Again" }]
+    if recoverable
+        if atSec >= 0 then text = text + " Retry from " + Playback.clock(atSec) + "."
+        if recoveryCaps().count() > 0 then btns.push({ id: "quality", label: "Choose quality" })
+    end if
     burned = m.opts.burn and m.opts.sub >= 0
     ' (v1.8.2 P-1) no way to play and no other request left (a burned-in subtitle already converted): only
     ' Play Without Subtitles, never the same request again
@@ -1901,7 +1913,74 @@ end sub
 
 sub onErrorChoice(ev as object)
     id = Util.toText(ev.getData().id)
-    if not m.errorBox.visible or m.closing then return
+    if not m.errorBox.visible or m.closing or m.recoveryPicker <> invalid then return
+    if id = "quality"
+        openRecoveryPicker()
+        return
+    end if
+    if id = "retry" or id = "nosubs" then retryFromPanel(id)
+end sub
+
+' Use the normal cap list without suggesting an output resolution.
+function recoveryCaps() as object
+    caps = []
+    if m.errorWhy <> "early end" and m.errorWhy <> "no start" then return caps
+    current = Util.toNumber(m.opts.maxBitrate)
+    for each q in Tracks.qualities()
+        rate = Val(q.id)
+        if rate > 0 and (current = 0 or rate < current)
+            caps.push({ id: q.id, label: Int(rate / 1000000).toStr() + " Mbit/s" })
+        end if
+    end for
+    return caps
+end function
+
+' Keep the error layer active. The ordinary picker can pause, rewind or resume.
+sub openRecoveryPicker()
+    caps = recoveryCaps()
+    if caps.count() = 0 then return
+    p = createObject("roSGNode", "Picker")
+    if p = invalid then return
+    p.purpose = "recovery"
+    p.title = "Choose quality"
+    p.options = caps
+    p.observeField("chosen", "onRecoveryPick")
+    p.observeField("cancelled", "onRecoveryCancel")
+    m.top.appendChild(p)
+    m.recoveryPicker = p
+    m.errorPanel.visible = false
+    p.setFocus(true)
+end sub
+
+function dismissRecovery(ev as object) as boolean
+    p = m.recoveryPicker
+    if m.closing or not m.errorBox.visible or p = invalid or not p.isSameNode(ev.getRoSGNode()) then return false
+    m.recoveryPicker = invalid
+    p.unobserveField("chosen")
+    p.unobserveField("cancelled")
+    m.top.removeChild(p)
+    m.errorPanel.visible = true
+    return true
+end function
+
+sub onRecoveryCancel(ev as object)
+    if dismissRecovery(ev) then m.errorPanel.setFocus(true)
+end sub
+
+sub onRecoveryPick(ev as object)
+    if not dismissRecovery(ev) then return
+    for each q in recoveryCaps()
+        if q.id = Util.toText(ev.getData().id)
+            m.opts.maxBitrate = Int(Val(q.id))
+            m.sessionMaxBitrate = m.opts.maxBitrate
+            retryFromPanel("retry")
+            return
+        end if
+    end for
+    m.errorPanel.setFocus(true)
+end sub
+
+sub retryFromPanel(id as string)
     m.errorBox.visible = false
     if m.errorWhy = "item"
         begin()
@@ -1909,7 +1988,8 @@ sub onErrorChoice(ev as object)
     end if
     atSec = m.errorAt
     m.video.control = "stop"
-    stopEncoding()
+    ' These two paths already ended the encoding before showing the panel.
+    if m.errorWhy <> "early end" and m.errorWhy <> "no start" then stopEncoding()
     m.started = false
     m.failed = false
     m.progressTimer.control = "stop"
@@ -2275,8 +2355,8 @@ sub onFinished()
         ' Settings → Playback → Up Next countdown (v1.0 F-11): Off starts the next one at once
         secs = Prefs.upNextSeconds()
         if secs <= 0
-            m.count = 1
-            onCountdown()
+            m.count = 0
+            autoPlayNext()
             return
         end if
         m.count = secs
@@ -2290,13 +2370,15 @@ sub onFinished()
         m.upNext.visible = true
         m.upNext.setFocus(true)
         m.countdown.control = "start"
-        Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". Play Now, button, plays in " + secs.toStr() + " seconds")
+        Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". Play Now, button, plays in " + secs.toStr() + " seconds. Back to stop.")
     else
         close(m.video.duration)
     end if
 end sub
 
 sub onCountdown()
+    ' Ignore queued timer events after dismissal, handoff or expiry.
+    if m.closing or not m.upNext.visible or m.count <= 0 then return
     m.count = m.count - 1
     if m.count <= 0
         m.countdown.control = "stop"
@@ -2352,7 +2434,9 @@ sub showCreditsCard(p as float)
     src = "last 30 s"
     if m.marks.credits > 0 then src = "credits marker"
     Log.line("Cove: player up next shown at " + Util.toText(Int(p)) + " s (" + Util.toText(src) + ", " + Util.toText(m.count) + " s left" + ")")
-    Speak.say(Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". " + Speak.button("Play Now") + Speak.position(0, 2) + ", plays in " + m.count.toStr() + " seconds")
+    announcement = Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". " + Speak.button("Play Now") + Speak.position(0, 2) + ", plays in " + m.count.toStr() + " seconds"
+    if m.cardLook = "episode" then announcement = announcement + ". " + m.top.findNode("cardWarning").text
+    Speak.say(announcement)
 end sub
 
 ' The card's buttons and countdown bar: credits mode Play Now + Back to Credits (the focused one white),
@@ -2379,6 +2463,7 @@ end sub
 ' (review19 PR7) The episode card: the seconds left in the head and as the capsule along the still's bottom; Play
 ' Now and Back to Credits (credits) or the "Back: stop" hint (after the end); one white focus cue
 sub drawEpisodeCard(playFocused as boolean, inCredits as boolean, frac as float)
+    m.top.findNode("cardWarning").visible = inCredits
     m.top.findNode("cardHead").text = PlayerLook.upNextHead(m.count)
     paintCardButton("cardPlayBg", "cardPlayLabel", playFocused)
     m.top.findNode("cardAlt").visible = inCredits
@@ -2574,8 +2659,7 @@ sub openPicker(purpose as string, title as string, options as object, selectedId
     closePicker()
     if m.video.state = "playing" then m.video.control = "pause"
     p = createObject("roSGNode", "Picker")
-    ' (review19 PR7) the Audio menu in the monochrome side panel look (the other player menus as before)
-    if purpose = "audio" then p.look = "mono"
+    if purpose = "audio" or purpose = "quality" or purpose = "menu" then p.look = "player"
     p.purpose = purpose
     p.title = title
     p.selectedId = selectedId
@@ -2641,13 +2725,13 @@ sub onPicked(ev as object)
         if c.id = "audio"
             o = []
             for each a in m.tracks.audio
-                o.push({ id: a.index.toStr(), label: a.label })
+                o.push({ id: a.index.toStr(), label: PlayerLook.trackText(a) })
             end for
             openPicker("audio", "Audio", o, effectiveAudio().toStr())
         else if c.id = "subs"
             openSubsMenu()
         else if c.id = "quality"
-            openPicker("quality", "Quality", Tracks.qualities(), m.opts.maxBitrate.toStr())
+            openPicker("quality", "Quality cap", Tracks.qualities(), m.opts.maxBitrate.toStr())
         else if c.id = "version"
             cur = Util.toText(m.opts.sourceId)
             if cur = "" then cur = m.versions[0].id
@@ -3105,11 +3189,11 @@ sub useControl()
     else if id = "audio"
         o = []
         for each a in m.tracks.audio
-            o.push({ id: a.index.toStr(), label: a.label })
+            o.push({ id: a.index.toStr(), label: PlayerLook.trackText(a) })
         end for
         openPicker("audio", "Audio", o, effectiveAudio().toStr())
     else if id = "quality"
-        openPicker("quality", "Quality", Tracks.qualities(), m.opts.maxBitrate.toStr())
+        openPicker("quality", "Quality cap", Tracks.qualities(), m.opts.maxBitrate.toStr())
     else if id = "speed"
         o = []
         for each r in speedChoices()
@@ -3208,6 +3292,7 @@ function roundButton(parent as object, x as integer, y as integer) as object
     p = parent.createChild("UiPill")
     p.variant = "circle"
     p.size = "hero"
+    p.strongRest = true
     p.translation = [x, y]
     return p
 end function
@@ -3310,11 +3395,13 @@ sub drawCaption(show as boolean)
     id = m.rowIds[m.idx]
     x0 = m.ctlEnd + 24
     w = m.toolsX - 24 - x0
-    if w < 100 then w = 100
+    if w <= 0
+        lb.visible = false
+        return
+    end if
     lb.width = w
     lb.translation = [x0, PlayerLook.geometry().rowY + 18]
-    lb.horizAlign = "left"
-    if m.idx >= centerIds().count() then lb.horizAlign = "right"
+    lb.horizAlign = "center"
     lb.text = toolCaption(id)
     lb.visible = true
 end sub
@@ -3610,7 +3697,7 @@ sub updateBar(atSec as float)
     halo.height = k.haloSize
     halo.translation = [k.haloX, k.haloY]
     halo.opacity = k.haloOpacity
-    m.top.findNode("elapsed").text = Playback.clock(atSec)
+    m.top.findNode("elapsed").text = PlayerLook.timePair(atSec, d)
     showPreview(atSec, g.inset + x)
     leftText = PlayerLook.remainingText(atSec, d)
     ends = ""
@@ -3732,7 +3819,7 @@ end sub
 sub showPreview(atSec as float, x as integer)
     pv = m.top.findNode("preview")
     th = m.thumbs
-    if m.seekTarget < 0 or th = invalid or th.kind = "none"
+    if m.seekTarget < 0
         ' (v1.9.2 leak) the hidden preview lets go of its picture (a Jellyfin tile image is up to 3200 x 1800)
         if pv.visible then releasePreview()
         pv.visible = false
@@ -3740,11 +3827,28 @@ sub showPreview(atSec as float, x as integer)
     end if
     ' (review19 PR7: above the scrubber, inside the 88 px inset)
     g = PlayerLook.geometry()
-    px = x - 168
-    if px < g.inset then px = g.inset
-    if px > g.inset + g.width - 336 then px = g.inset + g.width - 336
-    pv.translation = [px, g.previewY]
-    m.top.findNode("previewTime").text = Playback.clock(atSec)
+    px = PlayerLook.previewX(x)
+    topY = g.previewY
+    if m.subLayer <> invalid and m.opts <> invalid and m.opts.sub >= 0
+        topY = PlayerLook.previewTop(Int(m.subLayer.lift))
+    end if
+    stamp = m.top.findNode("previewTime")
+    stamp.text = Playback.clock(atSec)
+    clip = m.top.findNode("previewClip")
+    panel = m.top.findNode("previewPanel")
+    if th = invalid or th.kind = "none"
+        if clip.visible then releasePreview()
+        clip.visible = false
+        panel.height = 60
+        stamp.translation = [0, 10]
+        pv.translation = [px, topY + 176]
+        pv.visible = true
+        return
+    end if
+    clip.visible = true
+    panel.height = 236
+    stamp.translation = [0, 190]
+    pv.translation = [px, topY]
     img = m.top.findNode("previewImg")
     if th.kind = "bif"
         ' the last frame at or before atSec (binary search over the frame times)
@@ -4136,7 +4240,9 @@ end function
 
 sub onFocusChanged()
     if not m.top.hasFocus() then return
-    if m.errorBox.visible
+    if m.recoveryPicker <> invalid
+        m.recoveryPicker.setFocus(true)
+    else if m.errorBox.visible
         m.errorPanel.setFocus(true)
     else if m.picker <> invalid
         m.picker.setFocus(true)
@@ -4341,17 +4447,21 @@ end sub
 
 ' ---------------------------------------------------------------- playback info (Cove for macOS: infoOverlay)
 
-' Top-left panel over the video, refreshed every 1.5 s until hidden (stays on across episodes)
+' Right panel over the video, refreshed every 1.5 s until hidden (stays on across episodes)
 sub togglePlaybackInfo()
     if m.pbInfo <> invalid
         m.pbTimer.control = "stop"
         m.top.removeChild(m.pbInfo)
         m.pbInfo = invalid
+        m.top.findNode("title").width = 1300
+        m.top.findNode("meta").width = 1300
         Log.line("Cove: playback info off")
         return
     end if
     m.pbInfo = createObject("roSGNode", "PlaybackInfoOverlay")
-    m.pbInfo.translation = [96, 54]
+    m.pbInfo.translation = [892, 64]
+    m.top.findNode("title").width = 780
+    m.top.findNode("meta").width = 780
     ' above the controls, under the status text, Skip intro, Up next and the side panels
     at = 0
     for i = 0 to m.top.getChildCount() - 1
@@ -4366,7 +4476,6 @@ sub togglePlaybackInfo()
         m.top.appendChild(m.pbTimer)
     end if
     m.pbTick = 0
-    m.pbServer = invalid
     m.pbTimer.control = "start"
     Log.line("Cove: playback info on")
     refreshPlaybackInfo()
@@ -4379,15 +4488,51 @@ sub refreshPlaybackInfo()
         return
     end if
     ' the server's view of a conversion (TranscodingInfo) every 3 s
-    if m.pbTick mod 2 = 0 and m.session <> invalid and m.session.method <> "DirectPlay" then askSessionInfo()
+    if m.pbTick mod 2 = 0 then askSessionInfo()
     m.pbTick = m.pbTick + 1
     m.pbInfo.lines = playbackInfoLines()
 end sub
 
+sub resetSessionInfo()
+    ' The old session stays available for stop reporting until onStream replaces it.
+    m.infoEpoch = m.infoEpoch + 1
+    m.factSeq = 0
+    m.pbServer = invalid
+    if m.methodTimer <> invalid then m.methodTimer.control = "stop"
+    if m.pbInfo <> invalid then m.pbInfo.lines = [{ k: "Play method", v: "Starting..." }]
+end sub
+
+function sessionTag(kind as string) as object
+    m.infoSeq = m.infoSeq + 1
+    return { kind: kind, itemId: m.top.item.id, playSessionId: Util.toText(m.session.playSessionId), deviceId: Util.deviceId(), epoch: m.infoEpoch, seq: m.infoSeq }
+end function
+
+function sessionActive() as boolean
+    return not m.closing and m.session <> invalid and m.playTask = invalid and not m.errorBox.visible and m.session.method <> "DirectPlay"
+end function
+
+function currentSessionReply(tag as object) as boolean
+    return sessionActive() and tag.epoch = m.infoEpoch and tag.itemId = m.top.item.id and tag.playSessionId = Util.toText(m.session.playSessionId)
+end function
+
+' Both requests feed one cache. An older method check can use newer facts, never replace them.
+function updateSessionFacts(r as object) as dynamic
+    if r.tag.seq <= m.factSeq then return Util.field(m.pbServer, "info")
+    m.factSeq = r.tag.seq
+    if r.code = 200
+        ti = Playback.sessionFacts(r.json, m.session, r.tag.deviceId)
+        m.pbServer = invalid
+        if ti <> invalid then m.pbServer = { itemId: r.tag.itemId, info: ti }
+    end if
+    return Util.field(m.pbServer, "info")
+end function
+
 sub askSessionInfo()
+    if not sessionActive() then return
     if m.pbTask <> invalid and m.pbTask.state = "run" then return
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + Util.deviceId(), headers: Api.headers(m.top.server, true), body: "", tag: { kind: "pbSession", itemId: m.top.item.id }, timeout: 8000 }
+    tag = sessionTag("pbSession")
+    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + tag.deviceId, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: 8000 }
     t.observeField("response", "onPbSession")
     m.pbTask = t
     t.control = "RUN"
@@ -4414,10 +4559,11 @@ sub startMethodCheck()
 end sub
 
 sub askMethodInfo()
-    if m.session = invalid or m.closing then return
+    if not sessionActive() or not m.started then return
     m.methodTries = m.methodTries + 1
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + Util.deviceId(), headers: Api.headers(m.top.server, true), body: "", tag: { kind: "methodCheck", itemId: m.top.item.id, playSessionId: Util.toText(m.session.playSessionId) }, timeout: 8000 }
+    tag = sessionTag("methodCheck")
+    t.request = { method: "GET", url: Util.toText(m.top.server.url) + "/Sessions?DeviceId=" + tag.deviceId, headers: Api.headers(m.top.server, true), body: "", tag: tag, timeout: 8000 }
     t.observeField("response", "onMethodInfo")
     m.methodTask = t
     t.control = "RUN"
@@ -4426,15 +4572,13 @@ end sub
 sub onMethodInfo(ev as object)
     r = ev.getData()
     s = m.session
-    if s = invalid or m.closing or r.tag.itemId <> m.top.item.id or Util.toText(r.tag.playSessionId) <> Util.toText(s.playSessionId) then return
-    ti = invalid
-    if r.code = 200 and type(r.json) = "roArray" and r.json.count() > 0 and Util.isAA(r.json[0]) then ti = r.json[0].TranscodingInfo
+    if not currentSessionReply(r.tag) then return
+    ti = updateSessionFacts(r)
     known = Util.isAA(ti) and (ti.IsVideoDirect <> invalid or ti.IsAudioDirect <> invalid)
     if not known and m.methodTries < 3
         m.methodTimer.control = "start"
         return
     end if
-    if Util.isAA(ti) then m.pbServer = { itemId: r.tag.itemId, info: ti }
     fixed = Playback.classifyMethod(Util.toText(s.url), ti, Util.toText(s.sourceAudioCodec))
     vid = "?"
     aud = "?"
@@ -4456,13 +4600,7 @@ end sub
 
 sub onPbSession(ev as object)
     r = ev.getData()
-    if r.tag.itemId <> m.top.item.id or r.code <> 200 or type(r.json) <> "roArray" or r.json.count() = 0 then return
-    ti = r.json[0].TranscodingInfo
-    if ti <> invalid and GetInterface(ti, "ifAssociativeArray") <> invalid
-        m.pbServer = { itemId: r.tag.itemId, info: ti }
-    else
-        m.pbServer = invalid
-    end if
+    if currentSessionReply(r.tag) then updateSessionFacts(r)
 end sub
 
 ' [{ k, v }]: play method, why converting, file, source / server video and audio, subtitles, what the Roku gets
@@ -4473,64 +4611,78 @@ function playbackInfoLines() as object
     if shown = "" then shown = Util.toText(m.top.item.title)
     if shown <> "" then out.push({ k: "Title", v: shown })
     s = m.session
-    if s = invalid
+    if s = invalid or m.playTask <> invalid
         out.push({ k: "Play method", v: "Starting..." })
         return out
     end if
     method = MediaInfo.methodLabel(Util.toText(s.method))
-    if Util.toText(s.streamFormat) <> "" then method = method + " (" + UCase(Util.toText(s.streamFormat)) + ")"
-    out.push({ k: "Play method", v: method })
+    if s.method = "DirectPlay" or s.method = "DirectStream" or s.method = "Transcode"
+        if Util.toText(s.streamFormat) <> "" then method = method + " · " + UCase(Util.toText(s.streamFormat))
+        out.push({ k: "Play method", v: method })
+    end if
+    if m.opts.maxBitrate <> invalid
+        cap = Tracks.qualityLabel(m.opts.maxBitrate)
+        if m.opts.maxBitrate > 0 and cap = "Automatic" then cap = MediaInfo.rateText(m.opts.maxBitrate)
+        out.push({ k: "Quality cap", v: cap })
+    end if
     ti = invalid
-    if m.pbServer <> invalid and m.pbServer.itemId = m.top.item.id and s.method <> "DirectPlay" then ti = m.pbServer.info
+    if m.pbServer <> invalid and m.pbServer.itemId = m.top.item.id and (s.method = "DirectStream" or s.method = "Transcode") then ti = m.pbServer.info
     why = ""
     ' (v1.8 fix 3c) Cove's own MKV remux and its converted retry named as such (Emby calls both DirectPlayError)
     remux = Util.flag(s, "remux")
     retry = Util.flag(s, "retry")
-    if ti <> invalid then why = MediaInfo.whyConverting(ti.TranscodeReasons, remux, retry)
-    if why = "" and s.method <> "DirectPlay" then why = MediaInfo.whyConverting(MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons"), remux, retry)
-    if why <> "" then out.push({ k: "Why transcoding", v: why })
+    if s.method = "Transcode" or s.method = "DirectStream"
+        reasons = Util.field(ti, "TranscodeReasons")
+        if MediaInfo.whyConverting(reasons, false, false) = "" then reasons = MediaInfo.queryValue(Util.toText(s.url), "TranscodeReasons")
+        why = MediaInfo.whyConverting(reasons, remux, retry)
+        if why <> "" then out.push({ k: "Reason", v: why })
+    end if
     src = MediaInfo.findSource(m.info, Util.toText(s.mediaSourceId))
+    if src <> invalid and Util.toText(s.mediaSourceId) <> "" and Util.toText(src.Id) <> Util.toText(s.mediaSourceId) then src = invalid
     if src <> invalid
         f = UCase(Util.toText(src.Container))
         sz = MediaInfo.sizeText(src.Size)
         if sz <> "" then f = f + " · " + sz
         br = MediaInfo.rateText(src.Bitrate)
         if br <> "" then f = f + " · " + br
-        out.push({ k: "Container", v: f })
+        if f.startsWith(" · ") then f = Mid(f, 4)
+        if f <> "" then out.push({ k: "Container", v: f })
         vids = MediaInfo.streamsOfType(src, "Video")
         if vids.count() > 0 then out.push({ k: "Source video", v: MediaInfo.videoLine(vids[0]) })
         a = MediaInfo.streamAt(src, effectiveAudio())
-        if a <> invalid then out.push({ k: "Source audio", v: MediaInfo.trackLine(a) })
-    end if
-    subText = Tracks.subLabel(m.tracks, m.opts.sub)
-    if m.opts.sub >= 0
-        if m.opts.burn
-            subText = subText + " (burned in)"
-        else
-            subText = subText + " (text)"
+        if a <> invalid and a.Type = "Audio"
+            audioText = PlayerLook.trackText({ language: a.Language, codec: a.Codec, channels: a.Channels, displayTitle: a.DisplayTitle, index: a.Index })
+            out.push({ k: "Source audio", v: audioText })
         end if
+    end if
+    subText = "Off"
+    if m.opts.sub >= 0
+        subTrack = Tracks.findSub(m.tracks, m.opts.sub)
+        subText = "Track " + m.opts.sub.toStr()
+        if subTrack <> invalid then subText = PlayerLook.trackText(subTrack)
+        if m.opts.burn and LCase(subText).instr("burned in") < 0 then subText = subText + " (burned in)"
     end if
     out.push({ k: "Subtitles", v: subText })
     if ti <> invalid
-        v = "?"
+        videoParts = []
         if Util.flag(ti, "IsVideoDirect")
-            v = "copied"
+            videoParts.push("copied")
         else if Util.toText(ti.VideoCodec) <> ""
-            v = UCase(Util.toText(ti.VideoCodec))
+            videoParts.push(UCase(Util.toText(ti.VideoCodec)))
         end if
         w = Int(MediaInfo.toNumber(ti.Width))
         h = Int(MediaInfo.toNumber(ti.Height))
-        if w > 0 and h > 0 then v = v + " · " + w.toStr() + "x" + h.toStr()
-        out.push({ k: "Server video", v: v })
-        au = "?"
+        if w > 0 and h > 0 then videoParts.push(w.toStr() + "x" + h.toStr())
+        if videoParts.count() > 0 then out.push({ k: "Server video", v: Util.join(videoParts, " · ") })
+        audioParts = []
         if Util.flag(ti, "IsAudioDirect")
-            au = "copied"
+            audioParts.push("copied")
         else if Util.toText(ti.AudioCodec) <> ""
-            au = UCase(Util.toText(ti.AudioCodec))
+            audioParts.push(UCase(Util.toText(ti.AudioCodec)))
         end if
         ch = Int(MediaInfo.toNumber(ti.AudioChannels))
-        if ch > 0 then au = au + " · " + ch.toStr() + " ch"
-        out.push({ k: "Server audio", v: au })
+        if ch > 0 then audioParts.push(ch.toStr() + " ch")
+        if audioParts.count() > 0 then out.push({ k: "Server audio", v: Util.join(audioParts, " · ") })
         sb = MediaInfo.rateText(ti.Bitrate)
         if sb <> "" then out.push({ k: "Stream bitrate", v: sb })
         fps = MediaInfo.toNumber(ti.Framerate)
@@ -4570,7 +4722,7 @@ function playbackInfoLines() as object
         end if
         if sg <> "" then out.push({ k: "Segment", v: sg })
     end if
-    out.push({ k: "Position", v: Playback.clock(m.video.position) + " / " + Playback.clock(m.video.duration) + "  (" + Util.toText(m.video.state) + ")" })
+    out.push({ k: "Position", v: PlayerLook.timePair(m.video.position, m.video.duration) + "  (" + Util.toText(m.video.state) + ")" })
     if m.speed <> 1 then out.push({ k: "Speed", v: m.speedId + "×" })
     return out
 end function
@@ -4640,14 +4792,17 @@ sub openSubsMenu()
     checkStreams("menu")
     langRows = [{ id: "-1", label: "Off" }]
     for each s in m.tracks.subs
-        langRows.push({ id: s.index.toStr(), label: s.label })
+        langRows.push({ id: s.index.toStr(), label: PlayerLook.trackText(s) })
     end for
     styles = []
     ' (text subtitles only: burned-in ones are part of the picture)
     if m.opts.sub >= 0 and not m.opts.burn
         o = []
         for each ms in [-5000, -4500, -4000, -3500, -3000, -2500, -2000, -1500, -1000, -500, -250, 0, 250, 500, 1000, 1500, 2000, 2500, 3000, 3500, 4000, 4500, 5000]
-            o.push({ id: ms.toStr(), label: delayLabel(ms) })
+            direction = "No delay"
+            if ms < 0 then direction = "Earlier"
+            if ms > 0 then direction = "Later"
+            o.push({ id: ms.toStr(), label: delayLabel(ms) + " · " + direction })
         end for
         styles.push({ key: "delay", label: "Subtitle delay", options: o, current: m.subDelayMs.toStr() })
     end if

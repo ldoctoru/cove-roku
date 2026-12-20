@@ -641,6 +641,57 @@ namespace Playback
         return "DirectStream"
     end function
 
+    ' /Sessions is device-filtered. Id identifies the login session, not PlaySessionId.
+    ' Prefer a unique play match, then item and source. Conflicts always disqualify a row.
+    function sessionFacts(rows as dynamic, active as object, deviceId as string) as dynamic
+        if type(rows) <> "roArray" then return invalid
+        best = -1
+        facts = invalid
+        for each row in rows
+            if Util.isAA(row)
+                score = sessionMatch(row, active, deviceId)
+                if score > best
+                    best = score
+                    facts = row.TranscodingInfo
+                else if score = best
+                    facts = invalid
+                end if
+            end if
+        end for
+        ' Only trust a device-only answer when the query returned a single row.
+        if best = 0 and rows.count() <> 1 then return invalid
+        if Util.isAA(facts) then return facts
+        return invalid
+    end function
+
+    function sessionMatch(row as object, active as object, deviceId as string) as integer
+        device = Util.toText(row.DeviceId)
+        if device <> "" and device <> deviceId then return -1
+        score = 0
+        for each value in [row.PlaySessionId, Util.field(row.PlayState, "PlaySessionId")]
+            sid = Util.toText(value)
+            if sid <> "" and Util.toText(active.playSessionId) <> ""
+                if sid <> active.playSessionId then return -1
+                score = 4
+            end if
+        end for
+        for each value in [row.ItemId, Util.field(row.NowPlayingItem, "Id")]
+            item = Util.toText(value)
+            if item <> ""
+                if item <> active.itemId then return -1
+                score = score or 2
+            end if
+        end for
+        for each value in [row.MediaSourceId, Util.field(row.PlayState, "MediaSourceId")]
+            source = Util.toText(value)
+            if source <> "" and Util.toText(active.mediaSourceId) <> ""
+                if source <> active.mediaSourceId then return -1
+                score = score or 1
+            end if
+        end for
+        return score
+    end function
+
     ' (v1.3.1 E-5) The method from the server's session (GET /Sessions?DeviceId=: TranscodingInfo
     ' IsVideoDirect / IsAudioDirect), else the URL guess (Cove for macOS PlayMethod.classify)
     function classifyMethod(url as string, info as dynamic, sourceAudio = "" as string) as string

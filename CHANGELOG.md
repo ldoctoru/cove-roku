@@ -2,6 +2,17 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- Choose a lower quality cap when available after an early stop or repeated start timeout. Retry uses the displayed position.
+
+### Changed
+
+- Refreshed player controls, seek previews, audio and subtitle choices, and Playback Info.
+- The compact Next episode card shows the remaining seconds, a still and episode details when available. Back to Credits dismisses the card. Autoplay can still start at the end. Back during the end countdown stops playback.
+
 ## [1.16.0] - 2026-12-20
 
 ### Added

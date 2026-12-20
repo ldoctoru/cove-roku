@@ -153,7 +153,7 @@ end sub
 sub test_upNextText()
     n = { Name: "The Long Table", IndexNumber: 3, ParentIndexNumber: 2, SeriesName: "Iron Orchard", RunTimeTicks: 28200000000 }
     u = PlayerLook_upNextText(n)
-    t_eq(u.series, "Iron Orchard", "series on the still")
+    t_eq(u.series, "Iron Orchard", "series beside the still")
     t_eq(u.title, "3. The Long Table", "number and name")
     t_eq(u.meta, "S2 · E3 · 47 min", "season, episode, runtime")
     b = PlayerLook_upNextText({ Name: "Pilot" })
@@ -166,19 +166,22 @@ sub test_upNextText()
 end sub
 
 sub test_upNextHead()
-    t_eq(PlayerLook_upNextHead(8), "UP NEXT · 8 s", "the countdown in the head")
-    t_eq(PlayerLook_upNextHead(0), "UP NEXT", "no countdown")
+    t_eq(PlayerLook_upNextHead(8), "Next episode · 8 s", "the countdown in the head")
+    t_eq(PlayerLook_upNextHead(0), "Next episode", "no countdown")
 end sub
 
 sub test_upNextLayout()
     u = PlayerLook_upNextLayout()
-    t_eq(u.x + u.w, 1832, "right edge on the inset")
-    t_eq(u.y + u.h, 990, "90 px above the bottom")
-    t_eq(u.artW, u.w - 40, "the still fills the padding")
-    t_eq(u.artH, Int(u.artW * 9 / 16 + 0.5), "16:9 still")
-    t_eq(u.radius, 18, "radius 18 still")
-    t_eq(u.playW + 12 + u.altW, u.artW, "two buttons across the card")
-    t_eq(u.btnY + u.btnH + 20, u.h, "20 px padding under the buttons")
+    t_ok(u.x + u.w <= 1824 and u.y >= 54, "overscan inset")
+    t_ok(u.y + u.h <= 1080 - 108 - 204, "two caption lines clear")
+    t_ok(u.w * u.h < 450 * 460, "less area than old card")
+    t_eq(u.artW * 9, u.artH * 16, "16:9")
+    t_ok(u.textX + u.textW <= u.w - u.pad and u.textX > u.pad + u.artW, "bounded text column")
+    t_eq(u.playW + 12 + u.altW, u.w - 2 * u.pad, "one action row")
+    t_ok(u.btnY + u.btnH <= u.warningY and u.warningY + 30 <= u.h, "warning clear of actions")
+    longName = String(180, "x")
+    t_eq(PlayerLook_upNextText({ Name: longName }).title, longName, "label clips without losing speech text")
+    t_eq(PlayerLook_upNextText({ Name: " " }).title, "Next episode", "blank name")
 end sub
 
 sub test_panelLook()
@@ -229,4 +232,29 @@ sub test_ownedAnswer()
     t_ok(not PlayerLook_ownedAnswer({ itemId: "a" }, "a", 3), "no generation: never")
     t_ok(not PlayerLook_ownedAnswer({ itemId: "a", gen: "3" }, "a", 3), "a generation that is no number")
     t_ok(not PlayerLook_ownedAnswer(invalid, "a", 3), "no tag")
+end sub
+
+sub test_transport_bounds_and_time()
+    g = PlayerLook_geometry()
+    for each n in [3, 5]
+        for tools = 0 to 10
+            r = PlayerLook_rowXs(n, tools)
+            t_ok(r.captionW >= 280 and r.captionX + r.captionW <= r.toolsX - 24, "conditional tools clear caption")
+        end for
+    end for
+    t_ok(g.timesY >= g.barY + g.knobFocus \ 2 + g.halo, "time clears focused halo")
+    t_eq(PlayerLook_timePair(65, 0), "1:05", "unknown total")
+    t_eq(PlayerLook_timePair(65, 3601), "1:05 / 1:00:01", "known total")
+    t_ok(PlayerLook_previewTop(260) + 236 + 204 <= 820, "two caption lines clear picture")
+    t_eq(PlayerLook_previewTop(0), g.previewY, "no captions")
+    t_eq(PlayerLook_previewX(88), 88, "left edge")
+    t_eq(PlayerLook_previewX(1832), 1496, "right edge")
+end sub
+
+sub test_player_track_facts()
+    t = Tracks_fromItem({ MediaStreams: [{ Type: "Subtitle", Index: 3, Language: "ron", IsExternal: true, Codec: "subrip", DisplayTitle: String(100, "W") }, { Type: "Audio", Index: 2, Language: "eng", Codec: "ac3", Channels: 6, DisplayTitle: "Commentary" }] })
+    s = PlayerLook_trackText(t.subs[0])
+    t_ok(s.startsWith("Romanian · External SRT") and s.len() <= 38, "sidecar facts survive overflow")
+    t_eq(PlayerLook_trackText(t.audio[0]), "English · AC3 · 6 ch · Commentary", "actual channel count")
+    t_eq(PlayerLook_trackText({ index: 4 }), "Track 4", "missing metadata")
 end sub
