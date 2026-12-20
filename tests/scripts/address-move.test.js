@@ -62,7 +62,7 @@ const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressM
     "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
     "startQuickConnect", "stopQuickConnect", "onQcResult",
     // (round 5) every Quick Connect observer, through the same check
-    "qcEventCurrent", "onQcCode", "onQcError", "showSignInItems",
+    "dispatchResponse", "onUsers", "qcEventCurrent", "onQcCode", "onQcError", "showSignInItems",
     // (round 5, SE-04) the last profile's sign-out (runs as t_realSignOut: runAct's acts keep the harness stub)
     "signOut",
     // (round 4) the sign-in screen opened again, and the parent PIN of a held sign-in
