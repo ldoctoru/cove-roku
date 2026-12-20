@@ -38,7 +38,6 @@ sub init()
     m.taskList = []
     m.waiting = 0
     m.gen = 0
-    m.task = invalid
     m.failed = 0
     m.failedKeys = []
     m.lastError = ""
@@ -233,5 +232,16 @@ function probe(a = invalid as dynamic) as object
     for each t in m.taskList
         if t.gen = m.gen then tasks = tasks + 1
     end for
-    return { rows: Util_join(rows, " / "), sizes: Util_join(sizes, ","), heights: Util_join(heights, ","), focus: f, at: m.grid.rowItemFocused, status: m.status.text, panel: m.errorPanel.visible, panelText: m.errorPanel.message, opacity: m.grid.opacity, shown: m.grid.visible, dimmed: m.dimmed, gen: m.gen, tasks: tasks, waiting: m.waiting, debounce: m.debounce.control }
+    stopped = 0
+    if a <> invalid and a.run <> invalid
+        for each task in m.taskList
+            if task.gen = a.run and task.control = "stop" then stopped = stopped + 1
+        end for
+    end if
+    if a <> invalid and a.reopen = true
+        m.recalled = false
+        onServer()
+    end if
+    memo = Items_recallTerm(m.global.searchMemo, Items_searchKey(m.top.server))
+    return { stopped: stopped, memo: memo, term: m.keyboard.text, obsolete: m.doesExist("task"), rows: Util_join(rows, " / "), sizes: Util_join(sizes, ","), heights: Util_join(heights, ","), focus: f, at: m.grid.rowItemFocused, status: m.status.text, panel: m.errorPanel.visible, panelText: m.errorPanel.message, opacity: m.grid.opacity, shown: m.grid.visible, dimmed: m.dimmed, gen: m.gen, tasks: tasks, waiting: m.waiting, debounce: m.debounce.control }
 end function
