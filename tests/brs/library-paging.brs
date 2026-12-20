@@ -50,7 +50,7 @@ sub t_lp_page()
     m.letter = ""
     m.skeleton = { active: true }
     m.status = { visible: true, text: "" }
-    m.top = { isInFocusChain: t_lp_true, library: { collectionType: "movies" } }
+    m.top = { visible: true, isInFocusChain: t_lp_true, library: { collectionType: "movies" } }
     m.grid = { content: createObject("roSGNode", "ContentNode"), itemFocused: 0, jumpToItem: -1, setFocus: t_lp_focus }
 end sub
 
@@ -189,4 +189,15 @@ sub t_lp_visible()
     ' (focus on the first card, 30 loaded: within 8 rows of the end, so the usual next page)
     t_eq(t_lp_loads(), "36", "the usual pageMore")
     t_eq(m.autoPaged, 0, "not an automatic page")
+    m.top.visible = false
+    root = m.grid.content
+    root.picturesHidden = true
+    onPage(t_lp_answer(36, 100, 36, 36))
+    t_ok(root.isSameNode(m.grid.content), "late page appends to covered grid")
+    t_eq(root.getChildCount(), 66, "late cards retained")
+    t_ok(root.picturesHidden, "append remains covered")
+    onPage(t_lp_answer(0, 100, 36, 12))
+    t_ok(not root.isSameNode(m.grid.content), "refresh replaces old root")
+    t_ok(m.grid.content.picturesHidden, "replacement covered before warning")
+    t_eq(m.grid.content.getChildCount(), 12, "replacement retained")
 end sub
