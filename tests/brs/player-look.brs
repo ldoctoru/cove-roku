@@ -233,7 +233,7 @@ sub t_pl_bar()
     t_eq(r.trackH, 8, "8 px track at rest")
     t_eq(r.knob, 28, "28 px knob")
     t_eq(r.knobX, 858, "on the played edge")
-    t_eq(r.elapsed, "0:50", "elapsed")
+    t_eq(r.elapsed, "0:50 / 1:40", "elapsed")
     t_eq(r.right, "Ends at 9:41 PM  ·  " + Chr(8722) + "0:50", "Ends at, then the negative time left")
     r = p.callFunc("bar", { duration: 100.0, position: 70.0, buffer: 60.0 })
     t_eq(r.buffer, 0, "buffer behind the position: none")
@@ -397,6 +397,10 @@ sub t_pl_picker()
     t_eq(a.getChild(1).uri, "pkg:/images/ui/white_r18.9.png", "the Audio panel in the new look")
     t_eq(a.getChild(1).blendColor, "0x15171CF2", "the side panel's dark")
     t_eq(a.getChild(3).content.getChild(1).title, "> French", "the current track marked as before")
+    a.look = "player"
+    a.options = [{ id: "1", label: "English" }, { id: "2", label: "French" }]
+    t_eq(a.getChild(3).content.getChild(1).title, "Active · French", "selection independent of focus")
+    t_eq(a.getChild(1).translation[0] + a.getChild(1).width, 1832, "safe edge")
 end sub
 
 sub t_pl_card_teardown()

@@ -230,3 +230,26 @@ sub test_ownedAnswer()
     t_ok(not PlayerLook_ownedAnswer({ itemId: "a", gen: "3" }, "a", 3), "a generation that is no number")
     t_ok(not PlayerLook_ownedAnswer(invalid, "a", 3), "no tag")
 end sub
+
+sub test_transport_bounds_and_time()
+    g = PlayerLook_geometry()
+    for each n in [3, 5]
+        for tools = 0 to 10
+            r = PlayerLook_rowXs(n, tools)
+            t_ok(r.captionW >= 280 and r.captionX + r.captionW <= r.toolsX - 24, "conditional tools clear caption")
+        end for
+    end for
+    t_ok(g.timesY >= g.barY + g.knobFocus \ 2 + g.halo, "time clears focused halo")
+    t_eq(PlayerLook_timePair(65, 0), "1:05", "unknown total")
+    t_eq(PlayerLook_timePair(65, 3601), "1:05 / 1:00:01", "known total")
+    t_eq(PlayerLook_previewX(88), 88, "left edge")
+    t_eq(PlayerLook_previewX(1832), 1496, "right edge")
+end sub
+
+sub test_player_track_facts()
+    t = Tracks_fromItem({ MediaStreams: [{ Type: "Subtitle", Index: 3, Language: "ron", IsExternal: true, Codec: "subrip", DisplayTitle: String(100, "W") }, { Type: "Audio", Index: 2, Language: "eng", Codec: "ac3", Channels: 6, DisplayTitle: "Commentary" }] })
+    s = PlayerLook_trackText(t.subs[0])
+    t_ok(s.startsWith("Romanian · External SRT") and s.len() <= 38, "sidecar facts survive overflow")
+    t_eq(PlayerLook_trackText(t.audio[0]), "English · AC3 · 6 ch · Commentary", "actual channel count")
+    t_eq(PlayerLook_trackText({ index: 4 }), "Track 4", "missing metadata")
+end sub
