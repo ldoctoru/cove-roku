@@ -123,6 +123,7 @@ sub load()
             ids = fromSrv
         end if
     end if
+    m.top.serverLayoutActive = serverMode
     Log.line("Cove: home rows order " + Util.toText(Util.join(ids, ",").len()) + " chars, server layout " + Util.toText(serverMode))
     ' (v1.1) Settings → Home → Row options
     unw = HomeLayout.unwatchedQuery(Prefs.hideWatchedLatest())
@@ -515,6 +516,7 @@ end function
 
 ' One answer read as a list of objects: route memory, 401 (403 too for the libraries) asks for the sign-in
 function readList(r as object, sp as object) as object
+    if r.code = 403 and sp.path.instr("/Movies/Recommendations") >= 0 then m.recDenied = true
     if r.code = 200 and sp.rawFallback <> "" then Api.rememberRoute(m.srv, sp.kind, sp.usedNew)
     if r.code = 401 or (r.code = 403 and sp.authOn403)
         m.top.authFailed = true
@@ -777,23 +779,41 @@ sub loadBecause()
         recList = m.pendingRows[0].list
         played = m.pendingRows[1].list
     end if
-    rows = HomeLayout.becauseFromRecommendations(recList, want)
+    played = Ratings.keepChecked(m.srv, played)
+    allowedSeeds = []
+    for each seed in played
+        if seed.Type = "Movie" or seed.Type = "Episode"
+            if seed.Type <> "Episode" or Ratings.limitOf(m.srv) = 0 then allowedSeeds.push(seed)
+        end if
+    end for
+    played = allowedSeeds
+    groups = HomeLayout.becauseFromRecommendations(recList, 3)
+    for each group in groups
+        group.items = Ratings.keepChecked(m.srv, group.items)
+    end for
+    rows = HomeLayout.verifiedGroups(groups, HomeLayout.becauseBaselines(played, {}, 20))
+    while rows.count() > want
+        rows.pop()
+    end while
     fromRec = rows.count()
     used = {}
     for each r in rows
         used[LCase(r.name)] = true
     end for
     ' (fewer Because categories than rows asked for: Similar of the last titles watched)
-    if rows.count() < want
+    if rows.count() < want and m.recDenied <> true
         bases = HomeLayout.becauseBaselines(played, used, want - rows.count())
         m.pendingRows = []
         for each b in bases
-            queueRow(b.name, getList(HomeLayout.similarPath(b.id, uid, f), ""), true)
+            if Util.isSafeId(b.id, false)
+                queueRow(b.name, getList(HomeLayout.similarPath(b.id, uid, f), ""), true)
+                m.pendingRows.peek().baseId = b.id
+            end if
         end for
-        if bases.count() > 0 then fetchQueued(true)
+        if m.pendingRows.count() > 0 then fetchQueued(true)
         if m.top.authFailed then return
         for each p in m.pendingRows
-            rows.push({ name: p.title, baseId: "", items: p.list })
+            rows.push({ name: p.title, baseId: p.baseId, items: HomeLayout.uniqueChildren(Ratings.keepChecked(m.srv, p.list)) })
         end for
     end if
     m.pendingRows = []
@@ -810,7 +830,7 @@ sub loadBecause()
             had = one.getChildCount()
             addRow(one, HomeLayout.becauseTitle(r.name), r.items, false, invalid)
             ' (v1.7.1 NV6-1) marked, so a reload can carry the row over and this task find it again
-            if one.getChildCount() > had then one.getChild(had).addFields({ because: true })
+            if one.getChildCount() > had then one.getChild(had).addFields({ because: true, rowId: "because:" + r.baseId })
         end if
     end for
     n = one.getChildCount()
@@ -831,6 +851,7 @@ sub loadBecause()
             src = one.getChild(i)
             dst = shown.getChild(kept[i])
             dst.title = src.title
+            dst.rowId = src.rowId
             cards = src.getChildren(-1, 0)
             src.removeChildrenIndex(src.getChildCount(), 0)
             dst.removeChildrenIndex(dst.getChildCount(), 0)

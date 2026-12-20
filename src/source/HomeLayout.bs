@@ -39,6 +39,10 @@ namespace HomeLayout
     end function
 
     sub writeState(serverId as string, st as object)
+        Util.writeText(regKey(serverId), encodeState(st))
+    end sub
+
+    function encodeState(st as object) as string
         parts = []
         for each id in st.order
             if st.flags.doesExist(id) and st.flags[id] = true
@@ -51,8 +55,8 @@ namespace HomeLayout
         end for
         out = Util.join(parts, ",")
         if st.server then out = "@" + out
-        Util.writeText(regKey(serverId), out)
-    end sub
+        return out
+    end function
 
     ' (when a server is removed)
     sub forget(serverId as string)
@@ -454,7 +458,7 @@ namespace HomeLayout
 
     ' The last titles watched to the end (films and episodes), for the /Similar fallback
     function playedQuery() as string
-        return "Recursive=true&IncludeItemTypes=Movie,Episode&SortBy=DatePlayed&SortOrder=Descending&Filters=IsPlayed&Fields=SeriesId,SeriesName&EnableImages=false&Limit=20"
+        return "Recursive=true&IncludeItemTypes=Movie,Episode&SortBy=DatePlayed&SortOrder=Descending&Filters=IsPlayed&Fields=SeriesId,SeriesName,OfficialRating&EnableImages=false&Limit=20"
     end function
 
     function similarPath(itemId as string, uid as string, f as string) as string
@@ -542,4 +546,35 @@ namespace HomeLayout
         return ageSecs >= 0 and ageSecs < 600 and playedNow = playedThen
     end function
 
+    ' Only trusted played items supply row identity and display text. CategoryId is opaque.
+    function verifiedGroups(groups as object, bases as object) as object
+        out = []
+        used = {}
+        for each g in groups
+            for each b in bases
+                if b.name = g.name and not used.doesExist(b.id)
+                    children = uniqueChildren(g.items)
+                    if children.count() > 0
+                        out.push({ baseId: b.id, name: b.name, items: children })
+                        used[b.id] = true
+                    end if
+                    exit for
+                end if
+            end for
+        end for
+        return out
+    end function
+
+    function uniqueChildren(list as object) as object
+        seen = {}
+        out = []
+        for each child in list
+            id = Util.toText(Util.field(child, "Id"))
+            if Util.isSafeId(id, false) and not seen.doesExist(id)
+                out.push(child)
+                seen[id] = true
+            end if
+        end for
+        return out
+    end function
 end namespace
