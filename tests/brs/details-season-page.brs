@@ -68,6 +68,7 @@ end function
 ' The bar drawn again (an answer redraws it); its controls and the focused one
 function redraw(a as dynamic) as object
     if a <> invalid
+        if a.remaining <> invalid then m.seasonList.push({ Id: "s2", Name: "Season 2", UserData: { UnplayedItemCount: a.remaining } })
         if a.multi = true
             m.tabsViewW = 260
             m.seasonList.push({ Id: "s2", Name: "Season 2" })

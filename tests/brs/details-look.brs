@@ -70,6 +70,19 @@ sub Main()
     t_ok(r.log = "load:s2" and r.episode = "", "OK clears old episodes and loads Season 2 once")
     r = d.callFunc("redraw", { state: "rows" })
     t_ok(r.selected = 1 and r.band and r.bandX > 0 and not r.cursor, "new selection restored")
+    t_case("rapid_season_action")
+    for each remaining in [0, 2]
+        for each mixed in [true, false]
+            d = createObject("roSGNode", "DetailsSeasonPage")
+            d.callFunc("episodes", { played: [mixed, false] })
+            d.callFunc("redraw", { remaining: remaining })
+            d.callFunc("press", { key: "right" })
+            r = d.callFunc("press", { key: "right" })
+            if r.at = "filter" then d.callFunc("press", { key: "right" })
+            r = d.callFunc("press", { key: "OK" })
+            t_eq(r.log, "mark:s2:" + Util_toText(remaining > 0), "rapid action targets previewed season")
+        end for
+    end for
     t_case("automatic_season")
     d = createObject("roSGNode", "DetailsSeasonPage")
     d.callFunc("redraw", { multi: true })
