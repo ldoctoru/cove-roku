@@ -61,6 +61,8 @@ sub init()
     m.action = m.top.findNode("action")
     m.actionLabel = m.top.findNode("actionLabel")
     m.upNext = m.top.findNode("upNext")
+    m.upNext.observeField("visible", "placePlaybackInfo")
+    m.subLayer.observeField("cueActive", "placePlaybackInfo")
     m.progressTimer = m.top.findNode("progressTimer")
     m.closeTimer = m.top.findNode("closeTimer")
     m.countdown = m.top.findNode("countdown")
@@ -98,6 +100,7 @@ sub init()
     m.jumpClock = createObject("roTimespan")
     m.seekTarget = -1.0
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     ' (v1.4) the focus while the controls show: "row" (the bottom row, m.idx in m.rowIds) or "bar" (the
     ' timeline); m.rowBack is the row button Up left from, Down / OK on the timeline return to it
     m.area = "row"
@@ -226,6 +229,7 @@ sub resetState()
     clearSubs()
     m.seekTarget = -1.0
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.osd.opacity = 0
     m.pauseClock = invalid
     ' playback speed (* menu → Speed), back to Settings → Playback → Default speed (v1.0 F-3) for every new
@@ -1871,6 +1875,7 @@ sub showPlayError(text as string, atSec as float, why as string)
     hideLoading()
     if m.picker <> invalid then closePicker()
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.osd.opacity = 0
     ' (the failed session ends on the server, as before a restart; the position is kept)
     ' (v1.10.3 JX-6) as failed, also before the first frame: Try Again replaces the session
@@ -2365,6 +2370,7 @@ sub onFinished()
         drawUpNextCard()
         showUpNextStill(m.next)
         m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
         m.osd.opacity = 0
         liftSubs(false)
         m.upNext.visible = true
@@ -3064,6 +3070,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             leavePlayer()
         else
             m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
             m.spokenKey = ""
             fadeOsd(0.0)
             focusPlayer()
@@ -3471,6 +3478,7 @@ sub showOsd(autoHide as boolean, area = "row" as string)
     pauseCreditsCard()
     if not m.osdShown
         m.osdShown = true
+        if m.pbInfo <> invalid then placePlaybackInfo()
         m.area = area
         m.idx = 0
         m.rowBack = -1
@@ -3488,6 +3496,7 @@ end sub
 sub hideOsd()
     if m.video.state = "paused" or m.seekTarget >= 0 or m.picker <> invalid then return
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.spokenKey = ""
     ' (v1.5.2 P5-10) the controls hid: the Episodes press waiting for its list is dropped
     m.epPanelWanted = false
@@ -4459,7 +4468,7 @@ sub togglePlaybackInfo()
         return
     end if
     m.pbInfo = createObject("roSGNode", "PlaybackInfoOverlay")
-    m.pbInfo.translation = [892, 64]
+    placePlaybackInfo()
     m.top.findNode("title").width = 780
     m.top.findNode("meta").width = 780
     ' above the controls, under the status text, Skip intro, Up next and the side panels
@@ -4481,6 +4490,16 @@ sub togglePlaybackInfo()
     refreshPlaybackInfo()
 end sub
 
+sub placePlaybackInfo()
+    if m.pbInfo = invalid then return
+    busy = m.osdShown or m.picker <> invalid or m.still.visible or m.errorBox.visible
+    if m.subLayer.visible and m.subLayer.cueActive then busy = true
+    bounds = PlayerLook.infoBounds(m.upNext.visible, busy)
+    m.pbInfo.visible = bounds.visible
+    m.pbInfo.translation = [bounds.x, bounds.y]
+    if m.pbInfo.panelWidth <> bounds.w then m.pbInfo.panelWidth = bounds.w
+end sub
+
 sub refreshPlaybackInfo()
     if m.pbInfo = invalid then return
     if m.closing
@@ -4490,6 +4509,7 @@ sub refreshPlaybackInfo()
     ' the server's view of a conversion (TranscodingInfo) every 3 s
     if m.pbTick mod 2 = 0 then askSessionInfo()
     m.pbTick = m.pbTick + 1
+    placePlaybackInfo()
     m.pbInfo.lines = playbackInfoLines()
 end sub
 
@@ -4848,6 +4868,7 @@ sub askStill(kind as string)
     m.countdown.control = "stop"
     m.hideTimer.control = "stop"
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.osd.opacity = 0
     liftSubs(false)
     name = Util.toText(m.top.item.title)
