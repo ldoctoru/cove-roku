@@ -156,6 +156,7 @@ sub init()
     m.tasksHolder = invalid
     tasksHolder()
     m.picker = invalid
+    m.recoveryPicker = invalid
     m.pausedByPicker = false  ' the picker paused the video (closing it resumes only then)
     m.bifTask = invalid
     m.bifPath = ""
@@ -1841,7 +1842,7 @@ end sub
 ' The video didn't start: try once with the server converting it, then explain
 sub onWatchdog()
     if m.errorBox.visible then return
-    if m.started or m.closing then return
+    if m.started or m.closing or m.playTask <> invalid then return
     if m.waitItem = true
         ' Retire this visit before a late item reply can start behind the error panel.
         m.visitGen = m.visitGen + 1
@@ -1875,7 +1876,8 @@ sub showPlayError(text as string, atSec as float, why as string)
     ' (the failed session ends on the server, as before a restart; the position is kept)
     ' (v1.10.3 JX-6) as failed, also before the first frame: Try Again replaces the session
     reportFailedStop(atSec)
-    if why = "early end" or why = "no start"
+    recoverable = why = "early end" or why = "no start"
+    if recoverable
         if m.started then m.pauseOnStart = Playback.keepPauseOnRestart(true, Util.toText(m.playState), m.pausedByPicker)
         m.pausedByPicker = false
     end if
@@ -1885,7 +1887,7 @@ sub showPlayError(text as string, atSec as float, why as string)
     m.errorAt = atSec
     m.errorWhy = why
     btns = [{ id: "retry", label: "Try Again" }]
-    if why = "early end" or why = "no start"
+    if recoverable
         if atSec >= 0 then text = text + " Retry from " + Playback.clock(atSec) + "."
         if recoveryCaps().count() > 0 then btns.push({ id: "quality", label: "Choose quality" })
     end if
@@ -1987,7 +1989,8 @@ sub retryFromPanel(id as string)
     end if
     atSec = m.errorAt
     m.video.control = "stop"
-    stopEncoding()
+    ' These two paths already ended the encoding before showing the panel.
+    if m.errorWhy <> "early end" and m.errorWhy <> "no start" then stopEncoding()
     m.started = false
     m.failed = false
     m.progressTimer.control = "stop"
