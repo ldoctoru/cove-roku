@@ -21,6 +21,7 @@ sub Main()
     t_case("same_profile_reauthentication")
     t_auth_checks()
     t_case("confirm_sends_tokenless_identity_check")
+    t_discovery_ports()
     t_move_confirm_matching_id()
     t_case("confirm_answer_without_id_is_rejected")
     t_move_confirm_answer_without_id()
@@ -156,6 +157,7 @@ end sub
 
 ' (openSignIn's screens: a new stand-in node each time, pushed on top)
 function newMenu(id as string, title as string, line as string, items as object) as object
+    m.menuLine = line
     return t_screen(id)
 end function
 
@@ -1034,4 +1036,25 @@ sub t_incomplete_auth()
             t_ok(m.home.count() = 0 and Util_readText("servers") = before and m.heldAuth = invalid, "incomplete sign-in rejected before saving or PIN")
         end for
     end for
+end sub
+
+sub startProbe(candidates as object, name as string)
+    m.candidates = candidates
+end sub
+
+sub t_discovery_ports()
+    t_scene()
+    m.found = [{ id: "one", name: "NAS", address: "https://nas:8096/a" }, { id: "two", name: "NAS", address: "https://nas:8920/b" }]
+    items = foundItems("manual")
+    t_ok(items[0].label <> items[1].label and items[0].label.instr("nas:8096") >= 0 and items[1].label.instr("nas:8920") >= 0, "discovery distinguishes explicit ports")
+    for i = 0 to 1
+        pickFound(i)
+        t_eq(m.candidates[0], m.found[i].address, "selection keeps full endpoint")
+    end for
+    m.found[0].address = "https://omit:omit@[fd00::1]:8096/omit?omit#omit"
+    label = foundItems("manual")[0].label
+    t_ok(label.instr("[fd00::1]:8096") >= 0 and label.instr("omit") < 0, "IPv6 label hides private URL parts")
+    m.server = { id: "one", name: "NAS", type: "emby", url: "https://nas:8920/omit" }
+    t_si_open()
+    t_ok(m.menuLine.instr("nas:8920") >= 0 and m.menuLine.instr("omit") < 0, "sign-in identifies the chosen port")
 end sub

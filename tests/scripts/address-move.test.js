@@ -58,6 +58,7 @@ const FAKES = {
 };
 // (v1.10.3 SE-01) and the sign-in answers: password, Quick Connect and the one held for a parent PIN
 const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck", "isTopScreen",
+    "foundItems", "foundAddress", "pickFound",
     "validate", "onValidate", "authExpired", "authConfirmed", "onAuthExpiredCheck", "homeOwnerKey", "nowSecs",
     "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
     "startQuickConnect", "stopQuickConnect", "onQcResult",
