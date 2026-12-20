@@ -2916,20 +2916,28 @@ sub onEpisodes(json as object, startIndex = 0 as integer)
     total = raw.count()
     if Util.isAA(json) and json.TotalRecordCount <> invalid then total = Int(Util.toNumber(json.TotalRecordCount))
     m.epMoreLoading = false
-    if startIndex > 0 and m.episodesSeason = m.seasonIndex
+    kept = Ratings.keep(m.top.server, raw)
+    fetched = startIndex + raw.count()
+    ' Until the first visible card there is no focus event to request another page.
+    if startIndex > 0 and m.episodesSeason = m.seasonIndex and m.episodeList.count() > 0
         ' (v1.8.6 D-9) the next page: its cards are added, the ones on screen stay
-        more = Ratings.keep(m.top.server, raw)
-        m.episodeList.append(more)
+        m.episodeList.append(kept)
         m.epFetched = m.epFetched + raw.count()
         m.epTotal = total
         Log.line("Cove: details episodes page -> " + raw.count().toStr() + ", " + m.epFetched.toStr() + " of " + total.toStr())
-        appendEpisodeNodes(more)
+        appendEpisodeNodes(kept)
         rebuildRows()
         return
     end if
     ' (SC5-5) the season row follows the profile's limit, as Play All does
-    m.episodeList = Ratings.keep(m.top.server, raw)
-    m.epFetched = raw.count()
+    if kept.count() = 0 and raw.count() > 0 and fetched < total
+        clearEpisodes("loading")
+        m.epMoreLoading = true
+        getEpisodePage(Util.toText(m.seasonList[m.seasonIndex].Id), fetched)
+        return
+    end if
+    m.episodeList = kept
+    m.epFetched = fetched
     m.epTotal = total
     m.episodesSeason = m.seasonIndex
     m.epState = "ok"

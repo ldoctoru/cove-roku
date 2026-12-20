@@ -84,6 +84,25 @@ sub Main()
         end for
     end for
     t_case("automatic_season")
+    blocked = []
+    for i = 1 to 100
+        blocked.push({ Type: "Episode", Id: i.toStr(), OfficialRating: "TV-MA" })
+    end for
+    for each allowed in [true, false]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        d.callFunc("redraw", { multi: true })
+        d.callFunc("press", { key: "right" })
+        d.callFunc("press", { key: "down" })
+        r = d.callFunc("press", { page: { gen: 1, seasonId: "s2", start: 0, Items: blocked, TotalRecordCount: 101 } })
+        t_ok(r.offset = 100 and r.state = "loading" and r.waiting and r.episode = "", "filtered page continues without exposing restricted episodes")
+        last = [{ Id: "safe", Type: "Episode", OfficialRating: "G" }]
+        r = d.callFunc("press", { page: { gen: 0, seasonId: "s2", start: 100, Items: last, TotalRecordCount: 101 } })
+        t_eq(r.episode, "", "stale page ignored")
+        if not allowed then last = []
+        r = d.callFunc("press", { page: { gen: 1, seasonId: "s2", start: 100, Items: last, TotalRecordCount: 101 } })
+        t_eq(r.empty, not allowed, "empty state only after exhaustion")
+        if allowed then t_ok(r.episode = "safe" and r.waiting, "eligible card ready for deferred Down")
+    end for
     d = createObject("roSGNode", "DetailsSeasonPage")
     d.callFunc("redraw", { multi: true })
     d.callFunc("press", { key: "right" })

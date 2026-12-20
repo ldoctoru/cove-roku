@@ -94,6 +94,16 @@ end function
 function press(a as object) as object
     m.log = []
     if a.at <> invalid then m.elapsed = a.at
+    if a.page <> invalid
+        m.top.server = { maxRating: "PG" }
+        m.rowWait = {}
+        if episodesAnswerWanted(a.page) then onEpisodes(a.page, a.page.start)
+        out = bar(invalid)
+        out.offset = m.offset
+        out.empty = m.episodeStatus.visible
+        out.state = m.epState
+        return out
+    end if
     if a.nextUp = true
         m.top.server = {}
         m.seasonByUser = false
@@ -144,6 +154,7 @@ sub rebuildRowsNow()
 end sub
 
 sub getEpisodePage(seasonId as string, startIndex as integer)
+    m.offset = startIndex
     rec("load:" + seasonId)
 end sub
 
@@ -189,3 +200,13 @@ end function
 sub enterButtons(restore as boolean)
     m.state = "buttons"
 end sub
+
+sub buildEpisodeNodes()
+end sub
+
+sub appendEpisodeNodes(items as object)
+end sub
+
+function seriesTarget() as dynamic
+    return invalid
+end function
