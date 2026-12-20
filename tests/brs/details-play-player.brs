@@ -5,6 +5,7 @@ end sub
 function reply(body as object) as string
     m.waitItem = true
     m.watchdog = {}
+    m.errorBox = { visible: false }
     m.started = false
     m.video = { state: "none" }
     m.retried = false

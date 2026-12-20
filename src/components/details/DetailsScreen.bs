@@ -2718,7 +2718,14 @@ sub onNextUp(json as dynamic)
     ' (v1.8.6 D-8) no Next Up: Play goes to the first regular season's first unwatched episode
     if m.nextUp = invalid then ensureFirstEpisode()
     ' (SP-10) the seasons came first and waited: one season load, on the Next Up season
-    if m.seasonDue <> invalid then return
+    if m.seasonDue <> invalid
+        m.deferredNextUp = true
+        return
+    end if
+    applyNextSeason()
+end sub
+
+sub applyNextSeason()
     if m.seasonWaiting
         m.seasonWaiting = false
         m.seasonWait.control = "stop"
@@ -2909,20 +2916,28 @@ sub onEpisodes(json as object, startIndex = 0 as integer)
     total = raw.count()
     if Util.isAA(json) and json.TotalRecordCount <> invalid then total = Int(Util.toNumber(json.TotalRecordCount))
     m.epMoreLoading = false
-    if startIndex > 0 and m.episodesSeason = m.seasonIndex
+    kept = Ratings.keep(m.top.server, raw)
+    fetched = startIndex + raw.count()
+    ' Until the first visible card there is no focus event to request another page.
+    if startIndex > 0 and m.episodesSeason = m.seasonIndex and m.episodeList.count() > 0
         ' (v1.8.6 D-9) the next page: its cards are added, the ones on screen stay
-        more = Ratings.keep(m.top.server, raw)
-        m.episodeList.append(more)
+        m.episodeList.append(kept)
         m.epFetched = m.epFetched + raw.count()
         m.epTotal = total
         Log.line("Cove: details episodes page -> " + raw.count().toStr() + ", " + m.epFetched.toStr() + " of " + total.toStr())
-        appendEpisodeNodes(more)
+        appendEpisodeNodes(kept)
         rebuildRows()
         return
     end if
     ' (SC5-5) the season row follows the profile's limit, as Play All does
-    m.episodeList = Ratings.keep(m.top.server, raw)
-    m.epFetched = raw.count()
+    if kept.count() = 0 and raw.count() > 0 and fetched < total
+        clearEpisodes("loading")
+        m.epMoreLoading = true
+        getEpisodePage(Util.toText(m.seasonList[m.seasonIndex].Id), fetched)
+        return
+    end if
+    m.episodeList = kept
+    m.epFetched = fetched
     m.epTotal = total
     m.episodesSeason = m.seasonIndex
     m.epState = "ok"
@@ -3313,6 +3328,7 @@ end function
 sub cancelSeasonMove()
     m.tabDown = false
     if m.seasonDue = invalid then return
+    m.deferredNextUp = false
     m.seasonDue = invalid
     m.seasonTimer.control = "stop"
     m.rows.opacity = 1
@@ -3359,7 +3375,9 @@ sub seasonBarKey(key as string)
         else if m.seasonTabs.callFunc("handleKey", key)
             m.focusEpisodes = false
             if m.seasonTabs.cursorIndex = m.seasonIndex
+                applyDeferred = m.deferredNextUp = true
                 cancelSeasonMove()
+                if applyDeferred then applyNextSeason()
             else
                 m.seasonDue = seasonClockMs() + 300
                 m.rows.opacity = 0
@@ -3369,6 +3387,7 @@ sub seasonBarKey(key as string)
                 m.seasonTimer.control = "start"
             end if
         else if key = "right" and m.barIds.count() > 1
+            if m.seasonDue <> invalid then seasonBarKey("OK")
             m.barId = m.barIds[1]
         end if
     else if key = "left"

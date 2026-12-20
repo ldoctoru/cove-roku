@@ -332,6 +332,18 @@ end sub
 sub t_pfs_prefirst_panel()
     t_player()
     m.retried = true
+    m.opts.burn = true
+    m.opts.sub = 2
+    m.watchdog.control = "start"
+    m.video.errorMsg = "Decoder failed"
+    onVideoError()
+    m.errorPanel.index = 1
+    onWatchdog()
+    t_ok(m.errorPanel.message.instr("Decoder failed") >= 0 and m.errorPanel.index = 1, "late watchdog preserves decoder error and recovery selection")
+    t_eq(m.watchdog.control, "stop", "terminal failure disarms watchdog")
+    t_failedStop(2400, "queued watchdog after video error")
+    t_player()
+    m.retried = true
     onWatchdog()
     t_eq(t_at("start"), -1, "no retry left: the error panel")
     t_failedStop(2400, "the error panel before the first frame")
@@ -350,6 +362,8 @@ sub t_pfs_user_back()
 end sub
 
 sub t_pfs_user_restart()
+    t_version_replay()
+    t_audio_replacement()
     ' (an audio switch through the server while playing)
     t_player()
     t_playing()
@@ -473,4 +487,66 @@ sub t_pfs_started_chapters()
     t_eq(m.seekTarget, 0, "previous chapter: 0:00 queued (20:34 is past the first chapter's start)")
     applySeek()
     t_eq(m.video.seek, 0, "previous chapter: applied")
+end sub
+
+function t_hasField(name as string) as boolean
+    return m.doesExist(name)
+end function
+
+sub t_audio_replacement()
+    for each mode in ["same", "quality", "convert"]
+        t_player()
+        t_playing()
+        m.tracks = { audio: [{ index: 2, language: "eng" }] }
+        m.video.hasField = t_hasField
+        m.video.availableAudioTracks = [{ Track: "wanted", Language: "eng" }]
+        m.video.audioTrack = ""
+        m.video.currentAudioTrack = "other"
+        m.audioCheckTimer = t_timer()
+        t_ok(switchAudioInPlace(2), "Direct Play verification armed")
+        if mode = "quality" then restartAt(m.video.position)
+        if mode = "convert" then retryConverted(m.video.position, "test")
+        if mode <> "same"
+            m.session.playSessionId = "ps2"
+            t_playing()
+            m.events = []
+        end if
+        onAudioSwitchCheck()
+        t_eq(t_at("start") >= 0, mode = "same", "only current audio mismatch restarts: " + mode)
+    end for
+end sub
+
+sub chooseStartAudio()
+end sub
+
+sub buildTools()
+end sub
+
+function reuseSubLoad() as boolean
+    return false
+end function
+
+sub clearSubs()
+    m.requestedSub = ""
+end sub
+
+sub startSubLoad(index as integer, forReplay as boolean)
+    if forReplay then m.requestedSub = m.session.mediaSourceId + "/" + index.toStr()
+end sub
+
+sub t_version_replay()
+    for each english in [true, false]
+        t_player()
+        t_playing()
+        other = [{ Type: "Subtitle", Index: 3, Language: "fra", Codec: "srt" }]
+        if english then other.push({ Type: "Subtitle", Index: 5, Language: "eng", Codec: "srt" })
+        m.info = { MediaSources: [{ Id: "ms1", MediaStreams: [{ Type: "Subtitle", Index: 3, Language: "eng", Codec: "srt" }] }, { Id: "ms2", MediaStreams: other }] }
+        m.tracks = Tracks_fromItem(m.info, "ms1")
+        m.replaySub = 3
+        onPicked({ data: { purpose: "version", id: "ms2" }, getData: t_getData })
+        m.session.mediaSourceId = m.opts.sourceId
+        loadTextSub()
+        if english then t_eq(m.requestedSub, "ms2/5", "replay follows English text on replacement version")
+        if not english then t_eq(m.requestedSub, "", "no matching replay subtitle skips download")
+    end for
 end sub

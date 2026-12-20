@@ -68,6 +68,7 @@ end function
 ' The bar drawn again (an answer redraws it); its controls and the focused one
 function redraw(a as dynamic) as object
     if a <> invalid
+        if a.remaining <> invalid then m.seasonList.push({ Id: "s2", Name: "Season 2", UserData: { UnplayedItemCount: a.remaining } })
         if a.multi = true
             m.tabsViewW = 260
             m.seasonList.push({ Id: "s2", Name: "Season 2" })
@@ -93,11 +94,21 @@ end function
 function press(a as object) as object
     m.log = []
     if a.at <> invalid then m.elapsed = a.at
+    if a.page <> invalid
+        m.top.server = { maxRating: "PG" }
+        m.rowWait = {}
+        if episodesAnswerWanted(a.page) then onEpisodes(a.page, a.page.start)
+        out = bar(invalid)
+        out.offset = m.offset
+        out.empty = m.episodeStatus.visible
+        out.state = m.epState
+        return out
+    end if
     if a.nextUp = true
         m.top.server = {}
         m.seasonByUser = false
         m.seasonWaiting = false
-        onNextUp({ Items: [{ Id: "e2", SeasonId: "s2" }] })
+        if a.third = true then onNextUp({ Items: [{ Id: "e3", SeasonId: "s3" }] }) else onNextUp({ Items: [{ Id: "e2", SeasonId: "s2" }] })
     else if a.ms <> invalid
         m.elapsed = a.ms
         onSeasonTimer()
@@ -143,6 +154,7 @@ sub rebuildRowsNow()
 end sub
 
 sub getEpisodePage(seasonId as string, startIndex as integer)
+    m.offset = startIndex
     rec("load:" + seasonId)
 end sub
 
@@ -183,4 +195,18 @@ end function
 
 function rowsMayTakeFocus() as boolean
     return true
+end function
+
+sub enterButtons(restore as boolean)
+    m.state = "buttons"
+end sub
+
+sub buildEpisodeNodes()
+end sub
+
+sub appendEpisodeNodes(items as object)
+end sub
+
+function seriesTarget() as dynamic
+    return invalid
 end function
