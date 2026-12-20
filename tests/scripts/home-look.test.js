@@ -44,7 +44,7 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
                 iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><field id="barActive" type="boolean" onChange="onBarActive" /><field id="suspended" type="boolean" onChange="onSuspended" /><field id="resetHome" type="boolean" alwaysNotify="true" onChange="onResetHome" /><function name="currentTask" /><function name="probe" />',
                 parts: [{ component: home, names: ["load", "showError", "hideError", "onErrorChosen", "onContent", "onError", "signalReady", "sizeRows", "placeRows",
                     "onHeroItems", "onResetHome", "onSuspended", "onBarActive", "stopSessionsPush", "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
-                    "rowTitlesOf", "bannerNowSecs"], optional: ["returnHeroLogo", "markUsableRow"] }],
+                    "rowIdsOf", "bannerNowSecs"], optional: ["returnHeroLogo", "markUsableRow"] }],
             },
         ],
     });

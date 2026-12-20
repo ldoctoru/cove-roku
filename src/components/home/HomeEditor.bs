@@ -44,7 +44,15 @@ function editorEntry(i as integer) as string
     if i > m.endRows then return "Cancel"
     if i < m.fields.count()
         f = m.fields[i]
-        if i > 0 then return f.title + "    ‹ " + m.d[f.key] + " ›"
+        if i > 0
+            valText = m.d[f.key]
+            if f.key = "source"
+                for each choice in HomeBanner.sourceOptions()
+                    if choice.id = valText then valText = choice.label
+                end for
+            end if
+            return f.title + "    ‹ " + valText + " ›"
+        end if
         if m.d.server then return f.title + "    On"
         return f.title + "    Off"
     end if
@@ -83,20 +91,20 @@ sub refreshPreview()
     labelAt(m.preview, m.d.homeAppearance + "  ·  " + m.d.source + "  ·  Card text " + m.d.cardText + " picture", 0, 0, 850)
     hint = "Recently Added follows imports. Released follows premieres."
     if m.d.server then hint = "Server controls rows. Library switches still apply."
-    if m.d.server and not m.d.active then hint = "Server order unavailable here. Cove order shown."
+    if m.d.server and m.d.active <> true then hint = "Server order unavailable here. Cove order shown."
     if m.index = 2 then hint = "Without eligible rows, banners may use all permitted libraries."
     labelAt(m.preview, hint, 0, 775, 890)
     root = m.top.content
     shown = {}
     order = m.d.order
-    if m.d.server and m.d.active then order = []
+    if m.d.server and m.d.active = true then order = []
     if root <> invalid
         for i = 0 to root.getChildCount() - 1
             r = root.getChild(i)
             id = Util.toText(r.rowId)
             if id.left(8) = "because:" then id = "because"
             shown[id] = r
-            if m.d.server and m.d.active then order.push(id)
+            if m.d.server and m.d.active = true then order.push(id)
         end for
     end if
     y = 72
@@ -128,6 +136,10 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return true
+    if m.d.owner <> PrefScope.current()
+        m.top.applied = false
+        return true
+    end if
     if key = "back" or (key = "OK" and m.index > m.endRows)
         m.top.applied = false
         return true

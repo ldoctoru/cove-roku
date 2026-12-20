@@ -1,7 +1,7 @@
 ' (review19 PR4) Home's row cards: real HomeCard nodes (the deployed components/home/HomeCard, the RowList item
 ' Home's rows draw) around real UiCards, run by tests/scripts/home-look.test.js. A card's content node (as
 ' Items.node / HomeTask build it) becomes the monochrome card: landscape for Continue Watching / Next Up / My Media,
-' 176 x 264 posters otherwise; the inset progress capsule and the white resume ring for a resume point; the
+' 176 x 264 posters otherwise; one inset progress capsule for a resume point; the
 ' watched check, the unwatched count badge, Dim Watched; See All; long titles on one line at the card's width; the
 ' RowList's focus fields lift the card (whole px); a live change (liveRev) draws it again.
 sub Main()
@@ -55,6 +55,11 @@ sub Main()
     t_eq(card.uri, "", "old root cannot restore a replacement")
     other.picturesHidden = false
     t_eq(card.uri, nextCard.hdPosterUrl, "replacement restored")
+    dense = t_hlc_item(t_hlc_node({ title: "Test", itemType: "Movie", densePoster: true }), false)
+    k = t_hlc_card(dense)
+    t_eq(k.controlWidth, 168, "nine poster density")
+    t_eq(k.translation[0], 12, "24px gap")
+    t_ok(84 + 8 * 192 + 12 + k.controlWidth + 5 <= 1824, "last lifted poster stays safe")
     t_end()
 end sub
 

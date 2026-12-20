@@ -14,6 +14,15 @@ sub Main()
     t_hl_emptied()
     t_case("missing_row_inserted_by_id")
     t_hl_insert()
+    t_hl_home([t_hl_row("L1", "Movies", ["x"]), t_hl_row("L2", "Movies", ["b","x","c"])])
+    m.rows.rowItemFocused = [1,1]
+    onLiveRows(t_hl_answer([t_hl_row("L2", "Movies", ["a","b","x","c"])], ["L2"]))
+    t_eq(m.rows.jumpToRowItem,[1,2],"insertion follows x in its original row")
+    m.rows.rowItemFocused = [1,2]
+    onLiveRows(t_hl_answer([], ["L2"]))
+    t_eq(m.rows.jumpToRowItem,[0,0],"same item in surviving row")
+    onLiveRows(t_hl_answer([], ["L1"]))
+    t_ok(m.top.reload,"last row disappears")
     t_end()
 end sub
 
