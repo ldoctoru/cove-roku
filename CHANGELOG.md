@@ -2,6 +2,19 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.16.0] - Unreleased
+
+### Changed
+
+- Covered lists release artwork through their displayed cards. Opening Details and returning keeps library URLs and focus in place, including when more items arrive while browsing.
+- Settings builds category controls when you open a category. The overview follows the selected background, and Remote help explains category navigation.
+
+### Fixed
+
+- A memory warning preserves the incoming backdrop on Home, Library and See All. Covered Details pages release both artwork layers and restore the preview until the full image is ready.
+- Only card failures within ten minutes of a memory warning can trigger Home picture recovery. Diagnostics still record other image failures.
+- Home reports the first visible, reachable row from launch separately from content arrival and identifies retries.
+
 ## [1.15.1] - 2026-12-20
 
 ### Fixed

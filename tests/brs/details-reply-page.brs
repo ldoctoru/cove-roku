@@ -27,6 +27,13 @@ sub init()
     m.seasonWait = m.top.createChild("Timer")
     m.kbTimer = m.top.createChild("Timer")
     headerNodes()
+    m.wideArt = false
+    m.compact = false
+    m.moreW = 0
+    m.lines = 0
+    m.lower = m.top.createChild("Group")
+    m.top.findNode("ovMore").translation = [0, 0]
+    m.btnGroup.translation = [0, 0]
     m.pending = []
     m.sent = []
     m.loadedId = ""
@@ -95,7 +102,7 @@ sub headerNodes()
         l = m.top.createChild("Label")
         l.id = id
     end for
-    for each id in ["infoRow", "ovSkel", "mediaRow", "header", "rowsBg"]
+    for each id in ["ov", "credit", "infoRow", "ovSkel", "mediaRow", "header", "rowsBg"]
         g = m.top.createChild("Group")
         g.id = id
     end for
@@ -103,6 +110,7 @@ sub headerNodes()
     hl.id = "ovFocus"
     m.status = m.top.createChild("Label")
     m.episodeStatus = m.top.createChild("Label")
+    m.controlBack = m.top.createChild("Poster")
     m.btnGroup = m.top.createChild("Group")
     m.btnKeys = m.top.createChild("Group")
     m.btnKeys.focusable = true
@@ -145,6 +153,7 @@ function dress(a as dynamic) as object
     m.about.opacity = 1.0
     m.about.focusIndex = 1
     m.hasAbout = true
+    m.controlBack.visible = true
     m.btnGroup.createChild("Group")
     m.btnGroup.createChild("Group")
     m.backdrop = "http://srv/A/backdrop"
@@ -178,7 +187,7 @@ function snap(a as dynamic) as object
     end for
     return {
         texts: Util_join(texts, ""), info: m.top.findNode("infoRow").getChildCount(), media: m.top.findNode("mediaRow").getChildCount(),
-        buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
+        backing: m.controlBack.visible, buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
         progress: m.top.findNode("progressRow").visible, header: m.top.findNode("header").opacity, about: m.about.opacity,
         hasAbout: m.hasAbout, backdrop: m.backdrop, logo: Util_toText(m.logo.uri), logoShown: m.logo.visible,
         panel: m.textPanel <> invalid, keysFocused: m.btnKeys.hasFocus(),
@@ -460,8 +469,51 @@ end sub
 sub drawButtons()
 end sub
 
-sub layoutHeader()
-end sub
+function panelFit(kind as string) as object
+    a = DetailsLook_art(kind)
+    m.logoH = a.logoH
+    m.colW = a.colW
+    m.wideArt = a.wide
+    m.inlineMedia = true
+    m.compact = true
+    m.logoReady = false
+    m.state = "rows"
+    m.moreW = 90
+    m.lines = 3
+    m.top.findNode("epLine").text = "Episode"
+    m.top.findNode("tagline").text = "Tagline"
+    drawInfoRow([{ kind: "text", text: string(200, "W") }])
+    setCredit("Director: " + string(200, "W"))
+    m.top.findNode("progressRow").visible = true
+    m.mediaPills = [{ x: 0, w: 56 }]
+    btn = m.btnGroup.createChild("UiPill")
+    btn.translation = [0, 0]
+    layoutHeader()
+    bg = m.controlBack
+    first = m.top.findNode("infoRow")
+    meta = first.getChild(0)
+    name = m.top.findNode("creditName")
+    if a.wide then first = m.top.findNode("epLine")
+    edge = bg.translation[1] + bg.height
+    result = { visible: bg.visible, gap: bg.translation[1] - a.logoH, pad: first.translation[1] - bg.translation[1],
+        bounded: meta.width = a.colW and name.width + name.translation[0] = a.colW,
+        spans: bg.translation[0] = -16 and bg.width = a.colW + 32, bottom: edge - m.top.findNode("progressRow").translation[1] - 28,
+        clear: DetailsLook_top() + edge < m.restY }
+    m.mediaPills = []
+    m.lines = 0
+    drawInfoRow([])
+    m.top.findNode("epLine").text = ""
+    m.top.findNode("tagline").text = ""
+    m.top.findNode("creditKey").text = ""
+    m.top.findNode("progressRow").visible = false
+    layoutHeader()
+    result.inset = m.btnY - bg.translation[1]
+    result.sparse = bg.translation[1] + bg.height - m.btnY - 76
+    m.compact = false
+    layoutHeader()
+    result.hidden = not bg.visible
+    return result
+end function
 
 sub drawSeasonBar()
 end sub
@@ -529,4 +581,67 @@ function episodeFocus(a as object) as object
     out = build(invalid)
     out.pending = m.focusEpisodes or m.jumpToEpisodes or m.tabDown = true
     return out
+end function
+
+function versionCount() as integer
+    return 2
+end function
+
+sub openMenu(purpose, title, options, selected, anchor, extra, width)
+    m.choice = { title: title, options: options, selected: selected, x: anchor[0] }
+end sub
+
+function mediaFit(kind as string) as object
+    m.item = { Type: kind }
+    m.tracks = { audio: [{ index: 2, label: "English descriptive audio surround 7.1" }], subs: [{ index: 4, label: "French" }] }
+    m.opts = { audio: 2, sub: 4, maxBitrate: 10000000, sourceId: "a" }
+    m.versions = [{ id: "a", label: "Director cut" }, { id: "b", label: "Other" }]
+    m.compact = true
+    m.inlineMedia = true
+    m.hasMedia = true
+    m.isFav = false
+    m.btns = []
+    for each id in DetailsHead_headerButtonIds(kind, true, true, 1)
+        m.btns.push({ id: id, label: "Resume" })
+    end for
+    buildButtonNodes(false)
+    m.colX = 100
+    m.colW = DetailsLook_art(kind).colW
+    m.mediaPills = []
+    row = m.top.findNode("mediaRow")
+    row.translation = [0, 400]
+    row.removeChildrenIndex(row.getChildCount(), 0)
+    w = mediaParts(row, 16)
+    m.state = "media"
+    m.mediaIdx = 1
+    paintMedia()
+    result = { fits: w <= m.colW, controls: [], version: m.mediaPills[3].lbl.text, arrow: m.mediaPills[3].chev.uri }
+    for i = 0 to 2
+        p = m.mediaPills[i]
+        group = row.getChild(i)
+        glyph = group.getChild(1)
+        openTrackList(p.id)
+        result.controls.push({ count: group.getChildCount(), uri: glyph.uri, tint: glyph.blendColor, bg: p.bg.uri, w: p.w, h: p.bg.height, speech: p.speech, menu: m.choice, x: p.x })
+    end for
+    m.versions[0].label = string(120, "W")
+    m.mediaIdx = 3
+    m.state = "rows"
+    m.logoH = 150
+    m.moreW = 90
+    m.logoReady = false
+    buildMediaRow()
+    layoutHeader()
+    last = m.btnGroup.getChild(5)
+    v = m.mediaPills[3]
+    result.fits = result.fits and row.translation[0] + v.x + v.w <= m.colW and row.translation[0] > last.translation[0] + last.controlWidth
+    result.centered = row.translation[1] = m.btnY + 10 and last.translation[1] = 10
+    result.divider = row.getChildCount() = 5
+    m.tracks.audio = []
+    m.tracks.subs = []
+    buildMediaRow()
+    result.kept = m.mediaPills[m.mediaIdx].id
+    m.hasMedia = false
+    buildMediaRow()
+    result.empty = row.getChildCount() = 0
+    return result
 end function

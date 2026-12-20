@@ -38,6 +38,9 @@ sub init()
     m.sessionsTimer = m.top.createChild("Timer")
     m.bannerTick = m.top.createChild("Timer")
     ' (as HomeScreen.init)
+    m.firstRowClock = createObject("roTimespan")
+    m.coveRing = []
+    if not m.global.hasField("launchAt") then m.global.addFields({ launchAt: Clock_stampNow() })
     m.readySent = false
     m.partialShown = false
     m.rowsX = HomeLook_rowsX()
@@ -91,7 +94,15 @@ function probe(x = invalid as dynamic) as object
     card = ""
     it = focusedItem()
     if it <> invalid then card = Util_toText(it.title)
-    return { rotating: m.heroTimer.control = "start" and not m.heroHeld, btn: m.btn, jump: m.rows.jumpToRowItem, state: m.state, focus: f, rowsVisible: m.rows.visible, rowsFocusable: m.rows.visible and m.rows.focusable, statusVisible: m.status.visible, errorVisible: m.errorPanel.visible, icon: m.errorPanel.icon, message: m.errorPanel.message, rowCount: n, rowHeights: m.rows.rowHeights.count(), emptyRows: empty, focusedCard: card, actions: m.actions.join(","), heroVisible: m.heroGroup.visible }
+    marks = 0
+    retry = false
+    for each msg in m.coveRing
+        if instr(1, msg, "Cove: first usable row ms=") > 0
+            marks = marks + 1
+            retry = instr(1, msg, "retry=true") > 0
+        end if
+    end for
+    return { marks: marks, retried: retry, rotating: m.heroTimer.control = "start" and not m.heroHeld, btn: m.btn, jump: m.rows.jumpToRowItem, state: m.state, focus: f, rowsVisible: m.rows.visible, rowsFocusable: m.rows.visible and m.rows.focusable, statusVisible: m.status.visible, errorVisible: m.errorPanel.visible, icon: m.errorPanel.icon, message: m.errorPanel.message, rowCount: n, rowHeights: m.rows.rowHeights.count(), emptyRows: empty, focusedCard: card, actions: m.actions.join(","), heroVisible: m.heroGroup.visible }
 end function
 
 ' ---- fakes for what the HomeScreen subs call

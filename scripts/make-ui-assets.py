@@ -286,6 +286,15 @@ def subtitles(d, n):
     d.line([(n * 0.46, n * 0.52), (n * 0.74, n * 0.52)], fill=WHITE, width=w)
 
 
+def speaker(d, n):
+    d.polygon([(n * x, n * y) for x, y in (
+        (.08, .36), (.25, .36), (.47, .16), (.47, .84), (.25, .64), (.08, .64)
+    )], fill=WHITE)
+    for radius in (.19, .36):
+        d.arc([(n * (.52 - radius), n * (.5 - radius)),
+               (n * (.52 + radius), n * (.5 + radius))], -55, 55, fill=WHITE, width=int(n * .075))
+
+
 def waveform(d, n):
     w = n * 0.07
     hs = [0.2, 0.42, 0.66, 0.42, 0.56, 0.3]
@@ -448,6 +457,7 @@ def draw_all():
     for name, fn in (("play", play), ("plus", plus), ("check", check), ("info", info)):
         for size in (48, 28):
             icon(name, size, fn)
+    icon("speaker", 36, speaker)
     icon("pause", 48, pause)
     icon("heart", 28, heart)
     icon("restart", 28, restart)

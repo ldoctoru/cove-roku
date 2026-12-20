@@ -24,6 +24,7 @@ sub Main()
     h.barActive = true
     task = h.callFunc("currentTask", invalid)
     task.content = t_hld_two_rows(false)
+    t_eq(h.callFunc("probe", invalid).marks, 1, "visible rows reachable from bar")
     t_ok(bar.hasFocus(), "launch stays on Home tab")
     h.resetHome = true
     t_ok(bar.hasFocus(), "resume without a banner")
@@ -41,6 +42,19 @@ sub Main()
     t_eq(p.jump, [0, 0], "resume resets scroll")
     t_ok(bar.hasFocus(), "resume stays on Home tab")
     t_ok(p.rotating, "retained banner rotates")
+    h = t_hld_home()
+    h.visible = false
+    bar.setFocus(true)
+    task = h.callFunc("currentTask", invalid)
+    task.partial = true
+    task.content = t_hld_two_rows(false)
+    t_eq(h.callFunc("probe", invalid).marks, 0, "covered partial rows are not usable")
+    h.visible = true
+    h.barActive = true
+    t_eq(h.callFunc("probe", invalid).marks, 1, "uncover emits without another response")
+    task.partial = false
+    task.content = t_hld_two_rows(false)
+    t_eq(h.callFunc("probe", invalid).marks, 1, "full response does not repeat milestone")
     t_end()
 end sub
 
@@ -104,6 +118,7 @@ sub t_hld_empty()
     t_ok(Instr(1, p.message, "nothing to show on Home") > 0, "says there is nothing to show: " + p.message)
     t_eq(p.focus, "error", "the panel has the remote")
     t_ok(not p.rowsVisible and not p.statusVisible, "no rows, no loading line")
+    t_eq(p.marks, 0, "empty Home has no usable row")
     t_eq(p.rowCount, 0, "no rows set")
     t_eq(p.actions, "ready", "launch complete reported once")
 end sub
@@ -137,6 +152,7 @@ sub t_hld_retry_hero()
     t_eq(p.focus, "hero", "the remote kept on Home (the hero's key node), not on a hidden panel")
     task.content = t_hld_two_rows(true)
     p = h.callFunc("probe", invalid)
+    t_ok(p.retried, "retry distinguished in launch metric")
     t_eq(p.state, "hero", "the banner")
     t_eq(p.focus, "hero", "the actions have the remote")
     t_ok(p.heroVisible, "the banner shows")

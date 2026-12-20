@@ -102,6 +102,7 @@ namespace PicMem
     ' Failed card pictures after a memory warning: Home's pictures once more (once per warning, throttled)
     function reloadOnFailures(warnedAt as integer, failsSinceWarning as integer, lastReloadAt as integer, atSecs as integer) as boolean
         if warnedAt <= 0 or failsSinceWarning <= 0 then return false
+        if atSecs < warnedAt or atSecs - warnedAt >= reloadGapSecs() then return false
         if lastReloadAt >= warnedAt then return false
         return isDue(lastReloadAt, atSecs, reloadGapSecs())
     end function
@@ -112,7 +113,7 @@ namespace PicMem
         return wantUri <> "" and currentUri = wantUri and status = "failed"
     end function
 
-    ' Only the top page keeps decoded cards. MainScene restores the URLs on uncover.
+    ' Only the top page keeps decoded cards. The source URLs stay in the model.
     function keptPages() as integer
         return 1
     end function
@@ -120,6 +121,41 @@ namespace PicMem
     ' Does the page at index (0 = bottom) of a stack of n keep its card pictures?
     function keepsPictures(index as integer, n as integer) as boolean
         return index >= n - keptPages()
+    end function
+
+    ' Mark ownership before assigning the URI. A ready event can still be queued
+    ' while the incoming surface is transparent.
+    sub targetBackdrop(target as object, other as object)
+        if not target.hasField("currentBackdrop") then target.addFields({ currentBackdrop: false })
+        target.currentBackdrop = true
+        if other.hasField("currentBackdrop") then other.currentBackdrop = false
+    end sub
+
+    ' Install before publishing a new grid or RowList, including a late replacement.
+    function cardRoot(root as object, visible as boolean) as object
+        if not root.hasField("picturesHidden") then root.addField("picturesHidden", "boolean", true)
+        root.picturesHidden = not visible
+        return root
+    end function
+
+    ' Each instantiated tile follows its grid root or its row's parent. A recycled
+    ' tile stops listening to the old root and reads the current model on return.
+    function tileUri(c as object, uri as string) as string
+        root = c.getParent()
+        if root <> invalid and not root.hasField("picturesHidden") then root = root.getParent()
+        if root <> invalid and not root.hasField("picturesHidden") then root = invalid
+        if m.pictureRoot <> invalid and (root = invalid or not m.pictureRoot.isSameNode(root))
+            m.pictureRoot.unobserveFieldScoped("picturesHidden")
+            m.pictureRoot = invalid
+        end if
+        if root <> invalid
+            if m.pictureRoot = invalid
+                m.pictureRoot = root
+                root.observeFieldScoped("picturesHidden", "onContent")
+            end if
+            if root.picturesHidden and isRemote(uri) then return ""
+        end if
+        return uri
     end function
 
     ' A server picture (the ones worth releasing); pkg: icons stay

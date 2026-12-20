@@ -58,7 +58,7 @@ sub t_lr_page(focused as integer, oldCards as integer)
     m.scene = { hasField: t_lr_has, toast: invalid }
     m.skeleton = { active: false }
     m.status = { visible: false, text: "" }
-    m.top = { scene: m.scene, isInFocusChain: t_lr_true, getScene: t_lr_scene, library: { collectionType: "movies" }, server: { userId: "u" } }
+    m.top = { visible: true, scene: m.scene, isInFocusChain: t_lr_true, getScene: t_lr_scene, library: { collectionType: "movies" }, server: { userId: "u" } }
     old = createObject("roSGNode", "ContentNode")
     for i = 1 to oldCards
         c = old.createChild("ContentNode")

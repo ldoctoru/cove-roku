@@ -8,7 +8,7 @@ Licence: GPL-3.0, with OFL fonts; future AGPL-3.0 view-layer ports stay AGPL-3.0
 
 Cove has no accounts, analytics, ads or tracking. It talks only to the servers you add (see [Privacy and security](#privacy-and-security)).
 
-[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.15.1](CHANGELOG.md)
+[Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [What changed in 1.16.0](CHANGELOG.md)
 
 ## Features
 
@@ -43,6 +43,7 @@ Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation r
 - **Uses your server account's settings** until you change them in Cove: subtitle language and mode (Always, Only Forced, None, Smart), autoplay of the next episode, Hide played in latest, and libraries left out of Latest. Settings shows where each value comes from ("from your Jellyfin account"). On Jellyfin, audio starts in the track the server picks for you (Original Language, tracks remembered per title).
 
 **Libraries and pages**
+- On a movie or series in Browse or Recommended, press **\*** for watched status, Favorites, admin metadata refresh or Details. Whole-series watched changes require confirmation. Back or **\*** cancels. Choose **Library Options** for Shuffle, Sort, Filters and More in Browse or the tabs in Recommended.
 - Libraries with sort, order, genre, A-Z and show filters (remembered per library), Collections, Shuffle, page jumps with Rewind / Fast Forward, Favorites in sections, Now Playing, Search in rows, and actor pages.
 - **Movie, series and episode pages** with a big background picture, title logo, info line (★ score, critics' score, year or air date, runtime, rating, genres, Ends at), and **Audio** and **Subtitles** choices right on the page.
 - Buttons: **Play / Resume**, From Beginning, Trailer, Watched, Favorite and **⋯ More** (Add to Collection, Add to Playlist, Playback Info, Quality / Version, Go to Collection / Series / Season, Refresh Metadata for admins). On a collection, **Play Collection** plays its films back to back, in order; the ▶ key on a collection card does the same. Play is always focused when a page opens or you come back to it.

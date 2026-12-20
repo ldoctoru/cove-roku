@@ -33,9 +33,9 @@ test("OK on every card list opens the details page, never playback; the Play key
         main: "ok-cards.brs",
         components: [
             {
-                name: "OkLibrary", stub: "ok-library.brs",
-                iface: '<field id="action" type="assocarray" alwaysNotify="true" /><field id="inShell" type="boolean" value="true" /><function name="choose" /><function name="shelf" /><function name="press" />',
-                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onSelected", "onShelfSelected", "shelfCard", "playCard", "onKeyEvent", "isPlaceholder", "overlayOpen"] }],
+                name: "OkLibrary", stub: "ok-library.brs", stubSources: ["Api.brs", "Toasts.brs"],
+                iface: '<field id="library" type="assocarray" /><field id="server" type="assocarray" /><field id="stale" type="boolean" /><function name="menuStep" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="inShell" type="boolean" value="true" /><function name="choose" /><function name="shelf" /><function name="press" />',
+                parts: [{ component: "components/library/LibraryScreen.brs", names: ["onSelected", "onShelfSelected", "shelfCard", "playCard", "onKeyEvent", "isPlaceholder", "overlayOpen", "feed", "openCardMenu", "adminStillCached", "cardRows", "currentCardTarget", "showCardPicker", "onCardCancel", "closeCardPicker", "onCardChoice", "sendCardChange", "onCardResponse", "focusContent"] }],
             },
             {
                 name: "OkSeeAll", stub: "ok-seeall.brs",
@@ -48,6 +48,8 @@ test("OK on every card list opens the details page, never playback; the Play key
                 // (review19 PR6) cardRef: an episode row's card is its own row (epIndex), the rest by column
                 parts: [{ component: "components/details/DetailsScreen.brs", names: ["onRowSelected", "playKey", "episodeOpenAction"], optional: ["cardRef"] }],
             },
+            { name: "Picker", stub: "browse-shelves-task.brs", iface: '<field id="look" type="string" /><field id="wide" type="boolean" /><field id="title" type="string" /><field id="options" type="array" /><field id="chosen" type="assocarray" /><field id="cancelled" type="boolean" />' },
+            { name: "ApiTask", stub: "browse-shelves-task.brs", iface: '<field id="request" type="assocarray" /><field id="response" type="assocarray" /><field id="control" type="string" />' },
             lists("OkSearch", "components/search/SearchScreen.brs", ["onSelected"]),
             // (review19 PR8) Favorites: the selected tab's grid (tests/brs/ok-favgrid.brs)
             { ...lists("OkFavorites", "components/favorites/FavoritesScreen.brs", ["onSelected"]), stub: "ok-favgrid.brs" },
@@ -55,7 +57,7 @@ test("OK on every card list opens the details page, never playback; the Play key
             lists("OkNotices", "components/notices/NoticesScreen.brs", ["onSelected", "markRead"]),
         ],
     });
-    assert.equal(r.cases, 8);
+    assert.equal(r.cases, 9);
     assert.ok(r.checks >= 120, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
