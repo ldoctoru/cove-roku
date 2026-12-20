@@ -35,6 +35,7 @@ sub Main()
     t_case("stale_signin_answer_after_move_ignored")
     t_signin_stale_after_move()
     t_case("superseded_signin_attempt_ignored")
+    t_incomplete_auth()
     t_signin_superseded_attempt()
     t_case("held_signin_dropped_after_move")
     t_signin_held_after_move()
@@ -1010,6 +1011,27 @@ sub t_auth_checks()
                 onAuthExpiredCheck({ tag: current, code: code })
                 t_ok(topIs("signin") and Servers_find("abc").token = "", "current refusal expires session")
             end if
+        end for
+    end for
+end sub
+
+sub t_incomplete_auth()
+    for each quick in [false, true]
+        for each reply in [{ User: { Id: "u1" } }, t_si_auth("", "u1"), { AccessToken: "partial" }, { AccessToken: "partial", User: {} }, t_si_auth("partial", " ")]
+            t_scene()
+            t_mv_saved(true)
+            m.server = Servers_find("abc")
+            before = Util_readText("servers")
+            if quick
+                t_si_open()
+                task = t_qc_start("")
+                onQcResult(t_qc_ev(task, reply))
+                t_ok(m.qcTask = invalid and top().items[0].id = "manual", "failed approval restores sign-in choices")
+            else
+                tag = t_si_send()
+                onSignIn({ code: 200, json: reply, tag: tag })
+            end if
+            t_ok(m.home.count() = 0 and Util_readText("servers") = before and m.heldAuth = invalid, "incomplete sign-in rejected before saving or PIN")
         end for
     end for
 end sub

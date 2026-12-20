@@ -1836,7 +1836,7 @@ sub onSignIn(r as object)
         Log.line("Cove: ignored a sign-in answer for another server, address or attempt, or a closed sign-in")
         return
     end if
-    if r.code = 200 and Util.isAA(r.json) and Util.toText(r.json.AccessToken) <> ""
+    if r.code = 200 and Util.isAA(r.json)
         signedIn(r.json, r.tag.attempt)
     else if r.code = 401 and Util.toText(m.emptyTry) <> "" and Util.toText(m.emptyTry) = Util.toText(m.pendingUser) and topIs("signin")
         ' a user tile tried without a password and the server wants one: ask for it instead of failing
@@ -1854,9 +1854,15 @@ end sub
 ' Successful sign-in (password or Quick Connect): save it and go home
 ' (v1.10.3 SE-01) attempt: the sign-in attempt it answers (newSignInAttempt), checked again after a parent PIN
 sub signedIn(auth as object, attempt as object)
+    token = Util.field(auth, "AccessToken")
+    userId = Util.field(Util.field(auth, "User"), "Id")
+    if GetInterface(token, "ifString") = invalid or GetInterface(userId, "ifString") = invalid or Util.toText(token).trim() = "" or Util.toText(userId).trim() = ""
+        showSignInItems("Sign-in failed. The server returned incomplete account information.")
+        return
+    end if
     ' (C2-1) the sign-in screen under a limited profile (an expired sign-in): signing in as anyone else, or on
     ' another server, could lift the limit, so it waits for a parent PIN
-    uid = Util.toText(Util.field(Util.field(auth, "User"), "Id"))
+    uid = userId
     if m.signinServer <> invalid and lockServer() <> invalid and not (Util.toText(m.signinServer.id) = Util.toText(m.lock.serverId) and uid = Util.toText(m.lock.userId))
         m.heldAuth = { auth: auth, attempt: attempt }
         setStatus("signin", "A parent PIN is needed to sign in as another profile.")
