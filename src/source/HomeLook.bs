@@ -221,6 +221,32 @@ namespace HomeLook
         return { row: Util.toText(row.rowId), item: cardKey(row.getChild(f[1])), r: f[0], c: f[1] }
     end function
 
+    ' Floating focus scrolls only past a window edge. Keep its logical slot per row.
+    function windowFor(col as integer, span as integer, count as integer, first as integer) as object
+        if col < first then first = col
+        if col >= first + span then first = col - span + 1
+        if first + span > count then first = count - span
+        if first < 0 then first = 0
+        return { first: first, slot: col - first }
+    end function
+
+    function spanOf(row as object, dense as dynamic) as integer
+        if row.landscape = true or row.myMedia = true then return 4
+        if dense = true then return 9
+        return 8
+    end function
+
+    sub rememberWindow(visits as object, row as object, a as object, dense as dynamic)
+        if a.row = "" then return
+        first = 0
+        prior = visits[a.row]
+        if prior <> invalid then first = prior.first
+        w = windowFor(a.c, spanOf(row, dense), row.getChildCount(), first)
+        w.leading = cardKey(row.getChild(w.first))
+        w.item = a.item
+        visits[a.row] = w
+    end sub
+
     function destination(root as object, a as object) as dynamic
         rows = []
         for i = 0 to root.getChildCount() - 1

@@ -115,6 +115,7 @@ sub init()
     ' (v1.1.1 NV-5) the hero stops rotating once a key is pressed on Home, until Home is left and reached again
     m.heroHeld = false
     m.spokenRow = -1
+    m.visits = {}
     ' (Cove speaks the cards and the hero itself, see speakHero / onItemFocused)
     Speak.mute([m.rows, m.top.findNode("heroKeys")])
     Clock.startupMark("HomeScreen init done")
@@ -261,7 +262,6 @@ sub onContent(ev as object)
     srcLibs = ev.getRoSGNode().libraries
     if type(srcLibs) = "roArray" then m.loadLibs = srcLibs
     ' Per row: 16:9 cards for Continue Watching / Next Up, My Media's library tiles, 2:3 posters with title and year otherwise
-    sizeRows(content)
     ' (v1.2) the full rows after a first part: a reload (keep the focus, don't jump to the hero)
     wasReload = m.reloading = true or m.partialShown = true
     m.partialShown = ev.getRoSGNode().partial = true
@@ -273,16 +273,30 @@ sub onContent(ev as object)
         saved = HomeLook.anchor(old, keep)
         if m.keepBecause = true then carryBecauseRows(old, content)
     end if
+    sizeRows(content)
     if m.firstRowClock <> invalid and m.firstContentLogged <> true and content.getChild(0).getChildCount() > 0
         Log.line("Cove: home init to content ms=" + Util.toText(m.firstRowClock.totalMilliseconds()))
         m.firstContentLogged = true
     end if
+    m.restoringRows = saved <> invalid
     m.rows.content = PicMem.cardRoot(content, m.top.visible)
     if saved <> invalid
         target = HomeLook.destination(content, saved)
         now = m.rows.rowItemFocused
-        if target <> invalid and (now = invalid or now.count() < 2 or now[0] <> target[0] or now[1] <> target[1]) then m.rows.jumpToRowItem = target
+        if target <> invalid and (now = invalid or now.count() < 2 or now[0] <> target[0] or now[1] <> target[1])
+            row = content.getChild(target[0])
+            if m.visits <> invalid and saved.row <> "" and saved.row = row.rowId
+                previous = m.visits[saved.row]
+                if previous <> invalid and previous.item = saved.item
+                    w = HomeLook.windowFor(target[1], HomeLook.spanOf(row, m.dense), row.getChildCount(), target[1] - previous.slot)
+                    previous.first = w.first
+                    if w.first > 0 and w.first <> target[1] then m.rows.jumpToRowItem = [target[0], w.first]
+                end if
+            end if
+            m.rows.jumpToRowItem = target
+        end if
     end if
+    m.restoringRows = false
     if m.editor <> invalid then m.editor.content = content
     m.rows.visible = true
     m.status.visible = false
@@ -1143,10 +1157,13 @@ function focusedItem() as dynamic
 end function
 
 sub onItemFocused()
-    if m.state <> "rows" or m.editor <> invalid then return
+    if m.state <> "rows" or m.editor <> invalid or m.restoringRows = true then return
     it = focusedItem()
     if it = invalid then return
-    if m.top.isInFocusChain() and m.picker = invalid then m.selection = HomeLook.anchor(m.rows.content, m.rows.rowItemFocused)
+    if m.top.isInFocusChain() and m.picker = invalid
+        m.selection = HomeLook.anchor(m.rows.content, m.rows.rowItemFocused)
+        if m.visits <> invalid and m.selection <> invalid then HomeLook.rememberWindow(m.visits, m.rows.content.getChild(m.selection.r), m.selection, m.dense)
+    end if
     if m.top.inShell = true
         if not m.top.isInFocusChain() then return
         updateMarquee(it)
@@ -1377,6 +1394,8 @@ end sub
 sub onResetHome()
     if not m.rows.visible or (m.state <> "rows" and m.state <> "hero") then return
     m.slide.control = "stop"
+    m.selection = invalid
+    m.visits = {}
     m.rows.jumpToRowItem = [0, 0]
     m.awaitBanner = m.heroes.count() = 0
     m.heroIndex = 0
@@ -1974,6 +1993,8 @@ sub onReleased()
     if m.top.released <> true then return
     if m.editor <> invalid then discardEditor()
     m.clearRequest = invalid
+    m.visits = {}
+    m.selection = invalid
     m.artGeneration = Int(Util.toNumber(m.artGeneration)) + 1
     if m.global.hasField("noticesCount") then m.global.unobserveFieldScoped("noticesCount")
     if m.global.hasField("liveOpen") then m.global.unobserveFieldScoped("liveOpen")

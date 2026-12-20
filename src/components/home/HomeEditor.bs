@@ -81,14 +81,24 @@ sub drawEditor()
     end for
     labelAt(m.controls, "← →  Move or adjust     OK  Toggle or select     Back  Discard", 0, 781, 830)
     refreshPreview()
-    if m.top.isInFocusChain() then Speak.say(editorEntry(m.index) + Speak.position(m.index, m.endRows + 2) + ". Unsaved preview.")
+    if m.top.isInFocusChain()
+        position = Speak.position(m.index, m.endRows + 2)
+        if m.index >= m.fields.count() and m.index < m.endRows then position = ". Row " + Speak.position(m.index - m.fields.count(), m.d.order.count())
+        Speak.say(editorEntry(m.index) + position + ". Unsaved preview.")
+    end if
 end sub
 
 sub refreshPreview()
     if m.d = invalid then return
     m.preview.removeChildrenIndex(m.preview.getChildCount(), 0)
     labelAt(m.preview, "Preview", 0, -84, 850, false, true)
-    labelAt(m.preview, m.d.homeAppearance + "  ·  " + m.d.source + "  ·  Card text " + m.d.cardText + " picture", 0, 0, 850)
+    bannerTitle = m.d.source
+    if m.top.content <> invalid and m.top.content.getChildCount() > 0
+        sampleRow = m.top.content.getChild(0)
+        if sampleRow.getChildCount() > 0 then bannerTitle = sampleRow.getChild(0).title
+    end if
+    labelAt(m.preview, bannerTitle, 0, -20, 850, false, m.d.homeAppearance = "Logo")
+    labelAt(m.preview, m.d.source + "  ·  Rotate " + m.d.homeRotation + " s  ·  Refresh " + m.d.refresh + " min", 0, 22, 850)
     hint = "Recently Added follows imports. Released follows premieres."
     if m.d.server then hint = "Server controls rows. Library switches still apply."
     if m.d.server and m.d.active <> true then hint = "Server order unavailable here. Cove order shown."
@@ -124,9 +134,14 @@ sub refreshPreview()
                 tile = m.preview.createChild("Rectangle")
                 tile.translation = [j * w, y + 56]
                 tile.width = w - 10
-                tile.height = 92
+                tile.height = 68
+                if n = 4 and m.d.cardText = "on" then tile.height = 92
                 tile.color = "0x333333FF"
-                if row <> invalid and j < row.getChildCount() then labelAt(m.preview, row.getChild(j).title, j * w + 6, y + 75, w - 22)
+                if row <> invalid and j < row.getChildCount()
+                    captionY = y + 120
+                    if n = 4 and m.d.cardText = "on" then captionY = y + 94
+                    labelAt(m.preview, row.getChild(j).title, j * w + 6, captionY, w - 22)
+                end if
             end for
             y = y + 170
             if y > 600 then exit for

@@ -84,3 +84,15 @@ sub test_editor_commit_and_rollback()
     t_ok(not HomeLayout_saveDraft(fresh),"stale draft")
     t_ok(not HomeLayout_isOn("srvA","recent"),"second profile")
 end sub
+
+sub test_scrolled_window_rebases_at_edges()
+    w = HomeLook_windowFor(8,4,15,3)
+    t_eq(w.first,5,"forward scroll")
+    t_eq(w.slot,3,"rightmost slot")
+    shifted = HomeLook_windowFor(9,4,16,9-w.slot)
+    t_eq(shifted.first,6,"insertion moves leading neighbor")
+    t_eq(shifted.slot,3,"slot retained")
+    resized = HomeLook_windowFor(9,9,10,6)
+    t_eq(resized.first,1,"last window clamped")
+    t_eq(resized.slot,8,"last poster visible")
+end sub
