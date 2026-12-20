@@ -332,6 +332,18 @@ end sub
 sub t_pfs_prefirst_panel()
     t_player()
     m.retried = true
+    m.opts.burn = true
+    m.opts.sub = 2
+    m.watchdog.control = "start"
+    m.video.errorMsg = "Decoder failed"
+    onVideoError()
+    m.errorPanel.index = 1
+    onWatchdog()
+    t_ok(m.errorPanel.message.instr("Decoder failed") >= 0 and m.errorPanel.index = 1, "late watchdog preserves decoder error and recovery selection")
+    t_eq(m.watchdog.control, "stop", "terminal failure disarms watchdog")
+    t_failedStop(2400, "queued watchdog after video error")
+    t_player()
+    m.retried = true
     onWatchdog()
     t_eq(t_at("start"), -1, "no retry left: the error panel")
     t_failedStop(2400, "the error panel before the first frame")
