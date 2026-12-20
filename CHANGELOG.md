@@ -2,7 +2,7 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.15.0] - 2026-12-19
+## [1.15.0] - 2026-12-20
 
 ### Added
 
