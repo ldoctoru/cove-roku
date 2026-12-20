@@ -1,6 +1,6 @@
 ' Home's hero logo, run by tests/scripts/home-look.test.js on a HomeLogoTestScreen (home-logo-screen.brs:
 ' the deployed HomeScreen hero subs on a real UiHero). A banner title with a logo keeps its 84 px title while the
-' logo loads (an isolated Poster per load), then shows the logo 88 px in, at y241 above the meta
+' logo loads (an isolated Poster per load), then shows the logo 96 px in, at y241 above the meta
 ' line, fitted into 800 x 92 keeping its proportions and never enlarged; no logo or a failed one keeps the title
 ' text. The rotation changes the logo with the title; a load retired by the rotation (even for the same URI) can't
 ' show; the rows keep the remote while a logo arrives and the hero takes it back on return.
@@ -88,7 +88,7 @@ sub t_hlg_success()
     t_eq(p.shown.uri, "http://srv/logo/arrival.png", "the banner title's logo")
     t_eq(p.shown.w, 368, "fitted to 368 wide")
     t_eq(p.shown.h, 92, "aspect kept: 1200 x 300 -> 368 x 92")
-    t_eq(p.heroX + p.shown.x, 88, "88 px in")
+    t_eq(p.heroX + p.shown.x, 96, "96 px in")
     t_eq(p.shown.y, 39, "at y241 above the meta line")
     t_eq(p.metaY, UiKit_heroLayout(140).metaY, "the meta line stays fixed")
     t_ok(p.heroY >= HomeLook_contentTop(), "under the top bar")
@@ -300,7 +300,7 @@ sub t_hlg_info_logo_ok(p as object, w as integer, h as integer, what as string)
     if p.info.logo = invalid then return
     t_eq(p.info.logo.uri, "http://srv/logo/tracker.png", what + ": the same logo as the banner")
     t_eq(p.info.logo.w * 1000 + p.info.logo.h, w * 1000 + h, what + ": fitted into the title line")
-    t_eq(p.info.logo.x, 0, what + ": 88 px in, as the title")
+    t_eq(p.info.logo.x, 0, what + ": 96 px in, as the title")
     t_eq(p.info.logo.y + p.info.logo.h, 84, what + ": bottom-anchored on the title line")
     t_ok(p.info.logo.y + p.info.logo.h <= p.info.metaY, what + ": above the meta line (no overlap)")
     t_ok(p.info.y + p.info.logo.y >= HomeLook_contentTop(), what + ": under the top bar")

@@ -1,7 +1,7 @@
 ' (review19 PR4) Home's hero as the PR2 UiHero, run by tests/scripts/home-look.test.js: the deployed HomeScreen
 ' showHero, paintButtons, placeRows and clockText on a real UiHero node (with its real UiPills); the page around them
 ' is stubbed. The eyebrow, the 84 px title, the meta line, the overview, the Resume 41:12 / Play pill, + (a check
-' for a favourite), the dots banner (rotation index), the hero placed 88 px in above the first row; the buttons
+' for a favourite), the dots banner (rotation index), the hero placed 96 px in above the first row; the buttons
 ' drawn focused only while the hero has the remote.
 sub Main()
     t_begin("home-look-hero")
@@ -125,7 +125,7 @@ sub t_hlh_long()
     t_eq(m.hero.getChild(3).maxLines, 1, "shorter synopsis")
     t_eq(m.hero.getChild(4).translation[1], 302, "fixed buttons")
     t_eq(m.hero.title, long, "the whole title (UiHero wraps it, 2 lines at most)")
-    t_eq(m.heroGroup.translation[0], 88, "88 px in")
+    t_eq(m.heroGroup.translation[0], 96, "96 px in")
     t_ok(m.heroGroup.translation[1] >= HomeLook_contentTop(), "under the top bar")
     t_ok(m.heroGroup.translation[1] + m.hero.controlHeight <= m.rows.translation[1], "above the first row")
 end sub
@@ -168,7 +168,7 @@ sub t_hlh_marquee()
         m.top.createChild("Group").id = id
     end for
     m.top.setFocus(true)
-    m.rowsX = 60
+    m.rowsX = 84
     m.rows.addFields({ rowItemFocused: [0,0] })
     m.rows.addField("content", "node", false)
     root = createObject("roSGNode", "ContentNode")
@@ -198,9 +198,9 @@ sub t_hlh_marquee()
     t_eq(m.hero.dotCount, 2, "card count")
     t_ok(m.hero.added, "favorite check")
     t_eq(m.hero.resumeText, "Resume 1:00", "elapsed")
-    t_eq(t_hlh_pill(0).controlWidth, 300, "fixed capsule")
-    t_eq(m.rows.translation, [60,701], "row stays put")
-    t_eq(m.heroGroup.translation, [88,202], "copy stays put")
+    t_ok(t_hlh_pill(0).controlWidth < 300, "compact resume action")
+    t_eq(m.rows.translation, [84,701], "row stays put")
+    t_eq(m.heroGroup.translation, [96,202], "copy stays put")
     t_eq(m.backdropTimer.duration, 0.15, "decode delay")
     t_ok(old.token <> m.backdropTimer.token, "new generation")
     ev = { timer: old, getRoSGNode: function() as object

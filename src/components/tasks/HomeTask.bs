@@ -172,7 +172,7 @@ sub load()
                 ' queued before it
                 before = {}
                 for each p in m.pendingRows
-                    before[p.title] = true
+                    before[p.rowId] = true
                 end for
                 m.because = { before: before }
             else if id = "libraries"
@@ -616,23 +616,23 @@ sub addUpcomingRow(root as object, list as object, preset = invalid as dynamic)
 end sub
 
 ' (v1.2) The rows that answered late (Upcoming), built and put at their place among the rows already shown
-' (the place: after the rows of the queue entries before it that made a row; rows are matched by title)
+' (the place: after the rows of the queue entries before it that made a row; rows are matched by ID)
 sub insertLateRows(shown as object)
     titles = {}
     for i = 0 to shown.getChildCount() - 1
-        titles[shown.getChild(i).title] = true
+        titles[shown.getChild(i).rowId] = true
     end for
     at = 0
     firstAt = -1
     added = 0
     for each p in m.pendingRows
-        if p.spec <> invalid and p.spec.done and p.upcoming and not titles.doesExist(p.title)
+        if p.spec <> invalid and p.spec.done and p.upcoming and not titles.doesExist(p.rowId)
             one = createObject("roSGNode", "ContentNode")
             addUpcomingRow(one, p.list, p.preset)
             if one.getChildCount() > 0
                 ' (v1.7.1 NV6-1) a row queued after Because You Watched goes after the Because rows Home carried
                 ' over from the last load
-                if m.because <> invalid and not m.because.before.doesExist(p.title)
+                if m.because <> invalid and not m.because.before.doesExist(p.rowId)
                     while at < shown.getChildCount() and isBecauseRow(shown.getChild(at))
                         at = at + 1
                     end while
@@ -645,10 +645,10 @@ sub insertLateRows(shown as object)
                 added = added + 1
                 at = at + 1
             end if
-        else if titles.doesExist(p.title)
+        else if titles.doesExist(p.rowId)
             at = at + 1
             ' (the carried-over Because rows right after it count too)
-            while at < shown.getChildCount() and isBecauseRow(shown.getChild(at)) and m.because <> invalid and m.because.before.doesExist(p.title)
+            while at < shown.getChildCount() and isBecauseRow(shown.getChild(at)) and m.because <> invalid and m.because.before.doesExist(p.rowId)
                 at = at + 1
             end while
         end if
@@ -870,7 +870,7 @@ sub loadBecause()
     if at < 0
         titles = []
         for i = 0 to shown.getChildCount() - 1
-            titles.push(shown.getChild(i).title)
+            titles.push(shown.getChild(i).rowId)
         end for
         at = HomeLayout.lateRowIndex(titles, m.because.before)
     end if

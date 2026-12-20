@@ -53,11 +53,11 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("home rows: the RowList in the monochrome look (80 px in, one focus cue, Inter row titles)", () => {
+test("home rows: the RowList in the monochrome look (96 px in, one focus cue, Inter row titles)", () => {
     const x = read("src/components/home/HomeScreen.xml");
     const rows = /<RowList id="rows"[^>]*>/.exec(x)[0];
-    assert.match(rows, /translation="\[60,/, "80 px inset less the tile's half gap");
-    assert.match(rows, /rowLabelOffset="\[\[20,0\]\]"/, "row titles over the first card's edge");
+    assert.match(rows, /translation="\[84,/, "96 px inset less the tile's half gap");
+    assert.match(rows, /rowLabelOffset="\[\[12,0\]\]"/, "row titles over the first card's edge");
     assert.match(rows, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(rows, /rowItemSpacing="\[\[0,0\]\]"/, "the 40 px gap is inside the tiles");
     assert.match(read("src/components/home/HomeScreen.bs"), /rowLabelFont = Theme\.monoFont\("semibold", mono\.type\.rowTitle\)/);
