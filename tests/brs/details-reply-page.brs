@@ -537,20 +537,33 @@ function versionCount() as integer
     return 2
 end function
 
-function mediaValue(id as string, maxChars as integer) as string
-    return "A very long " + id + " label that exceeds the episode column"
-end function
+sub openMenu(purpose, title, options, selected, anchor, extra, width)
+    m.choice = { title: title, options: options, selected: selected, x: anchor[0] }
+end sub
 
-function mediaFit() as object
-    m.tracks = { audio: [{}], subs: [{}] }
-    m.compact = true
-    m.colW = DetailsLook_art("Episode").colW
+function mediaFit(kind as string) as object
+    m.item = { Type: kind }
+    m.tracks = { audio: [{ index: 2, label: "English descriptive audio surround 7.1" }], subs: [{ index: 4, label: "French" }] }
+    m.opts = { audio: 2, sub: 4, maxBitrate: 10000000, sourceId: "a" }
+    m.versions = [{ id: "a", label: "Director cut" }, { id: "b", label: "Other" }]
+    m.compact = kind = "Episode"
+    m.colX = 100
+    m.colW = DetailsLook_art(kind).colW
     m.mediaPills = []
-    w = mediaParts(m.top.findNode("mediaRow"), 16)
+    row = m.top.findNode("mediaRow")
+    row.translation = [0, 400]
+    row.removeChildrenIndex(row.getChildCount(), 0)
+    w = mediaParts(row, 16)
     m.state = "media"
     m.mediaIdx = 1
     paintMedia()
-    a = m.mediaPills[0]
-    b = m.mediaPills[1]
-    return { fits: w <= m.colW, count: m.mediaPills.count(), gap: a.chev.translation[0] - a.lbl.translation[0] - a.lbl.width, rest: a.chev.blendColor, focus: b.chev.blendColor, speech: a.speech }
+    result = { fits: w <= m.colW, controls: [], version: m.mediaPills[3].lbl.text, arrow: m.mediaPills[3].chev.uri }
+    for i = 0 to 2
+        p = m.mediaPills[i]
+        group = row.getChild(i)
+        glyph = group.getChild(1)
+        openTrackList(p.id)
+        result.controls.push({ count: group.getChildCount(), uri: glyph.uri, tint: glyph.blendColor, bg: p.bg.uri, w: p.w, h: p.bg.height, speech: p.speech, menu: m.choice, x: p.x })
+    end for
+    return result
 end function

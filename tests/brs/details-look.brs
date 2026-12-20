@@ -22,12 +22,31 @@ sub Main()
     t_case("choice_lists_are_the_mono_menu_with_the_choice_checked")
     t_dl_picker()
     page = t_dl_reply_page()
-    fit = page.callFunc("mediaFit", invalid)
-    t_ok(fit.fits and fit.count = 4, "all four media controls fit the episode column")
-    t_eq(fit.gap, 10, "long value stops before the chevron")
-    t_eq(fit.rest, "0xFFFFFFFF", "white resting chevron")
-    t_eq(fit.focus, Theme_mono().chrome.onFocus, "dark focused chevron")
-    t_ok(fit.speech.instr("episode column") > 0, "pixel clipping leaves speech intact")
+    for each kind in ["Episode", "Movie"]
+        fit = page.callFunc("mediaFit", kind)
+        t_ok(fit.fits, "media row fits " + kind)
+        t_eq(fit.version, "Director cut", "Version retains value")
+        t_eq(fit.arrow, "pkg:/images/ui/icon_chevron_28.png", "Version retains arrow")
+        icons = ["speaker", "subtitles", "tv"]
+        titles = ["Audio", "Subtitles", "Quality"]
+        labels = ["English descriptive audio surround 7.1", "French", "10 Mbit/s (1080p)"]
+        indices = [0, 1, 3]
+        for i = 0 to 2
+            c = fit.controls[i]
+            t_eq(c.count, 2, "background and glyph only")
+            t_eq(c.uri, "pkg:/images/ui/icon_" + icons[i] + "_36.png", "correct glyph")
+            t_ok(c.w = c.h and c.w = 56, "equal compact controls")
+            t_eq(c.speech, lcase(titles[i]) + ", " + labels[i], "full spoken selection")
+            t_eq(c.menu.title, titles[i], "menu title")
+            t_eq(c.menu.x, 100 + c.x, "menu follows button")
+            option = c.menu.options[indices[i]]
+            t_ok(option.checked and option.id = c.menu.selected, "current selection checked")
+            t_eq(option.label, labels[i], "full option label")
+        end for
+        t_eq(fit.controls[0].tint, "0xFFFFFFFF", "white resting glyph")
+        t_eq(fit.controls[1].tint, Theme_mono().chrome.onFocus, "dark focused glyph")
+        t_eq(fit.controls[1].bg, UiKit_capsule(56, "focus"), "white focus")
+    end for
     menu = createObject("roSGNode", "DetailsMenu")
     menu.look = "mono"
     menu.mediaChoices = true

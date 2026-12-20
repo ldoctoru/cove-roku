@@ -189,7 +189,7 @@ sub init()
     m.headType = ""
     setGeometry("Movie")
     m.hasMedia = false
-    m.mediaPills = []       ' [{ id, bg, lbl, chev, speech }] the Audio / Subtitles (/ Video) pills
+    m.mediaPills = []       ' media controls with bounds and Audio Guide speech
     m.mediaIdx = 0
     m.menu = invalid        ' the open DetailsMenu (track list, ⋯ More and its lists)
     m.menuBack = "buttons"  ' where the focus goes when it closes
@@ -1959,9 +1959,7 @@ sub drawMediaSkeleton()
     end for
 end sub
 
-' (mockup .picks) "AUDIO English · Atmos 7.1 ⌄", "SUBTITLES Romanian ⌄", "QUALITY 1080p H264 · Auto ⌄" (and "VERSION
-' 4K ⌄" with several files): 56 px capsules (DetailsLook.mediaIds), a grey caps caption then the value, OK opens the
-' list in place. Track names are shortened until the pills fit the column.
+' Movie and Episode use icon buttons. Version and other item types keep their text capsules.
 sub buildMediaRow()
     g = m.top.findNode("mediaRow")
     g.removeChildrenIndex(g.getChildCount(), 0)
@@ -1990,16 +1988,25 @@ function mediaParts(g as object, maxChars as integer) as integer
         if maxChars = 16 then limit = Int((m.colW + gap) / ids.count()) - gap
     end if
     for each id in ids
-        x = mediaPill(g, x, id, mediaValue(id, maxChars), limit) + gap
+        uri = DetailsLook.mediaIcon(Util.toText(m.item.Type), id)
+        value = mediaValue(id, maxChars, uri <> "")
+        x = mediaPill(g, x, id, value, limit, uri) + gap
     end for
     return x - gap
 end function
 
 ' A pill's value: the track the player will start with, the quality (after the file's video, e.g. "1080p H264 ·
 ' Auto"), the file
-function mediaValue(id as string, maxChars as integer) as string
-    if id = "audio" then return DetailsHead.trackPill(Tracks.audioLabel(m.tracks, effectiveAudio()), maxChars)
-    if id = "subs" then return DetailsHead.trackPill(Tracks.subLabel(m.tracks, m.opts.sub), maxChars)
+function mediaValue(id as string, maxChars as integer, iconOnly as boolean) as string
+    if id = "audio" or id = "subs"
+        if id = "audio"
+            value = Tracks.audioLabel(m.tracks, effectiveAudio())
+        else
+            value = Tracks.subLabel(m.tracks, m.opts.sub)
+        end if
+        if iconOnly then return value
+        return DetailsHead.trackPill(value, maxChars)
+    end if
     if id = "version" then return DetailsHead.trackPill(Tracks.versionLabel(m.versions, m.opts.sourceId), maxChars)
     q = Tracks.qualityLabel(m.opts.maxBitrate)
     vt = DetailsHead.videoLabel(MediaInfo.findSource(m.item, Util.toText(m.opts.sourceId)))
@@ -2007,11 +2014,24 @@ function mediaValue(id as string, maxChars as integer) as string
     return q
 end function
 
-function mediaPill(g as object, x as integer, id as string, value as string, limit as integer) as integer
+function mediaPill(g as object, x as integer, id as string, value as string, limit as integer, uri as string) as integer
     h = UiKit.pillSize("small").h
     p = g.createChild("Group")
     p.translation = [x, 0]
     bg = p.createChild("Poster")
+    if uri <> ""
+        bg.width = h
+        bg.height = h
+        glyph = p.createChild("Poster")
+        glyph.uri = uri
+        glyph.width = 36
+        glyph.height = 36
+        inset = Int((h - 36) / 2)
+        glyph.translation = [inset, inset]
+        speech = LCase(DetailsLook.mediaCaption(id)) + ", " + value
+        m.mediaPills.push({ id: id, bg: bg, glyph: glyph, x: x, w: h, speech: speech })
+        return x + h
+    end if
     cap = p.createChild("Label")
     cap.font = Theme.monoFont("semibold", 16)
     cap.height = h
@@ -2044,14 +2064,22 @@ function mediaPill(g as object, x as integer, id as string, value as string, lim
     return x + w
 end function
 
-' The focused pill pure white with black caption, value and chevron; the others the mono rest capsule
+' White focus with dark content. Keep resting glyphs opaque.
 sub paintMedia()
     focused = m.state = "media" and m.picker = invalid and m.menu = invalid
     mono = Theme.mono()
     for i = 0 to m.mediaPills.count() - 1
         p = m.mediaPills[i]
         on = focused and i = m.mediaIdx
-        if on
+        if p.glyph <> invalid
+            if on
+                p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
+                p.glyph.blendColor = mono.chrome.onFocus
+            else
+                p.bg.uri = UiKit.capsule(Int(p.bg.height), "sel")
+                p.glyph.blendColor = "0xFFFFFFFF"
+            end if
+        else if on
             p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
             p.cap.color = mono.chrome.onFocus
             p.lbl.color = mono.chrome.onFocus
