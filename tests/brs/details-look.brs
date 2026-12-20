@@ -116,6 +116,16 @@ sub Main()
     r = d.callFunc("press", { ms: 700 })
     t_ok(r.log = "" and r.cur = 0, "stale fire after leaving and returning ignored")
     t_case("confirmed_season_vs_late_next_up")
+    for each action in ["left", "OK", "timer", "back"]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        d.callFunc("redraw", { multi: true })
+        d.callFunc("press", { key: "right" })
+        d.callFunc("press", { nextUp: true, third: true })
+        if action = "timer" then r = d.callFunc("press", { ms: 300 }) else r = d.callFunc("press", { key: action })
+        if action = "left" then t_eq(r.log, "load:s3", "reversal applies deferred Next Up")
+        if action = "OK" or action = "timer" then t_eq(r.log, "load:s2", "confirmed season wins")
+        if action = "back" then t_eq(r.log, "", "Back does not start another load")
+    end for
     for each confirm in [true, false]
         d = createObject("roSGNode", "DetailsSeasonPage")
         r = d.callFunc("lateSeason", confirm)

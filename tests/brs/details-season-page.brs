@@ -98,7 +98,7 @@ function press(a as object) as object
         m.top.server = {}
         m.seasonByUser = false
         m.seasonWaiting = false
-        onNextUp({ Items: [{ Id: "e2", SeasonId: "s2" }] })
+        if a.third = true then onNextUp({ Items: [{ Id: "e3", SeasonId: "s3" }] }) else onNextUp({ Items: [{ Id: "e2", SeasonId: "s2" }] })
     else if a.ms <> invalid
         m.elapsed = a.ms
         onSeasonTimer()
@@ -185,3 +185,7 @@ end function
 function rowsMayTakeFocus() as boolean
     return true
 end function
+
+sub enterButtons(restore as boolean)
+    m.state = "buttons"
+end sub
