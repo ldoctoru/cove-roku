@@ -317,9 +317,6 @@ sub detachScreen(s as dynamic)
     if s = invalid then return
     s.unobserveField("visible")
     forgetBarPage(s)
-    ' (v1.9.2) the card pictures it gave up under memory pressure: nothing to give back (and the list mustn't
-    ' keep the removed page alive)
-    forgetHeldCards(s)
     ' (v1.5.1) the missing-art scan / refresh stops with its page
     if s.screenId = "missingArt" then s.closed = true
     ' (v1.7.1 CR-1 / NV6-3) a page that observes m.global (Home's New count) lets go of it, so it can be freed
@@ -3549,7 +3546,7 @@ end sub
 ' page's own cross-fade state is untouched (same uri back, so a later focus change fades as before)
 sub onScreenVisible(ev as object)
     s = ev.getRoSGNode()
-    if s = invalid then return
+    if s = invalid or not inStack(s) then return
     if ev.getData() = true
         refresh = false
         if hasStyledBackdrop(s) then refresh = s.callFunc("syncBackdropStyle") = true
@@ -3559,7 +3556,6 @@ sub onScreenVisible(ev as object)
             restoreBackdrops(s)
         end if
         restoreHeldCards(s)
-        refreshBackdropCards(s)
         if Util.toText(s.screenId) = "home" and m.homePicsWanted = true
             m.homePicsWanted = false
             if s.hasField("reloadPictures") then s.reloadPictures = true
@@ -3587,11 +3583,8 @@ sub applyBackdropStyle()
     for each s in m.stack
         if s.hasField("coveBackdrops") then s.coveBackdrops = []
         if hasStyledBackdrop(s) then s.callFunc("syncBackdropStyle")
-        if (previous = "off") <> (style = "off")
-            if not s.hasField("coveBackdropCardsDirty") then s.addFields({ coveBackdropCardsDirty: false })
-            s.coveBackdropCardsDirty = true
-            if s.visible then refreshBackdropCards(s)
-        end if
+        ' Covered tiles redraw with the new style when their root becomes visible.
+        if s.visible then setCardsHidden(s, false, true)
     end for
 end sub
 
@@ -3689,7 +3682,6 @@ sub picMemInit()
     m.memReleasedAt = 0         ' the last release of hidden pictures (s)
     m.picReloadAt = 0           ' the last picture reload of Home (s)
     m.homePicsWanted = false    ' a picture reload waiting for Home to show again
-    m.heldCards = []            ' { screen, items: [{ node, url }] } per hidden page that gave its cards up
     if m.global.hasField("imageFailed") then m.global.observeField("imageFailed", "onImageFailed")
 end sub
 
@@ -3725,7 +3717,7 @@ sub releasePictures(lvl as string)
     end for
     off = 0
     if t <> invalid then off = clearHiddenBackdrops(t)
-    Log.line("Cove: memory " + lvl + ": released the pictures of " + Util.toText(pages) + " hidden pages (" + Util.toText(cards) + " cards), " + Util.toText(off) + " backdrops off screen")
+    Log.line("Cove: memory " + lvl + ": released the pictures of " + Util.toText(pages) + " hidden pages (" + Util.toText(cards) + " card lists), " + Util.toText(off) + " backdrops off screen")
 end sub
 
 ' The back poster of a cross-fade (opacity 0, not shown) on the page on top
@@ -3741,22 +3733,23 @@ function clearHiddenBackdrops(s as object) as integer
     return n
 end function
 
-' The card nodes of every list on a hidden page (RowList rows of cards, grids of cards): each card's picture
-' url is kept and cleared, and its liveRev bumped so the card on screen (PosterItem) draws without it
+' Toggle each current list once. Only instantiated tiles receive the change.
 function holdCards(s as object) as integer
-    for each e in m.heldCards
-        if e.screen.isSameNode(s) then return 0
-    end for
+    return setCardsHidden(s, true)
+end function
+
+function setCardsHidden(s as object, hidden as boolean, refresh = false as boolean) as integer
     lists = []
     collectLists(s, lists, 0)
-    kept = []
+    changed = 0
     for each lst in lists
-        c = lst.content
-        if c <> invalid then collectCards(c, kept, 0)
+        root = lst.content
+        if root <> invalid and root.hasField("picturesHidden") and (refresh or root.picturesHidden <> hidden)
+            root.picturesHidden = hidden
+            changed = changed + 1
+        end if
     end for
-    if kept.count() = 0 then return 0
-    m.heldCards.push({ screen: s, items: kept })
-    return kept.count()
+    return changed
 end function
 
 sub collectLists(n as object, out as object, depth as integer)
@@ -3770,80 +3763,10 @@ sub collectLists(n as object, out as object, depth as integer)
     end for
 end sub
 
-sub collectCards(n as object, out as object, depth as integer)
-    if depth > 3 then return
-    for i = 0 to n.getChildCount() - 1
-        c = n.getChild(i)
-        if c <> invalid
-            if c.getChildCount() > 0
-                collectCards(c, out, depth + 1)
-            else if PicMem.isRemote(Util.toText(c.hdPosterUrl))
-                out.push({ node: c, url: c.hdPosterUrl })
-                c.hdPosterUrl = ""
-                bumpLiveRev(c)
-            end if
-        end if
-    end for
-end sub
-
-sub refreshBackdropCards(s as object)
-    if not s.hasField("coveBackdropCardsDirty") or s.coveBackdropCardsDirty <> true then return
-    s.coveBackdropCardsDirty = false
-    lists = []
-    collectLists(s, lists, 0)
-    for each lst in lists
-        if lst.content <> invalid then refreshBackdropLeaves(lst.content, 0)
-    end for
-end sub
-
-sub refreshBackdropLeaves(n as object, depth as integer)
-    if depth > 3 then return
-    for i = 0 to n.getChildCount() - 1
-        c = n.getChild(i)
-        if c <> invalid
-            if c.getChildCount() > 0
-                refreshBackdropLeaves(c, depth + 1)
-            else if Backdrop.isBackdrop(Util.toText(c.hdPosterUrl))
-                bumpLiveRev(c)
-            end if
-        end if
-    end for
-end sub
-
-sub bumpLiveRev(c as object)
-    if not c.hasField("liveRev") then c.addFields({ liveRev: 0 })
-    c.liveRev = c.liveRev + 1
-end sub
-
-' The page shows again: its cards get their pictures back (a card the page changed meanwhile keeps its own)
 sub restoreHeldCards(s as object)
-    rest = []
-    back = 0
-    for each e in m.heldCards
-        if e.screen.isSameNode(s)
-            for each it in e.items
-                if Util.toText(it.node.hdPosterUrl) = ""
-                    it.node.hdPosterUrl = it.url
-                    bumpLiveRev(it.node)
-                    back = back + 1
-                end if
-            end for
-        else
-            rest.push(e)
-        end if
-    end for
-    if rest.count() = m.heldCards.count() then return
-    m.heldCards = rest
-    Log.line("Cove: page " + Util.toText(s.screenId) + " shown, " + Util.toText(back) + " card pictures back")
-end sub
-
-sub forgetHeldCards(s as object)
-    if m.heldCards = invalid or m.heldCards.count() = 0 then return
-    rest = []
-    for each e in m.heldCards
-        if not e.screen.isSameNode(s) then rest.push(e)
-    end for
-    m.heldCards = rest
+    if not inStack(s) then return
+    restored = setCardsHidden(s, false)
+    if restored > 0 then Log.line("Cove: page " + Util.toText(s.screenId) + " shown, " + Util.toText(restored) + " card lists restored")
 end sub
 
 ' A Poster ended in "failed" (PicMem.reportFail): the first 5 a minute are logged, then a count; card failures
@@ -3890,7 +3813,7 @@ sub holdDeepCards()
     for i = 0 to n - 1
         if not PicMem.keepsPictures(i, n)
             k = holdCards(m.stack[i])
-            if k > 0 then Log.line("Cove: page " + Util.toText(m.stack[i].screenId) + " deep in the stack, " + Util.toText(k) + " card pictures released")
+            if k > 0 then Log.line("Cove: page " + Util.toText(m.stack[i].screenId) + " deep in the stack, " + Util.toText(k) + " card lists released")
         end if
     end for
 end sub
