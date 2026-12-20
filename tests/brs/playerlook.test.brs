@@ -242,6 +242,8 @@ sub test_transport_bounds_and_time()
     t_ok(g.timesY >= g.barY + g.knobFocus \ 2 + g.halo, "time clears focused halo")
     t_eq(PlayerLook_timePair(65, 0), "1:05", "unknown total")
     t_eq(PlayerLook_timePair(65, 3601), "1:05 / 1:00:01", "known total")
+    t_ok(PlayerLook_previewTop(260) + 236 + 204 <= 820, "two caption lines clear picture")
+    t_eq(PlayerLook_previewTop(0), g.previewY, "no captions")
     t_eq(PlayerLook_previewX(88), 88, "left edge")
     t_eq(PlayerLook_previewX(1832), 1496, "right edge")
 end sub

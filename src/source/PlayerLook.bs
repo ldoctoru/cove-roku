@@ -1,3 +1,4 @@
+import "pkg:/source/Subs.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/Theme.bs"
 import "pkg:/source/Playback.bs"
@@ -17,7 +18,7 @@ namespace PlayerLook
             inset: 88, width: 1744,
             titleY: 60, titleH: 54, metaY: 118, metaH: 30,
             barY: 864, barH: 8, barFocusH: 12, knob: 28, knobFocus: 36, halo: 5,
-            timesY: 880, timesH: 32,
+            timesY: 890, timesH: 36,
             rowY: 934, btn: 76, gap: 20,
             previewY: 600
         }
@@ -125,6 +126,56 @@ namespace PlayerLook
         end if
         h = s + g.halo * 2
         return { x: x - s \ 2, y: -(s \ 2), size: s, haloX: x - h \ 2, haloY: -(h \ 2), haloSize: h, haloOpacity: o }
+    end function
+
+    function timePair(atSec as float, duration as float) as string
+        text = Playback.clock(atSec)
+        if duration > 0 then text = text + " / " + Playback.clock(duration)
+        return text
+    end function
+
+    ' Leave space for two 92 px caption lines and the caption window.
+    function previewTop(lift as integer) as integer
+        y = geometry().previewY
+        if lift > 0 and y + 236 > 1080 - lift - 204 then y = 1080 - lift - 204 - 236
+        if y < 60 then y = 60
+        return y
+    end function
+
+    function previewX(x as integer) as integer
+        g = geometry()
+        if x < g.inset + 168 then return g.inset
+        if x > g.inset + g.width - 168 then return g.inset + g.width - 336
+        return x - 168
+    end function
+
+    ' Put distinguishing facts ahead of potentially long server titles.
+    function trackText(entry as object) as string
+        parts = []
+        lang = Subs.langDisplay(Prefs.langNameOfCode(Util.toText(entry.language)))
+        if lang <> "" and lang <> "UND" then parts.push(lang)
+        codec = UCase(Util.toText(entry.codec))
+        if codec = "SUBRIP" then codec = "SRT"
+        if Util.flag(entry, "external") then codec = ("External " + codec).trim()
+        if codec <> "" then parts.push(codec)
+        if Util.flag(entry, "forced") then parts.push("Forced")
+        if entry.isText = false and Util.toText(entry.codec) <> "" then parts.push("Burned in")
+        channels = Int(Util.toNumber(entry.channels))
+        if channels > 0 then parts.push(channels.toStr() + " ch")
+        detail = Util.toText(entry.trackTitle).trim()
+        if detail = ""
+            detail = Util.toText(entry.displayTitle).trim()
+            if lang <> "" and LCase(detail).startsWith(LCase(lang))
+                detail = Mid(detail, lang.len() + 1).trim()
+                if detail.startsWith("-") then detail = Mid(detail, 2).trim()
+            end if
+        end if
+        if parts.count() = 0 and detail = "" then detail = Util.toText(entry.label)
+        if detail <> "" and LCase(Util.join(parts, " ")).instr(LCase(detail)) < 0 then parts.push(detail)
+        text = Util.join(parts, " · ")
+        if text = "" then return "Track " + Util.toText(entry.index)
+        if text.len() > 38 then return Left(text, 37).trim() + "…"
+        return text
     end function
 
     ' The time left as a negative time ("−1:26:48", the real minus sign); "" without a duration

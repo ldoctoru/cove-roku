@@ -760,7 +760,13 @@ sub t_facts()
     t_eq(m.pbServer.info.Bitrate, 5000000, "play id outranks item")
     lines = FormatJson(playbackInfoLines())
     t_ok(lines.instr("Server video") >= 0 and lines.instr("Stream bitrate") >= 0, "normal server rows")
-    t_ok(lines.instr("Quality cap") >= 0 and lines.instr("Why transcoding") < 0, "cap shown without invented reason")
+    t_ok(lines.instr("Quality cap") >= 0 and lines.instr("Reason") < 0, "cap shown without invented reason")
+    m.session.remux = true
+    m.session.url = "stream?TranscodeReasons=DirectPlayError"
+    lines = FormatJson(playbackInfoLines())
+    t_ok(lines.instr("Start MKV") >= 0 and lines.instr("Direct play error") < 0, "intentional remux is not a playback error")
+    m.session.remux = false
+    m.session.url = ""
     tag.seq = 5
     r.json = [good]
     onPbSession(ev)

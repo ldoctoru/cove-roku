@@ -35,7 +35,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
     const children = ["osd", "action", "upNext", "still"].map((id) => groupXml(xml, id)).join("\n");
     const r = await runSceneHarness(t, {
         main: "player-look.brs",
-        nodes: ["components/ui/UiPill", "components/player/SubtitlePanel", "components/common/Picker"],
+        nodes: ["components/ui/UiPill", "components/player/SubtitlePanel", "components/common/Picker", "components/player/PlaybackInfoOverlay"],
         components: [
             {
                 name: "PlayerLookPage", stub: "player-look-page.brs", children,
@@ -73,7 +73,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
             },
         ],
     });
-    assert.equal(r.cases, 17);
+    assert.equal(r.cases, 18);
     assert.ok(r.checks >= 175, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

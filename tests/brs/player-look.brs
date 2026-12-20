@@ -40,6 +40,17 @@ sub Main()
     t_pl_subs()
     t_case("audio_picker_opt_in_look")
     t_pl_picker()
+    t_case("info_rows_fit_above_transport")
+    info = createObject("roSGNode", "PlaybackInfoOverlay")
+    facts = [{ k: "Missing", v: "" }]
+    for i = 1 to 19
+        facts.push({ k: "Fact", v: String(30, "W") + " " + String(30, "M") })
+    end for
+    info.lines = facts
+    t_ok(info.findNode("bg").height + 64 <= 834, "facts stay clear of transport")
+    t_ok(info.findNode("rows").getChildCount() >= 38, "long values leave space for remaining facts")
+    info.lines = [{ k: "Play method", v: "Direct play" }]
+    t_eq(info.findNode("rows").getChildCount(), 2, "stale facts cleared")
     t_case("card_stills_let_go_with_their_owner")
     t_pl_card_teardown()
     t_case("title_block_from_incomplete_callbacks_never_throws")
@@ -371,6 +382,8 @@ sub t_pl_subs()
     _brs_.triggerKeyEvent("down", false)
     _brs_.triggerKeyEvent("OK", true)
     _brs_.triggerKeyEvent("OK", false)
+    t_eq(rows.getChild(1).getChild(1).uri, "pkg:/images/ui/icon_check_28.png", "active check persists after moving focus")
+    t_eq(rows.getChild(2).getChild(0).opacity, 1.0, "focus moves independently")
     t_eq(s.chosen.id, "search", "Down, OK: Search for Subtitles")
     _brs_.triggerKeyEvent("right", true)
     _brs_.triggerKeyEvent("right", false)
