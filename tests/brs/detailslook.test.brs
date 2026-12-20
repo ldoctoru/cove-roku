@@ -217,3 +217,13 @@ sub test_stamps()
     t_ok(not DetailsLook_stampFits(s, 4, 8), "another season load")
     t_ok(not DetailsLook_stampFits(invalid, 4, 7), "no stamp")
 end sub
+
+sub test_controlGroup()
+    a = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true, media: true })
+    t_eq(a.mediaY - a.buttonsY, 86, "ten pixels between controls")
+    b = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true })
+    t_eq(b.bottom - b.buttonsY, 76, "no empty second row")
+    c = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true, media: true, progress: true })
+    t_eq(c.mediaY - c.buttonsY, 124, "resume line has its own space")
+    t_ok(DetailsLook_restY(c.bottom) > DetailsLook_top() + c.bottom + 10, "clear of cast")
+end sub

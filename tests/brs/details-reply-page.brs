@@ -103,6 +103,7 @@ sub headerNodes()
     hl.id = "ovFocus"
     m.status = m.top.createChild("Label")
     m.episodeStatus = m.top.createChild("Label")
+    m.controlBack = m.top.createChild("Poster")
     m.btnGroup = m.top.createChild("Group")
     m.btnKeys = m.top.createChild("Group")
     m.btnKeys.focusable = true
@@ -145,6 +146,7 @@ function dress(a as dynamic) as object
     m.about.opacity = 1.0
     m.about.focusIndex = 1
     m.hasAbout = true
+    m.controlBack.visible = true
     m.btnGroup.createChild("Group")
     m.btnGroup.createChild("Group")
     m.backdrop = "http://srv/A/backdrop"
@@ -178,7 +180,7 @@ function snap(a as dynamic) as object
     end for
     return {
         texts: Util_join(texts, ""), info: m.top.findNode("infoRow").getChildCount(), media: m.top.findNode("mediaRow").getChildCount(),
-        buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
+        backing: m.controlBack.visible, buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
         progress: m.top.findNode("progressRow").visible, header: m.top.findNode("header").opacity, about: m.about.opacity,
         hasAbout: m.hasAbout, backdrop: m.backdrop, logo: Util_toText(m.logo.uri), logoShown: m.logo.visible,
         panel: m.textPanel <> invalid, keysFocused: m.btnKeys.hasFocus(),
@@ -529,4 +531,26 @@ function episodeFocus(a as object) as object
     out = build(invalid)
     out.pending = m.focusEpisodes or m.jumpToEpisodes or m.tabDown = true
     return out
+end function
+
+function versionCount() as integer
+    return 2
+end function
+
+function mediaValue(id as string, maxChars as integer) as string
+    return "A very long " + id + " label that exceeds the episode column"
+end function
+
+function mediaFit() as object
+    m.tracks = { audio: [{}], subs: [{}] }
+    m.compact = true
+    m.colW = DetailsLook_art("Episode").colW
+    m.mediaPills = []
+    w = mediaParts(m.top.findNode("mediaRow"), 16)
+    m.state = "media"
+    m.mediaIdx = 1
+    paintMedia()
+    a = m.mediaPills[0]
+    b = m.mediaPills[1]
+    return { fits: w <= m.colW, count: m.mediaPills.count(), gap: a.chev.translation[0] - a.lbl.translation[0] - a.lbl.width, rest: a.chev.blendColor, focus: b.chev.blendColor, speech: a.speech }
 end function

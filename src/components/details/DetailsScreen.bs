@@ -80,6 +80,8 @@ sub init()
     m.pickerStamp = invalid
     styleText()
     m.btnGroup = m.top.findNode("buttons")
+    m.controlBack = m.top.findNode("controlBack")
+    m.compact = false
     m.btnKeys = m.top.findNode("btnKeys")
     ' (SC-9) a failed page load: the message with Try Again, as on the other screens
     m.errorPanel = m.top.findNode("errorPanel")
@@ -571,6 +573,8 @@ end function
 ' (SP-12) The button row before the item answers: the Play capsule and three round buttons as plain shapes, the
 ' sizes of the real ones (76 high, 18 apart)
 sub drawButtonSkeleton()
+    m.compact = false
+    m.controlBack.visible = false
     m.btnGroup.removeChildrenIndex(m.btnGroup.getChildCount(), 0)
     m.btnSig = ""
     m.btnGroup.translation = [0, m.btnY]
@@ -818,6 +822,7 @@ sub showItem(it as object)
     end if
     t = Util.toText(it.Type)
     if t <> m.headType then setGeometry(t)
+    m.compact = (t = "Movie" or t = "Episode") and not Theme.mono().navy
     m.hasMedia = DetailsHead.hasMediaLine(t)
     m.isFav = Util.flag(it.UserData, "IsFavorite")
     bdUrl = Items.backdrop(srv, it, 1280)
@@ -1037,7 +1042,24 @@ sub layoutHeader()
     pr = m.top.findNode("progressRow")
     mr = m.top.findNode("mediaRow")
     mr.visible = m.hasMedia
-    st = DetailsLook.stack({ logoH: m.logoH, epLine: ep.visible, tagline: tl.visible, ovLines: m.lines, credit: m.top.findNode("creditKey").text <> "", progress: pr.visible, media: m.hasMedia })
+    if m.compact then mr.visible = m.mediaPills.count() > 0
+    st = DetailsLook.stack({ logoH: m.logoH, epLine: ep.visible, tagline: tl.visible, ovLines: m.lines, credit: m.top.findNode("creditKey").text <> "", progress: pr.visible, media: mr.visible, compact: m.compact })
+    m.controlBack.visible = m.compact and m.btnGroup.getChildCount() > 0
+    if m.controlBack.visible
+        last = m.btnGroup.getChild(m.btnGroup.getChildCount() - 1)
+        w = last.translation[0] + last.controlWidth
+        if pr.visible
+            progressW = 344 + Int(m.top.findNode("progText").boundingRect().width)
+            if progressW > w then w = progressW
+        end if
+        if mr.visible
+            tail = m.mediaPills[m.mediaPills.count() - 1]
+            if tail.x + tail.w > w then w = tail.x + tail.w
+        end if
+        m.controlBack.translation = [-12, st.buttonsY - 10]
+        m.controlBack.width = w + 24
+        m.controlBack.height = st.bottom - st.buttonsY + 20
+    end if
     ep.translation = [0, st.epY]
     m.top.findNode("infoRow").translation = [0, st.infoY]
     tl.translation = [0, st.taglineY]
@@ -1430,6 +1452,7 @@ sub buildButtonNodes(played as boolean)
         look = DetailsLook.buttonLook(m.btns[i], played, m.isFav)
         g = m.btnGroup.createChild("UiPill")
         g.size = "hero"
+        if m.compact = true then g.strongRest = true
         g.variant = look.variant
         g.glyph = look.glyph
         g.text = look.text
@@ -1888,7 +1911,10 @@ sub onUserAudio(r as object)
     ' (v1.8.7 JF-1) the start audio may have changed language: forced subtitles follow it
     if m.opts.subPicked <> true then chooseStartSub()
     ' (the Audio pill shows the track the player will start with)
-    if m.opts.audio < 0 then buildMediaRow()
+    if m.opts.audio < 0
+        buildMediaRow()
+        if m.compact then layoutHeader()
+    end if
 end sub
 
 ' (v1.5 details) ⋯ More → Refresh Metadata for administrators only; (v1.5.2 CS-1) not under a kids limit
@@ -1955,10 +1981,18 @@ end sub
 ' Builds the pills into g; returns their width
 function mediaParts(g as object, maxChars as integer) as integer
     x = 0
-    for each id in DetailsLook.mediaIds(m.tracks.audio.count(), m.tracks.subs.count(), versionCount())
-        x = mediaPill(g, x, id, mediaValue(id, maxChars)) + 18
+    ids = DetailsLook.mediaIds(m.tracks.audio.count(), m.tracks.subs.count(), versionCount())
+    gap = 18
+    limit = 0
+    if m.compact
+        gap = 10
+        ' Bound the final pass by pixels even for wide glyphs and an unabridged video label.
+        if maxChars = 16 then limit = Int((m.colW + gap) / ids.count()) - gap
+    end if
+    for each id in ids
+        x = mediaPill(g, x, id, mediaValue(id, maxChars), limit) + gap
     end for
-    return x - 18
+    return x - gap
 end function
 
 ' A pill's value: the track the player will start with, the quality (after the file's video, e.g. "1080p H264 ·
@@ -1973,7 +2007,7 @@ function mediaValue(id as string, maxChars as integer) as string
     return q
 end function
 
-function mediaPill(g as object, x as integer, id as string, value as string) as integer
+function mediaPill(g as object, x as integer, id as string, value as string, limit as integer) as integer
     h = UiKit.pillSize("small").h
     p = g.createChild("Group")
     p.translation = [x, 0]
@@ -1990,6 +2024,13 @@ function mediaPill(g as object, x as integer, id as string, value as string) as 
     lbl.height = h
     lbl.vertAlign = "center"
     tw = UiKit.textWidth(lbl, value)
+    if limit > 0
+        available = limit - (24 + capW + 12 + 10 + 20 + 22)
+        if tw > available
+            tw = available
+            lbl.width = tw
+        end if
+    end if
     lbl.translation = [24 + capW + 12, 0]
     chev = p.createChild("Poster")
     chev.uri = "pkg:/images/ui/icon_chevron_28.png"
@@ -2016,10 +2057,17 @@ sub paintMedia()
             p.lbl.color = mono.chrome.onFocus
             p.chev.blendColor = mono.chrome.onFocus
         else
-            p.bg.uri = UiKit.capsule(Int(p.bg.height), "rest")
-            p.cap.color = "0xFFFFFF80"
-            p.lbl.color = mono.text
-            p.chev.blendColor = mono.text
+            if m.compact
+                p.bg.uri = UiKit.capsule(Int(p.bg.height), "sel")
+                p.cap.color = "0xFFFFFFED"
+                p.lbl.color = "0xFFFFFFFF"
+                p.chev.blendColor = "0xFFFFFFFF"
+            else
+                p.bg.uri = UiKit.capsule(Int(p.bg.height), "rest")
+                p.cap.color = "0xFFFFFF80"
+                p.lbl.color = mono.text
+                p.chev.blendColor = mono.text
+            end if
         end if
     end for
     if focused and m.mediaIdx < m.mediaPills.count() and Speak.isOn()
@@ -2147,6 +2195,7 @@ sub openMenu(purpose as string, title as string, options as object, selectedId a
     p = createObject("roSGNode", "DetailsMenu")
     ' (review19 PR6) the monochrome panel; its choice counts only for this title (a season picked meanwhile keeps it)
     p.look = "mono"
+    if m.compact = true then p.mediaChoices = purpose = "audio" or purpose = "subs" or purpose = "quality" or purpose = "version"
     m.menuGen = m.pageGen
     p.purpose = purpose
     p.title = title

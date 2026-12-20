@@ -66,14 +66,14 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 iface: '<field id="server" type="assocarray" /><field id="openItem" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" />'
                     + '<field id="itemId" type="string" /><field id="preview" type="assocarray" />'
                     + '<function name="answer" /><function name="setPage" /><function name="release" /><function name="lists" /><function name="build" /><function name="focusAt" /><function name="ref" /><function name="choose" /><function name="playOn" /><function name="buttons" />'
-                    + '<function name="episodeFocus" /><function name="openTitle" /><function name="dress" /><function name="snap" />',
+                    + '<function name="episodeFocus" /><function name="openTitle" /><function name="mediaFit" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
                     names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
                         "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
                         // (fix round) another title on the page
                         "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
-                        "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
+                        "mediaParts", "mediaPill", "paintMedia", "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
                 }],
             },
         ],

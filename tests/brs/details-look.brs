@@ -21,6 +21,31 @@ sub Main()
     t_dl_panels()
     t_case("choice_lists_are_the_mono_menu_with_the_choice_checked")
     t_dl_picker()
+    page = t_dl_reply_page()
+    fit = page.callFunc("mediaFit", invalid)
+    t_ok(fit.fits and fit.count = 4, "all four media controls fit the episode column")
+    t_eq(fit.gap, 10, "long value stops before the chevron")
+    t_eq(fit.rest, "0xFFFFFFFF", "white resting chevron")
+    t_eq(fit.focus, Theme_mono().chrome.onFocus, "dark focused chevron")
+    t_ok(fit.speech.instr("episode column") > 0, "pixel clipping leaves speech intact")
+    menu = createObject("roSGNode", "DetailsMenu")
+    menu.look = "mono"
+    menu.mediaChoices = true
+    menu.selectedId = "b"
+    menu.options = [{ id: "a", label: "English", checked: true }, { id: "b", label: "French" }]
+    rows = menu.findNode("rows")
+    t_eq(rows.getChild(0).getChild(0).color, "0xFFFFFFFF", "unfocused option is opaque white")
+    t_eq(rows.getChild(0).getChild(1).uri, "pkg:/images/ui/icon_check_28.png", "check stays on the choice")
+    t_eq(rows.getChild(1).getChild(1).color, Theme_mono().chrome.onFocus, "moving focus gets dark text")
+    pill = createObject("roSGNode", "UiPill")
+    pill.strongRest = true
+    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "sel"), "stronger action at rest")
+    t_eq(pill.findNode("glyphImg").blendColor, "0xFFFFFFFF", "white action glyph")
+    pill.enabled = false
+    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "rest"), "disabled stays subdued")
+    pill.enabled = true
+    pill.focused = true
+    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "focus"), "white focus wins")
     t_case("a_choice_from_a_list_of_an_earlier_title_or_season_is_dropped")
     t_dl_stale_picker()
     t_case("logo_loads_behind_the_title_and_never_flickers")
@@ -238,6 +263,7 @@ sub t_dl_load_another()
     t_ok(not r.progress, "no progress line")
     t_eq(r.buttons, 0, "no buttons of A's")
     t_eq(r.media, 0, "no media pills")
+    t_ok(not r.backing, "no orphaned backing while the next title loads")
     t_ok(not r.more and not r.moreFocus, "no MORE, no MORE capsule")
     t_eq(r.backdrop, "", "no backdrop of A's")
     t_ok(r.logo = "" and not r.logoShown, "no logo of A's")
