@@ -658,11 +658,7 @@ sub onInfo(r as object)
             m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
             Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
         end if
-        if m.opts.sub < 0 and Subs.rokuMode() = "Instant replay"
-            rs = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
-            if rs >= 0 and Tracks.findSub(m.tracks, rs).isText then m.replaySub = rs
-            Log.line("Cove: Roku captions on instant replay -> track " + Util.toText(rs))
-        end if
+        selectReplaySub()
         if m.opts.sub >= 0 then Log.line("Cove: player subtitle chosen track " + Util.toText(m.opts.sub) + " (" + Util.toText(Tracks.subKindOf(m.tracks, m.opts.sub)) + ")")
         ' Jellyfin keeps intro / credits (and recaps, previews, commercials) as media segments
         if Util.toText(m.top.server.type) = "jellyfin" then get("/MediaSegments/" + m.top.item.id + "?includeSegmentTypes=Intro&includeSegmentTypes=Outro&includeSegmentTypes=Recap&includeSegmentTypes=Preview&includeSegmentTypes=Commercial", { kind: "segments", itemId: m.top.item.id })
@@ -1049,6 +1045,15 @@ sub onStream(ev as object)
     end if
     ' (PL-2: a menu opened during loading keeps the remote)
     focusPlayer()
+end sub
+
+sub selectReplaySub()
+    m.replaySub = -1
+    if m.opts.sub < 0 and Subs.rokuMode() = "Instant replay"
+        rs = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
+        if rs >= 0 and Tracks.findSub(m.tracks, rs).isText then m.replaySub = rs
+        Log.line("Cove: Roku captions on instant replay -> track " + Util.toText(rs))
+    end if
 end sub
 
 ' The chosen text subtitle (if any): download it as SRT and draw it
@@ -1833,6 +1838,7 @@ end sub
 
 ' The video didn't start: try once with the server converting it, then explain
 sub onWatchdog()
+    if m.errorBox.visible then return
     if m.started or m.closing then return
     if m.waitItem = true
         ' Retire this visit before a late item reply can start behind the error panel.
@@ -1858,6 +1864,7 @@ end sub
 ' position) and, when a subtitle was burned into the picture, Play Without Subtitles (as Cove for macOS
 ' ClassicPlayer "Retry with transcoding" and CastSubtitles). Back leaves the player.
 sub showPlayError(text as string, atSec as float, why as string)
+    m.watchdog.control = "stop"
     m.status.visible = false
     hideLoading()
     if m.picker <> invalid then closePicker()
@@ -1954,6 +1961,7 @@ function errorFallback(atSec as float, why as string) as boolean
 end function
 
 sub retryConverted(atSec as float, why as string)
+    cancelAudioCheck()
     ' (v1.8 fix 3c) the cause and the decision on one line, with the Video node's error (redacted)
     was = "none"
     if m.session <> invalid then was = Util.toText(m.session.method) + " " + Util.toText(m.session.streamFormat) + " remux " + Util.toText(Util.flag(m.session, "remux"))
@@ -2715,6 +2723,7 @@ sub onPicked(ev as object)
             m.opts.sub = -1
             m.opts.burn = false
             m.opts.defaultAudio = Tracks.defaultAudio(m.tracks)
+            selectReplaySub()
             chooseStartAudio()
             buildTools()
             restartAt(m.video.position)
@@ -2822,6 +2831,11 @@ function switchAudioInPlace(index as integer) as boolean
     return true
 end function
 
+sub cancelAudioCheck()
+    if m.audioCheckTimer <> invalid then m.audioCheckTimer.control = "stop"
+    m.audioSwitchId = ""
+end sub
+
 sub onAudioSwitchCheck()
     want = Util.toText(m.audioSwitchId)
     if want = "" or not m.started or m.closing then return
@@ -2842,6 +2856,7 @@ end sub
 sub restartAt(atSec as float)
     ' (v1.8.2 P-3) the player is closing: no second Stopped, no new stream request
     if m.closing then return
+    cancelAudioCheck()
     ' (PL-1: still loading, the Video node's position is 0 until PlayStart applies: keep the resume point)
     if not m.started then atSec = m.startAt
     ' (PL-15: a video the user had paused stays paused once the new stream plays; v1.8.5 R-8: also the v1.8.3

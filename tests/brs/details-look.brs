@@ -70,7 +70,39 @@ sub Main()
     t_ok(r.log = "load:s2" and r.episode = "", "OK clears old episodes and loads Season 2 once")
     r = d.callFunc("redraw", { state: "rows" })
     t_ok(r.selected = 1 and r.band and r.bandX > 0 and not r.cursor, "new selection restored")
+    t_case("rapid_season_action")
+    for each remaining in [0, 2]
+        for each mixed in [true, false]
+            d = createObject("roSGNode", "DetailsSeasonPage")
+            d.callFunc("episodes", { played: [mixed, false] })
+            d.callFunc("redraw", { remaining: remaining })
+            d.callFunc("press", { key: "right" })
+            r = d.callFunc("press", { key: "right" })
+            if r.at = "filter" then d.callFunc("press", { key: "right" })
+            r = d.callFunc("press", { key: "OK" })
+            t_eq(r.log, "mark:s2:" + Util_toText(remaining > 0), "rapid action targets previewed season")
+        end for
+    end for
     t_case("automatic_season")
+    blocked = []
+    for i = 1 to 100
+        blocked.push({ Type: "Episode", Id: i.toStr(), OfficialRating: "TV-MA" })
+    end for
+    for each allowed in [true, false]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        d.callFunc("redraw", { multi: true })
+        d.callFunc("press", { key: "right" })
+        d.callFunc("press", { key: "down" })
+        r = d.callFunc("press", { page: { gen: 1, seasonId: "s2", start: 0, Items: blocked, TotalRecordCount: 101 } })
+        t_ok(r.offset = 100 and r.state = "loading" and r.waiting and r.episode = "", "filtered page continues without exposing restricted episodes")
+        last = [{ Id: "safe", Type: "Episode", OfficialRating: "G" }]
+        r = d.callFunc("press", { page: { gen: 0, seasonId: "s2", start: 100, Items: last, TotalRecordCount: 101 } })
+        t_eq(r.episode, "", "stale page ignored")
+        if not allowed then last = []
+        r = d.callFunc("press", { page: { gen: 1, seasonId: "s2", start: 100, Items: last, TotalRecordCount: 101 } })
+        t_eq(r.empty, not allowed, "empty state only after exhaustion")
+        if allowed then t_ok(r.episode = "safe" and r.waiting, "eligible card ready for deferred Down")
+    end for
     d = createObject("roSGNode", "DetailsSeasonPage")
     d.callFunc("redraw", { multi: true })
     d.callFunc("press", { key: "right" })
@@ -103,6 +135,16 @@ sub Main()
     r = d.callFunc("press", { ms: 700 })
     t_ok(r.log = "" and r.cur = 0, "stale fire after leaving and returning ignored")
     t_case("confirmed_season_vs_late_next_up")
+    for each action in ["left", "OK", "timer", "back"]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        d.callFunc("redraw", { multi: true })
+        d.callFunc("press", { key: "right" })
+        d.callFunc("press", { nextUp: true, third: true })
+        if action = "timer" then r = d.callFunc("press", { ms: 300 }) else r = d.callFunc("press", { key: action })
+        if action = "left" then t_eq(r.log, "load:s3", "reversal applies deferred Next Up")
+        if action = "OK" or action = "timer" then t_eq(r.log, "load:s2", "confirmed season wins")
+        if action = "back" then t_eq(r.log, "", "Back does not start another load")
+    end for
     for each confirm in [true, false]
         d = createObject("roSGNode", "DetailsSeasonPage")
         r = d.callFunc("lateSeason", confirm)

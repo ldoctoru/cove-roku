@@ -2,6 +2,16 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.15.1] - 2026-12-20
+
+### Fixed
+
+- Season actions now target the season shown after rapid navigation. Reversing a preview applies a late Next Up result unless you already chose a season.
+- The episode guide continues past a first page hidden by profile restrictions.
+- Late sign-in checks no longer invalidate a renewed session. Quick Connect keeps its code visible while users load, and incomplete sign-in replies leave saved profiles intact.
+- Discovery and sign-in show explicit server ports without displaying private URL details.
+- Playback errors keep their original message and recovery selection. Audio checks stop when a stream is replaced, and Instant Replay captions follow the selected version.
+
 ## [1.15.0] - 2026-12-20
 
 ### Added

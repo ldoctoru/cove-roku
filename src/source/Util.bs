@@ -180,8 +180,7 @@ namespace Util
 
     ' ---------------------------------------------------------------- addresses and connection security
 
-    ' "https://User@Emby.Example.com:8920/emby?x" → "emby.example.com" ("" when there is none)
-    function hostOf(url as string) as string
+    function hostPortPart(url as string) as string
         rest = url
         sep = rest.instr("://")
         if sep >= 0 then rest = rest.mid(sep + 3)
@@ -195,6 +194,22 @@ namespace Util
             rest = rest.mid(at + 1)
             at = rest.instr("@")
         end while
+        return rest
+    end function
+
+    ' Display only the host and an explicit numeric port. Keep IPv6 brackets.
+    function endpointLabel(url as string) as string
+        authority = hostPortPart(url)
+        host = hostOf(url)
+        if authority.startsWith("[") then host = "[" + host + "]"
+        suffix = authority.mid(host.len())
+        if createObject("roRegex", "^:[0-9]{1,5}$", "").isMatch(suffix) then return host + suffix
+        return host
+    end function
+
+    ' "https://User@Emby.Example.com:8920/emby?x" → "emby.example.com" ("" when there is none)
+    function hostOf(url as string) as string
+        rest = hostPortPart(url)
         if rest.startsWith("[")
             ' IPv6 literal: [fd00::1]:8096
             endAt = rest.instr("]")

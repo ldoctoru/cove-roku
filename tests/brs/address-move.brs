@@ -18,7 +18,10 @@
 ' PIN counts only for the exact sign-in held now, checked before it lifts the lock.
 sub Main()
     t_begin("address-move")
+    t_case("same_profile_reauthentication")
+    t_auth_checks()
     t_case("confirm_sends_tokenless_identity_check")
+    t_discovery_ports()
     t_move_confirm_matching_id()
     t_case("confirm_answer_without_id_is_rejected")
     t_move_confirm_answer_without_id()
@@ -33,6 +36,7 @@ sub Main()
     t_case("stale_signin_answer_after_move_ignored")
     t_signin_stale_after_move()
     t_case("superseded_signin_attempt_ignored")
+    t_incomplete_auth()
     t_signin_superseded_attempt()
     t_case("held_signin_dropped_after_move")
     t_signin_held_after_move()
@@ -153,6 +157,7 @@ end sub
 
 ' (openSignIn's screens: a new stand-in node each time, pushed on top)
 function newMenu(id as string, title as string, line as string, items as object) as object
+    m.menuLine = line
     return t_screen(id)
 end function
 
@@ -876,9 +881,12 @@ sub t_signin_qc_current()
     m.server = Servers_find("abc")
     t_si_open()
     sc = top()
+    dispatchResponse({ code: 200, value: true, tag: { kind: "qcEnabled", serverId: "abc" } })
     cur = t_qc_start("")
     if cur = invalid then return
     onQcCode(t_qc_ev(cur, "ABC123"))
+    dispatchResponse({ code: 200, json: [{ Name: "Late" }], tag: { kind: "users", serverId: "abc" } })
+    t_eq(sc.items[0].id, "cancelqc", "delayed users leave Cancel available")
     t_eq(Util_toText(sc.code), "ABC123", "the current code shown")
     t_ok(Util_toText(sc.status).instr("Quick Connect") >= 0, "the current code's instructions shown")
     t_ok(m.qcTask <> invalid and m.qcTask.isSameNode(cur), "still running after the code")
@@ -886,6 +894,7 @@ sub t_signin_qc_current()
     t_eq(Util_toText(sc.status), "The code expired.", "the current error shown")
     t_eq(Util_toText(sc.code), "", "the code cleared after the error")
     t_ok(sc.items.count() >= 1, "the sign-in menu back after the error")
+    t_eq(sc.items[0].label, "Late", "cached public users restored")
     t_ok(m.qcTask = invalid, "stopped after the error")
     cur = t_qc_start("")
     if cur = invalid then return
@@ -964,4 +973,88 @@ sub t_so_last_refused()
         t_eq(fail.read("saved:Cove:active"), "abc", c.what + ": after a later save: still saved as the active server")
         t_eq(Util_readText("active"), "abc", c.what + ": after a later save: still the active server")
     end for
+end sub
+
+sub authSignIn(source as string)
+    m.topId = "signin"
+end sub
+
+sub t_auth_checks()
+    for each launch in [true, false]
+        for each code in [401, 403]
+            t_scene()
+            t_mv_saved(true)
+            m.server = Servers_find("abc")
+            m.homeReady = true
+            m.topId = "home"
+            m.authPendingKey = ""
+            m.authLastKey = ""
+            m.authLastAt = -1000
+            m.validating = invalid
+            if launch
+                validate(m.server, true)
+            else
+                authExpired("abc", "u1", "test", false)
+            end if
+            old = m.sent.peek().task.tag
+            tag = t_si_send()
+            onSignIn({ code: 200, json: t_si_auth("renewed", "u1"), tag: tag })
+            m.topId = "home"
+            if launch
+                onValidate({ tag: old, code: code })
+            else
+                onAuthExpiredCheck({ tag: old, code: code })
+            end if
+            t_ok(m.server.token = "renewed" and Servers_find("abc").token = "renewed" and topIs("home"), "stale refusal ignored " + old.kind + code.toStr())
+            if topIs("home")
+                authExpired("abc", "u1", "current", false)
+                current = m.sent.peek().task.tag
+                t_eq(current.kind, "authExpired", "fresh check sent")
+                onAuthExpiredCheck({ tag: current, code: code })
+                t_ok(topIs("signin") and Servers_find("abc").token = "", "current refusal expires session")
+            end if
+        end for
+    end for
+end sub
+
+sub t_incomplete_auth()
+    for each quick in [false, true]
+        for each reply in [{ User: { Id: "u1" } }, t_si_auth("", "u1"), { AccessToken: "partial" }, { AccessToken: "partial", User: {} }, t_si_auth("partial", " ")]
+            t_scene()
+            t_mv_saved(true)
+            m.server = Servers_find("abc")
+            before = Util_readText("servers")
+            if quick
+                t_si_open()
+                task = t_qc_start("")
+                onQcResult(t_qc_ev(task, reply))
+                t_ok(m.qcTask = invalid and top().items[0].id = "manual", "failed approval restores sign-in choices")
+            else
+                tag = t_si_send()
+                onSignIn({ code: 200, json: reply, tag: tag })
+            end if
+            t_ok(m.home.count() = 0 and Util_readText("servers") = before and m.heldAuth = invalid, "incomplete sign-in rejected before saving or PIN")
+        end for
+    end for
+end sub
+
+sub startProbe(candidates as object, name as string)
+    m.candidates = candidates
+end sub
+
+sub t_discovery_ports()
+    t_scene()
+    m.found = [{ id: "one", name: "NAS", address: "https://nas:8096/a" }, { id: "two", name: "NAS", address: "https://nas:8920/b" }]
+    items = foundItems("manual")
+    t_ok(items[0].label <> items[1].label and items[0].label.instr("nas:8096") >= 0 and items[1].label.instr("nas:8920") >= 0, "discovery distinguishes explicit ports")
+    for i = 0 to 1
+        pickFound(i)
+        t_eq(m.candidates[0], m.found[i].address, "selection keeps full endpoint")
+    end for
+    m.found[0].address = "https://omit:omit@[fd00::1]:8096/omit?omit#omit"
+    label = foundItems("manual")[0].label
+    t_ok(label.instr("[fd00::1]:8096") >= 0 and label.instr("omit") < 0, "IPv6 label hides private URL parts")
+    m.server = { id: "one", name: "NAS", type: "emby", url: "https://nas:8920/omit" }
+    t_si_open()
+    t_ok(m.menuLine.instr("nas:8920") >= 0 and m.menuLine.instr("omit") < 0, "sign-in identifies the chosen port")
 end sub

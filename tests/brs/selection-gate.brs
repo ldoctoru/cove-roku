@@ -230,7 +230,7 @@ sub t_sg_run(op as string)
         m.homeReady = false
         m.topId = "connecting"
         m.server = Servers_find("xyz")
-        onValidate({ code: 200, json: { Id: "v1", Name: "Cara" }, tag: { kind: "validate", serverId: "xyz", userId: "v1" } })
+        onValidate({ code: 200, json: { Id: "v1", Name: "Cara" }, tag: { kind: "validate", generation: Util_toNumber(m.authGeneration), serverId: "xyz", userId: "v1" } })
     else if op = "signIn"
         ' (a new profile signs in on xyz from the start: no Home, the deployed openSignIn opens the page)
         t_sg_noHome()

@@ -58,10 +58,12 @@ const FAKES = {
 };
 // (v1.10.3 SE-01) and the sign-in answers: password, Quick Connect and the one held for a parent PIN
 const SUBS = ["request", "probeStatus", "addProbed", "moveSignOut", "askAddressMove", "onMoveButton", "onMoveCheck", "isTopScreen",
+    "foundItems", "foundAddress", "pickFound",
+    "validate", "onValidate", "authExpired", "authConfirmed", "onAuthExpiredCheck", "homeOwnerKey", "nowSecs",
     "signIn", "newSignInAttempt", "signInCurrent", "onSignIn", "signedIn", "saveHeldSignIn", "saveSignIn",
     "startQuickConnect", "stopQuickConnect", "onQcResult",
     // (round 5) every Quick Connect observer, through the same check
-    "qcEventCurrent", "onQcCode", "onQcError", "showSignInItems",
+    "dispatchResponse", "onUsers", "qcEventCurrent", "onQcCode", "onQcError", "showSignInItems",
     // (round 5, SE-04) the last profile's sign-out (runs as t_realSignOut: runAct's acts keep the harness stub)
     "signOut",
     // (round 4) the sign-in screen opened again, and the parent PIN of a held sign-in
@@ -114,6 +116,6 @@ test("address move: token-free identity check, logouts only to the old origin, n
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 80, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 23);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 24);
     t.diagnostic(`${result[1]} checks passed`);
 });
