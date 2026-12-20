@@ -64,6 +64,9 @@ sub test_v192_throttles()
 end sub
 
 sub test_v192_reloadOnFailures()
+    t_ok(not PicMem_reloadOnFailures(1001, 1, 0, 1000), "future warning after clock rollback")
+    t_ok(not PicMem_reloadOnFailures(400, 1, 0, 1000), "ten minute warning expired")
+    t_ok(PicMem_reloadOnFailures(401, 1, 0, 1000), "inside recovery window")
     t_ok(not PicMem_reloadOnFailures(0, 5, 0, 1000), "no warning yet: no reload")
     t_ok(not PicMem_reloadOnFailures(900, 0, 0, 1000), "no failures since the warning")
     t_ok(PicMem_reloadOnFailures(900, 1, 0, 1000), "failure after a warning: reload")

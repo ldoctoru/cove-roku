@@ -177,6 +177,8 @@ sub init()
     m.col = m.top.findNode("col")
     m.artImg = m.top.findNode("artImg")
     m.artLow = m.top.findNode("artLow")
+    m.top.observeFieldScoped("visible", "renderHeaderArt")
+    m.artImg.observeFieldScoped("loadStatus", "onHeaderStatus")
     m.top.findNode("artBg").color = Theme.mono().surfaceRaised
     m.previewArt = ""
     m.rows.rowLabelColor = Theme.mono().text
@@ -446,6 +448,7 @@ end sub
 sub onReleased()
     if m.top.released <> true or m.isReleased then return
     m.isReleased = true
+    renderHeaderArt()
     if m.seasonDue <> invalid or m.tabDown = true then cancelSeasonMove()
     m.pageGen = m.pageGen + 1
     dropPending()
@@ -4266,10 +4269,21 @@ sub onThemeSuspended()
     end if
 end sub
 
+sub onHeaderStatus()
+    if m.artImg.loadStatus = "ready" or m.artImg.loadStatus = "failed" then renderHeaderArt()
+end sub
+
 sub renderHeaderArt()
-    style = m.global.backdropStyle
-    low = Backdrop.card(m.artLowSource, m.artLowFallback, style)
-    full = Backdrop.card(m.artSource, m.artFallback, style)
+    low = ""
+    full = ""
+    if m.top.visible and m.isReleased <> true
+        style = m.global.backdropStyle
+        full = Backdrop.card(m.artSource, m.artFallback, style)
+        ' Keep the preview until this exact full image is ready, including on failure.
+        if full = "" or m.artImg.uri <> full or m.artImg.loadStatus <> "ready"
+            low = Backdrop.card(m.artLowSource, m.artLowFallback, style)
+        end if
+    end if
     if m.artLow.uri <> low then m.artLow.uri = low
     if m.artImg.uri <> full then m.artImg.uri = full
 end sub
