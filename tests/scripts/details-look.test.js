@@ -39,7 +39,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 // (fix round) the season bar's control kept by id across redraws
                 name: "DetailsSeasonPage", stub: "details-season-page.brs",
                 iface: '<field id="server" type="assocarray" /><function name="lateSeason" /><function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
-                parts: [{ component: details, names: ["drawSeasonBar", "onSeasonCounts", "selectSeason", "clearEpisodes", "loadEpisodes", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
+                parts: [{ component: details, names: ["onKeyEvent", "onSeasonTimer", "cancelSeasonMove", "drawSeasonBar", "onSeasonCounts", "selectSeason", "clearEpisodes", "loadEpisodes", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
             },
             {
                 // (fix round) the page's cue while the summoned top bar has the remote (a real focus move)
@@ -78,7 +78,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             },
         ],
     });
-    assert.equal(r.cases, 19);
+    assert.equal(r.cases, 20);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -159,7 +159,7 @@ test("Details OK and Play deliver the selected episode or movie to the player", 
             name: "DetailsPlayPage", stub: "details-play-page.brs",
             iface: '<field id="server" type="assocarray" /><function name="prepare" /><field id="play" type="assocarray" alwaysNotify="true" />',
             parts: [{ component: details, names: ["onKeyEvent", "useButton", "playKey", "playTarget", "seriesTarget",
-                "onNextUp", "listOf", "seasonIndexOf", "requestPlay", "buildButtons", "targetPending", "seasonBarKey", "stopsHave", "goStop", "enterButtons", "enterSeason"] }],
+                "onNextUp", "listOf", "seasonIndexOf", "requestPlay", "buildButtons", "targetPending", "seasonClockMs", "cancelSeasonMove", "seasonBarKey", "stopsHave", "goStop", "enterButtons", "enterSeason"] }],
         }],
     });
     assert.equal(r.cases, 9);

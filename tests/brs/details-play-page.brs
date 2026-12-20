@@ -30,6 +30,9 @@ function prepare(a as object) as string
         m.hasMedia = false
         m.mediaPills = []
         m.rows = { visible: false }
+        m.seasonTimer = {}
+        m.episodeStatus = {}
+        m.pushClock = createObject("roTimespan")
         m.restY = 600
     end if
     return m.btns[m.btn].label

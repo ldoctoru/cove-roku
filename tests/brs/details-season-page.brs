@@ -23,6 +23,10 @@ sub init()
     m.rowGens = {}
     m.status = { text: "" }
     m.episodeStatus = {}
+    m.rows = { opacity: 1, visible: true }
+    m.elapsed = 0
+    m.seasonTimer = { duration: 0.3 }
+    m.epState = "ok"
     m.episodesSeason = 0
     m.epFetched = 3
     m.epTotal = 3
@@ -69,6 +73,11 @@ function redraw(a as dynamic) as object
             m.seasonList.push({ Id: "s2", Name: "Season 2" })
             m.seasonList.push({ Id: "s3", Name: "Season 3" })
         end if
+        if a.special = true
+            m.seasonList.unshift({ Id: "s0", Name: "Specials", IndexNumber: 0 })
+            m.seasonIndex = 1
+            m.episodesSeason = 1
+        end if
         if a.state <> invalid then m.state = a.state
         if a.countReply = true
             updated = { Id: "s2", Name: "Season 2", UserData: { UnplayedItemCount: 7 } }
@@ -83,7 +92,18 @@ end function
 ' A key on the season bar
 function press(a as object) as object
     m.log = []
-    seasonBarKey(a.key)
+    if a.at <> invalid then m.elapsed = a.at
+    if a.nextUp = true
+        m.top.server = {}
+        m.seasonByUser = false
+        m.seasonWaiting = false
+        onNextUp({ Items: [{ Id: "e2", SeasonId: "s2" }] })
+    else if a.ms <> invalid
+        m.elapsed = a.ms
+        onSeasonTimer()
+    else
+        handled = onKeyEvent(a.key, true)
+    end if
     out = bar(invalid)
     out.log = Util_join(m.log, ",")
     return out
@@ -102,6 +122,7 @@ function bar(a as dynamic) as object
     episode = ""
     if m.episodeList.count() > 0 then episode = m.episodeList[0].Id
     return {
+        hidden: m.rows.opacity = 0 or not m.rows.visible, waiting: m.tabDown = true
         guide: m.guide.text, selected: m.seasonIndex, episode: episode
         cur: tabs.cursorIndex, band: band.visible, bandX: band.translation[0]
         cursor: cursor.visible, x: cursor.translation[0], shift: tabs.translation[0]
@@ -155,3 +176,11 @@ end function
 
 sub buildButtons()
 end sub
+
+function seasonClockMs() as integer
+    return m.elapsed
+end function
+
+function rowsMayTakeFocus() as boolean
+    return true
+end function

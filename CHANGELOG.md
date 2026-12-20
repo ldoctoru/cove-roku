@@ -13,7 +13,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 
 - Server selection, sign-in and Quick Connect use the current theme and larger row backgrounds.
-- The episode guide shows the confirmed season above the tabs and highlights the focused episode.
+- The episode guide follows Left and Right immediately and loads the season after a 300 ms pause. OK loads it immediately. Down opens the episodes as soon as they’re ready.
 - Covered pages release card pictures sooner. Home retains up to eight banner previews.
 
 ## [1.14.0] - 2026-12-19

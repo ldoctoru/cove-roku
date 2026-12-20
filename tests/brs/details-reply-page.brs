@@ -514,9 +514,19 @@ function episodeFocus(a as object) as object
     if a.replace then openTitle({ id: "B" })
     m.item = { Id: m.top.itemId, Type: "Series" }
     m.allowFocus = true
+    if a.tabs = true
+        m.focusEpisodes = false
+        m.jumpToEpisodes = false
+        m.state = "season"
+        if a.left = true then m.state = "buttons"
+        m.barIdx = 0
+        m.tabDown = true
+        m.seasonIndex = 1
+        m.episodesSeason = 1
+    end if
     m.epState = "ok"
     lists(a)
     out = build(invalid)
-    out.pending = m.focusEpisodes or m.jumpToEpisodes
+    out.pending = m.focusEpisodes or m.jumpToEpisodes or m.tabDown = true
     return out
 end function
