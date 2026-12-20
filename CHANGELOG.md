@@ -2,7 +2,12 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## [1.16.0] - Unreleased
+## [1.16.0] - 2026-12-20
+
+### Added
+
+- Press `*` on a library movie or series for watched status, Favorites, Details, Library Options and authorized item-only metadata refresh.
+- Movie and Episode Details group actions and media icons in a single row on a translucent panel. Left/Right moves across the row; Down enters the next section.
 
 ### Changed
 
