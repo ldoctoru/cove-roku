@@ -14,7 +14,7 @@ const staging = path.join(root, "build/staging");
 // tests/brs/player-failed-stop.brs: which Stopped reports go out, with which body, before which new stream;
 // and (the real markIfWatched) which stops mark the title watched; and (PL-2) the chapter pick, Previous / Next
 // Chapter and the delayed jump before and after the first frame.
-const SUBS = ["report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
+const SUBS = ["onErrorChoice", "onKeyEvent", "onFocusChanged", "onPbSession", "onMethodInfo", "report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
     "onVideoError", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
     "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
@@ -30,6 +30,10 @@ test("player: a failed session's Stopped carries Failed and goes out before a re
         assert.ok(match, `missing deployed ${name}`);
         return match[0].replaceAll("Subs_rokuMode()", '"Instant replay"').replaceAll("Subs_rokuLanguage()", '"english"');
     });
+    for (const component of ["ErrorPanel", "Picker"]) {
+        const child = fs.readFileSync(path.join(staging, "components/common", component + ".brs"), "utf8");
+        subs.push(child.match(/^function onKeyEvent\(.*?^end function/ms)[0].replace("onKeyEvent", component + "Key"));
+    }
     const main = path.join(pkg, "player-failed-stop.brs");
     fs.writeFileSync(main, [fs.readFileSync(path.join(root, "tests/brs/player-failed-stop.brs"), "utf8"), ...subs].join("\n"));
     const sourceDir = path.join(staging, "source");
@@ -54,6 +58,6 @@ test("player: a failed session's Stopped carries Failed and goes out before a re
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 60, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 15);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 17);
     t.diagnostic(`${result[1]} checks passed`);
 });
