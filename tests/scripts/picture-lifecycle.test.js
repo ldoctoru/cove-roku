@@ -6,8 +6,8 @@ test("covered content, crossfades, Details layers and warning recovery", async t
     const r = await runHarness(t, {
         stub: "picture-lifecycle.brs",
         parts: [
-            { component: "components/MainScene.brs", names: ["holdCards", "collectLists", "restoreHeldCards", "inStack", "clearHiddenBackdrops", "onImageFailed", "reloadHomePictures"], optional: ["setCardsHidden"] },
-            { component: "components/details/DetailsScreen.brs", names: ["renderHeaderArt"], optional: ["onHeaderStatus"] },
+            { component: "components/MainScene.brs", names: ["holdCards", "collectLists", "restoreHeldCards", "inStack", "setCardsHidden", "clearHiddenBackdrops", "onImageFailed", "reloadHomePictures", "onScreenVisible", "restoreBackdrops"] },
+            { component: "components/details/DetailsScreen.brs", names: ["renderHeaderArt", "onHeaderStatus"] },
         ],
     });
     assert.ok(r.checks >= 20);

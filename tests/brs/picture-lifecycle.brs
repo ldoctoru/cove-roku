@@ -15,9 +15,12 @@ sub Main()
             card.hdPosterUrl = "https://example.org/a"
             card.addFields({ liveRev: 0 })
         end for
-        holdCards(page)
+        changed = holdCards(page)
+        t_eq(changed, 1, "one list toggled on cover")
+        t_eq(holdCards(page), 0, "repeat warning leaves covered root alone")
         t_eq(card.hdPosterUrl, "https://example.org/a", "cover leaves model URL intact")
         restoreHeldCards(page)
+        t_eq(root.picturesHidden, false, "original root restored")
         writes = 0
         for i = 0 to n - 1
             writes = writes + root.getChild(i).liveRev
@@ -114,9 +117,22 @@ sub Main()
     m.memWarnAt = 990
     onImageFailed()
     t_ok(m.homePicsWanted, "card within warning window defers")
-    m.homePicsWanted = false
+    m.stack = [h]
+    ev = { node: h, getRoSGNode: function() as object
+        return m.node
+    end function, getData: function() as boolean
+        return true
+    end function }
+    onScreenVisible(ev)
+    t_ok(h.reloadPictures and not m.homePicsWanted, "uncover consumes pending recovery")
+    h.reloadPictures = false
+    onScreenVisible(ev)
     onImageFailed()
-    t_ok(not m.homePicsWanted, "once per warning")
+    t_ok(not h.reloadPictures and not m.homePicsWanted, "once per warning")
+    m.now = 1600
+    m.memWarnAt = 1599
+    onImageFailed()
+    t_ok(h.reloadPictures, "new warning and elapsed throttle reload visible Home")
     t_end()
 end sub
 
@@ -130,4 +146,9 @@ end function
 
 function topIs(id as string) as boolean
     return top().screenId = id
+end function
+
+' This test page has no backdrop component.
+function hasStyledBackdrop(s as object) as boolean
+    return false
 end function
