@@ -149,7 +149,11 @@ function transition(a as object) as object
     covered = creditsCardDue(170)
     m.osdShown = false
     fresh = false
-    if a.scenario = "play"
+    if a.scenario = "options"
+        m.cardCount = m.count
+        m.creditsDismissed = false
+        onKeyEvent("options", true)
+    else if a.scenario = "play"
         onKeyEvent("right", true)
         onKeyEvent("play", true)
     else
@@ -166,7 +170,7 @@ function transition(a as object) as object
         end if
     end if
     onCountdown()
-    return { trace: Util_join(m.trace, ","), fresh: fresh, due: due, last: finalSecond, fallback: fallback, covered: covered }
+    return { trace: Util_join(m.trace, ","), fresh: fresh, waiting: not m.upNext.visible and not m.creditsDismissed and m.cardCount = 1 and m.count = 1, due: due, last: finalSecond, fallback: fallback, covered: covered }
 end function
 
 sub close(atSec = -1.0 as float)

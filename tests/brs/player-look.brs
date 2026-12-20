@@ -445,13 +445,16 @@ end sub
 
 sub t_pl_transition()
     p = t_pl_page()
-    for each scenario in ["cancel", "zero", "expire", "visible", "play", "sleep", "disabled", "missing", "still"]
+    for each scenario in ["options", "cancel", "zero", "expire", "visible", "play", "sleep", "disabled", "missing", "still"]
         r = p.callFunc("transition", { scenario: scenario, next: t_pl_episode("e3", "Salt", 3) })
         eligible = scenario <> "sleep" and scenario <> "disabled" and scenario <> "zero"
         t_eq(r.due, eligible, scenario + " marker eligibility")
         t_eq(r.fallback, eligible, scenario + " last 30 seconds")
         t_ok(not r.last and not r.covered, "final second and controls suppress the card")
-        if scenario = "cancel"
+        if scenario = "options"
+            t_eq(r.trace, "showMenu", "star reaches the menu once")
+            t_ok(r.waiting, "temporary hide retains time despite a queued tick")
+        else if scenario = "cancel"
             t_ok(r.fresh, "credits Back allows a fresh end timer")
             t_eq(r.trace, "close", "Back cancels end even with late tick")
         else if scenario = "sleep"
