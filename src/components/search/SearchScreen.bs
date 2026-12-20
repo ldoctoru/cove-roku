@@ -7,6 +7,8 @@ import "pkg:/source/Prefs.bs"
 import "pkg:/source/SearchLook.bs"
 
 sub init()
+    m.clearKeys = m.top.findNode("clearKeys")
+    m.clearQuery = m.top.findNode("clearQuery")
     m.keyboard = m.top.findNode("keyboard")
     m.grid = m.top.findNode("grid")
     m.status = m.top.findNode("status")
@@ -96,7 +98,10 @@ sub onText()
     term = m.keyboard.text.trim()
     if term = m.typedTerm then return
     m.typedTerm = term
+    hidePanel()
     dropRun()
+    m.status.text = "Type to search your libraries."
+    if term.len() >= 2 then m.status.text = "Searching..."
 end sub
 
 ' (review19 PR8) The run on screen answers nobody any more (a new generation, its queries unobserved; an answer
@@ -106,6 +111,9 @@ sub dropRun()
     for each old in m.taskList
         old.unobserveField("result")
         old.unobserveField("error")
+    end for
+    for each pending in m.runTasks
+        pending.control = "stop"
     end for
     m.runTasks = []
     m.answered = {}
@@ -335,6 +343,28 @@ end sub
 
 function onKeyEvent(key as string, press as boolean) as boolean
     if not press then return false
+    if key = "down" and m.keyboard.isInFocusChain()
+        m.clearKeys.setFocus(true)
+        m.clearQuery.focused = true
+        Speak.say("Clear search")
+        return true
+    end if
+    if m.clearKeys <> invalid and m.clearKeys.isInFocusChain()
+        if key = "OK" or key = "up"
+            m.clearQuery.focused = false
+            m.keyboard.setFocus(true)
+            if key = "OK"
+                m.keyboard.text = ""
+                onText()
+                m.debounce.control = "stop"
+                m.found = {}
+                search()
+            end if
+            return true
+        end if
+        if key = "back" then m.clearQuery.focused = false
+        return false
+    end if
     ' (v1.8.6 D-5: the previous term's dimmed results can't be reached)
     hasResults = m.grid.content <> invalid and m.grid.content.getChildCount() > 0 and not m.dimmed
     ' (v1.1 U-1) Play on a result: play it (a series its next episode) without opening its page

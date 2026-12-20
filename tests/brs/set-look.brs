@@ -12,7 +12,16 @@ sub Main()
     longName = "The Complete Collection of Documentaries About Lighthouses, Harbours and the Northern Sea"
     p.callFunc("prime", { bazarr: false })
     p.server = { id: "s1", name: "Home NAS", url: "http://10.0.0.2:8096", userId: "u1", userName: "Ann", type: "jellyfin", token: "tok" }
-    p.callFunc("open", {})
+    r = p.callFunc("open", {})
+    t_eq(r.zone, "overview", "Settings starts on the overview")
+    r = p.callFunc("press", { key: "down" })
+    t_eq(r.tab, "home", "second category")
+    r = p.callFunc("press", { key: "OK" })
+    t_eq(r.zone, "content", "open category")
+    r = p.callFunc("press", { key: "up" })
+    r = p.callFunc("press", { key: "back" })
+    t_eq(r.zone, "overview", "Back from tab strip")
+    t_eq(r.tab, "home", "selection retained")
     p.callFunc("answerViews", { n: 0, code: 200, libs: [["L1", "Movies", "movies"], ["L2", longName, "tvshows"]] })
     p.callFunc("answerAdmin", { n: 0, admin: false })
 
@@ -20,7 +29,15 @@ sub Main()
     ids = ["general", "home", "libraries", "subtitles", "playback", "connect", "profiles", "remote", "about"]
     labels = ["General", "Home", "Libraries", "Subtitles", "Playback", "Connect", "Profiles", "Remote", "About"]
     for i = 0 to ids.count() - 1
-        r = p.callFunc("go", { tab: ids[i] })
+        if i = 0
+            r = p.callFunc("press", { key: "up" })
+        else
+            r = p.callFunc("press", { key: "back" })
+            t_eq(r.zone, "overview", "Back returns from " + ids[i - 1])
+            r = p.callFunc("press", { key: "down" })
+        end if
+        t_eq(r.tab, ids[i], "overview selection " + ids[i])
+        r = p.callFunc("press", { key: "OK" })
         t_eq(r.tab, ids[i], ids[i] + ": shown")
         t_eq(r.zone, "content", ids[i] + ": its rows have the remote")
         t_ok(r.keys <> "", ids[i] + ": rows to focus")
@@ -61,9 +78,9 @@ sub Main()
     t_eq(r.zone, "content", "Down: the rows")
     t_eq(p.callFunc("look", {}).tabs[0].state, "sel", "the tab selected (white 14 %) while its rows have the remote")
     r = p.callFunc("press", { key: "back" })
-    t_eq(r.zone, "tabs", "Back in the tab's rows: the tab row")
+    t_eq(r.zone, "overview", "Back in the tab rows returns to overview")
     r = p.callFunc("press", { key: "back" })
-    t_eq(r.used, false, "Back on the tab row: MainScene closes Settings (unchanged)")
+    t_eq(r.used, false, "Back on overview leaves Settings")
     r = p.callFunc("press", { key: "OK" })
     t_eq(r.zone, "content", "OK on the tab row: the rows (unchanged)")
 

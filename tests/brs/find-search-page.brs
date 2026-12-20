@@ -6,6 +6,9 @@
 ' moves it), the error panel (a focusable Group with the ErrorPanel fields) and the debounce Timer (a Node).
 
 sub init()
+    m.clearKeys = m.top.createChild("Group")
+    m.clearKeys.focusable = true
+    m.clearQuery = { focused: false }
     m.keyboard = m.top.createChild("Group")
     m.keyboard.focusable = true
     m.keyboard.addFields({ text: "" })
