@@ -2,7 +2,7 @@
 ' report, reportFailedStop, retryConverted, restartAt, showPlayError, onWatchdog, onVideoError, onEarlyEnd,
 ' errorFallback, close and markIfWatched (and, for PL-2, onPicked, seekToChapter, jumpChapter, applySeek and
 ' currentPos) are taken from build/staging/components/player/PlayerScreen.brs; the player around
-' them is stubbed here. Every request (fire) and every new stream (startInMode / startTitle) is recorded in
+' them is stubbed here. Every request (fire) and every new stream (PlayTask / startTitle) is recorded in
 ' order, so the test reads which Stopped reports go out, with which body, and before which new stream.
 sub Main()
     t_begin("player-failed-stop")
@@ -60,6 +60,12 @@ end sub
 ' resume): loading, no frame yet
 sub t_player()
     m.events = []
+    m.encodingStops = 0
+    m.infoEpoch = 0
+    m.deferAudio = -1
+    m.loadNote = ""
+    m.ffClock = {}
+    m.pbInfo = invalid
     m.top = { item: { id: "i1", start: 2400 }, server: { type: "emby", url: "http://nas:8096", userId: "u1" }, getScene: t_noScene }
     ' (no item details yet: the real markIfWatched marks nothing; the credits cases set them)
     m.info = invalid
@@ -120,8 +126,19 @@ sub fire(method as string, path as string, body as string, delay = 0 as integer,
     m.events.push({ kind: "fire", path: path, body: parsed, session: Util_toText(m.session.playSessionId) })
 end sub
 
-sub startInMode(atSec as float, mode as string)
-    m.events.push({ kind: "start", at: atSec, mode: mode })
+function t_playTask() as object
+    task = { kind: "start", at: m.startAt, mode: m.reqMode, observeField: t_field }
+    m.events.push(task)
+    return task
+end function
+
+sub ownBuffer(atSec as float, segmented as boolean)
+end sub
+
+sub showLoading(pct as integer, note as string)
+end sub
+
+sub drawTitleMeta()
 end sub
 
 sub startTitle(atSec as float)
@@ -129,6 +146,7 @@ sub startTitle(atSec as float)
 end sub
 
 sub stopEncoding()
+    m.encodingStops = m.encodingStops + 1
 end sub
 
 sub hideLoading()
@@ -562,10 +580,6 @@ end sub
 sub draw()
 end sub
 
-sub speakPanel(withMessage as boolean)
-    m.spoken = m.errorPanel.buttons[m.errorPanel.index].label
-end sub
-
 function t_yes() as boolean
     return true
 end function
@@ -612,7 +626,7 @@ sub t_recovery()
         else
             onWatchdog()
         end if
-        panel = { top: m.errorPanel, list: m.errorPanel.buttons, key: ErrorPanelKey }
+        panel = { top: m.errorPanel, list: m.errorPanel.buttons, key: ErrorPanelKey, speak: speakPanel }
         t_ok(panel.top.message.instr("*") < 0 and panel.top.message.instr("Retry from " + stamp) >= 0, "accurate recovery time, no shortcut")
         t_eq(panel.list.count(), 3, "retry, quality, burn relief")
         if panel.list.count() = 3
@@ -621,12 +635,15 @@ sub t_recovery()
             t_ok(not panel.key("left", true) and onKeyEvent("left", true), "bounded")
             t_ok(not panel.key("options", true) and onKeyEvent("options", true), "no star shortcut")
             t_ok(panel.key("right", true), "quality focus")
-            t_eq(m.spoken, "Choose quality", "speech")
+            t_eq(panel.spoken, "Choose quality, button, 2 of 3", "speech")
+            t_ok(panel.key("right", true) and not panel.key("right", true), "right bound")
+            t_ok(panel.key("left", true), "back to quality")
             before = m.events.count()
             for each key in ["back", "left", "options", "0", "7", "6000000"]
                 t_ok(panel.key("OK", true), "panel OK")
                 onErrorChoice({ data: panel.top.chosen, getData: t_getData })
                 p = m.recoveryPicker
+                panel.top.focused = false
                 p.focused = false
                 onFocusChanged()
                 t_ok(p.focused, "picker owns focus")
@@ -645,13 +662,21 @@ sub t_recovery()
             end for
             onRecoveryPick(ev)
             t_eq(m.events.count(), before + 1, "one request")
+            t_ok(m.events[before].control = "RUN" and m.events[before].forceTranscode, "converted PlayTask submitted")
+            t_eq(m.events[before].options.maxBitrate, 6000000, "submitted cap")
             t_eq(m.events[before].at, expected, "captured time")
             t_eq(m.events[before].mode, "convert", "conversion retained")
             t_ok(m.opts.audio = 4 and m.opts.sub = 2 and m.opts.burn and m.opts.sourceId = "ms1", "tracks and version")
             t_eq(m.pauseOnStart, early, "pause intent")
             t_eq(m.sessionMaxBitrate, 6000000, "session cap")
             t_eq(t_stops().count(), 1, "one failed stop")
-            m.startAt = expected
+            t_eq(m.encodingStops, 1, "one encoding cleanup")
+            if early
+                t_failedStop(1234.5, "early stop at last anchor")
+            else
+                t_failedStop(2400, "protect resume before first frame")
+            end if
+            m.playTask = invalid
             onWatchdog()
             t_ok(m.errorBox.visible and m.events.count() = before + 1, "second failure, no loop")
             t_eq(recoveryCaps().count(), 1, "only 3 below 6")
@@ -677,6 +702,17 @@ sub t_recovery()
     onWatchdog()
     t_eq(m.errorPanel.buttons.count(), 1, "item timeout unchanged")
     m.waitItem = false
+    t_player()
+    m.top.appendChild = t_child
+    m.top.removeChild = t_child
+    m.opts.maxBitrate = 10000000
+    m.retried = true
+    onWatchdog()
+    t_eq(recoveryCaps().count(), 2, "6 and 3 only")
+    openRecoveryPicker()
+    p = m.recoveryPicker
+    onRecoveryPick({ node: p, getRoSGNode: t_node, getData: t_getData, data: { id: "10000000" } })
+    t_ok(m.errorBox.visible and t_at("start") = -1, "same explicit cap ignored")
     t_player()
     m.opts.maxBitrate = 3000000
     m.retried = true
@@ -709,4 +745,50 @@ sub t_facts()
     r.json = [good, good]
     onPbSession(ev)
     t_ok(m.pbServer = invalid, "ambiguous hidden")
+    m.global = { hasField: t_hasField }
+    m.methodTimer = t_timer()
+    m.methodTries = 1
+    m.session.url = ""
+    m.speed = 1
+    m.tracks = { subs: [] }
+    m.video.hasField = t_hasField
+    exact = { Id: "login", DeviceId: "d", PlaySessionId: "ps1", NowPlayingItem: { Id: "i1" }, TranscodingInfo: { IsVideoDirect: true, IsAudioDirect: true, Bitrate: 5000000 } }
+    tag.seq = 4
+    r.json = [good, exact]
+    onMethodInfo(ev)
+    t_eq(m.session.method, "DirectStream", "matching copy flags correct method")
+    t_eq(m.pbServer.info.Bitrate, 5000000, "play id outranks item")
+    lines = FormatJson(playbackInfoLines())
+    t_ok(lines.instr("Server video") >= 0 and lines.instr("Stream bitrate") >= 0, "normal server rows")
+    tag.seq = 5
+    r.json = [good]
+    onPbSession(ev)
+    lines = FormatJson(playbackInfoLines())
+    t_ok(lines.instr("Server audio") < 0 and lines.instr("Server video") < 0 and lines.instr("Position") >= 0, "missing facts omitted, local position retained")
+    tag.seq = 6
+    r.json = [bad, good, good]
+    onMethodInfo(ev)
+    t_ok(m.pbServer = invalid and m.methodTimer.control = "start", "ambiguous method defers")
+    for each other in [{ DeviceId: "elsewhere" }, { PlayState: { MediaSourceId: "other" } }, { PlaySessionId: "old" }, { NowPlayingItem: { Id: "other" } }]
+        other.TranscodingInfo = good.TranscodingInfo
+        t_ok(Playback_sessionFacts([other], m.session, "d") = invalid, "conflict rejected")
+    end for
+    singleton = { Id: "login", TranscodingInfo: good.TranscodingInfo }
+    t_eq(Playback_sessionFacts([singleton], m.session, "d").Bitrate, 42, "single device-filtered answer")
+    t_ok(Playback_sessionFacts([bad, singleton], m.session, "d") = invalid, "no unidentified fallback among multiple")
+    tag.seq = 7
+    r.json = [exact]
+    onPbSession(ev)
+    resetSessionInfo()
+    onPbSession(ev)
+    onMethodInfo(ev)
+    t_ok(m.pbServer = invalid and m.methodTimer.control = "stop", "restart retires both callbacks")
+    tag.epoch = m.infoEpoch
+    tag.playSessionId = "old"
+    onPbSession(ev)
+    t_ok(m.pbServer = invalid, "stale request id")
+    tag.playSessionId = "ps1"
+    m.closing = true
+    onPbSession(ev)
+    t_ok(m.pbServer = invalid, "closed player")
 end sub
