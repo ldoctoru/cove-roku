@@ -219,11 +219,13 @@ sub test_stamps()
 end sub
 
 sub test_controlGroup()
-    a = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true, media: true })
-    t_eq(a.mediaY - a.buttonsY, 86, "ten pixels between controls")
-    b = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true })
+    a = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true, inlineMedia: true, media: true })
+    t_eq(a.mediaY - a.buttonsY, 10, "center media beside hero")
+    b = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true, inlineMedia: true })
     t_eq(b.bottom - b.buttonsY, 76, "no empty second row")
-    c = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true, media: true, progress: true })
-    t_eq(c.mediaY - c.buttonsY, 124, "resume line has its own space")
+    c = DetailsLook_stack({ logoH: 110, ovLines: 3, compact: true, inlineMedia: true, media: true, progress: true })
+    t_eq(c.mediaY - c.buttonsY, 10, "progress does not displace media")
+    t_eq(c.bottom, c.buttonsY + 114, "progress clears combined row")
+    t_eq(a.bottom, b.bottom, "media costs no height")
     t_ok(DetailsLook_restY(c.bottom) > DetailsLook_top() + c.bottom + 10, "clear of cast")
 end sub

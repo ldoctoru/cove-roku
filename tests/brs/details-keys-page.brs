@@ -53,6 +53,7 @@ end sub
 
 ' { ovMore, media, season, rows, about, state }: what the page has, and the stop that has the focus
 function setup(a as object) as object
+    m.inlineMedia = a.inlineMedia = true
     m.ovMore = a.ovMore = true
     m.hasMedia = a.media = true
     m.mediaPills = []

@@ -34,6 +34,8 @@ sub Main()
         t_ok(panel.hidden, "no backing outside compact mode")
         fit = page.callFunc("mediaFit", kind)
         t_ok(fit.fits, "media row fits " + kind)
+        t_ok(fit.centered and fit.divider and fit.empty, "centered controls and conditional divider")
+        t_eq(fit.kept, "version", "track changes preserve Version by id")
         t_eq(fit.version, "Director cut", "Version retains value")
         t_eq(fit.arrow, "pkg:/images/ui/icon_chevron_28.png", "Version retains arrow")
         icons = ["speaker", "subtitles", "tv"]
@@ -67,8 +69,9 @@ sub Main()
     t_eq(rows.getChild(1).getChild(1).color, Theme_mono().chrome.onFocus, "moving focus gets dark text")
     pill = createObject("roSGNode", "UiPill")
     pill.strongRest = true
-    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "sel"), "stronger action at rest")
+    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "focus"), "stronger action at rest")
     t_eq(pill.findNode("glyphImg").blendColor, "0xFFFFFFFF", "white action glyph")
+    t_ok(pill.findNode("fill").opacity > 0.14 and pill.findNode("fill").opacity < 0.3, "brighter translucent rest")
     pill.enabled = false
     t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "rest"), "disabled stays subdued")
     pill.enabled = true
@@ -577,6 +580,24 @@ function t_dl_has(o as object) as object
 end function
 
 sub t_dl_keys()
+    row = createObject("roSGNode", "DetailsKeysPage")
+    row.callFunc("setup", { inlineMedia: true, media: true, rows: true, ovMore: true, state: "buttons" })
+    for i = 1 to 3
+        row.callFunc("press", { key: "right" })
+    end for
+    t_eq(row.callFunc("press", { key: "OK" }).log, "track:audio", "right crosses divider")
+    row.callFunc("press", { key: "left" })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "use:more", "left returns to last action")
+    row.callFunc("press", { key: "right" })
+    row.callFunc("press", { key: "right" })
+    t_eq(row.callFunc("press", { key: "down" }).state, "rows", "down collapses header")
+    row.callFunc("press", { key: "up" })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "track:subs", "restore exact control")
+    t_eq(row.callFunc("press", { key: "up" }).state, "overview", "no phantom stop")
+    row.callFunc("press", { key: "down" })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "track:subs", "return from overview")
+    t_eq(row.callFunc("press", { key: "back" }).state, "buttons", "media Back preserved")
+    t_eq(row.callFunc("press", { key: "down" }).state, "rows", "actions skip media vertically")
     d = createObject("roSGNode", "DetailsKeysPage")
     d.callFunc("setup", t_dl_has({ ovMore: true, media: true, season: true, rows: true, about: true, state: "buttons" }))
     r = d.callFunc("press", { key: "OK" })
