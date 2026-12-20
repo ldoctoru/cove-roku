@@ -21,6 +21,63 @@ sub Main()
     t_dl_panels()
     t_case("choice_lists_are_the_mono_menu_with_the_choice_checked")
     t_dl_picker()
+    page = t_dl_reply_page()
+    for each kind in ["Episode", "Movie"]
+        panel = t_dl_reply_page().callFunc("panelFit", kind)
+        t_ok(panel.visible and panel.spans and panel.clear, kind + " panel fills column, clear of rows")
+        t_eq(panel.gap, 12, "title outside panel")
+        t_eq(panel.pad, 16, "first line inset")
+        t_eq(panel.bottom, 16, "media inset")
+        t_ok(panel.bounded, "long metadata and director stay in the column")
+        t_eq(panel.inset, 16, "no gap for missing metadata")
+        t_eq(panel.sparse, 16, "ends after actions without optional rows")
+        t_ok(panel.hidden, "no backing outside compact mode")
+        fit = page.callFunc("mediaFit", kind)
+        t_ok(fit.fits, "media row fits " + kind)
+        t_ok(fit.centered and fit.divider and fit.empty, "centered controls and conditional divider")
+        t_eq(fit.kept, "version", "track changes preserve Version by id")
+        t_eq(fit.version, "Director cut", "Version retains value")
+        t_eq(fit.arrow, "pkg:/images/ui/icon_chevron_28.png", "Version retains arrow")
+        icons = ["speaker", "subtitles", "tv"]
+        titles = ["Audio", "Subtitles", "Quality"]
+        labels = ["English descriptive audio surround 7.1", "French", "10 Mbit/s (1080p)"]
+        indices = [0, 1, 3]
+        for i = 0 to 2
+            c = fit.controls[i]
+            t_eq(c.count, 2, "background and glyph only")
+            t_eq(c.uri, "pkg:/images/ui/icon_" + icons[i] + "_36.png", "correct glyph")
+            t_ok(c.w = c.h and c.w = 56, "equal compact controls")
+            t_eq(c.speech, lcase(titles[i]) + ", " + labels[i], "full spoken selection")
+            t_eq(c.menu.title, titles[i], "menu title")
+            t_eq(c.menu.x, 100 + c.x, "menu follows button")
+            option = c.menu.options[indices[i]]
+            t_ok(option.checked and option.id = c.menu.selected, "current selection checked")
+            t_eq(option.label, labels[i], "full option label")
+        end for
+        t_eq(fit.controls[0].tint, "0xFFFFFFFF", "white resting glyph")
+        t_eq(fit.controls[1].tint, Theme_mono().chrome.onFocus, "dark focused glyph")
+        t_eq(fit.controls[1].bg, UiKit_capsule(56, "focus"), "white focus")
+    end for
+    menu = createObject("roSGNode", "DetailsMenu")
+    menu.look = "mono"
+    menu.mediaChoices = true
+    menu.selectedId = "b"
+    menu.options = [{ id: "a", label: "English", checked: true }, { id: "b", label: "French" }]
+    rows = menu.findNode("rows")
+    t_eq(rows.getChild(0).getChild(0).color, "0xFFFFFFFF", "unfocused option is opaque white")
+    t_eq(rows.getChild(0).getChild(1).uri, "pkg:/images/ui/icon_check_28.png", "check stays on the choice")
+    t_eq(rows.getChild(1).getChild(1).color, Theme_mono().chrome.onFocus, "moving focus gets dark text")
+    pill = createObject("roSGNode", "UiPill")
+    pill.strongRest = true
+    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "focus"), "stronger action at rest")
+    t_eq(pill.findNode("glyphImg").blendColor, "0xFFFFFFFF", "white action glyph")
+    t_ok(pill.findNode("fill").opacity > 0.14 and pill.findNode("fill").opacity < 0.3, "brighter translucent rest")
+    pill.enabled = false
+    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "rest"), "disabled stays subdued")
+    pill.enabled = true
+    pill.focused = true
+    t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "focus"), "white focus wins")
+    t_eq(pill.findNode("fill").opacity, 1.0, "focus restores opaque surface")
     t_case("a_choice_from_a_list_of_an_earlier_title_or_season_is_dropped")
     t_dl_stale_picker()
     t_case("logo_loads_behind_the_title_and_never_flickers")
@@ -238,6 +295,7 @@ sub t_dl_load_another()
     t_ok(not r.progress, "no progress line")
     t_eq(r.buttons, 0, "no buttons of A's")
     t_eq(r.media, 0, "no media pills")
+    t_ok(not r.backing, "no orphaned backing while the next title loads")
     t_ok(not r.more and not r.moreFocus, "no MORE, no MORE capsule")
     t_eq(r.backdrop, "", "no backdrop of A's")
     t_ok(r.logo = "" and not r.logoShown, "no logo of A's")
@@ -342,6 +400,24 @@ end sub
 ' (part of the header) fades it back in, the rows to their place, About gone, and only the pill drawn focused; Up on
 ' to Play keeps it so. The animations stepped to their end after each key (DetailsCuePage settle)
 sub t_dl_header_back()
+    inline = createObject("roSGNode", "DetailsCuePage")
+    inline.callFunc("setup", { inlineMedia: true, stops: { media: true, rows: true } })
+    for i = 1 to 3
+        inline.callFunc("press", { key: "right" })
+    end for
+    r = inline.callFunc("press", { key: "down" })
+    t_ok(r.rows and r.head = 0 and r.n = 1, "inline media collapses directly to rows")
+    r = inline.callFunc("press", { key: "up" })
+    t_ok(r.media and r.head = 1 and r.rowsY = 640 and r.n = 1, "inline media restores header with one cue")
+    r = inline.callFunc("press", { key: "up" })
+    t_ok(not r.used, "media yields to shell without MORE")
+    bar = createObject("roSGNode", "Group")
+    bar.focusable = true
+    bar.setFocus(true)
+    t_eq(inline.callFunc("cues", invalid).n, 0, "bar owns the cue")
+    inline.shellDown = true
+    r = inline.callFunc("cues", invalid)
+    t_ok(r.media and r.n = 1, "shell returns to media")
     d = createObject("roSGNode", "DetailsCuePage")
     ' Rows → Media → Play
     d.callFunc("setup", { stops: { media: true, rows: true } })
@@ -523,6 +599,34 @@ function t_dl_has(o as object) as object
 end function
 
 sub t_dl_keys()
+    row = createObject("roSGNode", "DetailsKeysPage")
+    row.callFunc("setup", { inlineMedia: true, media: true, rows: true, ovMore: true, state: "buttons" })
+    for i = 1 to 3
+        row.callFunc("press", { key: "right" })
+    end for
+    t_eq(row.callFunc("press", { key: "OK" }).log, "track:audio", "right crosses divider")
+    row.callFunc("press", { key: "left" })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "use:more", "left returns to last action")
+    row.callFunc("press", { key: "right" })
+    row.callFunc("press", { key: "right" })
+    row.callFunc("press", { key: "right" })
+    row.callFunc("openMore", invalid)
+    row.callFunc("chooseMenu", { cancel: true })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "track:subs", "outer edge and menu cancel keep exact media")
+    t_eq(row.callFunc("press", { key: "down" }).state, "rows", "down collapses header")
+    row.callFunc("press", { key: "up" })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "track:subs", "restore exact control")
+    t_eq(row.callFunc("press", { key: "up" }).state, "overview", "no phantom stop")
+    row.callFunc("press", { key: "down" })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "track:subs", "return from overview")
+    t_eq(row.callFunc("press", { key: "back" }).state, "buttons", "media Back preserved")
+    row.callFunc("openMore", invalid)
+    row.callFunc("chooseMenu", { cancel: true })
+    t_eq(row.callFunc("press", { key: "OK" }).log, "use:more", "cancel returns to More")
+    t_eq(row.callFunc("press", { key: "down" }).state, "rows", "actions skip media vertically")
+    row.callFunc("setup", { inlineMedia: true, rows: true, state: "buttons" })
+    t_eq(row.callFunc("press", { key: "right" }).state, "buttons", "no media leaves right edge in place")
+    t_eq(row.callFunc("press", { key: "down" }).state, "rows", "no media stop when absent")
     d = createObject("roSGNode", "DetailsKeysPage")
     d.callFunc("setup", t_dl_has({ ovMore: true, media: true, season: true, rows: true, about: true, state: "buttons" }))
     r = d.callFunc("press", { key: "OK" })

@@ -1,3 +1,5 @@
+import "pkg:/source/LibraryItem.bs"
+import "pkg:/source/Api.bs"
 import "pkg:/source/Backdrop.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/QuickPlay.bs"
@@ -123,7 +125,7 @@ sub init()
     m.letterTimer = m.top.findNode("letterTimer")
     m.letterTimer.observeField("fire", "hideLetter")
     ' (the grid gets focus as soon as the screen is shown, before the library is set: never leave it without content)
-    m.grid.content = createObject("roSGNode", "ContentNode")
+    m.grid.content = PicMem.cardRoot(createObject("roSGNode", "ContentNode"), m.top.visible)
     ' Audio Guide: Cove says the cards and the pills itself (the last pill said, so a redraw stays quiet)
     m.spokenKey = ""
     Speak.mute([m.grid, m.shelves, m.top.findNode("barKeys")])
@@ -323,7 +325,7 @@ sub reload(restore = false as boolean)
     end if
     m.total = 0
     m.nextStart = 0
-    m.grid.content = createObject("roSGNode", "ContentNode")
+    m.grid.content = PicMem.cardRoot(createObject("roSGNode", "ContentNode"), m.top.visible)
     m.lastFocus = 0
     hideLetter()
     m.status.text = "Loading..."
@@ -521,6 +523,8 @@ end sub
 sub checkAdmin()
     if feed() <> "" or Util.toText(m.top.library.id) = "" or m.top.server = invalid then return
     key = MissingArt.adminKey(Util.toText(m.top.server.url), Util.toText(m.top.server.userId))
+    m.adminTask = invalid
+    m.isAdmin = false
     m.adminKey = key
     cache = invalid
     if m.global.hasField("adminCache") then cache = m.global.adminCache
@@ -538,6 +542,8 @@ sub checkAdmin()
 end sub
 
 sub onAdminChecked(ev as object)
+    if m.adminTask = invalid or not m.adminTask.isSameNode(ev.getRoSGNode()) then return
+    if m.top.server = invalid or m.adminKey <> MissingArt.adminKey(m.top.server.url, m.top.server.userId) then return
     r = ev.getData()
     m.adminTask = invalid
     m.isAdmin = Util.flag(r, "isAdmin")
@@ -1335,7 +1341,7 @@ sub dropShelves()
     m.shelfTasks = []
     m.shelfAnswers = []
     m.shelvesState = ""
-    if m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0 then m.shelves.content = createObject("roSGNode", "ContentNode")
+    if m.shelves.content <> invalid and m.shelves.content.getChildCount() > 0 then m.shelves.content = PicMem.cardRoot(createObject("roSGNode", "ContentNode"), m.top.visible)
     paintStatus()
 end sub
 
@@ -1405,7 +1411,7 @@ sub buildShelves()
     end if
     m.shelves.rowItemSize = sizes
     m.shelves.rowHeights = heights
-    m.shelves.content = content
+    m.shelves.content = PicMem.cardRoot(content, m.top.visible)
     paintStatus()
     ' (guard: never built behind Browse / Collections (a switch drops the load), the panel and focus there untouched)
     if m.view <> "recommended" then return
@@ -1632,7 +1638,7 @@ sub onPage(ev as object)
     holder = r.nodes
     ' (a refresh replaces what was shown only now, so the grid doesn't go blank while it loads)
     if r.startIndex = 0
-        m.grid.content = createObject("roSGNode", "ContentNode")
+        m.grid.content = PicMem.cardRoot(createObject("roSGNode", "ContentNode"), m.top.visible)
     end if
     nodes = []
     for i = 0 to holder.getChildCount() - 1
@@ -1948,6 +1954,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
     if key = "up" and m.top.inShell and (m.grid.isInFocusChain() or m.shelves.isInFocusChain()) then return false
     ' Up from the top row of the grid (or the error panel), or *: the filter pills; (review19 PR5) on Recommended,
     ' which has no buttons, the tabs
+    if key = "options" and m.top.server <> invalid and openCardMenu() then return true
     if key = "up" or key = "options"
         if m.view = "recommended"
             enterSeg()
@@ -2126,6 +2133,7 @@ sub onBackdropTimer(ev = invalid as dynamic)
     m.bdUrl = uri
     m.bdAwaiting = true
     m.bdLoadGen = m.viewGen
+    PicMem.targetBackdrop(m.bdFront, m.bdBack)
     m.bdFront.uri = m.bdUrl
     if m.bdFront.loadStatus = "ready" then onBackdropLoaded()
 end sub
@@ -2161,7 +2169,7 @@ sub onFocusChanged()
     inChain = m.top.isInFocusChain()
     if m.wasShown and not inChain then rememberPosition()
     m.wasShown = inChain
-    if m.top.stale and m.top.isInFocusChain()
+    if m.top.stale and m.cardTarget = invalid and m.top.isInFocusChain()
         m.top.stale = false
         onRefresh()
         ' (review19 PR5) Recommended's shelves too: loaded again now on its view, else when it is shown next
@@ -2215,4 +2223,156 @@ sub onLiveUserData()
     Log.line("Cove: live userdata " + Util.toText(ids.count()) + " items: library reloads")
     m.top.stale = true
     if m.filterPanel = invalid and m.menu = invalid and (m.grid.isInFocusChain() or m.shelves.isInFocusChain()) then m.top.setFocus(true)
+end sub
+
+' Keep the original node and view. A Picker owns focus, so neither itemSelected nor
+' the current focus chain identifies the card while a choice is being made.
+function openCardMenu() as boolean
+    lib = m.top.library
+    s = m.top.server
+    if lib = invalid or feed() <> "" or Util.toText(lib.id) = "" then return false
+    ct = LCase(Util.toText(lib.collectionType))
+    if ct <> "movies" and ct <> "tvshows" then return false
+    if m.view = "grid" and m.tab <> "main" then return false
+    c = playCard()
+    if c = invalid or isPlaceholder(c) then return false
+    if c.itemType <> "Movie" and c.itemType <> "Series" then return false
+    if not Util.isSafeId(c.itemId, false) or Util.toText(c.title).trim() = "" then return false
+    if not Util.isSafeId(s.userId, false) or Util.toText(s.url) = "" then return false
+    if m.cardTask <> invalid or m.refreshHold <> invalid
+        Toasts.notify("Please wait for the update to finish.", "info")
+        return true
+    end if
+    target = { card: c, id: c.itemId, title: c.title, kind: c.itemType, uid: s.userId, url: s.url, limit: Util.toText(s.maxRating), library: lib.id, view: m.view, viewGen: m.viewGen, gen: m.gen, shelfGen: m.shelfGen }
+    showCardPicker(target, "", cardRows(c))
+    return true
+end function
+
+function cardRows(c as object) as object
+    s = m.top.server
+    admin = m.isAdmin and m.adminKey = MissingArt.adminKey(s.url, s.userId) and adminStillCached()
+    if admin then admin = Util.flag(m.global.adminCache, m.adminKey)
+    return LibraryItem.rows(c, s, admin)
+end function
+
+function currentCardTarget(t as object) as boolean
+    s = m.top.server
+    if s = invalid or m.top.library = invalid or m.top.stale then return false
+    if t.uid <> s.userId or t.url <> s.url or t.limit <> Util.toText(s.maxRating) or t.library <> m.top.library.id then return false
+    if t.view <> m.view or t.viewGen <> m.viewGen or t.gen <> m.gen or t.shelfGen <> m.shelfGen then return false
+    return t.card.itemId = t.id and t.card.itemType = t.kind
+end function
+
+sub showCardPicker(t as object, confirmation as string, options as object)
+    p = createObject("roSGNode", "Picker")
+    p.look = "mono"
+    p.wide = true
+    p.title = t.title
+    p.options = options
+    p.observeField("chosen", "onCardChoice")
+    p.observeField("cancelled", "onCardCancel")
+    m.cardTarget = t
+    m.cardConfirmation = confirmation
+    m.menu = p
+    m.top.appendChild(p)
+    p.setFocus(true)
+end sub
+
+sub onCardCancel(ev as object)
+    if m.cardTarget = invalid or not m.menu.isSameNode(ev.getRoSGNode()) then return
+    closeCardPicker()
+end sub
+
+sub closeCardPicker()
+    m.menu.unobserveField("chosen")
+    m.menu.unobserveField("cancelled")
+    m.top.removeChild(m.menu)
+    m.menu = invalid
+    m.cardTarget = invalid
+    if m.top.stale then m.top.setFocus(true) else focusContent()
+end sub
+
+sub onCardChoice(ev as object)
+    if m.cardTarget = invalid or not m.menu.isSameNode(ev.getRoSGNode()) then return
+    t = m.cardTarget
+    action = ev.getData().id
+    confirmation = m.cardConfirmation
+    closeCardPicker()
+    if action = "cancel" or not currentCardTarget(t) then return
+    c = playCard()
+    if c = invalid or not c.isSameNode(t.card) then return
+    if confirmation <> "" and confirmation <> action then return
+    ' Recheck the direction and admin authorization after live updates.
+    allowed = false
+    for each opt in cardRows(c)
+        if opt.id = action then allowed = true
+    end for
+    if not allowed
+        Toasts.notify("Options changed. Please try again.", "info")
+        return
+    end if
+    if action = "library"
+        if t.view = "recommended" then enterSeg() else enterBar()
+    else if action = "open"
+        m.top.action = { id: "open", itemId: t.id, itemType: t.kind, collectionType: c.collectionType, title: t.title, preview: QuickPlay.previewOfCard(c, t.view = "recommended") }
+    else if t.kind = "Series" and (action = "watched" or action = "unwatched") and confirmation = ""
+        showCardPicker(t, action, LibraryItem.confirm(c, action))
+    else
+        sendCardChange(t, action)
+    end if
+end sub
+
+sub sendCardChange(t as object, action as string)
+    if m.cardTask <> invalid then return
+    req = LibraryItem.request(m.top.server, t.id, action)
+    if req = invalid then return
+    req.headers = Api.headers(m.top.server, true)
+    req.body = ""
+    req.timeout = 20000
+    task = createObject("roSGNode", "ApiTask")
+    task.request = req
+    task.observeField("response", "onCardResponse")
+    m.cardTask = task
+    m.pendingCard = t
+    m.pendingAction = action
+    task.control = "RUN"
+end sub
+
+sub onCardResponse(ev as object)
+    if m.cardTask = invalid or not m.cardTask.isSameNode(ev.getRoSGNode()) then return
+    m.cardTask.unobserveField("response")
+    m.cardTask = invalid
+    t = m.pendingCard
+    m.pendingCard = invalid
+    if not currentCardTarget(t) then return
+    action = m.pendingAction
+    result = ev.getData()
+    code = Util.toNumber(Util.field(result, "code"))
+    ' A 204 has no body. When a server returns user data, check the actual outcome.
+    ud = Util.field(result, "json")
+    fieldName = "IsFavorite"
+    if action = "watched" or action = "unwatched" then fieldName = "Played"
+    expected = action = "watched" or action = "add"
+    mismatch = action <> "refresh" and Util.field(ud, fieldName) <> invalid and Util.field(ud, fieldName) <> expected
+    if code < 200 or code >= 300 or mismatch
+        Toasts.notify(Toasts.failedText("update " + Toasts.quoted(t.title)), "info")
+        return
+    end if
+    if action = "refresh"
+        Toasts.notify("Refreshing metadata for " + Toasts.quoted(t.title), "check")
+        return
+    end if
+    data = {}
+    if action = "watched" or action = "unwatched"
+        data[t.id] = { Played: expected, PlaybackPositionTicks: 0, PlayedPercentage: 0 }
+        if expected then data[t.id].UnplayedItemCount = 0
+        if Util.field(ud, "UnplayedItemCount") <> invalid then data[t.id].UnplayedItemCount = ud.UnplayedItemCount
+        Toasts.notify(Toasts.watchedText(t.title, expected), "check")
+    else
+        data[t.id] = { IsFavorite: expected }
+        Toasts.notify(Toasts.favoriteText(t.title, expected), "heart")
+    end if
+    HomeLive.patchCards(m.grid.content, data, false)
+    HomeLive.patchCards(m.shelves.content, data, true)
+    if LibraryItem.refilter(m.show, action) then onRefresh()
 end sub

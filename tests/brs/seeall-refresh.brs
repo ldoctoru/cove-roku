@@ -69,7 +69,7 @@ sub t_sr_page(focused as integer, oldCards as integer)
     m.skeleton = { active: false }
     m.status = { visible: false }
     m.errorPanel = { visible: false }
-    m.top = { stale: true, preset: { kind: "recent" }, info: { text: "" }, scene: m.scene, isInFocusChain: t_sr_true, hasFocus: t_sr_false, findNode: t_sr_find, getScene: t_sr_scene }
+    m.top = { visible: true, stale: true, preset: { kind: "recent" }, info: { text: "" }, scene: m.scene, isInFocusChain: t_sr_true, hasFocus: t_sr_false, findNode: t_sr_find, getScene: t_sr_scene }
     old = createObject("roSGNode", "ContentNode")
     for i = 1 to oldCards
         c = old.createChild("ContentNode")

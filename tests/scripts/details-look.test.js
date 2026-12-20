@@ -66,14 +66,14 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 iface: '<field id="server" type="assocarray" /><field id="openItem" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" />'
                     + '<field id="itemId" type="string" /><field id="preview" type="assocarray" />'
                     + '<function name="answer" /><function name="setPage" /><function name="release" /><function name="lists" /><function name="build" /><function name="focusAt" /><function name="ref" /><function name="choose" /><function name="playOn" /><function name="buttons" />'
-                    + '<function name="episodeFocus" /><function name="openTitle" /><function name="dress" /><function name="snap" />',
+                    + '<function name="episodeFocus" /><function name="openTitle" /><function name="panelFit" /><function name="mediaFit" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
                     names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
                         "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
                         // (fix round) another title on the page
-                        "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
-                        "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
+                        "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "layoutHeader", "setCredit", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
+                        "buildButtonNodes", "buildMediaRow", "mediaValue", "effectiveAudio", "openTrackList", "openQualityList", "openVersionList", "mediaParts", "mediaPill", "paintMedia", "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
                 }],
             },
         ],
@@ -165,4 +165,10 @@ test("Details OK and Play deliver the selected episode or movie to the player", 
     assert.equal(r.cases, 9);
     assert.equal(r.checks, 52);
     t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("one header backing behind all information below the title", () => {
+    const xml = noComments(read("src/components/details/DetailsScreen.xml"));
+    assert.equal(xml.match(/id="controlBack"/g)?.length, 1);
+    assert.match(xml, /id="title"[^>]*>\s*<Poster id="controlBack"[^>]*>\s*<Label id="epLine"/);
 });

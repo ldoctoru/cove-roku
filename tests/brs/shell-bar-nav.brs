@@ -71,9 +71,6 @@ sub pop()
     syncTopBar()
 end sub
 
-sub forgetHeldCards(s as dynamic)
-end sub
-
 sub markStale(except = invalid as dynamic, own = true as boolean)
     m.stales = m.stales + 1
 end sub

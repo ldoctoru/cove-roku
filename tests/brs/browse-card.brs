@@ -23,6 +23,32 @@ sub Main()
     t_bc_wide()
     t_case("live_change_and_recycled_tile_draw_again")
     t_bc_live()
+    root = createObject("roSGNode", "ContentNode")
+    root.addFields({ picturesHidden: false })
+    parent = root
+    c = t_bc_node({ title: "Test", itemType: "Movie", hdPosterUrl: "https://example.org/a" })
+    parent.appendChild(c)
+    tile = t_bc_item(c)
+    card = t_bc_card(tile)
+    root.picturesHidden = true
+    t_eq(card.uri, "", "instantiated remote poster released")
+    late = t_bc_node({ title: "Late", itemType: "Movie", hdPosterUrl: "https://example.org/b" })
+    parent.appendChild(late)
+    tile.itemContent = late
+    t_eq(card.uri, "", "late append stays hidden")
+    late.hdPosterUrl = "https://example.org/c"
+    root.picturesHidden = false
+    t_eq(card.uri, late.hdPosterUrl, "recycled tile uses current URL")
+    other = createObject("roSGNode", "ContentNode")
+    other.addFields({ picturesHidden: true })
+    nextCard = t_bc_node({ itemType: "Movie", hdPosterUrl: "https://example.org/d" })
+    other.appendChild(nextCard)
+    tile.itemContent = nextCard
+    root.picturesHidden = true
+    root.picturesHidden = false
+    t_eq(card.uri, "", "old root cannot restore a replacement")
+    other.picturesHidden = false
+    t_eq(card.uri, nextCard.hdPosterUrl, "replacement restored")
     t_end()
 end sub
 

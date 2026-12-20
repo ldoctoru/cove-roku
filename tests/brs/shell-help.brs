@@ -42,7 +42,7 @@ sub t_sh_remote()
     t_ok(sh_has(otherUp, ["opened from the top bar", "from the first row, the top bar"]), "Other pages, Up: a tab-opened page's first row reaches the top bar: " + otherUp)
     t_ok(sh_has(otherUp, ["library opened from Home's rows", "Shuffle, Sort, Filters"]), "Other pages, Up: a library opened from Home's rows goes to its buttons first: " + otherUp)
     otherStar = sh_text(rows, "OTHER PAGES", "*")
-    t_ok(sh_has(otherStar, ["opened from the top bar", "Shuffle, Sort, Filters", "Mark All as Read"]), "Other pages, *: a tab-opened library or New, its buttons: " + otherStar)
+    t_ok(sh_has(otherStar, ["Movies and Series cards: item actions", "Library Options", "Shuffle, Sort, Filters", "tabs on Recommended", "Mark All as Read"]), "Other pages, *: card menu, toolbar, tabs and New: " + otherStar)
     t_ok(sh_has(otherStar, ["Series page: options for the selected episode"]), "Other pages, *: the series page's options kept: " + otherStar)
     ' (review19 PR5) OK on any card of any list opens its details page, an episode card too; never playback
     otherOk = sh_text(rows, "OTHER PAGES", "OK")

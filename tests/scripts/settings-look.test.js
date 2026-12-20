@@ -64,7 +64,7 @@ function screenComponents() {
 
 const uiNodes = ["components/ui/UiToggle", "components/ui/UiTab"];
 
-test("settings registry and labels: every tab, row, default, choice and written value as at df85a52 except Graphite and 1.13 navigation help", async (t) => {
+test("settings registry and labels: every tab, row, default, choice and written value as at df85a52 except Graphite and updated navigation help", async (t) => {
     const base = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8"));
     assert.equal(base.base, "df85a52", "the snapshot was taken before the restyle");
     // Keep the historical snapshot intact and require the new swatch under the saved ID.
@@ -88,6 +88,11 @@ test("settings registry and labels: every tab, row, default, choice and written 
         "keys||Back||||false|||Close a menu or Search. On the bar, return to Home. Back on the Home tab exits.|",
         "keys||*||||false|||On a card: play, change Favorites or Browse Banners. No shortcut on the bar.|");
     remote[first + 9] = remote[first + 9].replace("Down from the top bar reaches the tabs (from Home's rows: Up from the buttons)", "press Down on the bar and choose a library for its tabs");
+    remote[first + 10] = "keys||*||||false|||Movies and Series cards: item actions. Choose Library Options for Shuffle, Sort, Filters and More, or the tabs on Recommended. Elsewhere in libraries and Recently Added: the buttons. New: Mark All as Read. Series page: options for the selected episode|";
+    const settings = remote.indexOf("head||In Settings||||false||||");
+    assert.ok(settings >= 0);
+    remote.splice(settings + 1, 0, "keys||Up / Down||||false|||On the overview, choose a category. Press OK or Right to open it.|");
+    remote[settings + 6] = "keys||Back||||false|||Close a list or sub-list first. From a category or tabs, return to the overview. From the overview, close Settings.|";
     const { snap, cases } = await settingsSnapshot(t);
     assert.equal(cases, 1);
     assert.deepEqual(Object.keys(snap).sort(), Object.keys(base.snap).sort(), "the same tabs and pages");

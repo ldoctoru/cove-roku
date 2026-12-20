@@ -86,6 +86,7 @@ end sub
 ' { ovMore }: whether the description is cut (MORE above the buttons). (round 3) stops: { media, season, rows,
 ' about }: what the page has below the buttons; Play focused, the header at rest
 function setup(a as object) as object
+    m.inlineMedia = a.inlineMedia = true
     m.ovMore = a.ovMore = true
     if a.stops <> invalid
         m.hasMedia = a.stops.media = true
@@ -185,7 +186,7 @@ sub drawSeasonBar()
 end sub
 
 sub paintMedia()
-    m.mediaCue = m.state = "media" and m.picker = invalid and m.menu = invalid
+    m.mediaCue = m.state = "media" and m.picker = invalid and m.menu = invalid and not m.barCueOff
 end sub
 
 sub onRowFocusedSpeak()
