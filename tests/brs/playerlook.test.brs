@@ -166,19 +166,22 @@ sub test_upNextText()
 end sub
 
 sub test_upNextHead()
-    t_eq(PlayerLook_upNextHead(8), "UP NEXT · 8 s", "the countdown in the head")
-    t_eq(PlayerLook_upNextHead(0), "UP NEXT", "no countdown")
+    t_eq(PlayerLook_upNextHead(8), "Next episode · 8 s", "the countdown in the head")
+    t_eq(PlayerLook_upNextHead(0), "Next episode", "no countdown")
 end sub
 
 sub test_upNextLayout()
     u = PlayerLook_upNextLayout()
-    t_eq(u.x + u.w, 1832, "right edge on the inset")
-    t_eq(u.y + u.h, 990, "90 px above the bottom")
-    t_eq(u.artW, u.w - 40, "the still fills the padding")
-    t_eq(u.artH, Int(u.artW * 9 / 16 + 0.5), "16:9 still")
-    t_eq(u.radius, 18, "radius 18 still")
-    t_eq(u.playW + 12 + u.altW, u.artW, "two buttons across the card")
-    t_eq(u.btnY + u.btnH + 20, u.h, "20 px padding under the buttons")
+    t_ok(u.x + u.w <= 1824 and u.y >= 54, "overscan inset")
+    t_ok(u.y + u.h <= 1080 - 108 - 204, "two caption lines clear")
+    t_ok(u.w * u.h < 450 * 460, "less area than old card")
+    t_eq(u.artW * 9, u.artH * 16, "16:9")
+    t_ok(u.textX + u.textW <= u.w - u.pad and u.textX > u.pad + u.artW, "bounded text column")
+    t_eq(u.playW + 12 + u.altW, u.w - 2 * u.pad, "one action row")
+    t_ok(u.btnY + u.btnH <= u.warningY and u.warningY + 30 <= u.h, "warning clear of actions")
+    longName = String(180, "x")
+    t_eq(PlayerLook_upNextText({ Name: longName }).title, longName, "label clips without losing speech text")
+    t_eq(PlayerLook_upNextText({ Name: " " }).title, "Next episode", "blank name")
 end sub
 
 sub test_panelLook()

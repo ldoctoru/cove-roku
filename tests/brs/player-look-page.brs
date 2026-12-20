@@ -108,14 +108,53 @@ sub useStill()
     note("useStill:" + Util_toText(m.stillBtn))
 end sub
 sub playNext()
+    m.upNext.visible = false
     note("playNext")
 end sub
-sub dismissCreditsCard()
-    note("dismissCreditsCard")
+sub report(path as string, paused as boolean, pos as float)
 end sub
-sub pauseCreditsCard()
+sub stopEncoding()
 end sub
+sub liftSubs(shown as boolean)
+end sub
+sub sleepExpire(pos as float)
+    note("sleep")
+end sub
+sub askStill(kind as string)
+    note("still")
+end sub
+
+function transition(a as object) as object
+    m.trace = []
+    m.closing = false
+    m.progressTimer = fakeTimer()
+    m.pf = { autoNext: a.scenario <> "disabled", stillAfter: 1 }
+    m.autoCount = 0
+    m.sleepMode = ""
+    if a.scenario = "still" then m.autoCount = 1
+    if a.scenario = "sleep" then m.sleepMode = "episode"
+    card({ next: a.next, mode: "credits", count: 1, total: 10 })
+    fresh = false
+    if a.scenario = "play"
+        onKeyEvent("right", true)
+        onKeyEvent("play", true)
+    else
+        if a.scenario <> "visible" then onKeyEvent("back", true)
+        if a.scenario = "missing" then m.next = invalid
+        onFinished()
+        fresh = m.cardMode = "end" and m.upNext.visible and m.count > 1
+        if a.scenario = "cancel" then onKeyEvent("back", true)
+        if a.scenario = "expire" or a.scenario = "still"
+            m.count = 1
+            onCountdown()
+        end if
+    end if
+    onCountdown()
+    return { trace: Util_join(m.trace, ","), fresh: fresh }
+end function
+
 sub close(atSec = -1.0 as float)
+    m.closing = true
     note("close")
 end sub
 sub useAction()
@@ -316,7 +355,7 @@ function cardInfo() as object
     return {
         look: m.cardLook, card: nodeOf("upNextCard").visible, legacy: nodeOf("upNextLegacy").visible,
         head: nodeOf("cardHead").text, title: nodeOf("cardTitle").text, meta: nodeOf("cardMeta").text, series: nodeOf("cardSeries").text,
-        still: nodeOf("cardStill").uri, legacyStill: nodeOf("upNextStill").uri, mask: nodeOf("cardMask").uri, placeholder: nodeOf("cardArtBg").visible,
+        still: nodeOf("cardStill").uri, legacyStill: nodeOf("upNextStill").uri, dismissed: m.creditsDismissed, warning: nodeOf("cardWarning").visible, placeholder: nodeOf("cardArtBg").visible,
         playFocus: playFocus, playText: nodeOf("cardPlayLabel").color, altFocus: altFocus, alt: nodeOf("cardAlt").visible,
         altLabel: nodeOf("cardAltLabel").text, hint: nodeOf("cardHint").visible, countdown: nodeOf("cardFill").visible,
         legacyHead: nodeOf("upNextHead").text, legacyTitle: nodeOf("upNextTitle").text, legacyCount: nodeOf("upNextCount").text,

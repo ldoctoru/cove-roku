@@ -41,7 +41,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
                 name: "PlayerLookPage", stub: "player-look-page.brs", children,
                 iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
                     + '<function name="setup" /><function name="press" /><function name="overlay" /><function name="title" />'
-                    + '<function name="bar" /><function name="card" /><function name="cardKey" /><function name="tick" /><function name="still" />'
+                    + '<function name="bar" /><function name="transition" /><function name="card" /><function name="cardKey" /><function name="tick" /><function name="still" />'
                     + '<function name="teardown" /><function name="titleJunk" />'
                     + '<function name="cardStill" /><function name="stillDone" /><function name="stillTeardown" />',
                 parts: [{
@@ -49,7 +49,8 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
                     names: [
                         // the keys and the focus (unchanged)
                         "onKeyEvent", "setArea", "areaSize", "playIndex", "centerIds", "hasEpisodes", "rowReturnIndex", "showOsd",
-                        "creditsCardKey", "stillKey",
+                        "creditsCardKey", "stillKey", "dismissCreditsCard", "pauseCreditsCard", "onFinished",
+                        "onCountdown", "autoPlayNext", "nextIsEpisodeItem",
                         // the row
                         "buildTools", "buildRow", "roundButton", "drawControls", "controlGlyph", "drawCaption", "toolIcon",
                         "toolCaption", "captionWithValue", "effectiveAudio", "chapterEntries",
@@ -73,7 +74,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
             },
         ],
     });
-    assert.equal(r.cases, 18);
+    assert.equal(r.cases, 19);
     assert.ok(r.checks >= 175, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -217,4 +218,15 @@ test("player overlay: licence rule for the files of this stage", () => {
         assert.ok(!/silo/i.test(text), `${f}: no upstream name`);
         assert.ok(!/Adapted from/i.test(text), `${f}: option A, nothing ported`);
     }
+});
+
+test("episode countdown speaks on entry and focus changes only", () => {
+    const src = read("src/components/player/PlayerScreen.bs");
+    const body = name => src.split("sub " + name + "(")[1].split("end sub")[0];
+    for (const name of ["onCountdown", "drawEpisodeCard", "drawUpNextCard"]) {
+        assert.doesNotMatch(body(name), /Speak\.say/i);
+    }
+    assert.match(body("onFinished"), /Back to stop/);
+    assert.match(body("showCreditsCard"), /cardWarning/);
+    assert.match(read("src/components/player/PlayerScreen.xml"), /Autoplay may still start at the end/);
 });

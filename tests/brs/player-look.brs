@@ -6,7 +6,7 @@
 '   row), Down returns; dimmed / selected buttons; the caption between the blocks;
 ' - the title block (title, episode / year / rating / stream facts) with parts missing;
 ' - the scrubber: played part, buffer, chapter gaps (ends, duplicates, none, another title's), knob, times;
-' - Up Next: the episode card (16:9 still, radius 18 mask, head with the countdown, one focused pill) vs the legacy
+' - Up Next: the episode card (16:9 still, head with the countdown, one focused pill) vs the legacy
 '   card for a collection's film and a Shuffle film; a card replaced by the next one; a missing still;
 ' - "Are you still watching?": two capsules, one focused, keys unchanged;
 ' - the subtitle panel (choices and keys unchanged, the new look) and the Audio picker's opt-in look.
@@ -30,6 +30,8 @@ sub Main()
     t_pl_bar_stale()
     t_case("up_next_episode_card")
     t_pl_card_episode()
+    t_case("credits_to_end")
+    t_pl_transition()
     t_case("up_next_collection_and_shuffle_keep_the_legacy_card")
     t_pl_card_legacy()
     t_case("up_next_replaced_and_missing_still")
@@ -228,7 +230,7 @@ sub t_pl_title()
     r = p.callFunc("title", { item: { id: "e1", title: "Harbour Lights", subtitle: "S2:E3  ·  The Long Table" }, info: { ProductionYear: 2024, OfficialRating: "TV-14" }, session: invalid })
     t_eq(r.meta, "S2:E3  ·  The Long Table · 2024 · TV-14", "an episode, no stream yet")
     r = p.callFunc("title", { item: { id: "x", title: "", subtitle: "" }, info: invalid, session: invalid })
-    t_eq(r.title, "", "no title")
+    t_eq(r.title, "Next episode", "no title")
     t_eq(r.meta, "", "nothing known yet")
 end sub
 
@@ -281,16 +283,16 @@ sub t_pl_card_episode()
     r = p.callFunc("card", { next: t_pl_episode("e3", "The Long Table", 3), mode: "credits", count: 8, total: 10 })
     t_eq(r.look, "episode", "the next episode: the new card")
     t_ok(r.card and not r.legacy, "the new card only")
-    t_eq(r.head, "UP NEXT · 8 s", "the countdown in the head")
+    t_eq(r.head, "Next episode · 8 s", "the countdown in the head")
     t_eq(r.title, "3. The Long Table", "number and name")
     t_eq(r.meta, "S2 · E3 · 47 min", "season, episode, runtime")
     t_eq(r.series, "Iron Orchard", "the series on the still")
     t_ok(Instr(1, r.still, "/Items/e3/Images/Primary") > 0, "the episode's still")
     t_eq(r.legacyStill, "", "the legacy still empty")
-    t_eq(r.mask, "pkg:/images/ui/mask_r18_charcoal.9.png", "radius 18 still mask")
-    t_eq(r.artW, 410, "still 410 wide")
-    t_eq(r.artH, 231, "16:9")
-    t_eq(r.cardX + r.cardW, 1832, "right edge on the inset")
+    t_ok(r.warning, "autoplay warning during credits")
+    t_eq(r.artW, 192, "compact still")
+    t_eq(r.artH, 108, "16:9")
+    t_eq(r.cardX + r.cardW, 1824, "right edge on the inset")
     t_ok(r.playFocus and not r.altFocus, "Play Now has the one cue")
     t_eq(r.playText, "0x000000FF", "black on white")
     t_ok(r.alt and not r.hint, "credits: Back to Credits")
@@ -300,13 +302,13 @@ sub t_pl_card_episode()
     r = p.callFunc("cardKey", { key: "right" })
     t_ok(r.altFocus and not r.playFocus, "Right: Back to Credits has the cue")
     r = p.callFunc("cardKey", { key: "OK" })
-    t_eq(r.trace, "dismissCreditsCard", "OK on it: back to the credits")
+    t_ok(r.dismissed, "OK on it: back to the credits")
     p.callFunc("card", { next: t_pl_episode("e3", "The Long Table", 3), mode: "credits", count: 8, total: 10 })
     t_eq(p.callFunc("cardKey", { key: "OK" }).trace, "playNext", "OK on Play Now")
     r = p.callFunc("tick", { count: 3 })
-    t_eq(r.head, "UP NEXT · 3 s", "the countdown ticks")
+    t_eq(r.head, "Next episode · 3 s", "the countdown ticks")
     r = p.callFunc("card", { next: t_pl_episode("e3", "The Long Table", 3), mode: "end", count: 10, total: 10 })
-    t_ok(r.playFocus and not r.alt and r.hint, "after the end: Play Now and the Back hint")
+    t_ok(r.playFocus and not r.alt and r.hint and not r.warning, "after the end: Play Now and the Back hint")
 end sub
 
 sub t_pl_card_legacy()
@@ -338,7 +340,7 @@ sub t_pl_card_stale()
     t_eq(r.look, "episode", "an episode without details")
     t_eq(r.still, "", "no still")
     t_ok(r.placeholder, "the placeholder art shows")
-    t_eq(r.title, "", "no title")
+    t_eq(r.title, "Next episode", "no title")
     t_eq(r.series, "", "no series")
     t_eq(r.meta, "", "no meta")
 end sub
@@ -432,11 +434,30 @@ sub t_pl_title_junk()
     p = t_pl_page()
     r = p.callFunc("titleJunk", { item: {}, info: { MediaSources: [invalid, "x"] }, session: {} })
     t_ok(r.ran, "junk sources: drawn")
-    t_eq(r.title, "", "no title")
+    t_eq(r.title, "Next episode", "no title")
     t_eq(r.meta, "", "nothing to show")
     r = p.callFunc("titleJunk", { item: { title: "T", subtitle: 5 }, info: { MediaSources: [{ Id: "s1", MediaStreams: [invalid, { Type: "Video", Width: "1920", Height: "1080" }] }] }, session: { method: invalid } })
     t_eq(r.meta, "5 · 1080p", "odd field types tolerated")
     r = p.callFunc("titleJunk", { item: { title: "T" }, info: "not json", session: "x" })
     t_eq(r.title, "T", "details not an object")
     t_eq(r.meta, "", "nothing from them")
+end sub
+
+sub t_pl_transition()
+    p = t_pl_page()
+    for each scenario in ["cancel", "expire", "visible", "play", "sleep", "disabled", "missing", "still"]
+        r = p.callFunc("transition", { scenario: scenario, next: t_pl_episode("e3", "Salt", 3) })
+        if scenario = "cancel"
+            t_ok(r.fresh, "credits Back allows a fresh end timer")
+            t_eq(r.trace, "close", "Back cancels end even with late tick")
+        else if scenario = "sleep"
+            t_eq(r.trace, "sleep", "episode sleep wins")
+        else if scenario = "disabled" or scenario = "missing"
+            t_eq(r.trace, "close", "no autoplay")
+        else if scenario = "still"
+            t_eq(r.trace, "still", "automatic expiry checks still watching")
+        else
+            t_eq(r.trace, "playNext", scenario + " advances once including late tick")
+        end if
+    end for
 end sub
