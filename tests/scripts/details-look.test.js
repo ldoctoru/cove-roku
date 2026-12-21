@@ -73,7 +73,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                         "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
                         // (fix round) another title on the page
                         "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "layoutHeader", "setCredit", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
-                        "buildButtonNodes", "buildMediaRow", "mediaValue", "effectiveAudio", "openTrackList", "openQualityList", "openVersionList", "mediaParts", "mediaPill", "paintMedia", "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
+                        "buildButtonNodes", "buildMediaRow", "mediaValue", "setSummary", "updateSeriesSummary", "defaultSubPick", "buttonSpeech", "effectiveAudio", "openTrackList", "openQualityList", "openVersionList", "mediaParts", "mediaPill", "paintMedia", "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
                 }],
             },
         ],

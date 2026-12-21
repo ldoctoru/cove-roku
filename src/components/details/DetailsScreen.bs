@@ -79,6 +79,9 @@ sub init()
     m.menuGen = -1
     m.pickerStamp = invalid
     styleText()
+    m.actionHint = m.top.findNode("actionHint")
+    m.actionHint.font = Theme.monoFont("semibold", 22)
+    m.actionHint.color = "0xFFFFFFFF"
     m.mediaHint = m.top.findNode("mediaHint")
     m.mediaHint.font = Theme.monoFont("medium", 22)
     m.mediaHint.color = "0xFFFFFFED"
@@ -103,6 +106,9 @@ sub init()
     m.top.observeField("focusedChild", "onFocusChanged")
     m.item = invalid
     m.pending = []
+    m.summary = ""
+    m.summarySpeech = ""
+    m.seriesStreams = invalid
     m.tracks = invalid
     m.opts = Playback.options()
     m.picker = invalid
@@ -266,7 +272,7 @@ end sub
 sub styleText()
     mono = Theme.mono()
     styles = [
-        ["title", "bold", 72, "0xFFFFFFFF"], ["epLine", "semibold", 30, mono.text], ["tagline", "semibold", 26, mono.text],
+        ["title", "bold", 72, "0xFFFFFFFF"], ["epLine", "bold", 36, mono.text], ["tagline", "semibold", 26, mono.text],
         ["ovMeasure", "regular", 26, "0xFFFFFFE0"], ["ov0", "regular", 26, "0xFFFFFFE0"], ["ov1", "regular", 26, "0xFFFFFFE0"],
         ["ov2", "regular", 26, "0xFFFFFFE0"], ["ovMore", "bold", 22, "0xFFFFFFCC"], ["creditKey", "regular", 23, "0xFFFFFF99"],
         ["creditName", "semibold", 23, mono.text], ["progText", "medium", 22, "0xFFFFFFE0"], ["miniTitle", "bold", 48, "0xFFFFFFFF"],
@@ -349,6 +355,9 @@ sub beginItem()
     m.previewBackdrop = ""
     m.previewLogo = ""
     m.previewArt = ""
+    m.summary = ""
+    m.summarySpeech = ""
+    m.seriesStreams = invalid
     m.tracks = invalid
     m.versions = invalid
     m.opts = Playback.options()
@@ -419,6 +428,7 @@ end sub
 ' shows only "Loading..."): its text, info line, progress, buttons, media pills, backdrop, About and its full-text
 ' panel go at once, the header shown again, the focus (when the page has it) on the buttons' keys
 sub clearHeader()
+    if m.actionHint <> invalid then m.actionHint.visible = false
     hadFocus = m.top.isInFocusChain()
     if m.textPanel <> invalid
         m.textPanel.unobserveField("closed")
@@ -858,7 +868,7 @@ sub showItem(it as object)
     end if
     m.artSource = artUrl
     renderHeaderArt()
-    ' the logo (an episode: its series' logo, with "S2:E7 - Name" under it), else the name as text
+    ' Episodes keep the series logo above the numbered heading.
     title = Util.toText(it.Name)
     if t = "Episode" and Util.toText(it.SeriesName) <> "" then title = Util.toText(it.SeriesName)
     logoUrl = Items.logo(srv, it, 700)
@@ -870,7 +880,11 @@ sub showItem(it as object)
         context = DetailsHead.episodeLine(it)
         if not m.hasMedia
             statusText = "Unavailable"
-            if QuickPlay.isUnaired(it, QuickPlay.nowStamp()) then statusText = "Coming soon"
+            if QuickPlay.isUnaired(it, QuickPlay.nowStamp())
+                statusText = "Coming soon"
+                air = MediaInfo.dateText(it.PremiereDate, false)
+                if air <> "" then statusText = "Airs " + air
+            end if
             if context <> "" then statusText = statusText + " · " + context
             context = statusText
         end if
@@ -1099,7 +1113,8 @@ sub layoutHeader()
         mediaX = last.translation[0] + last.controlWidth + 36
     end if
     mr.translation = [mediaX, st.mediaY]
-    if m.mediaHint <> invalid then m.mediaHint.translation = [720, st.progressY]
+    if m.actionHint <> invalid then m.actionHint.translation = [660, st.progressY]
+    if m.mediaHint <> invalid then m.mediaHint.translation = [940, st.progressY]
     ' MORE's focus: a white capsule behind the word only
     more = m.top.findNode("ovMore")
     hl = m.top.findNode("ovFocus")
@@ -1107,7 +1122,7 @@ sub layoutHeader()
     hl.width = m.moreW + 28
     hl.height = DetailsLook.lineH()
     bottom = st.bottom
-    if m.inlineMedia = true and mr.visible and bottom < st.progressY + 28 then bottom = st.progressY + 28
+    if m.compact = true and bottom < st.progressY + 28 then bottom = st.progressY + 28
     m.restY = DetailsLook.restY(bottom)
     ' (the header has the focus: the rows follow its height at once; an animation on its way ends there anyway)
     if m.state = "buttons" or m.state = "overview" or m.state = "media"
@@ -1377,8 +1392,9 @@ sub buildButtons()
     remain = ""
     if target <> invalid
         part = DetailsHead.playedPart(target)
-        remain = DetailsHead.remainingLabel(target)
+        remain = DetailsHead.resumeContext(target)
     end if
+    if t = "Series" and m.mediaHint <> invalid then updateSeriesSummary()
     showProgress(DetailsLook.showsProgress(started, part), part, remain)
     drawButtons()
     layoutHeader()
@@ -1532,6 +1548,7 @@ end function
 sub speakButton()
     if not Speak.isOn() or m.item = invalid or m.btn >= m.btns.count() then return
     label = buttonSpeech(m.btns[m.btn])
+    if m.btns[m.btn].id = "play" and m.summarySpeech <> "" then label = label + ". " + m.summarySpeech
     key = "b" + m.btn.toStr() + label
     if key = m.spokenKey then return
     m.spokenKey = key
@@ -1957,9 +1974,13 @@ sub onUserAudio(r as object)
     ' (v1.9.0) the account cache (a failure never replaces a good entry)
     Account.remember(m.top.server, json)
     applyAdmin(DetailsHead.isAdminUser(json))
-    if m.item = invalid or m.tracks = invalid then return
-    t = Util.toText(m.item.Type)
-    if t = "Series" or t = "BoxSet" then return
+    if m.item = invalid then return
+    if m.item.Type = "Series"
+        updateSeriesSummary()
+        paintMedia()
+        return
+    end if
+    if m.tracks = invalid or m.item.Type = "BoxSet" then return
     m.opts.startAudio = startAudioHere()
     ' (v1.8.7 JF-1) the start audio may have changed language: forced subtitles follow it
     if m.opts.subPicked <> true then chooseStartSub()
@@ -1979,10 +2000,6 @@ sub applyAdmin(isAdminUser as boolean)
 end sub
 
 ' (v1.9.0 JF-3) The subtitle the server remembered for this title (Jellyfin only; -1 = none)
-function serverSubHere() as integer
-    return Tracks.serverSubOf(m.tracks, Servers.isJellyfin(m.top.server))
-end function
-
 ' (v1.1) What the player picks when no audio is chosen here (PlayerScreen chooseStartAudio)
 ' (v1.9.0 JF-3) on Jellyfin the server's own choice comes after the series memory (Tracks.startAudioPick)
 function startAudioHere() as integer
@@ -2020,11 +2037,14 @@ sub buildMediaRow()
     g = m.top.findNode("mediaRow")
     g.removeChildrenIndex(g.getChildCount(), 0)
     m.mediaPills = []
+    m.summary = ""
+    m.summarySpeech = ""
     if not m.hasMedia or m.item = invalid or m.tracks = invalid
         if m.mediaHint <> invalid then m.mediaHint.visible = false
         if m.inlineMedia = true and m.state = "media" then enterButtons(false)
         return
     end if
+    if m.inlineMedia = true then setSummary(m.tracks, effectiveAudio(), m.opts.sub, m.item)
     for each maxChars in [32, 24, 16]
         g.removeChildrenIndex(g.getChildCount(), 0)
         m.mediaPills = []
@@ -2140,6 +2160,40 @@ function mediaPill(g as object, x as integer, id as string, value as string, lim
 end function
 
 ' White focus with dark content. Keep resting glyphs opaque.
+sub setSummary(tr as object, audioIndex as integer, subIndex as integer, info as object)
+    audio = Tracks.audioLabel(tr, audioIndex)
+    subsLabel = Tracks.subLabel(tr, subIndex)
+    quality = Tracks.qualityLabel(m.opts.maxBitrate)
+    if m.opts.maxBitrate = 0
+        src = MediaInfo.findSource(info, Util.toText(m.opts.sourceId))
+        if src = invalid then src = info
+        video = DetailsHead.videoLabel(src)
+        if video <> "" then quality = quality + " (" + video.tokenize(" ")[0] + ")"
+    end if
+    m.summary = DetailsHead.trackPill(audio, 23) + " · " + DetailsHead.trackPill(subsLabel, 20) + " · " + quality
+    m.summarySpeech = "Audio, " + audio + ". Subtitles, " + subsLabel + ". Quality, " + quality
+end sub
+
+' Use the existing episode-language response only while it belongs to Play.
+sub updateSeriesSummary()
+    m.summary = ""
+    m.summarySpeech = ""
+    ep = seriesTarget()
+    if ep = invalid then return
+    if m.seriesStreams <> invalid and m.seriesStreams.Id = ep.Id then ep = m.seriesStreams
+    if type(ep.MediaStreams) <> "roArray" and type(Util.field(MediaInfo.findSource(ep, ""), "MediaStreams")) <> "roArray"
+        quality = Tracks.qualityLabel(m.opts.maxBitrate)
+        m.summary = "Audio pending · Subtitles pending · " + quality
+        m.summarySpeech = "Audio and subtitles pending. Quality, " + quality
+        return
+    end if
+    tr = Tracks.fromItem(ep)
+    seriesId = Util.toText(m.item.Id)
+    pick = Tracks.startAudioPick(tr, Prefs.seriesAudioLang(seriesId), Tracks.serverAudioPref(m.top.server), Servers.isJellyfin(m.top.server))
+    st = defaultSubPick(tr, pick.index, Prefs.seriesSubLang(seriesId))
+    setSummary(tr, pick.index, st.index, ep)
+end sub
+
 sub paintMedia()
     focused = m.state = "media" and m.picker = invalid and m.menu = invalid and m.barCueOff <> true
     mono = Theme.mono()
@@ -2178,8 +2232,20 @@ sub paintMedia()
         end if
     end for
     if m.mediaHint <> invalid
-        m.mediaHint.visible = focused and m.inlineMedia and m.mediaIdx < m.mediaPills.count()
-        if m.mediaHint.visible then m.mediaHint.text = m.mediaPills[m.mediaIdx].speech
+        hint = Util.toText(m.summary)
+        if focused and m.inlineMedia and m.mediaIdx < m.mediaPills.count() then hint = m.mediaPills[m.mediaIdx].speech
+        m.mediaHint.text = hint
+        m.mediaHint.visible = hint <> ""
+    end if
+    if m.actionHint <> invalid
+        m.actionHint.visible = false
+        if m.state = "buttons" and m.picker = invalid and m.menu = invalid and m.barCueOff <> true and m.btn >= 0 and m.btn < m.btns.count()
+            b = m.btns[m.btn]
+            if DetailsLook.buttonLook(b, Util.flag(m.item.UserData, "Played"), m.isFav).variant = "circle"
+                m.actionHint.text = buttonSpeech(b)
+                m.actionHint.visible = true
+            end if
+        end if
     end if
     if focused and m.mediaIdx < m.mediaPills.count() and Speak.isOn()
         key = "m" + m.mediaIdx.toStr() + m.mediaPills[m.mediaIdx].speech
@@ -2253,16 +2319,20 @@ end sub
 
 ' (v1.7.3 T-1) The Subtitles pill's start track, in the player's order (Tracks.startSub): an episode's series
 ' choice ("off" stays off), Settings → Always load, forced subtitles, the Roku's captions
-sub chooseStartSub()
-    seriesPref = ""
-    if Util.toText(m.item.Type) = "Episode" and Util.toText(m.item.SeriesId) <> "" then seriesPref = Prefs.seriesSubLang(Util.toText(m.item.SeriesId))
+function defaultSubPick(tr as object, audioIndex as integer, seriesPref as string) as object
     rokuLang = ""
     if Subs.rokuMode() = "On" then rokuLang = Subs.rokuLanguage()
     ' (v1.8.7 JF-1) forced subtitles only in the language of the audio the player will start with
     ' (v1.9.0 JF-2) Settings → Subtitles, else the account's subtitle language and mode (Prefs.subPlan)
-    audioLang = Tracks.audioLangOf(m.tracks, effectiveAudio())
+    audioLang = Tracks.audioLangOf(tr, audioIndex)
     plan = Prefs.subPlan()
-    st = Tracks.startSub(m.tracks, "", seriesPref, Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none", serverSubHere())
+    return Tracks.startSub(tr, "", seriesPref, Tracks.planSubLang(plan, audioLang), rokuLang, audioLang, plan.mode = "none", Tracks.serverSubOf(tr, Servers.isJellyfin(m.top.server)))
+end function
+
+sub chooseStartSub()
+    seriesPref = ""
+    if Util.toText(m.item.Type) = "Episode" and Util.toText(m.item.SeriesId) <> "" then seriesPref = Prefs.seriesSubLang(Util.toText(m.item.SeriesId))
+    st = defaultSubPick(m.tracks, effectiveAudio(), seriesPref)
     m.opts.sub = st.index
     m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
     Log.line(Tracks.startSubLine(m.tracks, st.index, st.from) + " (details pill)")
@@ -2860,6 +2930,8 @@ sub onPicked(ev as object)
     end if
     if c.purpose = "slang"
         Prefs.setSeriesSubLang(subPrefKey(), c.id)
+        updateSeriesSummary()
+        paintMedia()
         closePicker()
         enterSeason()
     end if
@@ -3175,7 +3247,8 @@ sub appendEpisodeNodes(list as object)
         n = Items.node(srv, e, true)
         ' (review19 PR6) the episode row (DetailsCard): "1. Departures", "48m · In progress"
         n.title = DetailsLook.episodeTitle(e)
-        air = MediaInfo.dateText(e.PremiereDate, false)
+        air = ""
+        if Dates.isoParts(e.PremiereDate) <> invalid then air = MediaInfo.dateText(e.PremiereDate, false)
         ' (v1.8.6 D-3) "Episode 1-2"; no number: the air date, never a bare "Episode "; no "0m" runtime
         n.episode = DetailsHead.episodeCardLabel(e, air)
         runtime = DetailsHead.runtimeLabel(e.RunTimeTicks)
@@ -3190,7 +3263,14 @@ sub appendEpisodeNodes(list as object)
             badge = Util.toText(e.OfficialRating)
         end if
         played = Util.flag(e.UserData, "Played")
-        n.addFields({ kind: "episode", runtime: runtime, epRow: true, epBadge: badge, epSub: DetailsLook.episodeSub(runtime, played, n.resumable = true, air) })
+        caption = DetailsLook.episodeSub(runtime, played, n.resumable = true, air)
+        if badge = "Coming soon"
+            caption = badge
+            if air <> "" then caption = "Airs " + air
+        else if badge = "Unavailable" and air = ""
+            caption = badge
+        end if
+        n.addFields({ kind: "episode", runtime: runtime, epRow: true, epBadge: badge, epSub: caption })
         ' Settings → Libraries → Show episode descriptions
         if not m.epDesc then n.overview = ""
         m.epNodeById[Util.toText(e.Id)] = n
@@ -3638,6 +3718,9 @@ sub loadEpisodeStreams(ep as dynamic)
 end sub
 
 sub onEpisodeStreams(json as object)
+    m.seriesStreams = json
+    updateSeriesSummary()
+    paintMedia()
     tr = Tracks.fromItem(json)
     seen = {}
     langs = []

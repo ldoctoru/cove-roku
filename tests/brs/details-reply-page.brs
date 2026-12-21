@@ -646,5 +646,14 @@ function mediaFit(kind as string) as object
     m.hasMedia = false
     buildMediaRow()
     result.empty = row.getChildCount() = 0 and not m.mediaHint.visible
+    m.item = { Type: "Series", Id: "series" }
+    m.nextUp = { Id: "next", Type: "Episode" }
+    m.opts.maxBitrate = 0
+    m.seriesStreams = { Id: "next", MediaStreams: [{ Type: "Audio", Index: 1, DisplayTitle: "English 5.1", Language: "eng" }, { Type: "Video", Width: 1920, Height: 1080 }] }
+    updateSeriesSummary()
+    result.series = m.summary
+    m.nextUp = { Id: "another" }
+    updateSeriesSummary()
+    result.other = m.summary
     return result
 end function

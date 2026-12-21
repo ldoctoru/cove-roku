@@ -92,13 +92,32 @@ namespace DetailsHead
         return t
     end function
 
-    ' "S2:E7 - Under the Influence" (the episode's line under the series logo)
-    ' (v1.8.6 D-3: a double episode "S1:E1-2 - Name"; no number at all: the name alone)
+    function headingNumber(value as dynamic) as string
+        n = Util.toText(value).trim()
+        if n.len() = 1 then return "0" + n
+        return n
+    end function
+
     function episodeLine(it as object) as string
-        n = Util.toText(it.Name)
-        s = Items.episodeShort(it)
-        if s <> "" and n <> "" then return s + " - " + n
-        return s + n
+        season = headingNumber(it.ParentIndexNumber)
+        ep = headingNumber(it.IndexNumber)
+        code = ""
+        if season <> "" then code = "S" + season
+        if ep <> ""
+            code = code + "E" + ep
+            if Util.toNumber(it.IndexNumberEnd) > Util.toNumber(it.IndexNumber) then code = code + "-" + headingNumber(it.IndexNumberEnd)
+        end if
+        title = Util.toText(it.Name).trim()
+        if code <> "" and title <> "" then return code + " · " + title
+        return code + title
+    end function
+
+    function resumeContext(target as object) as string
+        remain = remainingLabel(target)
+        if remain = "" or Util.toText(target.Type) <> "Episode" then return remain
+        code = Items.episodeShort(target)
+        if code = "" then return remain
+        return code + " · " + remain.replace(" remaining", " left")
     end function
 
     ' (v1.8.6 D-3) A series' Play button: "Play S1:E5" / "Resume S2:E1-2"; without a season number "Play Episode 5";
