@@ -38,8 +38,8 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             {
                 // (fix round) the season bar's control kept by id across redraws
                 name: "DetailsSeasonPage", stub: "details-season-page.brs",
-                iface: '<field id="server" type="assocarray" /><function name="lateSeason" /><function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
-                parts: [{ component: details, names: ["onKeyEvent", "onEpisodes", "episodesAnswerWanted", "onSeasonTimer", "cancelSeasonMove", "drawSeasonBar", "onSeasonCounts", "selectSeason", "clearEpisodes", "loadEpisodes", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "applyNextSeason", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
+                iface: '<field id="server" type="assocarray" /><function name="seasonReply" /><field id="seasonId" type="string" /><function name="lateSeason" /><function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
+                parts: [{ component: details, names: ["validSeasons", "onResponse", "onSeasons", "defaultSeasonIndex", "rowAnswered", "onKeyEvent", "onEpisodes", "episodesAnswerWanted", "onSeasonTimer", "cancelSeasonMove", "drawSeasonBar", "onSeasonCounts", "selectSeason", "clearEpisodes", "loadEpisodes", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "applyNextSeason", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
             },
             {
                 // (fix round) the page's cue while the summoned top bar has the remote (a real focus move)
@@ -51,10 +51,10 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                     "enterMedia", "enterSeason", "enterRows", "enterAbout", "animate", "hideAbout", "fadeAbout"] }],
             },
             {
-                name: "PersonCuePage", stub: "person-cue-page.brs",
-                iface: '<field id="person" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" />'
+                name: "PersonCuePage", stubSources: ["Toasts.brs"], stub: "person-cue-page.brs",
+                iface: '<field id="person" type="assocarray" /><field id="released" type="boolean" /><field id="server" type="assocarray" /><function name="personReply" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" />'
                     + '<function name="credits" /><function name="addRows" /><function name="press" /><function name="heart" />',
-                parts: [{ component: "components/person/PersonScreen.brs", names: ["onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard", "buildRows", "leaveAutoHead", "onSelected"] }],
+                parts: [{ component: "components/person/PersonScreen.brs", names: ["onResponse", "toggleFavourite", "onFavourite", "onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard", "buildRows", "leaveAutoHead", "onSelected"] }],
             },
             {
                 name: "DetailsLogoPage", stub: "details-logo-page.brs",
@@ -69,7 +69,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                     + '<function name="episodeFocus" /><function name="openTitle" /><function name="panelFit" /><function name="mediaFit" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
-                    names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "appendEpisodeNodes", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
+                    names: ["validSeasons", "onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "appendEpisodeNodes", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
                         "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
                         // (fix round) another title on the page
                         "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "layoutHeader", "setCredit", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
@@ -78,7 +78,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             },
         ],
     });
-    assert.equal(r.cases, 22);
+    assert.equal(r.cases, 25);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

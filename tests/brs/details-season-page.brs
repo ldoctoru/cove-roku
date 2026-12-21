@@ -221,3 +221,31 @@ end sub
 function seriesTarget() as dynamic
     return invalid
 end function
+
+sub ensureFirstEpisode()
+end sub
+
+function seasonReply(a as object) as object
+    m.pending = []
+    m.pageGen = 1
+    m.isReleased = false
+    m.top.server = {}
+    m.seasonList = []
+    m.seasonIndex = -1
+    m.nextUpPending = false
+    m.seasonByUser = false
+    m.rowsTimed = false
+    m.rowWait = {seasons:true}
+    m.seasonsAnswered = false
+    m.firstEpDone = false
+    ev = {reply:{tag:{kind:"seasons",pg:1},code:200,json:a.json}, getRoSGNode:function() as dynamic
+        return invalid
+    end function, getData:function() as object
+        return m.reply
+    end function}
+    onResponse(ev)
+    for each refresh in a.refreshes
+        onSeasonCounts(refresh)
+    end for
+    return {size:m.seasonList.count(), selected:m.seasonIndex, settled:m.seasonsAnswered and m.firstEpDone and m.rowWait.count() = 0, log:Util_join(m.log,","), state:m.state, seasons:m.seasonList}
+end function
