@@ -83,11 +83,13 @@ function personReply(a as object) as object
         m.gen = i
         sendRequest("GET", "", {kind:"person", gen:i-1})
         old = m.pending.peek()
-        sendRequest("GET", "", {kind:"person", gen:i})
-        current = m.pending.peek()
         if a.stress
             toggleFavourite()
             fav = m.pending.peek()
+        end if
+        sendRequest("GET", "", {kind:"person", gen:i})
+        current = m.pending.peek()
+        if a.stress
             if a.back then m.top.released = true
             deliver(fav, 404, invalid)
             fallback = m.pending.peek()
@@ -100,7 +102,13 @@ function personReply(a as object) as object
         record = {Id:"p", Overview:"Bio", UserData:{IsFavorite:true}}
         if a.tags <> invalid then record.ImageTags = a.tags
         deliver(current, 200, record)
+        ' A second field change must not reach the retired observer.
+        deliver(current, 200, {Id:"p", Overview:"Duplicate"})
         deliver(old, 200, {Id:"p", Overview:"Old"})
+        if a.stress
+            sendRequest("GET", "", {kind:"person", gen:i})
+            deliver(m.pending.peek(), 500, invalid)
+        end if
         clean = clean and m.pending.count() = 0
     end for
     initial = m.top.findNode("photoInitial")

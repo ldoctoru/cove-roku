@@ -39,7 +39,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                 // (fix round) the season bar's control kept by id across redraws
                 name: "DetailsSeasonPage", stub: "details-season-page.brs",
                 iface: '<field id="server" type="assocarray" /><function name="seasonReply" /><field id="seasonId" type="string" /><function name="lateSeason" /><function name="episodes" /><function name="redraw" /><function name="press" /><function name="bar" />',
-                parts: [{ component: details, optional: ["validSeasons"], names: ["onResponse", "onSeasons", "defaultSeasonIndex", "rowAnswered", "onKeyEvent", "onEpisodes", "episodesAnswerWanted", "onSeasonTimer", "cancelSeasonMove", "drawSeasonBar", "onSeasonCounts", "selectSeason", "clearEpisodes", "loadEpisodes", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "applyNextSeason", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
+                parts: [{ component: details, names: ["validSeasons", "onResponse", "onSeasons", "defaultSeasonIndex", "rowAnswered", "onKeyEvent", "onEpisodes", "episodesAnswerWanted", "onSeasonTimer", "cancelSeasonMove", "drawSeasonBar", "onSeasonCounts", "selectSeason", "clearEpisodes", "loadEpisodes", "measureTabs", "seasonNameOf", "unwatchedIn", "canFilterWatched", "seasonName", "onNextUp", "applyNextSeason", "listOf", "seasonIndexOf", "seasonBarKey", "useBar", "useSeasonMenu"] }],
             },
             {
                 // (fix round) the page's cue while the summoned top bar has the remote (a real focus move)
@@ -69,7 +69,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                     + '<function name="episodeFocus" /><function name="openTitle" /><function name="panelFit" /><function name="mediaFit" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
-                    optional: ["validSeasons"], names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "appendEpisodeNodes", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
+                    names: ["validSeasons", "onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "appendEpisodeNodes", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
                         "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
                         // (fix round) another title on the page
                         "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "layoutHeader", "setCredit", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
