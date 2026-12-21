@@ -15,6 +15,39 @@ sub Main()
     t_begin("details-look")
     t_case("keys_play_first_up_to_the_bar_down_through_the_stops")
     t_dl_keys()
+    t_case("person_tasks")
+    for each back in [false,true]
+        p = createObject("roSGNode","PersonCuePage")
+        n = 50
+        if back then n = 1
+        r = p.callFunc("personReply",{loads:n, stress:true, back:back})
+        t_eq(r.pending,0,"all tasks retired")
+        t_ok(r.clean and p.action.id = "changed","fallback completes and invalidates cache")
+        if back then t_ok(r.bio = "" and r.fav,"released GET ignored after accepted POST")
+    end for
+    t_case("person_tags")
+    for each tags in [invalid,"broken",[],{Primary:"art"}]
+        p = createObject("roSGNode","PersonCuePage")
+        r = p.callFunc("personReply",{loads:1,tags:tags})
+        art = Util_isAA(tags)
+        t_ok(r.initial <> art and (r.photo <> "") = art,"initial or photo")
+        t_ok(r.bio = "Bio" and r.fav and r.lit,"current bio and focused heart survive stale reply")
+    end for
+    t_case("season_replies")
+    special = {Id:"s0",IndexNumber:0}
+    regular = {Id:"s1",IndexNumber:1}
+    for each bad in [[{Id:" "}],[invalid],[42],[{}],[{Id:1}],[special,invalid,regular],["bad"],[{Id:""}]]
+        d = createObject("roSGNode","DetailsSeasonPage")
+        r = d.callFunc("seasonReply",{json:{Items:bad},refreshes:[]})
+        t_ok(r.size = 0 and r.settled and r.log = "" and r.state = "season","reject entire invalid list and settle waits")
+    end for
+    d = createObject("roSGNode","DetailsSeasonPage")
+    updated = {Id:"s1",IndexNumber:1,UserData:{UnplayedItemCount:4}}
+    r = d.callFunc("seasonReply",{json:[special,regular],refreshes:[[special,updated],[regular,special],[special,invalid],[special,{Id:" "},regular]]})
+    t_ok(r.selected = 1 and r.log = "load:s1" and r.seasons[0].Id = "s0","preserve Specials order")
+    t_eq(r.seasons[1].UserData.UnplayedItemCount,4,"only matching counts accepted")
+    r = d.callFunc("press",{page:{gen:1,seasonId:"s0",start:0,Items:[{Id:"old"}]}})
+    t_ok(r.episode = "" and r.tabsOn and r.selected = 1,"previous season cannot steal focus")
     t_case("up_to_the_scene_bar_and_shell_down_restore_the_stop")
     t_dl_shell()
     t_case("about_and_full_text_panels_monochrome")

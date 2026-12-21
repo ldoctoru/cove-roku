@@ -739,13 +739,17 @@ sub onResponse(ev as object)
         onThemeSongs(r)
         return
     end if
-    if r.code <> 200 or r.json = invalid
+    badSeasons = k = "seasons" and not validSeasons(r.json)
+    if r.code <> 200 or r.json = invalid or badSeasons
         ' (SP-10) no Next Up: a season waiting for it loads now
         if k = "nextUp" and r.tag.gen = m.nextUpGen then onNextUp(invalid)
         ' (SP-9) a failed list still counts as answered for "rows ready"
         if k = "episodes" and episodesAnswerWanted(r.tag) then onEpisodesFailed(r)
         ' (v1.8.6 D-2) no list coming: the Play placeholder goes (or Play arrives from what else answered)
-        if k = "seasons" then m.seasonsAnswered = true
+        if k = "seasons"
+            m.seasonsAnswered = true
+            m.firstEpDone = true
+        end if
         if k = "boxItems" then m.boxAnswered = true
         if (k = "seasons" or k = "boxItems") and m.item <> invalid then buildButtons()
         if k = "similar" or k = "boxItems" or k = "includedIn" or k = "seasons" or k = "episodes" then rowAnswered(k)
@@ -2989,6 +2993,16 @@ function seasonIndexOf(id as string) as integer
     return -1
 end function
 
+' Season indexes also identify the selected tab and outstanding episode requests.
+function validSeasons(json as dynamic) as boolean
+    if type(json) <> "roArray" and (not Util.isAA(json) or type(json.Items) <> "roArray") then return false
+    for each season in listOf(json)
+        if not Util.isAA(season) then return false
+        if GetInterface(season.Id, "ifString") = invalid or season.Id.trim() = "" then return false
+    end for
+    return true
+end function
+
 sub onSeasons(json as object)
     m.seasonsAnswered = true
     m.seasonList = listOf(json)
@@ -3770,6 +3784,7 @@ sub reloadSeasonCounts()
 end sub
 
 sub onSeasonCounts(json as dynamic)
+    if not validSeasons(json) then return
     list = listOf(json)
     if list.count() <> m.seasonList.count() then return
     for i = 0 to list.count() - 1

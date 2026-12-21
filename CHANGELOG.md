@@ -2,6 +2,13 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.20.0] - 2026-12-21
+
+### Fixed
+
+- Details rejects malformed season lists and keeps the existing tabs when refreshed counts are invalid or out of order.
+- Person pages use the initial when artwork tags are malformed and release completed record and favorite requests.
+
 ## [1.19.0] - 2026-12-21
 
 ### Added

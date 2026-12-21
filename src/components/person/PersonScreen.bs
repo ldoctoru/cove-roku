@@ -118,6 +118,14 @@ sub sendRequest(method as string, path as string, tag as object)
 end sub
 
 sub onResponse(ev as object)
+    task = ev.getRoSGNode()
+    for i = 0 to m.pending.count() - 1
+        if m.pending[i].isSameNode(task)
+            task.unobserveField("response")
+            m.pending.delete(i)
+            exit for
+        end if
+    end for
     r = ev.getData()
     if r.tag <> invalid and r.tag.kind = "fav"
         onFavourite(r)
@@ -137,8 +145,7 @@ sub onResponse(ev as object)
         m.headAuto = true
     end if
     srv = m.top.server
-    imgTag = ""
-    if it.ImageTags <> invalid then imgTag = Util.toText(it.ImageTags.Primary)
+    imgTag = Items.tagOf(it.ImageTags, "Primary")
     if imgTag <> ""
         m.top.findNode("photo").uri = Items.imageUrl(srv, Util.toText(it.Id), "Primary", imgTag, 240)
         ' (the initial on the raised disc only without a photo)
