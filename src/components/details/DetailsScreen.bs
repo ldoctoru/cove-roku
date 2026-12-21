@@ -80,7 +80,6 @@ sub init()
     m.pickerStamp = invalid
     styleText()
     m.btnGroup = m.top.findNode("buttons")
-    m.controlBack = m.top.findNode("controlBack")
     m.inlineMedia = false
     m.restoreMedia = false
     m.compact = false
@@ -177,7 +176,7 @@ sub init()
     m.rowsTimed = false
     m.rowsTimer = m.top.findNode("rowsTimer")
     m.rowsTimer.observeField("fire", "onRowsTimer")
-    ' (v1.5 details) the Emby-style header: artwork left, a column on the right
+    ' Collections retain their poster beside the column.
     m.col = m.top.findNode("col")
     m.artImg = m.top.findNode("artImg")
     m.artLow = m.top.findNode("artLow")
@@ -206,11 +205,24 @@ sub init()
     initThemeSong()
 end sub
 
-' (review19 PR6) Artwork and column for a kind of title (DetailsLook.art): films, series and collections show the
-' 2:3 poster, episodes their 16:9 still (18 px corners), 100 px in; the column 56 px right of it
+' Keep the header inset fixed from preview to full data, including failed art.
 sub setGeometry(t as string)
     a = DetailsLook.art(t)
     m.headType = t
+    m.cinematic = a.cinematic
+    m.compact = a.cinematic
+    leftFade = m.top.findNode("scrimLeft")
+    fadeUri = "pkg:/images/ui/scrim_left.png"
+    bottomFade = m.top.findNode("scrimBottom")
+    bottomFade.height = 1080
+    m.top.findNode("shelfBase").color = m.global.theme.bg
+    m.top.findNode("shelfBase").visible = a.cinematic and m.global.backdropStyle <> "off"
+    m.top.findNode("scrimRight").visible = not a.cinematic and m.global.backdropStyle <> "off"
+    if a.cinematic
+        fadeUri = "pkg:/images/ui/details_left.png"
+        bottomFade.height = 740
+    end if
+    leftFade.uri = fadeUri
     m.wideArt = a.wide
     m.artW = a.w
     m.artH = a.h
@@ -219,8 +231,9 @@ sub setGeometry(t as string)
     m.colW = a.colW
     m.ovLimit = m.colW - 40
     if m.ovLimit > 1200 then m.ovLimit = 1200
+    if a.cinematic then m.ovLimit = 880
     art = m.top.findNode("art")
-    art.visible = true
+    art.visible = not a.cinematic
     art.translation = [DetailsLook.inset(), DetailsLook.top()]
     for each n in ["artBg", "artLow", "artImg", "artMask"]
         p = m.top.findNode(n)
@@ -239,7 +252,7 @@ sub setGeometry(t as string)
     m.top.findNode("title").width = m.colW
     m.top.findNode("title").height = m.logoH
     m.top.findNode("epLine").width = m.colW
-    m.top.findNode("tagline").width = m.colW
+    m.top.findNode("tagline").width = m.ovLimit
     for i = 0 to 2
         m.top.findNode("ov" + i.toStr()).width = m.ovLimit + 20
     end for
@@ -251,9 +264,9 @@ sub styleText()
     mono = Theme.mono()
     styles = [
         ["title", "bold", 72, "0xFFFFFFFF"], ["epLine", "semibold", 30, mono.text], ["tagline", "semibold", 26, mono.text],
-        ["ovMeasure", "regular", 26, "0xFFFFFF9E"], ["ov0", "regular", 26, "0xFFFFFF9E"], ["ov1", "regular", 26, "0xFFFFFF9E"],
-        ["ov2", "regular", 26, "0xFFFFFF9E"], ["ovMore", "bold", 22, "0xFFFFFFCC"], ["creditKey", "regular", 23, "0xFFFFFF99"],
-        ["creditName", "semibold", 23, mono.text], ["progText", "medium", 22, "0xFFFFFF9E"], ["miniTitle", "bold", 48, "0xFFFFFFFF"],
+        ["ovMeasure", "regular", 26, "0xFFFFFFE0"], ["ov0", "regular", 26, "0xFFFFFFE0"], ["ov1", "regular", 26, "0xFFFFFFE0"],
+        ["ov2", "regular", 26, "0xFFFFFFE0"], ["ovMore", "bold", 22, "0xFFFFFFCC"], ["creditKey", "regular", 23, "0xFFFFFF99"],
+        ["creditName", "semibold", 23, mono.text], ["progText", "medium", 22, "0xFFFFFFE0"], ["miniTitle", "bold", 48, "0xFFFFFFFF"],
         ["status", "medium", 28, "0xFFFFFFCC"]
     ]
     for each s in styles
@@ -576,10 +589,7 @@ end function
 ' (SP-12) The button row before the item answers: the Play capsule and three round buttons as plain shapes, the
 ' sizes of the real ones (76 high, 18 apart)
 sub drawButtonSkeleton()
-    m.inlineMedia = false
     m.restoreMedia = false
-    m.compact = false
-    m.controlBack.visible = false
     m.btnGroup.removeChildrenIndex(m.btnGroup.getChildCount(), 0)
     m.btnSig = ""
     m.btnGroup.translation = [0, m.btnY]
@@ -828,7 +838,7 @@ sub showItem(it as object)
     t = Util.toText(it.Type)
     if t <> m.headType then setGeometry(t)
     m.inlineMedia = t = "Movie" or t = "Episode"
-    m.compact = m.inlineMedia and not Theme.mono().navy
+    m.compact = m.cinematic
     m.hasMedia = DetailsHead.hasMediaLine(t)
     m.isFav = Util.flag(it.UserData, "IsFavorite")
     bdUrl = Items.backdrop(srv, it, 1280)
@@ -965,7 +975,7 @@ sub drawInfoRow(segs as object)
             ic.width = 22
             ic.height = 22
             ic.translation = [x, 7]
-            ic.blendColor = "0xFFFFFF9E"
+            ic.blendColor = "0xFFFFFFE0"
             x = x + 28
         else if s.kind = "critic"
             ic = g.createChild("Poster")
@@ -1007,7 +1017,7 @@ function infoLabel(g as object, text as string, chip as boolean) as object
         lbl.color = "0xFFFFFFED"
     else
         lbl.font = Theme.monoFont("medium", Theme.mono().type.detailMeta)
-        lbl.color = "0xFFFFFF9E"
+        lbl.color = "0xFFFFFFE0"
     end if
     lbl.height = 36
     lbl.vertAlign = "center"
@@ -1065,14 +1075,6 @@ sub layoutHeader()
     if m.inlineMedia = true then mr.visible = m.mediaPills.count() > 0
     info = m.top.findNode("infoRow")
     st = DetailsLook.stack({ logoH: m.logoH, hideInfo: m.compact and info.getChildCount() = 0, epLine: ep.visible, tagline: tl.visible, ovLines: m.lines, credit: m.top.findNode("creditKey").text <> "", progress: pr.visible, media: mr.visible, inlineMedia: m.inlineMedia, compact: m.compact })
-    m.controlBack.visible = m.compact and m.btnGroup.getChildCount() > 0
-    if m.controlBack.visible
-        ' epY is the first information line, even when the episode label is absent.
-        pad = st.panelPad
-        m.controlBack.translation = [-pad, st.epY - pad]
-        m.controlBack.width = m.colW + 2 * pad
-        m.controlBack.height = st.bottom - st.epY + 2 * pad
-    end if
     ep.translation = [0, st.epY]
     info.translation = [0, st.infoY]
     tl.translation = [0, st.taglineY]
@@ -1095,7 +1097,13 @@ sub layoutHeader()
     hl.height = DetailsLook.lineH()
     m.restY = DetailsLook.restY(st.bottom)
     ' (the header has the focus: the rows follow its height at once; an animation on its way ends there anyway)
-    if (m.state = "buttons" or m.state = "overview" or m.state = "media") and m.slide.state <> "running" then m.lower.translation = [DetailsLook.rowsX(), m.restY]
+    if m.state = "buttons" or m.state = "overview" or m.state = "media"
+        if m.slide.state <> "running"
+            m.lower.translation = [DetailsLook.rowsX(), m.restY]
+        else if m.top.findNode("rowsMove").keyValue[1][1] <> m.restY
+            animate(m.restY, 1.0, 0.0, 0.0)
+        end if
+    end if
 end sub
 
 ' ---------------------------------------------------------------- the whole description
@@ -1251,6 +1259,7 @@ sub clearLogo()
 end sub
 
 sub onLogoLoaded(ev as object)
+    if m.isReleased = true then return
     p = ev.getRoSGNode()
     st = p.loadStatus
     if st = "failed" then PicMem.reportFail(p, "logo")
@@ -1276,7 +1285,7 @@ end sub
 
 sub showLogo(p as object)
     f = DetailsLook.logoFit(Int(p.bitmapWidth), Int(p.bitmapHeight), 620, m.logoH)
-    if f.w <= 0 then return
+    if f.w <= 0 or f.h <= 0 then return
     p.width = f.w
     p.height = f.h
     m.logoReady = true
@@ -1472,14 +1481,14 @@ sub buildButtonNodes(played as boolean)
         gap = 18
         y = 0
         g.size = "hero"
-        if m.inlineMedia = true
+        if m.inlineMedia = true or m.compact = true
             gap = 10
             if look.variant = "circle"
                 g.size = "small"
                 y = 10
             end if
         end if
-        if m.compact = true then g.strongRest = true
+        if m.compact = true then g.charcoal = true
         g.variant = look.variant
         g.glyph = look.glyph
         g.text = look.text
@@ -2119,13 +2128,14 @@ sub paintMedia()
         p = m.mediaPills[i]
         on = focused and i = m.mediaIdx
         p.bg.opacity = 1.0
+        p.bg.blendColor = "0xFFFFFFFF"
         if p.glyph <> invalid
             if on
                 p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
                 p.glyph.blendColor = mono.chrome.onFocus
             else
                 p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
-                p.bg.opacity = 0.22
+                p.bg.blendColor = "0x303034FF"
                 p.glyph.blendColor = "0xFFFFFFFF"
             end if
         else if on
@@ -2136,7 +2146,7 @@ sub paintMedia()
         else
             if m.compact
                 p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
-                p.bg.opacity = 0.22
+                p.bg.blendColor = "0x303034FF"
                 p.cap.color = "0xFFFFFFED"
                 p.lbl.color = "0xFFFFFFFF"
                 p.chev.blendColor = "0xFFFFFFFF"
@@ -4422,7 +4432,7 @@ end sub
 sub renderHeaderArt()
     low = ""
     full = ""
-    if m.top.visible and m.isReleased <> true
+    if not m.cinematic and m.top.visible and m.isReleased <> true
         style = m.global.backdropStyle
         full = Backdrop.card(m.artSource, m.artFallback, style)
         ' Keep the preview until this exact full image is ready, including on failure.
@@ -4456,6 +4466,8 @@ function syncBackdropStyle() as boolean
         for each id in ["scrimLeft", "scrimRight", "scrimTop", "scrimBottom"]
             m.top.findNode(id).visible = style <> "off"
         end for
+        m.top.findNode("scrimRight").visible = not m.cinematic and style <> "off"
+        m.top.findNode("shelfBase").visible = m.cinematic and style <> "off"
         ' Drop a covered page's Backdrop-based foreground art as well.
         if style = "off" then renderHeaderArt()
     end if

@@ -110,7 +110,6 @@ sub headerNodes()
     hl.id = "ovFocus"
     m.status = m.top.createChild("Label")
     m.episodeStatus = m.top.createChild("Label")
-    m.controlBack = m.top.createChild("Poster")
     m.btnGroup = m.top.createChild("Group")
     m.btnKeys = m.top.createChild("Group")
     m.btnKeys.focusable = true
@@ -153,7 +152,6 @@ function dress(a as dynamic) as object
     m.about.opacity = 1.0
     m.about.focusIndex = 1
     m.hasAbout = true
-    m.controlBack.visible = true
     m.btnGroup.createChild("Group")
     m.btnGroup.createChild("Group")
     m.backdrop = "http://srv/A/backdrop"
@@ -187,7 +185,7 @@ function snap(a as dynamic) as object
     end for
     return {
         texts: Util_join(texts, ""), info: m.top.findNode("infoRow").getChildCount(), media: m.top.findNode("mediaRow").getChildCount(),
-        backing: m.controlBack.visible, buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
+        buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
         progress: m.top.findNode("progressRow").visible, header: m.top.findNode("header").opacity, about: m.about.opacity,
         hasAbout: m.hasAbout, backdrop: m.backdrop, logo: Util_toText(m.logo.uri), logoShown: m.logo.visible,
         panel: m.textPanel <> invalid, keysFocused: m.btnKeys.hasFocus(),
@@ -489,16 +487,14 @@ function panelFit(kind as string) as object
     btn = m.btnGroup.createChild("UiPill")
     btn.translation = [0, 0]
     layoutHeader()
-    bg = m.controlBack
     first = m.top.findNode("infoRow")
     meta = first.getChild(0)
     name = m.top.findNode("creditName")
     if a.wide then first = m.top.findNode("epLine")
-    edge = bg.translation[1] + bg.height
-    result = { visible: bg.visible, gap: bg.translation[1] - a.logoH, pad: first.translation[1] - bg.translation[1],
+    edge = m.top.findNode("progressRow").translation[1] + 28
+    result = { gap: first.translation[1] - a.logoH, x: a.colX,
         bounded: meta.width = a.colW and name.width + name.translation[0] = a.colW,
-        spans: bg.translation[0] = -16 and bg.width = a.colW + 32, bottom: edge - m.top.findNode("progressRow").translation[1] - 28,
-        clear: DetailsLook_top() + edge < m.restY }
+        clear: DetailsLook_top() + edge < m.restY, bottom: edge - m.btnY }
     m.mediaPills = []
     m.lines = 0
     drawInfoRow([])
@@ -507,11 +503,8 @@ function panelFit(kind as string) as object
     m.top.findNode("creditKey").text = ""
     m.top.findNode("progressRow").visible = false
     layoutHeader()
-    result.inset = m.btnY - bg.translation[1]
-    result.sparse = bg.translation[1] + bg.height - m.btnY - 76
-    m.compact = false
-    layoutHeader()
-    result.hidden = not bg.visible
+    result.inset = m.btnY - a.logoH
+    result.sparse = m.restY
     return result
 end function
 

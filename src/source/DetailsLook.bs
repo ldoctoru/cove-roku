@@ -3,13 +3,8 @@ import "pkg:/source/UiKit.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/HomeLook.bs"
 
-' (review19 PR6) The details page (movie, episode, series) and the person page in the monochrome tvOS look,
-' kept pure so the brs tests check them. Reimplemented from the review19 build plan (sections 2 and 3, PR6) and the
-' mockup (05-movie / 06-series): 100 px side inset, the poster (or an episode's still) on the left, the column on
-' its right: logo or title, info line, tagline, description, Director, the buttons (the white Resume / Play
-' capsule and round buttons), the white progress line only for a resume point, the Audio / Subtitles pills; below:
-' the season tabs, the episode rows (stills with 18 px corners), Cast & Crew and More Like This. The data is the
-' page's, unchanged.
+' Reimplemented from the review19 build plan, updated for the 1.18 cinematic reference.
+' Pure geometry, controls and navigation for Details.
 namespace DetailsLook
 
     ' The page's side inset (mockup .det left 100)
@@ -30,7 +25,13 @@ namespace DetailsLook
             logoH = 110
         end if
         colX = inset() + w + 56
-        return { w: w, h: h, wide: wide, logoH: logoH, colX: colX, colW: 1920 - inset() - colX }
+        cinematic = itemType = "Movie" or itemType = "Series" or wide
+        if cinematic
+            colX = inset()
+            logoH = 132
+            if wide then logoH = 92
+        end if
+        return { cinematic: cinematic, w: w, h: h, wide: wide, logoH: logoH, colX: colX, colW: 1920 - inset() - colX }
     end function
 
     ' The header's top (mockup .det top 110)
@@ -49,21 +50,21 @@ namespace DetailsLook
     ' { epY, infoY, taglineY, ovY, creditY, buttonsY, progressY, mediaY, bottom }
     function stack(o as object) as object
         y = Int(Util.toNumber(o.logoH)) + 12
-        pad = 0
-        if Util.flag(o, "compact") then pad = 16
-        y = y + pad
-        out = { panelPad: pad, epY: y, infoY: 0, taglineY: 0, ovY: 0, creditY: 0, buttonsY: 0, progressY: 0, mediaY: 0, bottom: 0 }
+        compact = Util.flag(o, "compact")
+        gap = 16
+        if compact then gap = 8
+        out = { epY: y, infoY: 0, taglineY: 0, ovY: 0, creditY: 0, buttonsY: 0, progressY: 0, mediaY: 0, bottom: 0 }
         if Util.flag(o, "epLine") then y = y + 44 + 8
         out.infoY = y
-        if not Util.flag(o, "hideInfo") then y = y + 36 + 20
+        if not Util.flag(o, "hideInfo") then y = y + 36 + gap + 4
         out.taglineY = y
-        if Util.flag(o, "tagline") then y = y + 34 + 12
+        if Util.flag(o, "tagline") then y = y + 34 + gap - 4
         out.ovY = y
         lines = Int(Util.toNumber(o.ovLines))
-        if lines > 0 then y = y + lines * lineH() + 16
+        if lines > 0 then y = y + lines * lineH() + gap
         out.creditY = y
-        if Util.flag(o, "credit") then y = y + 32 + 28
-        if not Util.flag(o, "credit") and lines > 0 then y = y + 12
+        if Util.flag(o, "credit") then y = y + 32 + gap + 12
+        if not Util.flag(o, "credit") and lines > 0 then y = y + gap - 4
         out.buttonsY = y
         y = y + UiKit.pillSize("hero").h
         gap = 18
