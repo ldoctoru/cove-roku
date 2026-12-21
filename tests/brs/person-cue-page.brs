@@ -52,9 +52,60 @@ sub load()
     m.log.push("load")
 end sub
 
-sub toggleFavourite()
-    m.log.push("fav")
+sub sendRequest(method as string, path as string, tag as object)
+    task = createObject("roSGNode", "Group")
+    task.addFields({tag: tag, response: {}})
+    task.observeField("response", "onResponse")
+    m.pending.push(task)
 end sub
+
+sub deliver(task as object, code as integer, json as dynamic)
+    task.response = {tag: task.tag, code: code, json: json}
+end sub
+
+function personReply(a as object) as object
+    m.top.person = {id:"p", name:"Pat"}
+    m.top.server = {userId:"u"}
+    for each id in ["photoInitial","bio0","bio1","bio2","bio3","born"]
+        label = m.top.createChild("Label")
+        label.id = id
+    end for
+    m.top.findNode("photoInitial").text = "P"
+    photo = m.top.createChild("Poster")
+    photo.id = "photo"
+    m.pending = []
+    m.favBusy = false
+    m.favKnown = false
+    m.gen = 0
+    m.top.setFocus(true)
+    clean = true
+    for i = 1 to a.loads
+        m.gen = i
+        sendRequest("GET", "", {kind:"person", gen:i-1})
+        old = m.pending.peek()
+        sendRequest("GET", "", {kind:"person", gen:i})
+        current = m.pending.peek()
+        if a.stress
+            toggleFavourite()
+            fav = m.pending.peek()
+            if a.back then m.top.released = true
+            deliver(fav, 404, invalid)
+            fallback = m.pending.peek()
+            clean = clean and fallback.tag.newRoute and m.pending.count() = 3
+            code = 204
+            if i mod 2 = 0 then code = 500
+            deliver(fallback, code, invalid)
+            clean = clean and not m.favBusy and m.pending.count() = 2
+        end if
+        record = {Id:"p", Overview:"Bio", UserData:{IsFavorite:true}}
+        if a.tags <> invalid then record.ImageTags = a.tags
+        deliver(current, 200, record)
+        deliver(old, 200, {Id:"p", Overview:"Old"})
+        clean = clean and m.pending.count() = 0
+    end for
+    initial = m.top.findNode("photoInitial")
+    return {clean:clean, pending:m.pending.count(), initial:initial.visible and initial.text = "P", photo:photo.uri, bio:m.top.findNode("bio0").text, fav:m.isFav, lit:heart(invalid).lit}
+end function
 
 function credits(a as object) as object
     m.status = {visible:false}
@@ -78,4 +129,16 @@ function credits(a as object) as object
     end if
     if out.count > 1 then out.retry = root.getChild(1).getChild(0).title
     return out
+end function
+
+' The interpreter has no SceneGraph getScene for toast delivery.
+sub Toasts_notify(message as string, icon as string)
+end sub
+
+function Toasts_favoriteText(person as string, favorite as boolean) as string
+    return person
+end function
+
+function Toasts_failedText(action as string) as string
+    return action
 end function
