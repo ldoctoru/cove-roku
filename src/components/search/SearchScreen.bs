@@ -45,7 +45,6 @@ sub init()
     m.gen = 0
     m.failed = 0
     m.failedKeys = []       ' (v1.8.6 D-6) the rows whose query failed
-    m.lastError = ""
     m.dimmed = false        ' (v1.8.6 D-5) the previous term's results, hidden and not selectable while the new one runs
     m.shownTerm = ""
     ' (review19 PR8) the trimmed text last handled (a change drops the run at once) and the term the run searched
@@ -53,7 +52,7 @@ sub init()
     m.runTerm = ""
     m.inGrid = false        ' the results had the focus (Back from a result returns there)
     m.inPanel = false       ' (review19 PR3) the error panel had the focus (back from the top bar returns there)
-    m.keepFocus = invalid   ' (SC-1) the result to focus again after the search ran again: { key, col }
+    m.keepFocus = invalid   ' Group and item identity with the prior row and column.
     m.shownKeys = []        ' the row keys on screen, in order
     m.shownGen = -1
     ' (review19 PR8) the queries of the run on screen (m.gen) and those of them that answered: only their first
@@ -74,14 +73,24 @@ end sub
 ' (v1.10.4 UX-4) A new Search page: the term last searched this session on this server and profile, searched again
 sub onServer()
     srv = m.top.server
-    identity = Util.toText(srv.url) + "|" + Util.toText(srv.userId) + "|" + Util.toText(srv.maxRating) + "|" + Util.toText(srv.hideUnrated)
+    identity = Util.toText(srv.id) + "|" + Util.toText(srv.url) + "|" + Util.toText(srv.userId) + "|" + Util.toText(srv.maxRating) + "|" + Util.toText(srv.hideUnrated)
     if m.recalled and m.identity = identity then return
+    if Items.restricted(srv) and m.global.hasField("searchMemo")
+        unrestricted = { id: srv.id, url: srv.url, userId: srv.userId }
+        m.global.searchMemo = Items.updateSearch(m.global.searchMemo, Items.searchKey(unrestricted), "", false, true)
+    end if
     if m.recalled
+        if m.expanded = true then expandGroups(false)
+        m.clearQuery.focused = false
         m.debounce.control = "stop"
         dropRun()
         m.grid.content = invalid
         m.found = {}
+        m.typedTerm = ""
+        m.runTerm = ""
+        m.shownTerm = ""
         m.keyboard.text = ""
+        m.status.text = "Type to search your libraries."
         hidePanel()
         m.keyboard.setFocus(true)
     end if
@@ -120,7 +129,7 @@ sub onText()
     if term.len() = 1 then m.status.text = "Type one more character."
     if term.len() >= 2 then m.status.text = "Searching..."
     if term.len() < 2
-        keepTerm("")
+        if term = "" then keepTerm("")
         m.grid.content = invalid
         m.found = {}
     end if
@@ -165,6 +174,7 @@ sub searchRequests(retryFailed as boolean)
     term = m.keyboard.text.trim()
     if retryFailed and (term <> m.runTerm or m.waiting <> 0 or m.failed = 0) then return
     if not retryFailed then m.capped = false
+    if retryFailed and m.grid.content <> invalid then m.keepFocus = HomeLook.anchor(m.grid.content, m.grid.rowItemFocused)
     if term.len() >= 2 then keepTerm(term)
     m.gen = m.gen + 1
     m.runTasks = []
@@ -192,7 +202,6 @@ sub searchRequests(retryFailed as boolean)
     if not retryFailed then m.found = {}
     m.failed = 0
     m.failedKeys = []
-    m.lastError = ""
     ' (v1.8.6 D-7) four queries: titles, episodes, people and collections
     m.waiting = 0
     uid = Util.toText(m.top.server.userId)
@@ -268,7 +277,6 @@ sub onError(ev as object)
     if not ownsTask(ev.getRoSGNode()) then return
     m.failed = m.failed + 1
     m.failedKeys.push(ev.getRoSGNode().rowKey)
-    m.lastError = Util.toText(ev.getData())
     m.waiting = m.waiting - 1
     showResults()
 end sub
@@ -310,8 +318,10 @@ sub showResults()
     failedRows = Items.searchRowNames(m.failedKeys)
     drawActions()
     if total = 0
+        if m.expanded = true then expandGroups(false)
+        m.clearQuery.focused = false
         m.keepFocus = invalid
-        if m.grid.isInFocusChain() then m.keyboard.setFocus(true)
+        if m.grid.isInFocusChain() or m.clearKeys.isInFocusChain() then m.keyboard.setFocus(true)
         m.grid.content = invalid
         m.inGrid = false
         ' (v1.8.6 D-6) any request failed: say so with the rows that failed ("No results" would be wrong), and Try
@@ -347,6 +357,7 @@ sub showResults()
     end if
     m.status.text = Items.searchStatus(total, failedRows, m.shownTerm)
     if not final then m.status.text = m.status.text + " · Searching..."
+    if final and m.failed > 0 then m.status.text = m.status.text.replace("   ·   press Right to choose", "") + " · Retry"
     if final and m.capped then m.status.text = m.status.text + " · Refine your search"
     ' (the count is spoken once, when every query has answered)
     if final then Speak.say(Speak.clean(m.status.text), false)
@@ -544,10 +555,10 @@ sub drawActions()
             x = x + pill.controlWidth + 12
         end if
     end for
-    if m.clearKeys.hasFocus() then focusAction(m.actionIndex)
+    if m.clearKeys.hasFocus() then focusAction(m.actionIndex, false)
 end sub
 
-sub focusAction(idx as integer)
+sub focusAction(idx as integer, announce = true as boolean)
     m.clearKeys.setFocus(true)
     label = "Clear search"
     if m.actions <> invalid
@@ -559,7 +570,7 @@ sub focusAction(idx as integer)
     end if
     m.actionIndex = idx
     m.clearQuery.focused = idx = 0
-    Speak.say(Speak.button(label))
+    if announce then Speak.say(Speak.button(label))
 end sub
 
 function actionKey(key as string) as boolean
@@ -584,7 +595,11 @@ function actionKey(key as string) as boolean
     end if
     m.keyboard.setFocus(true)
     if key = "OK"
-        if choice.id = "recent" then m.keyboard.text = choice.label
+        if choice.id = "recent"
+            m.keyboard.text = choice.label
+            editBox = m.keyboard.textEditBox
+            if editBox <> invalid and editBox.hasField("cursorPosition") then editBox.cursorPosition = choice.label.len()
+        end if
         if choice.id = "history"
             keepTerm("", false, true)
             m.status.text = "History cleared."

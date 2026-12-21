@@ -15,6 +15,7 @@ sub Main()
     t_st_emptied()
     t_case("nothing_in_the_registry")
     t_st_registry()
+    t_st_purge()
     t_end()
 end sub
 
@@ -90,4 +91,27 @@ sub t_st_registry()
         end for
     end for
     t_ok(not found, "the term is not saved to the registry")
+end sub
+
+sub t_st_purge()
+    m.global = createObject("roSGNode", "Node")
+    t_st_page("u1")
+    key = Items_searchKey(m.top.server)
+    keepTerm("alpha", true)
+    t_eq(Items_recentTerms(m.global.searchMemo, key).count(), 1, "selection retained")
+    m.recalled = false
+    m.top.server.maxRating = "PG"
+    m.keyboard.text = ""
+    onServer()
+    t_eq(m.keyboard.text, "", "limited profile has no recall")
+    t_eq(Items_recentTerms(m.global.searchMemo, key).count(), 0, "policy purged history")
+    t_st_page("u1")
+    keepTerm("beta", true)
+    Servers_clearFindSession()
+    t_eq(Items_recallTerm(m.global.searchMemo, key), "", "session purge forgets the term")
+    t_eq(Items_recentTerms(m.global.searchMemo, key).count(), 0, "session purge forgets history")
+    keepTerm("gamma", true)
+    m.global = createObject("roSGNode", "Node")
+    t_st_page("u1")
+    t_eq(m.keyboard.text, "", "restart has no recall")
 end sub
