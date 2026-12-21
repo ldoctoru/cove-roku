@@ -53,8 +53,8 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             {
                 name: "PersonCuePage", stub: "person-cue-page.brs",
                 iface: '<field id="person" type="assocarray" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" />'
-                    + '<function name="addRows" /><function name="press" /><function name="heart" />',
-                parts: [{ component: "components/person/PersonScreen.brs", names: ["onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard"] }],
+                    + '<function name="credits" /><function name="addRows" /><function name="press" /><function name="heart" />',
+                parts: [{ component: "components/person/PersonScreen.brs", names: ["onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard", "buildRows", "leaveAutoHead", "onSelected"] }],
             },
             {
                 name: "DetailsLogoPage", stub: "details-logo-page.brs",
