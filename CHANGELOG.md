@@ -6,6 +6,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Details shows playback choices, focused action labels, episode resume context, numbered headings and upcoming air dates.
 - Customize Home with a reversible row and banner preview, poster density and per-profile rotation.
 
 ### Changed
