@@ -58,9 +58,9 @@ namespace HomeLook
         return Theme.mono().cardGap \ 2
     end function
 
-    ' The RowList's x: the rows' 80 px inset less the tile's half gap, so the first card starts at x 80
+    ' The RowList's x: the 96 px safe inset less the narrowest tile gutter
     function rowsX() as integer
-        return Theme.mono().inset.rows - tileCardX()
+        return 84
     end function
 
     ' The top bar's bottom (56 down, 64 high) and a little room: nothing of Home's hero goes above it
@@ -75,9 +75,9 @@ namespace HomeLook
 
     ' Keep the copy fixed. Taller poster rows need room for their captions.
     function heroPlace(firstTileH as integer) as object
-        rowsY = 701
-        if firstTileH > 335 then rowsY = 1080 - rowLabelH() - firstTileH
-        return { heroY: 202, rowsY: rowsY }
+        rowsY = 596
+        if firstTileH > 335 then rowsY = 584
+        return { heroY: contentTop(), rowsY: rowsY }
     end function
 
     ' The hero's eyebrow and meta line for a banner title (its type, Items.heroMeta and whether it has a resume
@@ -119,7 +119,7 @@ namespace HomeLook
     ' (isOnPicture). Wide cards: the episode (S:E) and the time left under the title
     ' (Card Text Under Picture: HomeTask's subline, with its parts and the episode name's place for fitSub; Upcoming:
     ' when it airs first), the inset capsule and the
-    ' white resume ring for a resume point, no watched / count badge (as before, unless the row asks: showBadge).
+    ' time remaining for a resume point, no watched / count badge (as before, unless the row asks: showBadge).
     ' Posters: the year (shortDescriptionLine2), the capsule only. The resume rule is Items.showsResume's
     ' (resumable), the Dim Watched rule PosterItem's.
     function cardView(c as dynamic, dimWatched as boolean) as object
@@ -136,10 +136,11 @@ namespace HomeLook
         if c.hasField("progress") then p = Util.toNumber(c.progress)
         hasProgress = p > 0.01 and p < 0.99
         if c.hasField("resumable") then hasProgress = c.resumable = true and p > 0
-        if hasProgress then v.progress = p
+        if hasProgress and p < 1 then v.progress = p
         wide = v.kind = "landscape"
         isLib = c.hasField("kind") and c.kind = "library"
-        if wide and hasProgress then v.resume = p
+
+        if wide and v.progress > 0 then v.resume = p
         if wide
             ep = ""
             if c.hasField("episode") then ep = Util.toText(c.episode)
@@ -202,5 +203,108 @@ namespace HomeLook
         label.width = avail
         label.text = text
         return text
+    end function
+    function canResume(card as object) as boolean
+        if card.resumeAt <= 30 then return false
+        return not card.hasField("progress") or Util.toNumber(card.progress) < 1
+    end function
+
+    function cardKey(card as dynamic) as string
+        if card = invalid then return ""
+        if card.hasField("kind") and card.kind = "seeall" then return ":seeall"
+        return Util.toText(card.itemId)
+    end function
+
+    function anchor(root as dynamic, f as dynamic) as dynamic
+        if root = invalid or f = invalid or f.count() < 2 or f[0] < 0 or f[0] >= root.getChildCount() then return invalid
+        row = root.getChild(f[0])
+        return { row: Util.toText(row.rowId), item: cardKey(row.getChild(f[1])), r: f[0], c: f[1] }
+    end function
+
+    ' Floating focus scrolls only past a window edge. Keep its logical slot per row.
+    function windowFor(col as integer, span as integer, count as integer, first as integer) as object
+        if col < first then first = col
+        if col >= first + span then first = col - span + 1
+        if first + span > count then first = count - span
+        if first < 0 then first = 0
+        return { first: first, slot: col - first }
+    end function
+
+    function spanOf(row as object, dense as dynamic) as integer
+        if row.landscape = true or row.myMedia = true then return 4
+        if dense = true then return 9
+        return 8
+    end function
+
+    sub rememberWindow(visits as object, row as object, a as object, dense as dynamic)
+        if a.row = "" then return
+        first = 0
+        prior = visits[a.row]
+        if prior <> invalid then first = prior.first
+        w = windowFor(a.c, spanOf(row, dense), row.getChildCount(), first)
+        w.leading = cardKey(row.getChild(w.first))
+        w.item = a.item
+        visits[a.row] = w
+    end sub
+
+    sub restoreWindow(list as object, content as object, saved as object, visits as dynamic, dense as dynamic)
+        target = destination(content, saved)
+        if target = invalid then return
+        now = list.rowItemFocused
+        row = content.getChild(target[0])
+        first = 0
+        if visits <> invalid and saved.row <> "" and saved.row = row.rowId
+            previous = visits[saved.row]
+            if previous <> invalid and previous.item = saved.item
+                w = windowFor(target[1], spanOf(row, dense), row.getChildCount(), target[1] - previous.slot)
+                first = w.first
+                w.leading = cardKey(row.getChild(first))
+                w.item = cardKey(row.getChild(target[1]))
+                visits[saved.row] = w
+            end if
+        end if
+        if now <> invalid and now.count() >= 2 and now[0] = target[0] and now[1] = target[1] then return
+        if first > 0 and first <> target[1] then list.jumpToRowItem = [target[0], first]
+        list.jumpToRowItem = target
+    end sub
+
+    function destination(root as object, a as object) as dynamic
+        rows = []
+        for i = 0 to root.getChildCount() - 1
+            r = root.getChild(i)
+            ids = []
+            for j = 0 to r.getChildCount() - 1
+                ids.push(cardKey(r.getChild(j)))
+            end for
+            rows.push({ id: Util.toText(r.rowId), ids: ids })
+        end for
+        return resolve(rows, a.row, a.item, a.r, a.c)
+    end function
+
+    function resolve(rows as object, rowId as string, item as string, oldRow as integer, oldCol as integer) as dynamic
+        other = invalid
+        nearest = invalid
+        distance = 2147483647
+        for i = 0 to rows.count() - 1
+            row = rows[i]
+            if row.ids.count() > 0
+                col = oldCol
+                if col >= row.ids.count() then col = row.ids.count() - 1
+                if col < 0 then col = 0
+                if Abs(i - oldRow) < distance
+                    nearest = [i, col]
+                    distance = Abs(i - oldRow)
+                end if
+                for j = 0 to row.ids.count() - 1
+                    if item <> "" and row.ids[j] = item
+                        if row.id = rowId then return [i, j]
+                        if other = invalid and item <> ":seeall" then other = [i, j]
+                    end if
+                end for
+                if row.id = rowId and rowId <> "" then return [i, col]
+            end if
+        end for
+        if other <> invalid then return other
+        return nearest
     end function
 end namespace

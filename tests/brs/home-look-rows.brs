@@ -26,7 +26,7 @@ end function
 sub t_hlr_page(state as string, heroH as integer, heroCount as integer)
     m.rows = createObject("roSGNode", "Group")
     m.rows.addFields({ rowHeights: [], rowItemSize: [] })
-    m.rows.translation = [60, 400]
+    m.rows.translation = [84, 400]
     m.hero = createObject("roSGNode", "Group")
     m.hero.addFields({ controlHeight: heroH })
     m.heroGroup = createObject("roSGNode", "Group")
@@ -69,10 +69,11 @@ sub t_hlr_place()
     t_hlr_page("hero", 442, 3)
     sizeRows(t_hlr_content())
     y = m.rows.translation[1]
-    t_eq(m.rows.translation[0], 60, "rows 80 px in (the tile's 20 px half gap before the card)")
+    t_eq(m.rows.translation[0], 84, "rows 96 px in (the tile's 20 px half gap before the card)")
     t_ok(y + 44 + HomeLook_tileSize(true).h <= 1080, "the first row (label + cards) fully on screen: ends at " + Util_toText(y + 44 + HomeLook_tileSize(true).h))
+    t_ok(y + 44 + HomeLook_tileSize(true).h + 36 + 44 < 1080, "second row artwork starts on screen")
     hy = m.heroGroup.translation[1]
-    t_eq(m.heroGroup.translation[0], 88, "hero 88 px in")
+    t_eq(m.heroGroup.translation[0], 96, "hero 96 px in")
     t_ok(hy + 442 <= y, "the hero ends above the first row")
     t_ok(hy >= 136, "the hero under the top bar (y " + Util_toText(hy) + ")")
     ' a poster first row: taller, so the rows and the hero sit higher
@@ -90,8 +91,8 @@ sub t_hlr_tall()
     root = createObject("roSGNode", "ContentNode")
     t_hlr_row(root, "Recently Added", { landscape: false })
     sizeRows(root)
-    t_eq(m.heroGroup.translation[1], 202, "a two-line title and long overview: the hero stays under the bar")
-    t_ok(m.rows.translation[1] >= 638, "fixed controls clear the row")
+    t_eq(m.heroGroup.translation[1], 136, "a two-line title and long overview: the hero stays under the bar")
+    t_ok(m.rows.translation[1] >= 572 and m.rows.translation[1] <= 596, "fixed controls clear the row")
 end sub
 
 sub t_hlr_no_hero()

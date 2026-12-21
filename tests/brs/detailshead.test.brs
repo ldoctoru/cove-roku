@@ -71,9 +71,10 @@ end sub
 
 sub test_textLines()
     ep = { Type: "Episode", Name: "Under the Influence", ParentIndexNumber: 2, IndexNumber: 7 }
-    t_eq(DetailsHead_episodeLine(ep), "S2:E7 - Under the Influence", "episode line")
+    t_eq(DetailsHead_episodeLine({ParentIndexNumber: 0, IndexNumber: 123, Name: "Extra"}), "S00E123 · Extra", "special")
+    t_eq(DetailsHead_episodeLine(ep), "S02E07 · Under the Influence", "episode line")
     t_eq(DetailsHead_episodeLine({ Name: "Pilot" }), "Pilot", "no numbers")
-    t_eq(DetailsHead_episodeLine({ IndexNumber: 3 }), "E3", "number only")
+    t_eq(DetailsHead_episodeLine({ IndexNumber: 3 }), "E03", "number only")
     film = { Type: "Movie", People: [{ Name: "A", Type: "Actor" }, { Name: "Christopher Nolan", Type: "Director" }] }
     t_eq(DetailsHead_creditLine(film), "Director: Christopher Nolan", "director")
     two = { Type: "Movie", People: [{ Name: "A", Type: "Director" }, { Name: "B", Type: "Director" }] }
@@ -147,4 +148,14 @@ sub test_paths()
     t_ok(not DetailsHead_isAdminUser({ Policy: { IsAdministrator: false } }), "not admin")
     t_ok(not DetailsHead_isAdminUser({}), "no policy")
     t_ok(not DetailsHead_isAdminUser(invalid), "no answer")
+end sub
+
+sub test_listedEpisodeAvailability()
+    for each option in DetailsHead_moreEntries({ itemType: "Episode", unavailable: true, bazarr: true, versions: 2 })
+        t_ok(option.id <> "quality" and option.id <> "version" and option.id <> "info" and option.id <> "bazarr", "no media actions in More")
+    end for
+    virtual = { Id: "v", Type: "Episode", LocationType: "Virtual" }
+    t_eq(DetailsHead_firstUnwatched([virtual, { Id: "a" }]).Id, "a", "skip unavailable before playable")
+    t_ok(DetailsHead_firstUnwatched([virtual, { IsMissing: true }]) = invalid, "nothing playable")
+    t_eq(Util_join(DetailsHead_headerButtonIds("Episode", false, false, 0), ","), "watched,fav,more", "no play for listing only")
 end sub

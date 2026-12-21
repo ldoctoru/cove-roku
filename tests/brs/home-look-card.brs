@@ -1,12 +1,12 @@
 ' (review19 PR4) Home's row cards: real HomeCard nodes (the deployed components/home/HomeCard, the RowList item
 ' Home's rows draw) around real UiCards, run by tests/scripts/home-look.test.js. A card's content node (as
 ' Items.node / HomeTask build it) becomes the monochrome card: landscape for Continue Watching / Next Up / My Media,
-' 176 x 264 posters otherwise; the inset progress capsule and the white resume ring for a resume point; the
+' 176 x 264 posters otherwise; one inset progress capsule for a resume point; the
 ' watched check, the unwatched count badge, Dim Watched; See All; long titles on one line at the card's width; the
 ' RowList's focus fields lift the card (whole px); a live change (liveRev) draws it again.
 sub Main()
     t_begin("home-look-card")
-    t_case("continue_watching_episode_is_a_landscape_card_with_ring_and_progress")
+    t_case("continue_watching_episode_is_a_landscape_card_with_one_progress_bar")
     t_hlc_resume()
     t_case("next_up_episode_without_progress")
     t_hlc_next_up()
@@ -55,6 +55,11 @@ sub Main()
     t_eq(card.uri, "", "old root cannot restore a replacement")
     other.picturesHidden = false
     t_eq(card.uri, nextCard.hdPosterUrl, "replacement restored")
+    dense = t_hlc_item(t_hlc_node({ title: "Test", itemType: "Movie", densePoster: true }), false)
+    k = t_hlc_card(dense)
+    t_eq(k.controlWidth, 168, "nine poster density")
+    t_eq(k.translation[0], 12, "24px gap")
+    t_ok(84 + 8 * 192 + 12 + k.controlWidth + 5 <= 1824, "last lifted poster stays safe")
     t_end()
 end sub
 
@@ -91,6 +96,9 @@ end function
 
 sub t_hlc_resume()
     c = t_hlc_node({ itemId: "e1", itemType: "Episode", title: "Station Eleven Nine", landscape: true, episode: "S2:E4  ·  The Harbour", progress: 0.4, resumable: true, timeLeft: "38m left", resumeAt: 1000.0, unplayed: 2, hdPosterUrl: "http://srv/e1.jpg" })
+    shelf = t_hlc_card(t_hlc_item(c, true))
+    t_ok(shelf.resume > 0, "library shelf retains its ring")
+    c.addFields({textUnder:true})
     h = t_hlc_item(c, true)
     k = t_hlc_card(h)
     t_eq(k.subtype(), "UiCard", "the PR2 card")
@@ -100,7 +108,7 @@ sub t_hlc_resume()
     t_eq(k.title, "Station Eleven Nine", "the series name")
     t_eq(k.sub, "S2:E4  ·  38m left", "episode and time left")
     t_eq(Int(k.progress * 100 + 0.5), 40, "the inset progress capsule")
-    t_eq(Int(k.resume * 100 + 0.5), 40, "the white resume ring")
+    t_ok(k.resume < 0, "Home omits duplicate progress ring")
     t_eq(k.badge, "", "no count on a wide card")
     t_eq(k.uri, "http://srv/e1.jpg", "its picture")
     t_eq(k.translation[0], 20, "half the 40 px gap on the left")

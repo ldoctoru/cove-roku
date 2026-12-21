@@ -150,14 +150,13 @@ sub t_hltl_on_resume()
     k = t_hltl_card(t_hltl_item(c))
     t_eq(k.sub, "S2:E4  ·  38m left", "the episode and time left")
     t_ok(k.findNode("track").visible, "the inset progress capsule")
-    t_ok(k.findNode("ring").visible, "the white resume ring")
+    t_ok(not k.findNode("ring").visible, "one progress indicator")
     track = k.findNode("track")
     sb = t_hltl_box(k, "sub")
     t_ok(sb[1] + sb[3] <= track.translation[1], "the text ends above the capsule")
-    ring = k.findNode("ring")
     for each id in ["title", "sub"]
         b = t_hltl_box(k, id)
-        t_ok(b[0] + b[2] <= ring.translation[0], id + " clear of the ring")
+        t_ok(b[0] + b[2] <= 360, id + " inside the picture")
     end for
 end sub
 

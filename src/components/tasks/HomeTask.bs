@@ -123,6 +123,7 @@ sub load()
             ids = fromSrv
         end if
     end if
+    m.top.serverLayoutActive = serverMode
     Log.line("Cove: home rows order " + Util.toText(Util.join(ids, ",").len()) + " chars, server layout " + Util.toText(serverMode))
     ' (v1.1) Settings → Home → Row options
     unw = HomeLayout.unwatchedQuery(Prefs.hideWatchedLatest())
@@ -171,7 +172,7 @@ sub load()
                 ' queued before it
                 before = {}
                 for each p in m.pendingRows
-                    before[p.title] = true
+                    before[p.rowId] = true
                 end for
                 m.because = { before: before }
             else if id = "libraries"
@@ -515,6 +516,7 @@ end function
 
 ' One answer read as a list of objects: route memory, 401 (403 too for the libraries) asks for the sign-in
 function readList(r as object, sp as object) as object
+    if r.code = 403 and sp.path.instr("/Movies/Recommendations") >= 0 then m.recDenied = true
     if r.code = 200 and sp.rawFallback <> "" then Api.rememberRoute(m.srv, sp.kind, sp.usedNew)
     if r.code = 401 or (r.code = 403 and sp.authOn403)
         m.top.authFailed = true
@@ -614,23 +616,23 @@ sub addUpcomingRow(root as object, list as object, preset = invalid as dynamic)
 end sub
 
 ' (v1.2) The rows that answered late (Upcoming), built and put at their place among the rows already shown
-' (the place: after the rows of the queue entries before it that made a row; rows are matched by title)
+' (the place: after the rows of the queue entries before it that made a row; rows are matched by ID)
 sub insertLateRows(shown as object)
     titles = {}
     for i = 0 to shown.getChildCount() - 1
-        titles[shown.getChild(i).title] = true
+        titles[shown.getChild(i).rowId] = true
     end for
     at = 0
     firstAt = -1
     added = 0
     for each p in m.pendingRows
-        if p.spec <> invalid and p.spec.done and p.upcoming and not titles.doesExist(p.title)
+        if p.spec <> invalid and p.spec.done and p.upcoming and not titles.doesExist(p.rowId)
             one = createObject("roSGNode", "ContentNode")
             addUpcomingRow(one, p.list, p.preset)
             if one.getChildCount() > 0
                 ' (v1.7.1 NV6-1) a row queued after Because You Watched goes after the Because rows Home carried
                 ' over from the last load
-                if m.because <> invalid and not m.because.before.doesExist(p.title)
+                if m.because <> invalid and not m.because.before.doesExist(p.rowId)
                     while at < shown.getChildCount() and isBecauseRow(shown.getChild(at))
                         at = at + 1
                     end while
@@ -643,10 +645,10 @@ sub insertLateRows(shown as object)
                 added = added + 1
                 at = at + 1
             end if
-        else if titles.doesExist(p.title)
+        else if titles.doesExist(p.rowId)
             at = at + 1
             ' (the carried-over Because rows right after it count too)
-            while at < shown.getChildCount() and isBecauseRow(shown.getChild(at)) and m.because <> invalid and m.because.before.doesExist(p.title)
+            while at < shown.getChildCount() and isBecauseRow(shown.getChild(at)) and m.because <> invalid and m.because.before.doesExist(p.rowId)
                 at = at + 1
             end while
         end if
@@ -777,23 +779,42 @@ sub loadBecause()
         recList = m.pendingRows[0].list
         played = m.pendingRows[1].list
     end if
-    rows = HomeLayout.becauseFromRecommendations(recList, want)
+    played = Ratings.keepChecked(m.srv, played)
+    allowedSeeds = []
+    for each seed in played
+        if Util.isAA(seed)
+            if seed.Type = "Movie" and Util.isSafeId(seed.Id, false) then allowedSeeds.push(seed)
+            if seed.Type = "Episode" and Ratings.limitOf(m.srv) = 0 and Util.isSafeId(seed.SeriesId, false) then allowedSeeds.push(seed)
+        end if
+    end for
+    played = allowedSeeds
+    groups = HomeLayout.becauseFromRecommendations(recList, 3)
+    for each group in groups
+        group.items = Ratings.keepChecked(m.srv, group.items)
+    end for
+    rows = HomeLayout.verifiedGroups(groups, HomeLayout.becauseBaselines(played, {}, 20))
+    while rows.count() > want
+        rows.pop()
+    end while
     fromRec = rows.count()
     used = {}
     for each r in rows
         used[LCase(r.name)] = true
     end for
     ' (fewer Because categories than rows asked for: Similar of the last titles watched)
-    if rows.count() < want
+    if rows.count() < want and m.recDenied <> true
         bases = HomeLayout.becauseBaselines(played, used, want - rows.count())
         m.pendingRows = []
         for each b in bases
-            queueRow(b.name, getList(HomeLayout.similarPath(b.id, uid, f), ""), true)
+            if Util.isSafeId(b.id, false)
+                queueRow(b.name, getList(HomeLayout.similarPath(b.id, uid, f), ""), true)
+                m.pendingRows.peek().baseId = b.id
+            end if
         end for
-        if bases.count() > 0 then fetchQueued(true)
+        if m.pendingRows.count() > 0 then fetchQueued(true)
         if m.top.authFailed then return
         for each p in m.pendingRows
-            rows.push({ name: p.title, baseId: "", items: p.list })
+            rows.push({ name: p.title, baseId: p.baseId, items: HomeLayout.uniqueChildren(Ratings.keepChecked(m.srv, p.list)) })
         end for
     end if
     m.pendingRows = []
@@ -810,7 +831,7 @@ sub loadBecause()
             had = one.getChildCount()
             addRow(one, HomeLayout.becauseTitle(r.name), r.items, false, invalid)
             ' (v1.7.1 NV6-1) marked, so a reload can carry the row over and this task find it again
-            if one.getChildCount() > had then one.getChild(had).addFields({ because: true })
+            if one.getChildCount() > had then one.getChild(had).addFields({ because: true, rowId: "because:" + r.baseId })
         end if
     end for
     n = one.getChildCount()
@@ -831,6 +852,7 @@ sub loadBecause()
             src = one.getChild(i)
             dst = shown.getChild(kept[i])
             dst.title = src.title
+            dst.rowId = src.rowId
             cards = src.getChildren(-1, 0)
             src.removeChildrenIndex(src.getChildCount(), 0)
             dst.removeChildrenIndex(dst.getChildCount(), 0)
@@ -849,7 +871,7 @@ sub loadBecause()
     if at < 0
         titles = []
         for i = 0 to shown.getChildCount() - 1
-            titles.push(shown.getChild(i).title)
+            titles.push(shown.getChild(i).rowId)
         end for
         at = HomeLayout.lateRowIndex(titles, m.because.before)
     end if

@@ -44,7 +44,7 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
                 iface: '<field id="server" type="assocarray" onChange="load" /><field id="action" type="assocarray" alwaysNotify="true" /><field id="released" type="boolean" /><field id="barActive" type="boolean" onChange="onBarActive" /><field id="suspended" type="boolean" onChange="onSuspended" /><field id="resetHome" type="boolean" alwaysNotify="true" onChange="onResetHome" /><function name="currentTask" /><function name="probe" />',
                 parts: [{ component: home, names: ["load", "showError", "hideError", "onErrorChosen", "onContent", "onError", "signalReady", "sizeRows", "placeRows",
                     "onHeroItems", "onResetHome", "onSuspended", "onBarActive", "stopSessionsPush", "buildHeroes", "rowHeroes", "applyHeroes", "enterHero", "enterRows", "goTop", "focusedItem", "isFolderKind", "isUpcomingCard", "becauseRowsOf",
-                    "rowTitlesOf", "bannerNowSecs"], optional: ["returnHeroLogo", "markUsableRow"] }],
+                    "rowIdsOf", "bannerNowSecs"], optional: ["returnHeroLogo", "markUsableRow"] }],
             },
         ],
     });
@@ -53,11 +53,11 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("home rows: the RowList in the monochrome look (80 px in, one focus cue, Inter row titles)", () => {
+test("home rows: the RowList in the monochrome look (96 px in, one focus cue, Inter row titles)", () => {
     const x = read("src/components/home/HomeScreen.xml");
     const rows = /<RowList id="rows"[^>]*>/.exec(x)[0];
-    assert.match(rows, /translation="\[60,/, "80 px inset less the tile's half gap");
-    assert.match(rows, /rowLabelOffset="\[\[20,0\]\]"/, "row titles over the first card's edge");
+    assert.match(rows, /translation="\[84,/, "96 px inset less the tile's half gap");
+    assert.match(rows, /rowLabelOffset="\[\[12,0\]\]"/, "row titles over the first card's edge");
     assert.match(rows, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(rows, /rowItemSpacing="\[\[0,0\]\]"/, "the 40 px gap is inside the tiles");
     assert.match(read("src/components/home/HomeScreen.bs"), /rowLabelFont = Theme\.monoFont\("semibold", mono\.type\.rowTitle\)/);

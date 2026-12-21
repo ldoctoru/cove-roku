@@ -1,6 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/MediaInfo.bs"
 import "pkg:/source/Items.bs"
+import "pkg:/source/QuickPlay.bs"
 
 ' (v1.5 details) The pure parts of the Emby-style details header (components/details/DetailsScreen): the info line's
 ' pieces, the media line's texts, the progress line, which buttons the row has and the ⋯ More menu's entries.
@@ -91,13 +92,32 @@ namespace DetailsHead
         return t
     end function
 
-    ' "S2:E7 - Under the Influence" (the episode's line under the series logo)
-    ' (v1.8.6 D-3: a double episode "S1:E1-2 - Name"; no number at all: the name alone)
+    function headingNumber(value as dynamic) as string
+        n = Util.toText(value).trim()
+        if n.len() = 1 then return "0" + n
+        return n
+    end function
+
     function episodeLine(it as object) as string
-        n = Util.toText(it.Name)
-        s = Items.episodeShort(it)
-        if s <> "" and n <> "" then return s + " - " + n
-        return s + n
+        season = headingNumber(it.ParentIndexNumber)
+        ep = headingNumber(it.IndexNumber)
+        code = ""
+        if season <> "" then code = "S" + season
+        if ep <> ""
+            code = code + "E" + ep
+            if Util.toNumber(it.IndexNumberEnd) > Util.toNumber(it.IndexNumber) then code = code + "-" + headingNumber(it.IndexNumberEnd)
+        end if
+        title = Util.toText(it.Name).trim()
+        if code <> "" and title <> "" then return code + " · " + title
+        return code + title
+    end function
+
+    function resumeContext(target as object) as string
+        remain = remainingLabel(target)
+        if remain = "" or Util.toText(target.Type) <> "Episode" then return remain
+        code = Items.episodeShort(target)
+        if code = "" then return remain
+        return code + " · " + remain.replace(" remaining", " left")
     end function
 
     ' (v1.8.6 D-3) A series' Play button: "Play S1:E5" / "Resume S2:E1-2"; without a season number "Play Episode 5";
@@ -146,10 +166,14 @@ namespace DetailsHead
     ' (v1.8.6 D-8) The first episode not watched yet, else the first (a rewatch from the start); invalid when empty
     function firstUnwatched(list as object) as dynamic
         if type(list) <> "roArray" or list.count() = 0 then return invalid
+        first = invalid
         for each e in list
-            if Util.isAA(e) and not Util.flag(Util.field(e, "UserData"), "Played") then return e
+            if Util.isAA(e) and not QuickPlay.hasNoMedia(e)
+                if first = invalid then first = e
+                if not Util.flag(e.UserData, "Played") then return e
+            end if
         end for
-        return list[0]
+        return first
     end function
 
     ' (v1.8.6 D-9) One page of a season's episodes with the fields the cards read: no Genres / Logo, and the
@@ -261,7 +285,7 @@ namespace DetailsHead
     function headerButtonIds(itemType as string, started as boolean, hasTarget as boolean, trailers as integer, pending = false as boolean) as object
         ids = []
         isGroup = itemType = "Series" or itemType = "BoxSet"
-        if not isGroup or hasTarget or pending then ids.push("play")
+        if (not isGroup and itemType <> "Episode") or hasTarget or pending then ids.push("play")
         if started then ids.push("restart")
         if itemType = "Series" and hasTarget
             ids.push("playall")
@@ -293,7 +317,7 @@ namespace DetailsHead
             out.push({ id: "watched", label: "Mark Played", icon: "check" })
         end if
         first = true
-        if hasMediaLine(t)
+        if hasMediaLine(t) and not Util.flag(o, "unavailable")
             out.push({ id: "info", label: "Playback Info", icon: "info", divider: first })
             first = false
             if Util.toNumber(o.versions) > 1
@@ -302,7 +326,7 @@ namespace DetailsHead
             out.push({ id: "quality", label: "Quality", icon: "quality" })
         end if
         ' (v1.11) Bazarr's search, download and translate, for a film or an episode when Bazarr is set up
-        if Util.flag(o, "bazarr") and (t = "Movie" or t = "Episode") then out.push({ id: "bazarr", label: "Subtitles (Bazarr)", icon: "captions" })
+        if not Util.flag(o, "unavailable") and Util.flag(o, "bazarr") and (t = "Movie" or t = "Episode") then out.push({ id: "bazarr", label: "Subtitles (Bazarr)", icon: "captions" })
         n = Util.toNumber(o.collections)
         if n <> invalid and n > 0
             label = "Go to Collection"

@@ -15,7 +15,7 @@ sub init()
     ' (the details of the focused card, as HomeScreen.xml: the 84 px title line, the meta line at 92, the overview)
     info = m.top.createChild("Group")
     info.id = "info"
-    info.translation = [88, 136]
+    info.translation = [96, 136]
     for each l in [["title", 0, 84], ["meta", 92, 40], ["ov0", 146, 38], ["ov1", 184, 38], ["ov2", 222, 38]]
         lb = info.createChild("Label")
         lb.id = l[0]

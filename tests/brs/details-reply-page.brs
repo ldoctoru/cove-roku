@@ -110,7 +110,6 @@ sub headerNodes()
     hl.id = "ovFocus"
     m.status = m.top.createChild("Label")
     m.episodeStatus = m.top.createChild("Label")
-    m.controlBack = m.top.createChild("Poster")
     m.btnGroup = m.top.createChild("Group")
     m.btnKeys = m.top.createChild("Group")
     m.btnKeys.focusable = true
@@ -153,7 +152,6 @@ function dress(a as dynamic) as object
     m.about.opacity = 1.0
     m.about.focusIndex = 1
     m.hasAbout = true
-    m.controlBack.visible = true
     m.btnGroup.createChild("Group")
     m.btnGroup.createChild("Group")
     m.backdrop = "http://srv/A/backdrop"
@@ -187,7 +185,7 @@ function snap(a as dynamic) as object
     end for
     return {
         texts: Util_join(texts, ""), info: m.top.findNode("infoRow").getChildCount(), media: m.top.findNode("mediaRow").getChildCount(),
-        backing: m.controlBack.visible, buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
+        buttons: m.btnGroup.getChildCount(), more: m.top.findNode("ovMore").visible, moreFocus: m.top.findNode("ovFocus").visible,
         progress: m.top.findNode("progressRow").visible, header: m.top.findNode("header").opacity, about: m.about.opacity,
         hasAbout: m.hasAbout, backdrop: m.backdrop, logo: Util_toText(m.logo.uri), logoShown: m.logo.visible,
         panel: m.textPanel <> invalid, keysFocused: m.btnKeys.hasFocus(),
@@ -238,14 +236,8 @@ function lists(a as object) as object
     m.epNodeById = {}
     if a.episodes <> invalid
         m.episodeList = a.episodes
-        for each e in a.episodes
-            n = Items_node(srv, e, true)
-            n.title = DetailsLook_episodeTitle(e)
-            n.addFields({ kind: "episode", epRow: true, epSub: "" })
-            m.epNodeById[Util_toText(e.Id)] = n
-        end for
-        m.rowGen = m.rowGen + 1
-        m.rowGens["episodes"] = m.rowGen
+        m.epDesc = Prefs_showEpisodeDescription()
+        appendEpisodeNodes(a.episodes)
     end if
     m.castList = []
     m.similarList = []
@@ -301,7 +293,10 @@ end function
 function ref(a as object) as object
     r = cardRef(a.row, a.col)
     if r = invalid then return { found: false }
-    return { found: true, kind: r.kind, index: r.index }
+    out = { found: true, kind: r.kind, index: r.index }
+    if r.node.hasField("epSub") then out.caption = r.node.epSub
+    if r.node.hasField("epBadge") then out.badge = r.node.epBadge
+    return out
 end function
 
 function choose(a as object) as object
@@ -489,16 +484,14 @@ function panelFit(kind as string) as object
     btn = m.btnGroup.createChild("UiPill")
     btn.translation = [0, 0]
     layoutHeader()
-    bg = m.controlBack
     first = m.top.findNode("infoRow")
     meta = first.getChild(0)
     name = m.top.findNode("creditName")
     if a.wide then first = m.top.findNode("epLine")
-    edge = bg.translation[1] + bg.height
-    result = { visible: bg.visible, gap: bg.translation[1] - a.logoH, pad: first.translation[1] - bg.translation[1],
+    edge = m.top.findNode("progressRow").translation[1] + 28
+    result = { gap: first.translation[1] - a.logoH, x: a.colX,
         bounded: meta.width = a.colW and name.width + name.translation[0] = a.colW,
-        spans: bg.translation[0] = -16 and bg.width = a.colW + 32, bottom: edge - m.top.findNode("progressRow").translation[1] - 28,
-        clear: DetailsLook_top() + edge < m.restY }
+        clear: DetailsLook_top() + edge < m.restY, bottom: edge - m.btnY }
     m.mediaPills = []
     m.lines = 0
     drawInfoRow([])
@@ -507,11 +500,8 @@ function panelFit(kind as string) as object
     m.top.findNode("creditKey").text = ""
     m.top.findNode("progressRow").visible = false
     layoutHeader()
-    result.inset = m.btnY - bg.translation[1]
-    result.sparse = bg.translation[1] + bg.height - m.btnY - 76
-    m.compact = false
-    layoutHeader()
-    result.hidden = not bg.visible
+    result.inset = m.btnY - a.logoH
+    result.sparse = m.restY
     return result
 end function
 
@@ -592,6 +582,8 @@ sub openMenu(purpose, title, options, selected, anchor, extra, width)
 end sub
 
 function mediaFit(kind as string) as object
+    m.actionHint = m.top.createChild("Label")
+    m.mediaHint = m.top.createChild("Label")
     m.item = { Type: kind }
     m.tracks = { audio: [{ index: 2, label: "English descriptive audio surround 7.1" }], subs: [{ index: 4, label: "French" }] }
     m.opts = { audio: 2, sub: 4, maxBitrate: 10000000, sourceId: "a" }
@@ -615,7 +607,7 @@ function mediaFit(kind as string) as object
     m.state = "media"
     m.mediaIdx = 1
     paintMedia()
-    result = { fits: w <= m.colW, controls: [], version: m.mediaPills[3].lbl.text, arrow: m.mediaPills[3].chev.uri }
+    result = { hint: m.mediaHint.text, fits: w <= m.colW, controls: [], version: m.mediaPills[3].lbl.text, arrow: m.mediaPills[3].chev.uri }
     for i = 0 to 2
         p = m.mediaPills[i]
         group = row.getChild(i)
@@ -636,12 +628,32 @@ function mediaFit(kind as string) as object
     result.fits = result.fits and row.translation[0] + v.x + v.w <= m.colW and row.translation[0] > last.translation[0] + last.controlWidth
     result.centered = row.translation[1] = m.btnY + 10 and last.translation[1] = 10
     result.divider = row.getChildCount() = 5
+    result.summary = m.mediaHint.text
+    m.state = "buttons"
+    m.btn = 1
+    m.btns[1] = { id: "fav" }
+    paintMedia()
+    result.action = m.actionHint.text
+    m.state = "rows"
+    m.opts.sub = -1
+    buildMediaRow()
+    result.changed = m.mediaHint.text
+    result.hidden = not m.actionHint.visible
     m.tracks.audio = []
     m.tracks.subs = []
     buildMediaRow()
     result.kept = m.mediaPills[m.mediaIdx].id
     m.hasMedia = false
     buildMediaRow()
-    result.empty = row.getChildCount() = 0
+    result.empty = row.getChildCount() = 0 and not m.mediaHint.visible
+    m.item = { Type: "Series", Id: "series" }
+    m.nextUp = { Id: "next", Type: "Episode" }
+    m.opts.maxBitrate = 0
+    m.seriesStreams = { Id: "next", MediaStreams: [{ Type: "Audio", Index: 1, DisplayTitle: "English 5.1", Language: "eng" }, { Type: "Video", Width: 1920, Height: 1080 }] }
+    updateSeriesSummary()
+    result.series = m.summary
+    m.nextUp = { Id: "another" }
+    updateSeriesSummary()
+    result.other = m.summary
     return result
 end function
