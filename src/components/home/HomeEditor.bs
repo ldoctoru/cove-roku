@@ -92,12 +92,9 @@ sub refreshPreview()
     if m.d = invalid then return
     m.preview.removeChildrenIndex(m.preview.getChildCount(), 0)
     labelAt(m.preview, "Preview", 0, -84, 850, false, true)
-    bannerTitle = m.d.source
-    if m.top.content <> invalid and m.top.content.getChildCount() > 0
-        sampleRow = m.top.content.getChild(0)
-        if sampleRow.getChildCount() > 0 then bannerTitle = sampleRow.getChild(0).title
-    end if
-    labelAt(m.preview, bannerTitle, 0, -20, 850, false, m.d.homeAppearance = "Logo")
+    bannerLabel = m.preview.getChildCount()
+    sampled = false
+    labelAt(m.preview, "Banner preview", 0, -20, 850, false, m.d.homeAppearance = "Logo")
     labelAt(m.preview, m.d.source + "  ·  Rotate " + m.d.homeRotation + " s  ·  Refresh " + m.d.refresh + " min", 0, 22, 850)
     hint = "Recently Added follows imports. Released follows premieres."
     if m.d.server then hint = "Server controls rows. Library switches still apply."
@@ -117,6 +114,24 @@ sub refreshPreview()
             if m.d.server and m.d.active = true then order.push(id)
         end for
     end if
+    for each sourceId in order
+        sampleRow = shown[sourceId]
+        enabled = m.d.flags[sourceId] = true or (m.d.server and sourceId.left(1) <> "L")
+        if sampleRow <> invalid and (enabled or m.d.source <> "rows") and sourceId <> "upcoming"
+            for each sample in sampleRow.getChildren(-1, 0)
+                eligible = sample.itemType = "Movie" or sample.itemType = "Series"
+                if m.d.source = "rows" and sample.itemType = "Episode" then eligible = true
+                if m.d.source = "favorites" and sample.favorite <> true then eligible = false
+                if m.d.source = "newest" and sourceId <> "recent" and sourceId.left(1) <> "L" then eligible = false
+                if eligible and Util.toText(sample.backdrop) <> ""
+                    m.preview.getChild(bannerLabel).text = sample.title
+                    sampled = true
+                    exit for
+                end if
+            end for
+            if sampled then exit for
+        end if
+    end for
     y = 72
     first = 0
     if m.index >= m.fields.count() and m.index < m.endRows and not m.d.server then first = m.index - m.fields.count()
@@ -128,7 +143,8 @@ sub refreshPreview()
             if row <> invalid then name = row.title
             labelAt(m.preview, name, 0, y, 870)
             n = m.d.homeDensity.toInt()
-            if id = "resume" or id = "nextup" or id = "libraries" then n = 4
+            if id = "resume" or id = "nextup" or id = "libraries" or id = "upcoming" then n = 4
+            if row <> invalid and row.landscape = true then n = 4
             w = Int(880 / n)
             for j = 0 to n - 1
                 tile = m.preview.createChild("Rectangle")
