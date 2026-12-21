@@ -148,3 +148,10 @@ sub test_paths()
     t_ok(not DetailsHead_isAdminUser({}), "no policy")
     t_ok(not DetailsHead_isAdminUser(invalid), "no answer")
 end sub
+
+sub test_listedEpisodeAvailability()
+    virtual = { Id: "v", Type: "Episode", LocationType: "Virtual" }
+    t_eq(DetailsHead_firstUnwatched([virtual, { Id: "a" }]).Id, "a", "skip unavailable before playable")
+    t_ok(DetailsHead_firstUnwatched([virtual, { IsMissing: true }]) = invalid, "nothing playable")
+    t_eq(Util_join(DetailsHead_headerButtonIds("Episode", false, false, 0), ","), "watched,fav,more", "no play for listing only")
+end sub

@@ -840,6 +840,7 @@ sub showItem(it as object)
     m.inlineMedia = t = "Movie" or t = "Episode"
     m.compact = m.cinematic
     m.hasMedia = DetailsHead.hasMediaLine(t)
+    if t = "Episode" and QuickPlay.hasNoMedia(it) then m.hasMedia = false
     m.isFav = Util.flag(it.UserData, "IsFavorite")
     bdUrl = Items.backdrop(srv, it, 1280)
     ' (SP-12) the preview's picture is this title's own (untagged or the same URL): keep it, no second load
@@ -1352,7 +1353,7 @@ sub buildButtons()
     m.focusPlay = bf.focusPlay
     at = NavUtil.indexOfId(btns, prevId)
     ' (v1.8.6 D-2) the Play placeholder went with nothing to play: the focus goes to ⋯ More, never to ✓ Watched
-    if at < 0 and prevId = "play" then at = NavUtil.indexOfId(btns, "more")
+    if at < 0 and (prevId = "play" or (t = "Episode" and target = invalid)) then at = NavUtil.indexOfId(btns, "more")
     if at >= 0
         m.btn = at
     else if m.btn >= btns.count()
@@ -1384,6 +1385,7 @@ function playTarget() as dynamic
     t = Util.toText(m.item.Type)
     if t = "Series" then return seriesTarget()
     if t = "BoxSet" then return boxTarget()
+    if t = "Episode" and QuickPlay.hasNoMedia(m.item) then return invalid
     return m.item
 end function
 
@@ -1879,8 +1881,10 @@ sub episodeMenu()
     m.menuEp = e
     o = []
     at = Items.resumeAt(e)
-    if at > 30 then o.push({ id: "resume", label: "Resume from " + Playback.clock(at) })
-    o.push({ id: "start", label: "Play from the Beginning" })
+    if not QuickPlay.hasNoMedia(e)
+        if at > 30 then o.push({ id: "resume", label: "Resume from " + Playback.clock(at) })
+        o.push({ id: "start", label: "Play from the Beginning" })
+    end if
     if Util.flag(e.UserData, "Played")
         o.push({ id: "unwatched", label: "Mark as Unwatched" })
     else
@@ -2858,7 +2862,7 @@ sub onNextUp(json as dynamic)
     ' (SC5-5) an episode above the limit (a TV-MA special in a TV-PG show) isn't offered as Play
     list = Ratings.keep(m.top.server, listOf(json))
     m.nextUp = invalid
-    if list.count() > 0 then m.nextUp = list[0]
+    if list.count() > 0 and not QuickPlay.hasNoMedia(list[0]) then m.nextUp = list[0]
     buildButtons()
     ' (v1.8.6 D-8) no Next Up: Play goes to the first regular season's first unwatched episode
     if m.nextUp = invalid then ensureFirstEpisode()
@@ -3147,6 +3151,7 @@ end sub
 ' (v1.8.6 D-9) Cards for these episodes, added to the season's (a later page adds only its own)
 sub appendEpisodeNodes(list as object)
     srv = m.top.server
+    nowIso = QuickPlay.nowStamp()
     for each e in list
         n = Items.node(srv, e, true)
         ' (review19 PR6) the episode row (DetailsCard): "1. Departures", "48m · In progress"
@@ -3155,9 +3160,18 @@ sub appendEpisodeNodes(list as object)
         ' (v1.8.6 D-3) "Episode 1-2"; no number: the air date, never a bare "Episode "; no "0m" runtime
         n.episode = DetailsHead.episodeCardLabel(e, air)
         runtime = DetailsHead.runtimeLabel(e.RunTimeTicks)
-        if Util.field(e, "IndexNumber") <> invalid then air = ""
+        badge = ""
+        if QuickPlay.hasNoMedia(e)
+            badge = "Unavailable"
+            if QuickPlay.isUnaired(e, nowIso) then badge = "Coming soon"
+            n.episode = badge
+            if air <> "" then n.episode = badge + " · " + air
+        else
+            if Util.field(e, "IndexNumber") <> invalid then air = ""
+            badge = Util.toText(e.OfficialRating)
+        end if
         played = Util.flag(e.UserData, "Played")
-        n.addFields({ kind: "episode", runtime: runtime, epRow: true, epSub: DetailsLook.episodeSub(runtime, played, n.resumable = true, air) })
+        n.addFields({ kind: "episode", runtime: runtime, epRow: true, epBadge: badge, epSub: DetailsLook.episodeSub(runtime, played, n.resumable = true, air) })
         ' Settings → Libraries → Show episode descriptions
         if not m.epDesc then n.overview = ""
         m.epNodeById[Util.toText(e.Id)] = n
@@ -3369,7 +3383,15 @@ sub drawSeasonBar()
     if not m.seasonTabs.cursorOnlyOnFocus then m.seasonTabs.cursorOnlyOnFocus = true
     labels = []
     for i = 0 to m.seasonList.count() - 1
-        labels.push(DetailsLook.seasonTabLabel(seasonNameOf(i), unwatchedIn(i)))
+        name = seasonNameOf(i)
+        if name.len() > 24 then name = name.left(21) + "..."
+        remaining = unwatchedIn(i)
+        label = DetailsLook.seasonTabLabel(name, remaining)
+        if i = m.episodesSeason and i = m.seasonIndex and m.epFetched >= m.epTotal and m.episodeList.count() > 0
+            total = m.episodeList.count()
+            label = name + " · " + (total - remaining).toStr() + "/" + total.toStr() + " watched"
+        end if
+        labels.push(label)
     end for
     sig = Util.join(labels, "|")
     if sig <> m.tabSig
@@ -3425,6 +3447,17 @@ sub drawSeasonBar()
             u.translation = [x, 0]
             x = x + u.controlWidth + 14
         end for
+    end if
+    ' Leave the measured season actions inside the right safe inset.
+    if pg.getChildCount() > 0
+        lastPill = pg.getChild(pg.getChildCount() - 1)
+        room = 1720 - 24 - lastPill.translation[0] - lastPill.controlWidth
+        if room < viewW and room > 0
+            viewW = Int(room)
+            if tabsW > viewW then tabsW = viewW
+            m.top.findNode("tabsClip").clippingRect = [0, -8, viewW, 72]
+            m.seasonTabs.translation = [DetailsLook.tabsShift(m.tabXs, m.tabWs, m.seasonTabs.cursorIndex, viewW), 0]
+        end if
     end if
     pg.translation = [tabsW + 24, 0]
     for i = 0 to pg.getChildCount() - 1
@@ -3971,6 +4004,7 @@ sub playKey()
         i = ref.index
         if k = "episodes" and i < m.shownEps.count()
             e = m.shownEps[i]
+            if QuickPlay.hasNoMedia(e) then return
             start = Items.resumeAt(e)
             if start <= 30 then start = 0
             requestPlay(e, start)

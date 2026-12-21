@@ -238,6 +238,7 @@ end sub
 sub t_dl_season_bar()
     d = createObject("roSGNode", "DetailsSeasonPage")
     r = d.callFunc("redraw", invalid)
+    t_ok(r.label.instr("1/3 watched") >= 0, "watched count uses the complete permitted season")
     t_eq(r.ids, "tabs,filter,markseason", "a part-watched season: Show All, Mark Season")
     t_ok(r.at = "tabs" and r.tabsOn, "the tabs focused first")
     r = d.callFunc("press", { key: "right" })
@@ -956,7 +957,7 @@ sub t_dl_cards()
     c.width = 1340
     c.height = 209
     n = createObject("roSGNode", "ContentNode")
-    n.addFields({ epRow: true, epSub: "48m · In progress", overview: "", progress: 0.4, resumable: true, played: false })
+    n.addFields({ epRow: true, epBadge: "TV-PG", epSub: "48m · In progress", overview: "", progress: 0.4, resumable: true, played: false })
     longTitle = "12. A very long episode title that goes on and on past the width of the row and then some more"
     n.title = longTitle
     ov = ""
@@ -969,6 +970,7 @@ sub t_dl_cards()
     t_eq(c.look, "episode", "an episode row")
     ep = c.getChild(2)
     t_ok(ep.visible, "drawn as the episode row")
+    t_ok(ep.getChild(12).visible and ep.getChild(12).text = "TV-PG", "server rating on the still")
     ph = ep.getChild(1)
     still = ep.getChild(2)
     t_ok(ph.visible and still.uri = "", "no still: the raised placeholder, no picture")
@@ -991,6 +993,7 @@ sub t_dl_cards()
     st.addFields({ epRow: true, statusCard: true, epSub: "" })
     st.title = "Loading episodes..."
     c.itemContent = st
+    t_ok(not ep.getChild(12).visible and not ep.getChild(11).visible, "recycled status has no badge")
     t_ok(not ep.getChild(2).visible and not ep.getChild(1).visible, "the loading row: no still")
     pc = createObject("roSGNode", "DetailsCard")
     pc.width = 190

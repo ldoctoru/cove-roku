@@ -134,7 +134,7 @@ function bar(a as dynamic) as object
     if m.episodeList.count() > 0 then episode = m.episodeList[0].Id
     return {
         hidden: m.rows.opacity = 0 or not m.rows.visible, waiting: m.tabDown = true
-        guide: m.guide.text, selected: m.seasonIndex, episode: episode
+        label: tabs.items[0], guide: m.guide.text, selected: m.seasonIndex, episode: episode
         cur: tabs.cursorIndex, band: band.visible, bandX: band.translation[0]
         cursor: cursor.visible, x: cursor.translation[0], shift: tabs.translation[0]
         rightEdge: cursor.translation[0] + cursor.width + tabs.translation[0]
