@@ -77,6 +77,7 @@ test("settings registry and labels: every tab, row, default, choice and written 
     const banner = home.findIndex(line => line.startsWith("note||Which titles the banner"));
     assert.ok(banner >= 0);
     home[banner] = "note||Press * on a Home card and choose Browse Banners to explore these titles. From Home Rows follows the focused first-row card.||||false||||";
+    home.splice(banner + 1, 0, "note||Press * on Home and choose Customize Home for a preview, poster density and rotation. Recently Added follows imports. Recently Released follows premieres.||||false||||");
     const remote = base.snap["page:remote"].lines;
     const first = remote.indexOf("head||Home||||false||||") + 1;
     assert.ok(first > 0);

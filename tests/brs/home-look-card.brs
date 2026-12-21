@@ -96,6 +96,9 @@ end function
 
 sub t_hlc_resume()
     c = t_hlc_node({ itemId: "e1", itemType: "Episode", title: "Station Eleven Nine", landscape: true, episode: "S2:E4  ·  The Harbour", progress: 0.4, resumable: true, timeLeft: "38m left", resumeAt: 1000.0, unplayed: 2, hdPosterUrl: "http://srv/e1.jpg" })
+    shelf = t_hlc_card(t_hlc_item(c, true))
+    t_ok(shelf.resume > 0, "library shelf retains its ring")
+    c.addFields({textUnder:true})
     h = t_hlc_item(c, true)
     k = t_hlc_card(h)
     t_eq(k.subtype(), "UiCard", "the PR2 card")

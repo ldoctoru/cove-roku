@@ -79,7 +79,7 @@ function probe(x = invalid as dynamic) as object
     if m.top.hasFocus() then f = "page"
     lit = []
     names = ["btnPlay", "btnFav", "btnInfo"]
-    focusFill = UiKit_pillPaint(true, false, true, "hero").fill
+    focusFill = UiKit_pillPaint(true, false, true, "small").fill
     ' (UiHero > eyebrow, title, meta, overview, buttons; UiPill > body > fill: by position, the interpreter's
     ' findNode searching the whole tree)
     pills = m.hero.getChild(4)
