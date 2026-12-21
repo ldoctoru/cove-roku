@@ -132,7 +132,7 @@ end sub
 sub test_d6_searchStatus()
     t_eq(Items_searchStatus(0, ["People", "Episodes"], "alien"), "Search failed " + chr(8212) + " check the connection (People, Episodes).", "no hits, some failed: not 'No results'")
     t_eq(Items_searchStatus(0, [], "alien"), "No results for " + chr(34) + "alien" + chr(34) + ".", "no hits, all answered")
-    t_eq(Items_searchStatus(12, [], "alien"), "12 results   ·   press Right to choose", "hits")
-    t_eq(Items_searchStatus(1, [], "alien"), "1 result   ·   press Right to choose", "one hit")
-    t_eq(Items_searchStatus(5, ["Episodes"], "alien"), "5 results   ·   press Right to choose   ·   Episodes failed", "hits, a row failed")
+    t_eq(Items_searchStatus(12, [], "alien"), "12 matches shown   ·   press Right to choose", "hits")
+    t_eq(Items_searchStatus(1, [], "alien"), "1 match shown   ·   press Right to choose", "one hit")
+    t_eq(Items_searchStatus(5, ["Episodes"], "alien"), "5 matches shown   ·   press Right to choose   ·   Episodes failed", "hits, a row failed")
 end sub

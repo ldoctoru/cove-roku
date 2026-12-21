@@ -2,6 +2,19 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.19.0] - 2026-12-21
+
+### Added
+
+- Search offers session-only recent selections, Clear history, wider groups and retries for failed groups.
+- Library Options adds independent Favorites, A–Z, Clear and scoped Discover. Person pages show credits progressively with Retry and More.
+
+### Fixed
+
+- Whitespace no longer restarts a completed search. Search and Library follow title IDs across reorders.
+- Clear resets grouping. Library paging handles omitted counts and repeated pages. Invalid list responses report errors.
+- Limited profiles skip search history and unsafe discovery directories.
+
 ## [1.18.0] - 2026-12-21
 
 ### Added

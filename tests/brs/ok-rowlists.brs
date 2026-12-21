@@ -10,6 +10,9 @@ sub init()
     m.rows.addField("content", "node", false)
     m.grid = m.rows
     m.dimmed = false
+    m.keyboard = {text:"word"}
+    m.shownTerm = "word"
+    m.released = false
 end sub
 
 function okr_node(f as object) as object

@@ -430,6 +430,11 @@ sub t_dl_bar_cues()
     p.setFocus(true)
     r = p.callFunc("heart", invalid)
     t_ok(r.rows and not r.lit and not r.inHead, "back from the bar on the rows: still no heart cue")
+    r = p.callFunc("credits", {})
+    t_eq(r.count, 2, "one working row and its failed sibling")
+    t_ok(r.label.instr("selection") > 0, "capped selection")
+    t_eq(r.more, "credits", "More opens paged credits")
+    t_eq(r.retry, "Retry Shows", "named retry")
 end sub
 
 ' (review19 PR6 round 3) The season bar, the rows and About fade the header out; Up from them into the media pills

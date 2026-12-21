@@ -76,3 +76,13 @@ sub test_restoreTarget()
     t_eq(LibGrid_restoreTarget(10, 0), -1, "nothing loaded")
     t_eq(LibGrid_restoreTarget(-1, 36), -1, "nothing remembered")
 end sub
+
+sub test_find_facets()
+    t_eq(LibGrid_activeFilterCount("watched","Drama","#",true,true), 5, "independent favorites")
+    t_eq(LibGrid_filterSummary("watched","Drama","#",true,true), "Watched · Favorites · Drama · # · Grouped", "spoken summary")
+    t_eq(LibGrid_watchQuery("unwatched",true), "&Filters=IsUnplayed,IsFavorite", "intersection")
+    t_eq(LibGrid_watchQuery("watched",true), "&Filters=IsPlayed,IsFavorite", "watched favorites")
+    t_eq(LibGrid_watchQuery("all",false), "", "unfiltered")
+    t_ok(LibGrid_savedFavorites({w:"favourites"}), "legacy favorite")
+    t_ok(not LibGrid_savedFavorites({f:"bad"}), "reject invalid flag")
+end sub

@@ -142,3 +142,23 @@ test("search: the last term is kept for the session", async (t) => {
     assert.ok(r.checks >= 9, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
+
+test("Find library queries, saved filters, reset and replacement at index zero", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/library/LibraryScreen.brs",
+        names: ["filterQuery", "feed", "tagQuery", "sortQuery", "sortDescending", "saveFilters", "resetFilters", "activeFilters", "groupApplies", "groupingOn", "findPosition", "rememberPosition", "positionKeyNow", "realCount", "isPlaceholder"],
+        stub: "find-library.brs",
+    });
+    assert.equal(r.cases, 3);
+    t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("Find list transport preserves scope and fails closed", async (t) => {
+    const r = await runHarness(t, {
+        component: "components/tasks/ItemsTask.brs",
+        names: ["work"],
+        stub: "find-boundaries.brs",
+    });
+    assert.equal(r.cases, 4);
+    t.diagnostic(`${r.checks} checks passed`);
+});

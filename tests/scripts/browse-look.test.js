@@ -50,7 +50,7 @@ test("OK on every card list opens the details page, never playback; the Play key
             },
             { name: "Picker", stub: "browse-shelves-task.brs", iface: '<field id="look" type="string" /><field id="wide" type="boolean" /><field id="title" type="string" /><field id="options" type="array" /><field id="chosen" type="assocarray" /><field id="cancelled" type="boolean" />' },
             { name: "ApiTask", stub: "browse-shelves-task.brs", iface: '<field id="request" type="assocarray" /><field id="response" type="assocarray" /><field id="control" type="string" />' },
-            lists("OkSearch", "components/search/SearchScreen.brs", ["onSelected"]),
+            lists("OkSearch", "components/search/SearchScreen.brs", ["onSelected", "keepTerm"]),
             // (review19 PR8) Favorites: the selected tab's grid (tests/brs/ok-favgrid.brs)
             { ...lists("OkFavorites", "components/favorites/FavoritesScreen.brs", ["onSelected"]), stub: "ok-favgrid.brs" },
             lists("OkPerson", "components/person/PersonScreen.brs", ["onSelected"]),

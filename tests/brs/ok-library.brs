@@ -166,6 +166,7 @@ function menuStep(a as object) as object
         m.shelfGen = 1
         m.tab = "main"
         m.show = "all"
+        m.favorites = false
         m.isAdmin = false
         m.feedback = ""
         m.top.action = {}

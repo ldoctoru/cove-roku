@@ -500,7 +500,7 @@ sub t_sp_library_strip()
         ids.push(pill.id)
     end for
     ' (review19 PR5) the long name is the top bar's tab only: the tabs row says Recommended / Browse / Collections
-    t_eq(ids.join(","), "shuffle,sort,filters,more", "the buttons only (the tabs have their own row)")
+    t_eq(ids.join(","), "shuffle,sort,filters,az,clear,discover,more", "the buttons only (the tabs have their own row)")
     t_eq(p.segItems.join(","), "Recommended,Browse,Collections", "the tabs, not the long name")
     sp_checkStrip(p, "grid focused")
     sp_key("options")
