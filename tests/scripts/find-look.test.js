@@ -34,7 +34,7 @@ const fns = (names) => names.map((n) => `<function name="${n}" />`).join("");
 
 test("search: grouped results, late and repeated answers, focus, OK / Play, empty / error / Try Again, keys, released", async (t) => {
     const r = await runSceneHarness(t, {
-        main: "find-search.brs",
+        main: "find-search.brs", nodes: ["components/ui/UiPill"],
         components: [itemsTask, {
             name: "FindSearch", stub: "find-search-page.brs",
             iface: field(["screenId:string:value=\"search\"", "server:assocarray", "action:assocarray:alwaysNotify=\"true\"", "stale:boolean", "released:boolean:onChange=\"onReleased\""])
@@ -160,4 +160,21 @@ test("search, favorites and now playing: monochrome, nothing scaled, option A (n
         assert.doesNotMatch(x, /silo/i, `${f}: no reference name`);
         assert.doesNotMatch(x, /Adapted from|AGPL/i, `${f}: option A, nothing ported`);
     }
+});
+
+test("Find scoped browse requests and progressive credits on both adapters", async (t) => {
+    const task = { ...itemsTask, iface: itemsTask.iface + field(["paged:boolean"]) };
+    const r = await runSceneHarness(t, {
+        main: "find-requests.brs",
+        components: [task, {
+            name: "FindRequests", stub: "find-requests-page.brs",
+            iface: field(["library:assocarray", "person:assocarray", "server:assocarray", "released:boolean"]) + fns(["paths", "filmography"]),
+            parts: [
+                { component: "components/library/LibraryScreen.brs", names: ["loadPage", "loadGenres", "sortQuery", "sortDescending", "filterQuery", "feed", "groupApplies"] },
+                { component: "components/person/PersonScreen.brs", names: ["requestCredits", "onTitles", "onTitlesError", "finishCredits", "buildRows", "onSelected"] },
+            ],
+        }],
+    });
+    assert.equal(r.cases, 4);
+    t.diagnostic(`${r.checks} checks passed`);
 });

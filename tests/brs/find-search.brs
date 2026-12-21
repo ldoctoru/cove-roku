@@ -276,6 +276,28 @@ sub t_fs_partial()
     r = p.callFunc("retry", {})
     t_eq(r.tasks, 1, "retry only titles")
     t_eq(r.waiting, 1, "one outstanding request")
+    r = p.callFunc("deliver", {run:r.gen,key:"titles",items:t_fs_titles()})
+    t_ok(r.rows.instr("People:Nora North") > 0, "successful row survives retry")
+    p.callFunc("press", {key:"down"})
+    p.callFunc("press", {key:"right"})
+    k = p.callFunc("press", {key:"OK"})
+    t_ok(k.p.expanded and k.p.focus = "grid", "All groups")
+    k = p.callFunc("press", {key:"back"})
+    t_ok(not k.p.expanded and k.p.focus = "actions" and k.p.actionIndex = 1, "Back to All groups")
+    p.callFunc("choose", {at:[0,0]})
+    p.callFunc("press", {key:"left"})
+    k = p.callFunc("press", {key:"OK"})
+    t_ok(k.p.choices >= 2, "recent selection and Clear history")
+    p.callFunc("press", {key:"right"})
+    for i = 1 to k.p.choices - 1
+        p.callFunc("press", {key:"down"})
+    end for
+    k = p.callFunc("press", {key:"OK"})
+    t_eq(k.p.choices, 0, "history removed")
+    p.server = {userId:"kid",url:"local",maxRating:"PG"}
+    r = p.callFunc("typed", {text:"word"})
+    t_eq(r.tasks, 2, "no people or collections for a limited profile")
+    t_eq(r.memo, "", "no limited profile recall")
 end sub
 
 sub t_fs_keys()
