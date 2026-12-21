@@ -124,8 +124,8 @@ sub onResponse(ev as object)
         return
     end if
     ' (review19 PR6) a person record from an earlier load (a reload after playback overtook it): dropped
-    if r.tag = invalid or Util.toNumber(r.tag.gen) <> m.gen then return
-    if r.code <> 200 or r.json = invalid then return
+    if m.top.released or r.tag = invalid or Util.toNumber(r.tag.gen) <> m.gen then return
+    if r.code <> 200 or not Util.isAA(r.json) or Util.toText(r.json.Id) <> m.top.person.id then return
     it = r.json
     ' (the heart shows once the person's record says whether they are a favourite)
     m.isFav = Util.flag(it.UserData, "IsFavorite")
@@ -177,6 +177,7 @@ sub onTitlesError(ev as object)
 end sub
 
 sub finishCredits(ev as object, failed as boolean)
+    if m.top.released then return
     t = ev.getRoSGNode()
     key = t.rowKey
     if t.gen <> m.gen or m.requests[key] = invalid or not m.requests[key].isSameNode(t) then return

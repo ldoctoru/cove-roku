@@ -10,11 +10,14 @@ end sub
 sub work()
     try
         srv = m.top.server
-        h = Api.headers(srv, true)
+        if Items.restricted(srv) and (m.top.kind = "names" or m.top.kind = "person")
+            m.top.error = "Directory unavailable for this profile."
+            return
+        end if
         spent = createObject("roTimespan")
         ' (the profile's rating limit, v0.9.0: asked of the server, and checked again below)
-        r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, m.top.path), headers: h, timeout: 20000 })
-        if r.code = 404 and m.top.fallback <> "" then r = Api.execute({ method: "GET", url: Util.toText(srv.url) + Ratings.withLimit(srv, m.top.fallback), headers: h, timeout: 20000 })
+        r = getList(srv, Ratings.withLimit(srv, m.top.path))
+        if r.code = 404 and m.top.fallback <> "" then r = getList(srv, Ratings.withLimit(srv, m.top.fallback))
         ' (v1.1.1: the time per request, so a device test gives real numbers)
         Log.line("Cove: items " + Util.toText(m.top.path.split("?")[0]) + " -> " + Util.toText(r.code) + " (" + Util.toText(spent.TotalMilliseconds()) + " ms)")
         if r.code <> 200 or r.json = invalid
@@ -33,7 +36,7 @@ sub work()
             m.top.error = "Invalid list response."
             return
         end if
-        pageKey = ""
+        pageIds = []
         for each entry in list
             if not Util.isAA(entry)
                 m.top.error = "Invalid list entry."
@@ -43,7 +46,11 @@ sub work()
                 m.top.error = "Missing item identifier."
                 return
             end if
-            pageKey = pageKey + "|" + Util.toText(entry.Id)
+            if m.top.kind = "names" and Util.toText(entry.Name).trim() = ""
+                m.top.error = "Invalid genre."
+                return
+            end if
+            if m.top.hasField("paged") and m.top.paged then pageIds.push(Util.toText(entry.Id))
         end for
         ' (only objects: a wrong type in the list would stop at the first field read)
         ' (served: what the server sent, before the rating filter; the caller pages from it, R-3)
@@ -73,7 +80,7 @@ sub work()
                 holder.appendChild(Items.node(srv, it, kind = "landscape"))
             end if
         end for
-        m.top.result = { nodes: holder, unknownTotal: unknownTotal, pageKey: pageKey, total: total, served: served, startIndex: m.top.startIndex, gen: m.top.gen, viewGen: m.top.viewGen, kind: kind }
+        m.top.result = { nodes: holder, unknownTotal: unknownTotal, pageKey: pageIds.join("|"), total: total, served: served, startIndex: m.top.startIndex, gen: m.top.gen, viewGen: m.top.viewGen, kind: kind }
     catch e
         Log.line("Cove: ItemsTask failed")
         m.top.error = "Loading failed."
@@ -81,3 +88,7 @@ sub work()
     ' (v1.7.1 NV6-2) the batched log lines left
     Log.flush()
 end sub
+
+function getList(srv as object, path as string) as object
+    return Api.execute({ method: "GET", url: Util.toText(srv.url) + path, headers: Api.headers(srv, true), timeout: 20000 })
+end function

@@ -90,7 +90,6 @@ sub init()
     m.barNodes = []
     m.barLit = false        ' (review19 PR3 round 3) a pill drawn focused (paintBarFocus)
     m.barFont = invalid
-    m.sumFont = invalid
     m.total = 0
     m.nextStart = 0         ' the server offset of the next page (R-3)
     m.loading = false
@@ -161,7 +160,8 @@ sub onLibrary()
             if sv = "favourites" then sv = "all"
             if sv = "all" or sv = "unwatched" or sv = "watched" then m.show = sv
             if not Items.restricted(m.top.server) then m.genre = Util.toText(saved.g)
-            m.letter = Util.toText(saved.l)
+            letter = Util.toText(saved.l)
+            if letter.len() = 1 and Instr(1, "#ABCDEFGHIJKLMNOPQRSTUVWXYZ", letter) > 0 then m.letter = letter
             m.group = LibGrid.groupSaved(saved)
             Log.line("Cove: library filters kept: " + Util.toText(m.sort) + " " + Util.toText(m.order) + " / " + Util.toText(m.show) + " / " + Util.toText(m.genre) + " / " + Util.toText(m.letter))
         end if
@@ -240,7 +240,7 @@ function positionKeyNow() as string
     lib = m.top.library
     scope = Util.toText(lib.id)
     if feed() <> "" then scope = feed() + ":" + Util.toText(lib.tagKind) + ":" + Util.toText(lib.tagId) + ":" + Util.toText(lib.tagName)
-    scope = scope + "|" + Util.toText(lib.tagTypes) + "|" + Util.toText(m.top.server.maxRating) + "|" + Util.toText(m.top.server.hideUnrated)
+    scope = Util.toText(m.top.server.id) + "|" + scope + "|" + Util.toText(lib.tagTypes) + "|" + Util.toText(m.top.server.maxRating) + "|" + Util.toText(m.top.server.hideUnrated)
     if m.favorites then scope = scope + "|favorites"
     return LibGrid.positionKey(Util.toText(m.top.server.url), Util.toText(m.top.server.userId), scope, LibGrid.positionTab(m.tab, groupingOn()), m.sort, m.order, m.show, m.genre, m.letter)
 end function
@@ -262,7 +262,7 @@ end sub
 
 ' The focused card for this page's key (on a 0.5 s rest of the focus and when the page loses the focus)
 sub rememberPosition()
-    if m.grid.content = invalid or realCount() = 0 or m.restoring then return
+    if m.top.released = true or m.grid.content = invalid or realCount() = 0 or m.restoring then return
     f = m.grid.itemFocused
     c = m.grid.content.getChild(f)
     if f < 0 or c = invalid or isPlaceholder(c) then return
@@ -452,7 +452,7 @@ end function
 
 function filterQuery() as string
     q = LibGrid.watchQuery(m.show, m.favorites = true or feed() = "favorites")
-    if m.genre <> "" then q = q + "&Genres=" + m.genre.encodeUriComponent()
+    if m.genre <> "" then q = q + "&Genres=" + m.genre.replace("|", " ").encodeUriComponent()
     if m.letter = "#"
         q = q + "&NameLessThan=A"
     else if m.letter <> ""
@@ -494,7 +494,7 @@ sub loadGenres()
     if Util.toText(lib.id) <> "" then q = q + "&ParentId=" + Util.toText(lib.id)
     types = Items.typesFor(Util.toText(lib.collectionType))
     if types <> "" then q = q + "&IncludeItemTypes=" + types
-    m.genreKey = Util.toText(m.top.server.url) + "|" + uid + "|" + Util.toText(lib.id) + "|" + types
+    m.genreKey = Util.toText(m.top.server.id) + "|" + Util.toText(m.top.server.url) + "|" + uid + "|" + Util.toText(lib.id) + "|" + types
     cache = invalid
     if m.global.hasField("genreCache") then cache = m.global.genreCache
     if Util.isAA(cache) and type(cache[m.genreKey]) = "roArray"
@@ -514,6 +514,7 @@ sub loadGenres()
 end sub
 
 sub onGenres(ev as object)
+    if m.top.released or Items.restricted(m.top.server) or m.genreTask = invalid or not m.genreTask.isSameNode(ev.getRoSGNode()) then return
     m.genres = ev.getData().names
     if type(m.genres) <> "roArray" then m.genres = []
     ' (kept small: a few libraries per server, cleared when it grows past 24)
@@ -844,10 +845,12 @@ sub drawBar()
     ids.push("filters")
     texts.push(LibGrid.filtersLabel(nActive))
     ids.push("az")
-    texts.push("A–Z")
+    prefix = "A–Z"
+    if m.letter <> "" then prefix = prefix + " · " + m.letter
+    texts.push(prefix)
     ids.push("clear")
     texts.push("Clear")
-    if feed() = "" and hasSeg() and m.tab = "main" and not Items.restricted(m.top.server)
+    if feed() = "" and Util.toText(m.top.library.id) <> "" and hasSeg() and m.tab = "main" and not Items.restricted(m.top.server)
         ids.push("discover")
         texts.push("Discover")
     end if
@@ -930,10 +933,10 @@ sub drawBar()
         m.barNodes.push(pill)
         x = x + w + 16
     end for
-    ' (v1.8.4) the active filters in grey after the buttons, cut to the room left (the Label adds the ellipsis)
+    ' Nonfocusable chips share the remaining strip. Filters speaks the complete summary.
     summary = LibGrid.filterSummary(m.show, m.genre, m.letter, groupingOn(), m.favorites = true)
     room = m.lay.barRoom - x - 6
-    if summary <> "" and room >= 80
+    if summary <> "" and room >= 100
         leftCount = nActive
         for each label in summary.split(" · ")
             chip = b.createChild("UiPill")
@@ -1568,8 +1571,8 @@ end function
 ' Random titles of this library (with its Genre and Show choice) into the player as a queue
 sub startShuffle()
     if m.shuffleTask <> invalid then return
-    if m.favorites = true or m.group = true or Util.toText(m.letter) <> "" or Util.toText(m.show) = "watched"
-        Toasts.notify("Clear Favorites, grouping, letter or Watched before shuffling.", "info")
+    if m.favorites = true or m.group = true or Util.toText(m.letter) <> ""
+        Toasts.notify("Clear Favorites, grouping or the letter filter before shuffling.", "info")
         return
     end if
     lib = m.top.library
@@ -1665,6 +1668,7 @@ sub loadPage(startIndex as integer, limit as integer)
     t.server = m.top.server
     t.path = "/Users/" + uid + "/Items?" + q
     t.fallback = "/Items?userId=" + uid + "&" + q
+    t.paged = true
     t.startIndex = startIndex
     t.gen = m.gen
     ' (round 4) the view generation it was asked for in (echoed in its result: onPage; onError reads the task)
@@ -1682,6 +1686,7 @@ function realCount() as integer
 end function
 
 sub onPage(ev as object)
+    if m.top.released = true then return
     r = ev.getData()
     ' (round 4) the answer's own generation and the view generation it was asked for in (both from the event's
     ' data): a refresh asked for behind Recommended still fills the grid there, one asked for before a tab switch
@@ -1808,6 +1813,7 @@ sub onPage(ev as object)
 end sub
 
 sub onError(ev as object)
+    if m.top.released = true then return
     ' (the answer to a page of an earlier sort / filter: the current request is still running)
     ' (round 4) nor of a request asked for before a tab switch (the task's captured view generation)
     t = ev.getRoSGNode()
