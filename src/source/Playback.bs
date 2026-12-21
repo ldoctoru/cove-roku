@@ -133,7 +133,13 @@ namespace Playback
         ' (v1.7.2 F-4) Emby burns a subtitle in only when the device profile leaves Encode as the only way: the
         ' SubtitleMethod=Encode URL parameter alone is ignored (it copied the video, no subtitle). Jellyfin: as before.
         if not jellyfin and burnsSub(opts) then dp["SubtitleProfiles"] = burnInProfiles()
-        return formatJson({ "DeviceProfile": dp })
+        return formatJson({ "DeviceProfile": dp, "SubtitleStreamIndex": serverSubtitleIndex(opts) })
+    end function
+
+    ' Both embedded and external text are fetched separately for SubtitleLayer.
+    function serverSubtitleIndex(opts as object) as integer
+        if burnsSub(opts) then return opts.sub
+        return -1
     end function
 
     ' A subtitle is to be burned into the picture (an image one, or a text one the Roku couldn't load)
@@ -157,11 +163,7 @@ namespace Playback
         if opts.audio >= 0 then q = q + "&AudioStreamIndex=" + opts.audio.toStr()
         ' the version the tracks belong to (v1.8.7 JP-1: always set by the player, Playback.requestSourceId)
         if Util.toText(opts.sourceId) <> "" then q = q + "&MediaSourceId=" + Util.toText(opts.sourceId)
-        if opts.burn and opts.sub >= 0
-            q = q + "&SubtitleStreamIndex=" + opts.sub.toStr()
-        else
-            q = q + "&SubtitleStreamIndex=-1"
-        end if
+        q = q + "&SubtitleStreamIndex=" + serverSubtitleIndex(opts).toStr()
         noDirect = noDirectOf(forceTranscode, opts)
         if noDirect then q = q + "&EnableDirectPlay=false"
         if forceTranscode then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=false"
@@ -348,14 +350,14 @@ namespace Playback
             ' URL, so a 4K HEVC was converted (shrunk, re-encoded) instead of copied; the Roku's own limit instead
             t = Util.setQuery(t, "MaxWidth", copyMaxWidth(opts))
         end if
-        ' The chosen subtitle: burned in when it's an image, otherwise none in the video (the Roku shows text ones).
-        ' (Set explicitly: some servers otherwise burn in the user's default subtitle.)
-        if opts.burn and opts.sub >= 0
-            t = Util.setQuery(Util.setQuery(t, "SubtitleStreamIndex", opts.sub.toStr()), "SubtitleMethod", "Encode")
+        ' Keep the explicit opt-out through the final URL, even if the server supplied a default.
+        t = Util.setQuery(t, "SubtitleStreamIndex", serverSubtitleIndex(opts).toStr())
+        if burnsSub(opts)
+            t = Util.setQuery(t, "SubtitleMethod", "Encode")
             ' (v1.7.2 F-4) Emby: no video copy in the stream URL either (as Cove for Mac)
             if not Servers.isJellyfin(server) then t = Util.setQuery(Util.setQuery(t, "AllowVideoStreamCopy", "false"), "EnableAutoStreamCopy", "false")
         else
-            t = Util.removeQuery(Util.removeQuery(t, "SubtitleStreamIndex"), "SubtitleMethod")
+            t = Util.removeQuery(t, "SubtitleMethod")
         end if
         if opts.audio >= 0 then t = Util.setQuery(t, "AudioStreamIndex", opts.audio.toStr())
         ' (v1.3.1 E-6) a forced conversion (the retry, a burned-in subtitle) at most 20 Mbit/s or the chosen

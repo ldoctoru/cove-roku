@@ -16,6 +16,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Because You Watched uses permitted history. Clearing a saved position requires confirmation.
 - Playback Info moves beside the next episode card and yields to controls and subtitle cues.
 
+### Fixed
+
+- Prevented Roku captions from appearing alongside the selected subtitle or when subtitles are Off.
+
 ## [1.17.0] - 2026-12-20
 
 ### Added
