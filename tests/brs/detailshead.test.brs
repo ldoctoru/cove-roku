@@ -71,9 +71,10 @@ end sub
 
 sub test_textLines()
     ep = { Type: "Episode", Name: "Under the Influence", ParentIndexNumber: 2, IndexNumber: 7 }
-    t_eq(DetailsHead_episodeLine(ep), "S2:E7 - Under the Influence", "episode line")
+    t_eq(DetailsHead_episodeLine({ParentIndexNumber: 0, IndexNumber: 123, Name: "Extra"}), "S00E123 · Extra", "special")
+    t_eq(DetailsHead_episodeLine(ep), "S02E07 · Under the Influence", "episode line")
     t_eq(DetailsHead_episodeLine({ Name: "Pilot" }), "Pilot", "no numbers")
-    t_eq(DetailsHead_episodeLine({ IndexNumber: 3 }), "E3", "number only")
+    t_eq(DetailsHead_episodeLine({ IndexNumber: 3 }), "E03", "number only")
     film = { Type: "Movie", People: [{ Name: "A", Type: "Actor" }, { Name: "Christopher Nolan", Type: "Director" }] }
     t_eq(DetailsHead_creditLine(film), "Director: Christopher Nolan", "director")
     two = { Type: "Movie", People: [{ Name: "A", Type: "Director" }, { Name: "B", Type: "Director" }] }

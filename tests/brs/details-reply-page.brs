@@ -294,6 +294,7 @@ function ref(a as object) as object
     r = cardRef(a.row, a.col)
     if r = invalid then return { found: false }
     out = { found: true, kind: r.kind, index: r.index }
+    if r.node.hasField("epSub") then out.caption = r.node.epSub
     if r.node.hasField("epBadge") then out.badge = r.node.epBadge
     return out
 end function
@@ -581,6 +582,7 @@ sub openMenu(purpose, title, options, selected, anchor, extra, width)
 end sub
 
 function mediaFit(kind as string) as object
+    m.actionHint = m.top.createChild("Label")
     m.mediaHint = m.top.createChild("Label")
     m.item = { Type: kind }
     m.tracks = { audio: [{ index: 2, label: "English descriptive audio surround 7.1" }], subs: [{ index: 4, label: "French" }] }
@@ -626,6 +628,17 @@ function mediaFit(kind as string) as object
     result.fits = result.fits and row.translation[0] + v.x + v.w <= m.colW and row.translation[0] > last.translation[0] + last.controlWidth
     result.centered = row.translation[1] = m.btnY + 10 and last.translation[1] = 10
     result.divider = row.getChildCount() = 5
+    result.summary = m.mediaHint.text
+    m.state = "buttons"
+    m.btn = 1
+    m.btns[1] = { id: "fav" }
+    paintMedia()
+    result.action = m.actionHint.text
+    m.state = "rows"
+    m.opts.sub = -1
+    buildMediaRow()
+    result.changed = m.mediaHint.text
+    result.hidden = not m.actionHint.visible
     m.tracks.audio = []
     m.tracks.subs = []
     buildMediaRow()
