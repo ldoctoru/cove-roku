@@ -150,6 +150,9 @@ sub test_paths()
 end sub
 
 sub test_listedEpisodeAvailability()
+    for each option in DetailsHead_moreEntries({ itemType: "Episode", unavailable: true, bazarr: true, versions: 2 })
+        t_ok(option.id <> "quality" and option.id <> "version" and option.id <> "info" and option.id <> "bazarr", "no media actions in More")
+    end for
     virtual = { Id: "v", Type: "Episode", LocationType: "Virtual" }
     t_eq(DetailsHead_firstUnwatched([virtual, { Id: "a" }]).Id, "a", "skip unavailable before playable")
     t_ok(DetailsHead_firstUnwatched([virtual, { IsMissing: true }]) = invalid, "nothing playable")

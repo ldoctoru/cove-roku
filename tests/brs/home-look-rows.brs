@@ -71,6 +71,7 @@ sub t_hlr_place()
     y = m.rows.translation[1]
     t_eq(m.rows.translation[0], 84, "rows 96 px in (the tile's 20 px half gap before the card)")
     t_ok(y + 44 + HomeLook_tileSize(true).h <= 1080, "the first row (label + cards) fully on screen: ends at " + Util_toText(y + 44 + HomeLook_tileSize(true).h))
+    t_ok(y + 44 + HomeLook_tileSize(true).h + 36 + 44 < 1080, "second row artwork starts on screen")
     hy = m.heroGroup.translation[1]
     t_eq(m.heroGroup.translation[0], 96, "hero 96 px in")
     t_ok(hy + 442 <= y, "the hero ends above the first row")

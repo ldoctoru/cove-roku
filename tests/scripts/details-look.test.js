@@ -69,7 +69,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                     + '<function name="episodeFocus" /><function name="openTitle" /><function name="panelFit" /><function name="mediaFit" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
-                    names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
+                    names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "appendEpisodeNodes", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
                         "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
                         // (fix round) another title on the page
                         "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "layoutHeader", "setCredit", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",

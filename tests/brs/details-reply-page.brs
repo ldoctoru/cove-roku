@@ -236,14 +236,8 @@ function lists(a as object) as object
     m.epNodeById = {}
     if a.episodes <> invalid
         m.episodeList = a.episodes
-        for each e in a.episodes
-            n = Items_node(srv, e, true)
-            n.title = DetailsLook_episodeTitle(e)
-            n.addFields({ kind: "episode", epRow: true, epSub: "" })
-            m.epNodeById[Util_toText(e.Id)] = n
-        end for
-        m.rowGen = m.rowGen + 1
-        m.rowGens["episodes"] = m.rowGen
+        m.epDesc = Prefs_showEpisodeDescription()
+        appendEpisodeNodes(a.episodes)
     end if
     m.castList = []
     m.similarList = []
@@ -299,7 +293,9 @@ end function
 function ref(a as object) as object
     r = cardRef(a.row, a.col)
     if r = invalid then return { found: false }
-    return { found: true, kind: r.kind, index: r.index }
+    out = { found: true, kind: r.kind, index: r.index }
+    if r.node.hasField("epBadge") then out.badge = r.node.epBadge
+    return out
 end function
 
 function choose(a as object) as object
@@ -585,6 +581,7 @@ sub openMenu(purpose, title, options, selected, anchor, extra, width)
 end sub
 
 function mediaFit(kind as string) as object
+    m.mediaHint = m.top.createChild("Label")
     m.item = { Type: kind }
     m.tracks = { audio: [{ index: 2, label: "English descriptive audio surround 7.1" }], subs: [{ index: 4, label: "French" }] }
     m.opts = { audio: 2, sub: 4, maxBitrate: 10000000, sourceId: "a" }
@@ -608,7 +605,7 @@ function mediaFit(kind as string) as object
     m.state = "media"
     m.mediaIdx = 1
     paintMedia()
-    result = { fits: w <= m.colW, controls: [], version: m.mediaPills[3].lbl.text, arrow: m.mediaPills[3].chev.uri }
+    result = { hint: m.mediaHint.text, fits: w <= m.colW, controls: [], version: m.mediaPills[3].lbl.text, arrow: m.mediaPills[3].chev.uri }
     for i = 0 to 2
         p = m.mediaPills[i]
         group = row.getChild(i)
@@ -635,6 +632,6 @@ function mediaFit(kind as string) as object
     result.kept = m.mediaPills[m.mediaIdx].id
     m.hasMedia = false
     buildMediaRow()
-    result.empty = row.getChildCount() = 0
+    result.empty = row.getChildCount() = 0 and not m.mediaHint.visible
     return result
 end function
