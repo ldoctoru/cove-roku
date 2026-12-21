@@ -34,6 +34,11 @@ sub Main()
     m.played = [blocked]
     t_eq(t_discover().getChildCount(),0,"blocked history")
     t_eq(m.calls,0,"no fallback for blocked seed")
+    m.srv = {id:"srv",userId:"adult"}
+    safe.Id = "../invalid"
+    m.played = [safe]
+    m.rec = [{RecommendationType:"BecauseYouWatched",BaselineItemName:"Allowed",Items:[child]}]
+    t_eq(t_discover().getChildCount(),0,"malformed history cannot name a row")
     t_end()
 end sub
 
