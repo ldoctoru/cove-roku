@@ -10,6 +10,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Changed
 
+- Shortened the Home banner and moved movie, series and episode details over full-screen artwork. Complete seasons show watched counts. Episode stills show ratings or availability when supplied.
+
 - Home uses compact actions, a single progress bar and row and item IDs to restore selection.
 - Because You Watched uses permitted history. Clearing a saved position requires confirmation.
 - Playback Info moves beside the next episode card and yields to controls and subtitle cues.

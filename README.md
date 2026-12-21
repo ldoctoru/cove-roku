@@ -16,7 +16,7 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 
 Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation runs across the top of the screen.
 
-- **Home** opens with a large featured title, Play or Resume and a row of dots showing your place in the banner.
+- **Home** opens with a shorter banner, a featured title, Play or Resume and a row of dots showing your place in the banner.
 - **Movies and Series** pair recommended rows with a larger Browse grid. The selected card lifts slightly and has a white outline. Green rings show resume progress, and green badges mark new, 4K or watched titles.
 - **Details** keeps Play in focus when you open a title. The **Player** puts a white timeline and chapter marks above the controls.
 - **Search, Favorites, Now Playing and Settings** use the same dark backgrounds, Inter lettering and white focus cues.
@@ -30,6 +30,10 @@ Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation r
 **Profiles and kids**
 - **Several profiles per server** with **Who's watching?** at launch, each with its own Continue Watching and favorites, and **its own settings**: Home rows and banner, top bar tabs, library filters and names, audio and subtitle language, and subtitle style. Theme music is chosen per profile too. Servers, quality, DTS and Remote settings stay shared on the TV.
 - A **PIN per profile** (only a salted hash is stored) and a **maximum rating per profile** (G, PG, PG-13, R): titles above it are hidden everywhere. PIN checks run in the background, so a wrong PIN never freezes the screen. A limited profile can't change its own limit or PINs, can't see admin tools, needs the parent PIN to hide or rename libraries, and unrated episodes follow their series' rating.
+
+**Details**
+
+Movies, series and episodes use full-screen artwork when enabled. Select MORE to read a long synopsis. On a movie or episode, move right through the actions to choose audio, subtitles or quality when available. On a series, use Left and Right on the season tabs, then Down to browse episodes. OK opens episode details and Play starts an available episode.
 
 **Home**
 
