@@ -74,6 +74,13 @@ function redraw(a as dynamic) as object
             m.seasonList.push({ Id: "s2", Name: "Season 2" })
             m.seasonList.push({ Id: "s3", Name: "Season 3" })
         end if
+        if a.selected <> invalid
+            m.seasonIndex = a.selected
+            m.episodesSeason = a.selected
+            m.seasonList[a.selected].Name = "A very long season name that needs truncation"
+            m.tabsViewW = 1000
+            m.longSubs = true
+        end if
         if a.special = true
             m.seasonList.unshift({ Id: "s0", Name: "Specials", IndexNumber: 0 })
             m.seasonIndex = 1
@@ -130,9 +137,12 @@ function bar(a as dynamic) as object
     cursor = tabs.findNode("cursor")
     band = tabs.findNode("band")
     labels = tabs.findNode("labels")
+    last = m.barPills.getChild(m.barPills.getChildCount() - 1)
     episode = ""
     if m.episodeList.count() > 0 then episode = m.episodeList[0].Id
     return {
+        edge: m.barPills.translation[0] + last.translation[0] + last.controlWidth
+        action: m.barPills.getChild(0).text
         hidden: m.rows.opacity = 0 or not m.rows.visible, waiting: m.tabDown = true
         label: tabs.items[0], guide: m.guide.text, selected: m.seasonIndex, episode: episode
         cur: tabs.cursorIndex, band: band.visible, bandX: band.translation[0]
@@ -167,6 +177,7 @@ sub openPicker(purpose as string, title as string, options as object, selectedId
 end sub
 
 function subPrefLabel() as string
+    if m.longSubs = true then return "Romanian - SUBRIP extended subtitle description"
     return "Romanian"
 end function
 

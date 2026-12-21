@@ -138,6 +138,29 @@ sub Main()
     t_ok(r.log = "load:s2" and r.episode = "", "OK clears old episodes and loads Season 2 once")
     r = d.callFunc("redraw", { state: "rows" })
     t_ok(r.selected = 1 and r.band and r.bandX > 0 and not r.cursor, "new selection restored")
+    t_case("current_season_actions")
+    for each pos in [0, 1, 2, -1]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        d.callFunc("episodes", { played: [true, false, false], subs: true })
+        idx = pos
+        if idx < 0 then idx = 0
+        d.callFunc("redraw", { multi: (pos >= 0), selected: idx })
+        r = d.callFunc("press", { key: "OK" })
+        t_ok(r.lit = "filter" and r.log = "" and r.action = "Show All", "OK focuses current season filter")
+        for each caption in ["Hide Watched", "Show All"]
+            r = d.callFunc("press", { key: "OK" })
+            t_ok(r.action = caption and r.lit = "filter" and r.log = "rows" and r.edge <= 1720, "toggle keeps actions visible and focused")
+        end for
+        for each target in ["markseason", "slang"]
+            r = d.callFunc("press", { key: "right" })
+            t_eq(r.lit, target, "reach adjacent action")
+        end for
+        for j = 1 to 3
+            d.callFunc("press", { key: "left" })
+        end for
+        r = d.callFunc("press", { ms: 500 })
+        t_ok(r.tabsOn and r.cur = idx and r.selected = idx and r.log = "", "return without a delayed switch")
+    end for
     t_case("rapid_season_action")
     for each remaining in [0, 2]
         for each mixed in [true, false]
@@ -257,6 +280,8 @@ sub t_dl_season_bar()
     t_ok(r.at = "tabs" and r.tabsOn and r.lit = "", "the focus on the tabs, not on Mark Season")
     r = d.callFunc("press", { key: "OK" })
     t_eq(r.log, "", "OK: no season marked")
+    t_eq(r.lit, "markseason", "OK focuses the first remaining action without activating it")
+    d.callFunc("press", { key: "left" })
     ' the same, with no redraw between the answer and OK
     d.callFunc("episodes", { played: [true, false, false] })
     d.callFunc("redraw", invalid)

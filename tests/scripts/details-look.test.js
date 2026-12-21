@@ -78,7 +78,7 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             },
         ],
     });
-    assert.equal(r.cases, 21);
+    assert.equal(r.cases, 22);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

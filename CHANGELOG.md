@@ -19,6 +19,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Press OK on the current season after episodes load to reach Show All or the first available season action without switching seasons.
+
 - Prevented Roku captions from appearing alongside the selected subtitle or when subtitles are Off.
 
 ## [1.17.0] - 2026-12-20
