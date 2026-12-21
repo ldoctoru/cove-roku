@@ -92,6 +92,7 @@ sub init()
     m.sort = "name"
     m.order = ""
     m.defSort = "name"
+    m.favorites = false
     m.show = "all"
     m.genre = ""
     m.letter = ""
