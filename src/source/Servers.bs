@@ -185,6 +185,13 @@ namespace Servers
 
     ' Changes one stored field of a user (n, t, a, p, r, h); "" removes p / r / h
     ' (v1.10.3 SE-04) false when the server or user isn't saved, or the registry refused the write
+    sub clearFindSession()
+        if m.global = invalid then return
+        for each fieldName in ["searchMemo", "genreCache", "libPositions", "seriesRatings"]
+            if m.global.hasField(fieldName) then m.global[fieldName] = {}
+        end for
+    end sub
+
     function setUserField(serverId as string, userId as string, key as string, value as string) as boolean
         list = all()
         for each s in list
@@ -196,7 +203,9 @@ namespace Servers
                 else
                     u[key] = value
                 end if
-                return saveAll(list)
+                saved = saveAll(list)
+                if saved and (key = "r" or key = "h") then clearFindSession()
+                return saved
             end if
         end for
         return false
@@ -250,6 +259,7 @@ namespace Servers
                     return false
                 end if
                 ' (v1.6 ST-9) their own settings go with them
+                clearFindSession()
                 PrefScope.forgetProfile(userId)
                 return true
             end if
@@ -369,6 +379,7 @@ namespace Servers
             Log.line("Cove: server removal not saved (registry)")
             return false
         end if
+        if gone <> invalid then clearFindSession()
         if gone <> invalid then forgetAll(id, gone)
         PrefScope.sync()
         ' (its library order goes with it)

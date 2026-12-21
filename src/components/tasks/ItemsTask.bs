@@ -23,11 +23,28 @@ sub work()
         end if
         list = r.json
         total = 0
+        unknownTotal = true
         if GetInterface(list, "ifAssociativeArray") <> invalid
             total = Util.toNumber(r.json.TotalRecordCount)
+            unknownTotal = r.json.TotalRecordCount = invalid or total <= 0
             list = r.json.Items
         end if
-        if type(list) <> "roArray" then list = []
+        if type(list) <> "roArray"
+            m.top.error = "Invalid list response."
+            return
+        end if
+        pageKey = ""
+        for each entry in list
+            if not Util.isAA(entry)
+                m.top.error = "Invalid list entry."
+                return
+            end if
+            if m.top.kind <> "names" and Util.toText(entry.Id) = ""
+                m.top.error = "Missing item identifier."
+                return
+            end if
+            pageKey = pageKey + "|" + Util.toText(entry.Id)
+        end for
         ' (only objects: a wrong type in the list would stop at the first field read)
         ' (served: what the server sent, before the rating filter; the caller pages from it, R-3)
         served = list.count()
@@ -38,7 +55,7 @@ sub work()
             if Util.isAA(it) and (m.top.kind = "person" or Ratings.allowed(srv, it)) then kept.push(it)
         end for
         list = kept
-        if total = 0 then total = list.count()
+        if unknownTotal then total = list.count()
         kind = m.top.kind
         if kind = "names"
             names = []
@@ -56,10 +73,10 @@ sub work()
                 holder.appendChild(Items.node(srv, it, kind = "landscape"))
             end if
         end for
-        m.top.result = { nodes: holder, total: total, served: served, startIndex: m.top.startIndex, gen: m.top.gen, viewGen: m.top.viewGen, kind: kind }
+        m.top.result = { nodes: holder, unknownTotal: unknownTotal, pageKey: pageKey, total: total, served: served, startIndex: m.top.startIndex, gen: m.top.gen, viewGen: m.top.viewGen, kind: kind }
     catch e
-        Log.line("Cove: ItemsTask failed: " + Util.redact(Util.toText(e.message)))
-        m.top.error = "Loading failed: " + Util.toText(e.message)
+        Log.line("Cove: ItemsTask failed")
+        m.top.error = "Loading failed."
     end try
     ' (v1.7.1 NV6-2) the batched log lines left
     Log.flush()

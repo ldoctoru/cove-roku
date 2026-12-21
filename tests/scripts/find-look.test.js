@@ -41,7 +41,7 @@ test("search: grouped results, late and repeated answers, focus, OK / Play, empt
                 + fns(["typed", "typing", "setText", "fire", "deliver", "fail", "focusResults", "focusKeyboard", "press", "choose", "retry", "backStale", "release", "probe"]),
             parts: [{
                 component: "components/search/SearchScreen.brs",
-                names: ["onText", "search", "searchRequests", "runSearch", "onResult", "onError", "showResults", "undim", "onSelected", "onKeyEvent", "hidePanel", "onErrorChosen", "onFocusChanged", "focusedCard", "keepTerm", "onServer"],
+                names: ["onText", "search", "searchRequests", "runSearch", "onResult", "onError", "showResults", "undim", "onSelected", "onKeyEvent", "hidePanel", "onErrorChosen", "onFocusChanged", "focusedCard", "keepTerm", "onServer", "drawActions", "focusAction", "actionKey", "expandGroups"],
                 optional: ["onReleased", "ownsTask", "dropRun", "hideResults"],
             }],
         }],
