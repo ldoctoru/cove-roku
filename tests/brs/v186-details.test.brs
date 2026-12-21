@@ -25,9 +25,9 @@ sub test_d3_episodeLabel()
 end sub
 
 sub test_d3_episodeLine()
-    t_eq(DetailsHead_episodeLine({ ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2, Name: "Pilot" }), "S1:E1-2 - Pilot", "double episode line")
-    t_eq(DetailsHead_episodeLine({ ParentIndexNumber: 2, IndexNumber: 7, Name: "Under the Influence" }), "S2:E7 - Under the Influence", "unchanged")
-    t_eq(DetailsHead_episodeLine({ IndexNumber: 3 }), "E3", "number only")
+    t_eq(DetailsHead_episodeLine({ ParentIndexNumber: 1, IndexNumber: 1, IndexNumberEnd: 2, Name: "Pilot" }), "S01E01-02 · Pilot", "double episode line")
+    t_eq(DetailsHead_episodeLine({ ParentIndexNumber: 2, IndexNumber: 7, Name: "Under the Influence" }), "S02E07 · Under the Influence", "unchanged")
+    t_eq(DetailsHead_episodeLine({ IndexNumber: 3 }), "E03", "number only")
     t_eq(DetailsHead_episodeLine({ Name: "Pilot" }), "Pilot", "no numbers")
 end sub
 

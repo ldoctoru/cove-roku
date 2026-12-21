@@ -61,6 +61,8 @@ sub init()
     m.action = m.top.findNode("action")
     m.actionLabel = m.top.findNode("actionLabel")
     m.upNext = m.top.findNode("upNext")
+    m.upNext.observeField("visible", "placePlaybackInfo")
+    m.subLayer.observeField("cueActive", "placePlaybackInfo")
     m.progressTimer = m.top.findNode("progressTimer")
     m.closeTimer = m.top.findNode("closeTimer")
     m.countdown = m.top.findNode("countdown")
@@ -171,6 +173,8 @@ sub init()
     ' Are you still watching?: episodes started by the countdown since the last key press, and the time
     ' since that press (both span episodes, so they live outside resetState)
     m.still = m.top.findNode("still")
+    m.still.observeField("visible", "placePlaybackInfo")
+    m.errorBox.observeField("visible", "placePlaybackInfo")
     m.stillKind = ""
     m.stillBtn = 0
     m.autoCount = 0
@@ -226,6 +230,7 @@ sub resetState()
     clearSubs()
     m.seekTarget = -1.0
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.osd.opacity = 0
     m.pauseClock = invalid
     ' playback speed (* menu → Speed), back to Settings → Playback → Default speed (v1.0 F-3) for every new
@@ -661,7 +666,9 @@ sub onInfo(r as object)
             m.opts.burn = st.index >= 0 and not Tracks.findSub(m.tracks, st.index).isText
             Log.line(Tracks.startSubLine(m.tracks, st.index, st.from))
         end if
-        selectReplaySub()
+        ' An explicit Off overrides the automatic Instant Replay fallback.
+        if picked and m.opts.sub < 0 then m.subLang = "off"
+        if m.subLang <> "off" and (m.subLang <> "" or seriesPref <> "off") then selectReplaySub()
         if m.opts.sub >= 0 then Log.line("Cove: player subtitle chosen track " + Util.toText(m.opts.sub) + " (" + Util.toText(Tracks.subKindOf(m.tracks, m.opts.sub)) + ")")
         ' Jellyfin keeps intro / credits (and recaps, previews, commercials) as media segments
         if Util.toText(m.top.server.type) = "jellyfin" then get("/MediaSegments/" + m.top.item.id + "?includeSegmentTypes=Intro&includeSegmentTypes=Outro&includeSegmentTypes=Recap&includeSegmentTypes=Preview&includeSegmentTypes=Commercial", { kind: "segments", itemId: m.top.item.id })
@@ -1032,8 +1039,9 @@ sub onStream(ev as object)
     ' A text subtitle: Cove downloads the server's SRT and draws it (SubtitleLayer); Roku's captions stay off
     m.video.content = c
     playerMark("stream URL set")
-    ' (no subtitleTracks, so Roku's renderer has nothing to show; the Roku's global caption mode is left alone)
-    m.video.subtitleTrack = ""
+    ' Roku can auto-select in-stream captions after content assignment. Video.suppressCaptions
+    ' stays on for this node, including late HLS tracks, without changing globalCaptionMode.
+    Log.line("Cove: native caption suppression " + Util.toText(m.video.suppressCaptions))
     loadTextSub()
     ' (a new title starts at 1×; a restart for other settings keeps the chosen speed)
     if speedSupported() then m.video.setField("playbackSpeed", m.speed)
@@ -1049,7 +1057,7 @@ end sub
 
 sub selectReplaySub()
     m.replaySub = -1
-    if m.opts.sub < 0 and Subs.rokuMode() = "Instant replay"
+    if m.opts.sub < 0 and m.subLang <> "off" and Subs.rokuMode() = "Instant replay"
         rs = Tracks.subForLanguage(m.tracks, Subs.rokuLanguage())
         if rs >= 0 and Tracks.findSub(m.tracks, rs).isText then m.replaySub = rs
         Log.line("Cove: Roku captions on instant replay -> track " + Util.toText(rs))
@@ -1871,6 +1879,7 @@ sub showPlayError(text as string, atSec as float, why as string)
     hideLoading()
     if m.picker <> invalid then closePicker()
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.osd.opacity = 0
     ' (the failed session ends on the server, as before a restart; the position is kept)
     ' (v1.10.3 JX-6) as failed, also before the first frame: Try Again replaces the session
@@ -1998,6 +2007,7 @@ sub retryFromPanel(id as string)
         ' (for this title only: the series' language stays)
         m.opts.sub = -1
         m.opts.burn = false
+        m.replaySub = -1
         clearSubs()
         m.retried = false
         m.loadNote = ""
@@ -2365,6 +2375,7 @@ sub onFinished()
         drawUpNextCard()
         showUpNextStill(m.next)
         m.osdShown = false
+        if m.pbInfo <> invalid then placePlaybackInfo()
         m.osd.opacity = 0
         liftSubs(false)
         m.upNext.visible = true
@@ -2435,6 +2446,7 @@ sub showCreditsCard(p as float)
     if m.marks.credits > 0 then src = "credits marker"
     Log.line("Cove: player up next shown at " + Util.toText(Int(p)) + " s (" + Util.toText(src) + ", " + Util.toText(m.count) + " s left" + ")")
     announcement = Speak.clean("Up Next: " + m.top.findNode("upNextTitle").text + ", " + m.top.findNode("upNextEpisode").text) + ". " + Speak.button("Play Now") + Speak.position(0, 2) + ", plays in " + m.count.toStr() + " seconds"
+    announcement = announcement + ". Press Back to return to credits, or Right for the Back to Credits button."
     if m.cardLook = "episode" then announcement = announcement + ". " + m.top.findNode("cardWarning").text
     Speak.say(announcement)
 end sub
@@ -2668,6 +2680,7 @@ sub openPicker(purpose as string, title as string, options as object, selectedId
     p.observeField("cancelled", "onPickerCancelled")
     m.top.appendChild(p)
     m.picker = p
+    if m.pbInfo <> invalid then placePlaybackInfo()
     p.setFocus(true)
 end sub
 
@@ -2677,6 +2690,7 @@ sub closePicker()
         m.picker.unobserveField("cancelled")
         m.top.removeChild(m.picker)
         m.picker = invalid
+        if m.pbInfo <> invalid then placePlaybackInfo()
         m.subLayer.sample = ""
         ' (PL-14: hidden again for an Instant replay subtitle)
         m.subLayer.visible = not m.replayReady or m.opts.sub >= 0
@@ -2840,13 +2854,14 @@ sub onPicked(ev as object)
         m.opts.maxBitrate = v
         m.sessionMaxBitrate = v
         restart = true
-    else if c.purpose = "subs" and v <> m.opts.sub
+    else if c.purpose = "subs" and (v <> m.opts.sub or v < 0)
         s = Tracks.findSub(m.tracks, v)
         wasBurned = m.opts.burn
         m.opts.sub = v
         m.opts.burn = s <> invalid and not s.isText
         if s <> invalid then m.subLang = s.language
         if s = invalid then m.subLang = "off"
+        m.replaySub = -1
         ' remembered for the series, like on the Mac
         if langKey() <> "" and m.subLang <> "" then Prefs.setSeriesSubLang(langKey(), m.subLang)
         ' Text subtitles are Cove's own layer, so switching them is on the spot; a burned-in one (to or from)
@@ -3064,6 +3079,7 @@ function onKeyEvent(key as string, press as boolean) as boolean
             leavePlayer()
         else
             m.osdShown = false
+            if m.pbInfo <> invalid then placePlaybackInfo()
             m.spokenKey = ""
             fadeOsd(0.0)
             focusPlayer()
@@ -3471,6 +3487,7 @@ sub showOsd(autoHide as boolean, area = "row" as string)
     pauseCreditsCard()
     if not m.osdShown
         m.osdShown = true
+        if m.pbInfo <> invalid then placePlaybackInfo()
         m.area = area
         m.idx = 0
         m.rowBack = -1
@@ -3488,6 +3505,7 @@ end sub
 sub hideOsd()
     if m.video.state = "paused" or m.seekTarget >= 0 or m.picker <> invalid then return
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.spokenKey = ""
     ' (v1.5.2 P5-10) the controls hid: the Episodes press waiting for its list is dropped
     m.epPanelWanted = false
@@ -4300,6 +4318,7 @@ sub showChapters()
     p.observeField("cancelled", "onPickerCancelled")
     m.top.appendChild(p)
     m.picker = p
+    if m.pbInfo <> invalid then placePlaybackInfo()
     p.setFocus(true)
     Log.line("Cove: chapters panel, " + Util.toText(list.count()) + " chapters, at " + Util.toText(cur))
 end sub
@@ -4459,7 +4478,7 @@ sub togglePlaybackInfo()
         return
     end if
     m.pbInfo = createObject("roSGNode", "PlaybackInfoOverlay")
-    m.pbInfo.translation = [892, 64]
+    placePlaybackInfo()
     m.top.findNode("title").width = 780
     m.top.findNode("meta").width = 780
     ' above the controls, under the status text, Skip intro, Up next and the side panels
@@ -4481,6 +4500,16 @@ sub togglePlaybackInfo()
     refreshPlaybackInfo()
 end sub
 
+sub placePlaybackInfo()
+    if m.pbInfo = invalid then return
+    busy = m.osdShown or m.picker <> invalid or m.still.visible or m.errorBox.visible
+    if m.subLayer.visible and m.subLayer.cueActive then busy = true
+    bounds = PlayerLook.infoBounds(m.upNext.visible, busy)
+    m.pbInfo.visible = bounds.visible
+    m.pbInfo.translation = [bounds.x, bounds.y]
+    if m.pbInfo.panelWidth <> bounds.w then m.pbInfo.panelWidth = bounds.w
+end sub
+
 sub refreshPlaybackInfo()
     if m.pbInfo = invalid then return
     if m.closing
@@ -4490,6 +4519,7 @@ sub refreshPlaybackInfo()
     ' the server's view of a conversion (TranscodingInfo) every 3 s
     if m.pbTick mod 2 = 0 then askSessionInfo()
     m.pbTick = m.pbTick + 1
+    placePlaybackInfo()
     m.pbInfo.lines = playbackInfoLines()
 end sub
 
@@ -4824,6 +4854,7 @@ sub openSubsMenu()
     p.observeField("cancelled", "onPickerCancelled")
     m.top.appendChild(p)
     m.picker = p
+    if m.pbInfo <> invalid then placePlaybackInfo()
     p.setFocus(true)
     ' (no subtitle on screen while paused: a sample line shows the style; PL-14: also with Roku captions on
     ' Instant replay, which keep the layer hidden)
@@ -4848,6 +4879,7 @@ sub askStill(kind as string)
     m.countdown.control = "stop"
     m.hideTimer.control = "stop"
     m.osdShown = false
+    if m.pbInfo <> invalid then placePlaybackInfo()
     m.osd.opacity = 0
     liftSubs(false)
     name = Util.toText(m.top.item.title)
@@ -5308,6 +5340,7 @@ sub onSubSearch(ev as object)
             return
         end if
         ' the new track list (the item's streams too, for the playback info), and the new subtitle on
+        wasBurned = m.opts.burn
         remapTracks(fresh, false)
         ' (PL-6: the Subtitles button too, for a title that had none)
         buildTools()
@@ -5315,7 +5348,6 @@ sub onSubSearch(ev as object)
             m.info.MediaSources = r.json.MediaSources
             m.info.MediaStreams = r.json.MediaStreams
         end if
-        wasBurned = m.opts.burn
         m.opts.sub = added.index
         m.opts.burn = false
         m.subLang = added.language
@@ -5379,6 +5411,7 @@ sub remapTracks(fresh as object, reload as boolean)
     m.tracks = fresh
     if old = invalid then return
     moved = false
+    wasBurned = m.opts.burn
     if m.opts.sub >= 0
         ns = Tracks.rematch(old.subs, fresh.subs, m.opts.sub)
         if ns <> m.opts.sub
@@ -5397,7 +5430,15 @@ sub remapTracks(fresh as object, reload as boolean)
     if m.deferAudio >= 0 then m.deferAudio = Tracks.rematch(old.audio, fresh.audio, m.deferAudio)
     m.opts.defaultAudio = Tracks.defaultAudio(fresh)
     ' (a burned-in one stays in the picture until the next restart, which asks for its new index)
-    if moved and reload and not m.opts.burn then loadTextSub()
+    if moved and reload and not m.opts.burn
+        if wasBurned
+            ' The track disappeared from metadata, but its pixels remain until we replace the stream.
+            clearSubs()
+            restartAt(m.video.position)
+        else
+            loadTextSub()
+        end if
+    end if
 end sub
 
 sub onStreamsCheck(r as object)
@@ -5408,12 +5449,14 @@ sub onStreamsCheck(r as object)
     if added.count() = 0 then return
     Log.line("Cove: player subtitles check found " + Util.toText(added.count()) + " new track(s)")
     ' (v1.5.2 P5-11) the chosen audio / subtitle follow their new indexes
+    wasBurned = m.opts.burn
     remapTracks(fresh, true)
     if m.info <> invalid
         m.info.MediaSources = r.json.MediaSources
         m.info.MediaStreams = r.json.MediaStreams
     end if
     buildTools()
+    if wasBurned and not m.opts.burn then return
     turnedOn = false
     ' subtitles were off: the language from Settings → Subtitles ("Always load") or the one chosen before
     ' (v1.5.2 P5-9: not when they were turned Off, in the player, on the series page or on the details page)
@@ -5475,6 +5518,7 @@ sub openBazarr()
     f.observeField("closed", "onBazarrClosed")
     m.top.appendChild(f)
     m.picker = f
+    if m.pbInfo <> invalid then placePlaybackInfo()
     f.start = true
     f.setFocus(true)
 end sub

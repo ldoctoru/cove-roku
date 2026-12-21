@@ -1,0 +1,213 @@
+import "pkg:/source/HomeLayout.bs"
+import "pkg:/source/Theme.bs"
+import "pkg:/source/Speak.bs"
+
+sub init()
+    m.top.focusable = true
+    m.controls = m.top.findNode("controls")
+    m.preview = m.top.findNode("preview")
+    m.font = Theme.monoFont("medium", 25)
+    m.heading = Theme.monoFont("semibold", 34)
+    m.fields = [
+        { key: "server", title: "Use Server Layout" },
+        { key: "homeAppearance", title: "Banner", values: ["Logo", "Text"] },
+        { key: "source", title: "Banner Source", values: ["rows", "newest", "random", "favorites"] },
+        { key: "homeRotation", title: "Rotate (seconds, 0 off)", values: ["0", "9", "15"] },
+        { key: "refresh", title: "Refresh (minutes, 0 on load)", values: ["0", "15", "30", "60"] },
+        { key: "homeDensity", title: "Posters per row", values: ["8", "9"] },
+        { key: "cardText", title: "Card Text", values: ["under", "on"] }
+    ]
+end sub
+
+sub openDraft()
+    m.d = m.top.config
+    m.index = 0
+    m.start = 0
+    m.endRows = m.fields.count() + m.d.order.count()
+    drawEditor()
+end sub
+
+sub labelAt(parent as object, txt as string, x as integer, y as integer, w as integer, selected = false as boolean, heading = false as boolean)
+    l = parent.createChild("Label")
+    l.font = m.font
+    if heading then l.font = m.heading
+    l.width = w
+    l.height = 52
+    l.vertAlign = "center"
+    l.translation = [x, y]
+    l.text = txt
+    if selected then l.color = "0x101010FF"
+end sub
+
+function editorEntry(i as integer) as string
+    if i = m.endRows then return "Apply"
+    if i > m.endRows then return "Cancel"
+    if i < m.fields.count()
+        f = m.fields[i]
+        if i > 0
+            valText = m.d[f.key]
+            if f.key = "source"
+                for each choice in HomeBanner.sourceOptions()
+                    if choice.id = valText then valText = choice.label
+                end for
+            end if
+            return f.title + "    ‹ " + valText + " ›"
+        end if
+        if m.d.server then return f.title + "    On"
+        return f.title + "    Off"
+    end if
+    id = m.d.order[i - m.fields.count()]
+    state = "Off"
+    if m.d.flags[id] then state = "On"
+    if m.d.server and id.left(1) <> "L" then state = "Server"
+    return state + "    " + m.d.names[id]
+end function
+
+sub drawEditor()
+    m.controls.removeChildrenIndex(m.controls.getChildCount(), 0)
+    labelAt(m.controls, "Customize Home", 0, -84, 800, false, true)
+    if m.index < m.start then m.start = m.index
+    if m.index > m.start + 12 then m.start = m.index - 12
+    for i = m.start to m.start + 12
+        if i > m.endRows + 1 then exit for
+        y = (i - m.start) * 58
+        if i = m.index
+            rect = m.controls.createChild("Rectangle")
+            rect.width = 764
+            rect.height = 52
+            rect.translation = [0, y]
+        end if
+        labelAt(m.controls, editorEntry(i), 18, y, 730, i = m.index)
+    end for
+    labelAt(m.controls, "← →  Move or adjust     OK  Toggle or select     Back  Discard", 0, 781, 830)
+    refreshPreview()
+    if m.top.isInFocusChain()
+        position = Speak.position(m.index, m.endRows + 2)
+        if m.index >= m.fields.count() and m.index < m.endRows then position = ". Row " + Speak.position(m.index - m.fields.count(), m.d.order.count())
+        Speak.say(editorEntry(m.index) + position + ". Unsaved preview.")
+    end if
+end sub
+
+sub refreshPreview()
+    if m.d = invalid then return
+    m.preview.removeChildrenIndex(m.preview.getChildCount(), 0)
+    labelAt(m.preview, "Preview", 0, -84, 850, false, true)
+    bannerLabel = m.preview.getChildCount()
+    sampled = false
+    labelAt(m.preview, "Banner preview", 0, -20, 850, false, m.d.homeAppearance = "Logo")
+    labelAt(m.preview, m.d.source + "  ·  Rotate " + m.d.homeRotation + " s  ·  Refresh " + m.d.refresh + " min", 0, 22, 850)
+    hint = "Recently Added follows imports. Released follows premieres."
+    if m.d.server then hint = "Server controls rows. Library switches still apply."
+    if m.d.server and m.d.active <> true then hint = "Server order unavailable here. Cove order shown."
+    if m.index = 2 then hint = "Without eligible rows, banners may use all permitted libraries."
+    labelAt(m.preview, hint, 0, 775, 890)
+    root = m.top.content
+    shown = {}
+    order = m.d.order
+    if m.d.server and m.d.active = true then order = []
+    if root <> invalid
+        for i = 0 to root.getChildCount() - 1
+            r = root.getChild(i)
+            id = Util.toText(r.rowId)
+            if id.left(8) = "because:" then id = "because"
+            shown[id] = r
+            if m.d.server and m.d.active = true then order.push(id)
+        end for
+    end if
+    for each sourceId in order
+        sampleRow = shown[sourceId]
+        enabled = m.d.flags[sourceId] = true or (m.d.server and sourceId.left(1) <> "L")
+        if sampleRow <> invalid and (enabled or m.d.source <> "rows") and sourceId <> "upcoming"
+            for each sample in sampleRow.getChildren(-1, 0)
+                eligible = sample.itemType = "Movie" or sample.itemType = "Series"
+                if m.d.source = "rows" and sample.itemType = "Episode" then eligible = true
+                if m.d.source = "favorites" and sample.favorite <> true then eligible = false
+                if m.d.source = "newest" and sourceId <> "recent" and sourceId.left(1) <> "L" then eligible = false
+                if eligible and Util.toText(sample.backdrop) <> ""
+                    m.preview.getChild(bannerLabel).text = sample.title
+                    sampled = true
+                    exit for
+                end if
+            end for
+            if sampled then exit for
+        end if
+    end for
+    y = 72
+    first = 0
+    if m.index >= m.fields.count() and m.index < m.endRows and not m.d.server then first = m.index - m.fields.count()
+    for i = first to order.count() - 1
+        id = order[i]
+        if m.d.flags[id] = true or (m.d.server and id.left(1) <> "L")
+            row = shown[id]
+            name = Util.toText(m.d.names[id])
+            if row <> invalid then name = row.title
+            labelAt(m.preview, name, 0, y, 870)
+            n = m.d.homeDensity.toInt()
+            if id = "resume" or id = "nextup" or id = "libraries" or id = "upcoming" then n = 4
+            if row <> invalid and row.landscape = true then n = 4
+            w = Int(880 / n)
+            for j = 0 to n - 1
+                tile = m.preview.createChild("Rectangle")
+                tile.translation = [j * w, y + 56]
+                tile.width = w - 10
+                tile.height = 68
+                if n = 4 and m.d.cardText = "on" then tile.height = 92
+                tile.color = "0x333333FF"
+                if row <> invalid and j < row.getChildCount()
+                    captionY = y + 120
+                    if n = 4 and m.d.cardText = "on" then captionY = y + 94
+                    labelAt(m.preview, row.getChild(j).title, j * w + 6, captionY, w - 22)
+                end if
+            end for
+            y = y + 170
+            if y > 600 then exit for
+        end if
+    end for
+end sub
+
+function onKeyEvent(key as string, press as boolean) as boolean
+    if not press then return true
+    if m.d.owner <> PrefScope.current()
+        m.top.applied = false
+        return true
+    end if
+    if key = "back" or (key = "OK" and m.index > m.endRows)
+        m.top.applied = false
+        return true
+    end if
+    if key = "OK" and m.index = m.endRows
+        if HomeLayout.saveDraft(m.d)
+            m.top.applied = true
+        else
+            msg = "Unable to save. Keep a row enabled and check the profile."
+            labelAt(m.preview, msg, 0, 830, 890)
+            Speak.say(msg)
+        end if
+        return true
+    end if
+    if key = "up" and m.index > 0
+        m.index = m.index - 1
+    else if key = "down" and m.index < m.endRows + 1
+        m.index = m.index + 1
+    else if key = "left" or key = "right" or key = "OK"
+        delta = 0
+        if key = "left" then delta = -1
+        if key = "right" then delta = 1
+        if m.index = 0
+            m.d.server = not m.d.server
+        else if m.index < m.fields.count() and delta <> 0
+            f = m.fields[m.index]
+            n = f.values.count()
+            m.d[f.key] = f.values[(HomeLayout.indexIn(f.values, m.d[f.key]) + delta + n) mod n]
+        else if m.index >= m.fields.count() and m.index < m.endRows
+            i = m.index - m.fields.count()
+            id = m.d.order[i]
+            HomeLayout.editRow(m.d, i, delta)
+            m.index = m.fields.count() + HomeLayout.indexIn(m.d.order, id)
+        end if
+    else
+        return true
+    end if
+    drawEditor()
+    return true
+end function

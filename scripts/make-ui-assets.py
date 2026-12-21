@@ -450,6 +450,7 @@ def draw_all():
         # a plain clear -> bg fade (under the rows when the backdrop follows the focused title)
         save(strip(4, 256, ramp([(0, 0), (1, 255)]), rgb), "fade_%s.png" % name)
     # (v1.4 H5) the Mac's left fade: black 75 % -> clear at 60 % of the width (drawn full width)
+    save(strip(512, 4, ramp([(0, 255), (0.32, 215), (0.48, 170), (0.70, 0), (1, 0)]), vertical=False), "details_left.png")
     save(strip(512, 4, ramp([(0, 191), (0.6, 0), (1, 0)]), vertical=False), "scrim_left.png")
     save(strip(512, 4, ramp([(0, 0), (1, 166)]), vertical=False), "scrim_right.png")
     save(strip(4, 128, ramp([(0, 0), (1, 204)])), "scrim_card.png")

@@ -66,12 +66,16 @@ sub Main()
     end for
     t_case("details")
     m.top = createObject("roSGNode", "Group")
+    m.cinematic = true
     m.artLow = { uri: "" }
     m.artImg = { uri: "", loadStatus: "failed" }
     m.artLowSource = "https://example.org/preview"
     m.artSource = "https://example.org/full"
     m.artFallback = ""
     m.artLowFallback = ""
+    renderHeaderArt()
+    t_ok(m.artLow.uri = "" and m.artImg.uri = "", "cinematic header decodes neither foreground layer")
+    m.cinematic = false
     renderHeaderArt()
     t_eq(m.artLow.uri, m.artLowSource, "failed full retains preview")
     m.top.visible = false

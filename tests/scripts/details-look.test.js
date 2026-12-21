@@ -69,16 +69,16 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
                     + '<function name="episodeFocus" /><function name="openTitle" /><function name="panelFit" /><function name="mediaFit" /><function name="dress" /><function name="snap" />',
                 parts: [{
                     component: details,
-                    names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
+                    names: ["onResponse", "listOf", "episodesAnswerWanted", "onReleased", "dropPending", "buildRowsContent", "appendEpisodeNodes", "cardRef", "addRowSpec", "newRow", "shownEpisodes", "canFilterWatched",
                         "onRowSelected", "playKey", "episodeOpenAction", "buildButtons", "playTarget", "seriesTarget", "boxTarget", "targetPending", "showProgress",
                         // (fix round) another title on the page
                         "load", "get", "beginItem", "clearHeader", "askAccount", "clearLogo", "layoutHeader", "setCredit", "drawInfoRow", "infoLabel", "criticIcon", "drawOverviewSkeleton", "skeletonColor",
-                        "buildButtonNodes", "buildMediaRow", "mediaValue", "effectiveAudio", "openTrackList", "openQualityList", "openVersionList", "mediaParts", "mediaPill", "paintMedia", "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
+                        "buildButtonNodes", "buildMediaRow", "mediaValue", "setSummary", "updateSeriesSummary", "defaultSubPick", "buttonSpeech", "effectiveAudio", "openTrackList", "openQualityList", "openVersionList", "mediaParts", "mediaPill", "paintMedia", "drawMediaSkeleton", "drawButtonSkeleton", "closeListName"],
                 }],
             },
         ],
     });
-    assert.equal(r.cases, 21);
+    assert.equal(r.cases, 22);
     assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -106,7 +106,7 @@ test("details and person markup: monochrome parts, one focus cue (no list focus 
     assert.match(d, /<UiSegTabs id="seasonTabs"/, "the season tabs");
     assert.match(d, /<Poster id="logoNext"/, "the spare logo (no flicker)");
     assert.match(d, /<field id="released" type="boolean" onChange="onReleased" \/>/, "MainScene's release reaches the page");
-    assert.match(d, /<Group id="art" translation="\[100,110\]">/, "the artwork 100 px in");
+    assert.match(d, /<Group id="art" visible="false" translation="\[100,110\]">/, "the artwork 100 px in");
     assert.doesNotMatch(d, /<Font role=/, "no system fonts: Inter from Theme.monoFont");
     const bs = read("src/components/details/DetailsScreen.bs");
     assert.match(bs, /createChild\("UiPill"\)/, "the buttons are UiPill capsules");
@@ -167,8 +167,8 @@ test("Details OK and Play deliver the selected episode or movie to the player", 
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("one header backing behind all information below the title", () => {
+test("the header title and episode line sit directly over the fades", () => {
     const xml = noComments(read("src/components/details/DetailsScreen.xml"));
-    assert.equal(xml.match(/id="controlBack"/g)?.length, 1);
-    assert.match(xml, /id="title"[^>]*>\s*<Poster id="controlBack"[^>]*>\s*<Label id="epLine"/);
+    assert.doesNotMatch(xml, /id="controlBack"/);
+    assert.match(xml, /id="title"[^>]*>\s*<Label id="epLine"/);
 });

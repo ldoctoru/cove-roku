@@ -24,15 +24,21 @@ sub Main()
     page = t_dl_reply_page()
     for each kind in ["Episode", "Movie"]
         panel = t_dl_reply_page().callFunc("panelFit", kind)
-        t_ok(panel.visible and panel.spans and panel.clear, kind + " panel fills column, clear of rows")
-        t_eq(panel.gap, 12, "title outside panel")
-        t_eq(panel.pad, 16, "first line inset")
-        t_eq(panel.bottom, 16, "media inset")
+        t_ok(panel.clear, kind + " progress clear of rows")
+        t_eq(panel.gap, 12, "first line below logo")
+        t_eq(panel.x, 100, "left safe inset")
+        t_eq(panel.bottom, 114, "progress below actions")
         t_ok(panel.bounded, "long metadata and director stay in the column")
-        t_eq(panel.inset, 16, "no gap for missing metadata")
-        t_eq(panel.sparse, 16, "ends after actions without optional rows")
-        t_ok(panel.hidden, "no backing outside compact mode")
+        t_eq(panel.inset, 12, "no gap for missing metadata")
+        t_eq(panel.sparse, 640, "short header retains shelf baseline")
         fit = page.callFunc("mediaFit", kind)
+        t_eq(fit.hint, "subtitles, French", "focused icon explains its value")
+        t_ok(fit.summary.instr("French · 10 Mbit/s (1080p)") > 0, "summary returns after focus leaves")
+        t_ok(fit.changed.instr("Off · 10 Mbit/s (1080p)") > 0, "summary follows subtitle change")
+        t_eq(fit.action, "Add to Favorites", "round action label")
+        t_eq(fit.series, "English 5.1 · Off · Automatic (1080p)", "series uses matching streams")
+        t_ok(fit.other.instr("English") < 0, "new target drops stale streams")
+        t_ok(fit.hidden, "label leaves with focus")
         t_ok(fit.fits, "media row fits " + kind)
         t_ok(fit.centered and fit.divider and fit.empty, "centered controls and conditional divider")
         t_eq(fit.kept, "version", "track changes preserve Version by id")
@@ -78,6 +84,11 @@ sub Main()
     pill.focused = true
     t_eq(pill.findNode("fill").uri, UiKit_capsule(76, "focus"), "white focus wins")
     t_eq(pill.findNode("fill").opacity, 1.0, "focus restores opaque surface")
+    pill.focused = false
+    pill.charcoal = true
+    t_eq(pill.findNode("fill").blendColor, "0x303034FF", "opaque charcoal")
+    pill.focused = true
+    t_eq(pill.findNode("fill").blendColor, "0xFFFFFFFF", "white on focus")
     t_case("a_choice_from_a_list_of_an_earlier_title_or_season_is_dropped")
     t_dl_stale_picker()
     t_case("logo_loads_behind_the_title_and_never_flickers")
@@ -127,6 +138,29 @@ sub Main()
     t_ok(r.log = "load:s2" and r.episode = "", "OK clears old episodes and loads Season 2 once")
     r = d.callFunc("redraw", { state: "rows" })
     t_ok(r.selected = 1 and r.band and r.bandX > 0 and not r.cursor, "new selection restored")
+    t_case("current_season_actions")
+    for each pos in [0, 1, 2, -1]
+        d = createObject("roSGNode", "DetailsSeasonPage")
+        d.callFunc("episodes", { played: [true, false, false], subs: true })
+        idx = pos
+        if idx < 0 then idx = 0
+        d.callFunc("redraw", { multi: (pos >= 0), selected: idx })
+        r = d.callFunc("press", { key: "OK" })
+        t_ok(r.lit = "filter" and r.log = "" and r.action = "Show All", "OK focuses current season filter")
+        for each caption in ["Hide Watched", "Show All"]
+            r = d.callFunc("press", { key: "OK" })
+            t_ok(r.action = caption and r.lit = "filter" and r.log = "rows" and r.edge <= 1720, "toggle keeps actions visible and focused")
+        end for
+        for each target in ["markseason", "slang"]
+            r = d.callFunc("press", { key: "right" })
+            t_eq(r.lit, target, "reach adjacent action")
+        end for
+        for j = 1 to 3
+            d.callFunc("press", { key: "left" })
+        end for
+        r = d.callFunc("press", { ms: 500 })
+        t_ok(r.tabsOn and r.cur = idx and r.selected = idx and r.log = "", "return without a delayed switch")
+    end for
     t_case("rapid_season_action")
     for each remaining in [0, 2]
         for each mixed in [true, false]
@@ -234,6 +268,7 @@ end sub
 sub t_dl_season_bar()
     d = createObject("roSGNode", "DetailsSeasonPage")
     r = d.callFunc("redraw", invalid)
+    t_ok(r.label.instr("1/3 watched") >= 0, "watched count uses the complete permitted season")
     t_eq(r.ids, "tabs,filter,markseason", "a part-watched season: Show All, Mark Season")
     t_ok(r.at = "tabs" and r.tabsOn, "the tabs focused first")
     r = d.callFunc("press", { key: "right" })
@@ -245,6 +280,8 @@ sub t_dl_season_bar()
     t_ok(r.at = "tabs" and r.tabsOn and r.lit = "", "the focus on the tabs, not on Mark Season")
     r = d.callFunc("press", { key: "OK" })
     t_eq(r.log, "", "OK: no season marked")
+    t_eq(r.lit, "markseason", "OK focuses the first remaining action without activating it")
+    d.callFunc("press", { key: "left" })
     ' the same, with no redraw between the answer and OK
     d.callFunc("episodes", { played: [true, false, false] })
     d.callFunc("redraw", invalid)
@@ -295,7 +332,6 @@ sub t_dl_load_another()
     t_ok(not r.progress, "no progress line")
     t_eq(r.buttons, 0, "no buttons of A's")
     t_eq(r.media, 0, "no media pills")
-    t_ok(not r.backing, "no orphaned backing while the next title loads")
     t_ok(not r.more and not r.moreFocus, "no MORE, no MORE capsule")
     t_eq(r.backdrop, "", "no backdrop of A's")
     t_ok(r.logo = "" and not r.logoShown, "no logo of A's")
@@ -914,6 +950,16 @@ sub t_dl_rows()
     c.callFunc("lists", { episodes: t_dl_eps(), cast: cast })
     b = c.callFunc("build", invalid)
     t_eq(b.jump[0] * 10 + b.jump[1], 20, "the same episode keeps the focus")
+    upcoming = [{ Id: "future", Name: "Next", Type: "Episode", LocationType: "Virtual", PremiereDate: "2099-12-01T00:00:00Z" }]
+    c.callFunc("lists", { episodes: upcoming })
+    c.callFunc("build", invalid)
+    t_eq(c.callFunc("ref", { row: 0, col: 0 }).caption, "Airs " + MediaInfo_dateText(upcoming[0].PremiereDate, false), "upcoming air date")
+    t_eq(c.callFunc("ref", { row: 0, col: 0 }).badge, "Coming soon", "future virtual listing")
+    t_eq(c.callFunc("playOn", { row: 0, col: 0 }).log, "", "Play cannot start a virtual listing")
+    t_eq(c.callFunc("choose", { row: 0, col: 0 }).open.itemId, "future", "OK preserves episode context")
+    c.callFunc("lists", { episodes: [{ Id: "missing", Type: "Episode", LocationType: "Virtual" }] })
+    c.callFunc("build", invalid)
+    t_eq(c.callFunc("ref", { row: 0, col: 0 }).caption, "Unavailable", "undated virtual episode")
     ' a film with nothing below: no rows, the focus back on the buttons
     e = t_dl_reply_page()
     e.callFunc("setPage", { item: { Id: "mv1", Type: "Movie", Name: "Alone" }, state: "rows" })
@@ -945,6 +991,7 @@ sub t_dl_resume()
     t_eq(r.focused, "play", "a series: Play focused")
     t_ok(r.label.instr("Resume") = 0, "Resume the next episode")
     t_ok(r.progress, "its white line")
+    t_eq(r.remain, "S1:E2 · 32m left", "resume identifies target")
 end sub
 
 sub t_dl_cards()
@@ -953,7 +1000,7 @@ sub t_dl_cards()
     c.width = 1340
     c.height = 209
     n = createObject("roSGNode", "ContentNode")
-    n.addFields({ epRow: true, epSub: "48m · In progress", overview: "", progress: 0.4, resumable: true, played: false })
+    n.addFields({ epRow: true, epBadge: "TV-PG", epSub: "48m · In progress", overview: "", progress: 0.4, resumable: true, played: false })
     longTitle = "12. A very long episode title that goes on and on past the width of the row and then some more"
     n.title = longTitle
     ov = ""
@@ -966,6 +1013,7 @@ sub t_dl_cards()
     t_eq(c.look, "episode", "an episode row")
     ep = c.getChild(2)
     t_ok(ep.visible, "drawn as the episode row")
+    t_ok(ep.getChild(12).visible and ep.getChild(12).text = "TV-PG", "server rating on the still")
     ph = ep.getChild(1)
     still = ep.getChild(2)
     t_ok(ph.visible and still.uri = "", "no still: the raised placeholder, no picture")
@@ -988,6 +1036,7 @@ sub t_dl_cards()
     st.addFields({ epRow: true, statusCard: true, epSub: "" })
     st.title = "Loading episodes..."
     c.itemContent = st
+    t_ok(not ep.getChild(12).visible and not ep.getChild(11).visible, "recycled status has no badge")
     t_ok(not ep.getChild(2).visible and not ep.getChild(1).visible, "the loading row: no still")
     pc = createObject("roSGNode", "DetailsCard")
     pc.width = 190

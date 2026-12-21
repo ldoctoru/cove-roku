@@ -329,3 +329,7 @@ end sub
 function subPrefKey() as string
     return "ser1"
 end function
+
+' The key harness isolates menu routing from stream selection.
+sub updateSeriesSummary()
+end sub

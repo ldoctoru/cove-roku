@@ -2,6 +2,27 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.18.0] - 2026-12-21
+
+### Added
+
+- Details shows playback choices, focused action labels, episode resume context, numbered headings and upcoming air dates.
+- Customize Home with a reversible row and banner preview, poster density and per-profile rotation.
+
+### Changed
+
+- Shortened the Home banner and moved movie, series and episode details over full-screen artwork. Complete seasons show watched counts. Episode stills show ratings or availability when supplied.
+
+- Home uses compact actions, a single progress bar and row and item IDs to restore selection.
+- Because You Watched uses permitted history. Clearing a saved position requires confirmation.
+- Playback Info moves beside the next episode card and yields to controls and subtitle cues.
+
+### Fixed
+
+- Press OK on the current season after episodes load to reach Show All or the first available season action without switching seasons.
+
+- Prevented Roku captions from appearing alongside the selected subtitle or when subtitles are Off.
+
 ## [1.17.0] - 2026-12-20
 
 ### Added
