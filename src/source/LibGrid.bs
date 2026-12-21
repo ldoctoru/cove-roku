@@ -187,12 +187,26 @@ namespace LibGrid
     end function
 
     ' The filters set on the page: Show, Genre, Letter, Group Into Collections (grouped = on where it applies)
-    function activeFilterCount(showId as string, genreName as string, letterId as string, grouped as boolean) as integer
+    function savedFavorites(saved as object) as boolean
+        return Util.toText(saved.w) = "favourites" or Util.toText(saved.f) = "1"
+    end function
+
+    function watchQuery(showId as string, favorites as boolean) as string
+        flags = []
+        if showId = "unwatched" then flags.push("IsUnplayed")
+        if showId = "watched" then flags.push("IsPlayed")
+        if favorites then flags.push("IsFavorite")
+        if flags.count() = 0 then return ""
+        return "&Filters=" + Util.join(flags, ",")
+    end function
+
+    function activeFilterCount(showId as string, genreName as string, letterId as string, grouped as boolean, favorites = false as boolean) as integer
         n = 0
         if showId <> "" and showId <> "all" then n = n + 1
         if genreName <> "" then n = n + 1
         if letterId <> "" then n = n + 1
         if grouped then n = n + 1
+        if favorites then n = n + 1
         return n
     end function
 
@@ -203,9 +217,10 @@ namespace LibGrid
     end function
 
     ' The grey line after the buttons: "Unwatched · Action · A · Grouped" ("" when nothing is set)
-    function filterSummary(showId as string, genreName as string, letterId as string, grouped as boolean) as string
+    function filterSummary(showId as string, genreName as string, letterId as string, grouped as boolean, favorites = false as boolean) as string
         parts = []
         if showId <> "" and showId <> "all" then parts.push(showName(showId))
+        if favorites then parts.push("Favorites")
         if genreName <> "" then parts.push(genreName)
         if letterId <> "" then parts.push(letterId)
         if grouped then parts.push("Grouped")

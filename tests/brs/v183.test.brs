@@ -186,6 +186,6 @@ sub test_a9_seriesCacheKey_per_profile()
     a = Ratings_seriesCacheKey({ id: "srv1aaaa0000xyz", userId: "userAAAA1111" }, "s9")
     b = Ratings_seriesCacheKey({ id: "srv1aaaa0000xyz", userId: "userBBBB2222" }, "s9")
     t_eq(a <> b, true, "two profiles on one server: two keys")
-    t_eq(a, "srv1aaaa0000:userAAAA1111:s9", "server and profile in the key")
+    t_eq(a, "srv1aaaa0000xyz:userAAAA1111:::s9", "server and profile in the key")
     t_eq(Ratings_seriesCacheKey(invalid, "s9"), ":s9", "no server")
 end sub

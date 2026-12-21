@@ -55,3 +55,27 @@ end sub
 sub toggleFavourite()
     m.log.push("fav")
 end sub
+
+function credits(a as object) as object
+    m.status = {visible:false}
+    m.skeleton = {active:true}
+    m.rows.addFields({rowItemSelected:[0,1], jumpToRowItem:[0,0]})
+    m.top.person = {id:"p1",name:"Person"}
+    m.waiting = 0
+    m.titlesFailed = 1
+    m.failedRows = {shows:true}
+    m.fullRows = {movies:true}
+    c = createObject("roSGNode", "ContentNode")
+    card = c.createChild("ContentNode")
+    card.addFields({itemId:"m1"})
+    m.lists = {movies:[card]}
+    buildRows()
+    root = m.rows.content
+    out = {count:root.getChildCount(), label:root.getChild(0).title, more:"", retry:""}
+    if root.getChild(0).getChildCount() > 1
+        onSelected()
+        out.more = m.top.action.id
+    end if
+    if out.count > 1 then out.retry = root.getChild(1).getChild(0).title
+    return out
+end function

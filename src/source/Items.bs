@@ -658,17 +658,29 @@ namespace Items
 
     ' (v1.10.4 UX-4) Search remembers its last term for the session (m.global.searchMemo, not the registry), for
     ' the same server and user only: another profile or server starts empty
+    function restricted(server as dynamic) as boolean
+        return Util.toText(Util.field(server, "maxRating")) <> "" or Util.flag(server, "hideUnrated")
+    end function
+
     function searchKey(server as dynamic) as string
         if not Util.isAA(server) then return ""
         url = Util.toText(server.url)
         uid = Util.toText(server.userId)
         if url = "" or uid = "" then return ""
+        if restricted(server) then return ""
+        if Util.toText(server.id) <> "" then return Util.toText(server.id) + "|" + url + "|" + uid
         return url + "|" + uid
     end function
 
     ' The remembered term for key ("" when none, another key or no key)
     function recallTerm(memo as dynamic, key as string) as string
         if key = "" or not Util.isAA(memo) then return ""
+        if type(memo.entries) = "roArray"
+            for each entry in memo.entries
+                if entry.key = key then return entry.term
+            end for
+            return ""
+        end if
         if Util.toText(memo.key) <> key then return ""
         return Util.toText(memo.term)
     end function
@@ -678,15 +690,44 @@ namespace Items
         return { key: key, term: term.trim() }
     end function
 
-    ' The search status line: "12 results   ·   press Right to choose" (+ "   ·   Episodes failed" when some rows
+    function recentTerms(memo as dynamic, key as string) as object
+        if key <> "" and type(Util.field(memo, "entries")) = "roArray"
+            for each entry in memo.entries
+                if entry.key = key then return entry.recent
+            end for
+        end if
+        return []
+    end function
+
+    function updateSearch(memo as dynamic, key as string, term as string, selected as boolean, clearHistory = false as boolean) as object
+        entries = []
+        if type(Util.field(memo, "entries")) = "roArray"
+            for each prior in memo.entries
+                if prior.key <> key then entries.push(prior)
+            end for
+        end if
+        if key <> "" and not clearHistory
+            entry = rememberTerm(key, term)
+            recent = []
+            if selected and entry.term.len() >= 2 then recent.push(entry.term)
+            for each old in recentTerms(memo, key)
+                if recent.count() < 4 and (not selected or LCase(old) <> LCase(entry.term)) then recent.push(old)
+            end for
+            entry.recent = recent
+            entries.push(entry)
+        end if
+        return { entries: entries }
+    end function
+
+    ' The search status line: "12 matches shown   ·   press Right to choose" (+ "   ·   Episodes failed" when some rows
     ' failed); no hits with a failure: "Search failed — check the connection (People, Episodes)."; no hits:
     ' "No results for "term"." (failedRows: searchRowNames of the failed queries)
     function searchStatus(total as integer, failedRows as object, term as string) as string
         failed = Util.join(failedRows, ", ")
         if total = 0 and failed <> "" then return "Search failed " + chr(8212) + " check the connection (" + failed + ")."
         if total = 0 then return "No results for " + chr(34) + term + chr(34) + "."
-        out = total.toStr() + " results   ·   press Right to choose"
-        if total = 1 then out = "1 result   ·   press Right to choose"
+        out = total.toStr() + " matches shown   ·   press Right to choose"
+        if total = 1 then out = "1 match shown   ·   press Right to choose"
         if failed <> "" then out = out + "   ·   " + failed + " failed"
         return out
     end function
