@@ -60,3 +60,12 @@ test("Home picker respects known flags, row identity, folders and Upcoming", asy
     assert.equal(result.cases, 1);
     assert.ok(result.checks >= 6);
 });
+
+test("credits speech explains Back once and Info yields without changing countdown", async (t) => {
+    const result = await runHarness(t, {
+        component: "components/player/PlayerScreen.brs",
+        names: ["showCreditsCard", "onCountdown", "creditsCardKey", "placePlaybackInfo"],
+        stub: "v1180-credits.brs",
+    });
+    assert.equal(result.cases, 1);
+});
