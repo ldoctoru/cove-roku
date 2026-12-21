@@ -181,7 +181,7 @@ sub t_hlh_marquee()
     m.heroLogoKey = ""
     m.heroLogo = invalid
     m.infoLogoOn = false
-    m.rowsTop = 701
+    m.rowsTop = 596
     m.bannerPref = { source: "rows" }
     m.heroTimer = m.top.createChild("Timer")
     m.heroTimer.duration = 9
@@ -199,8 +199,8 @@ sub t_hlh_marquee()
     t_ok(m.hero.added, "favorite check")
     t_eq(m.hero.resumeText, "Resume 1:00", "elapsed")
     t_ok(t_hlh_pill(0).controlWidth < 300, "compact resume action")
-    t_eq(m.rows.translation, [84,701], "row stays put")
-    t_eq(m.heroGroup.translation, [96,202], "copy stays put")
+    t_eq(m.rows.translation, [84,596], "row stays put")
+    t_eq(m.heroGroup.translation, [96,136], "copy stays put")
     t_eq(m.backdropTimer.duration, 0.15, "decode delay")
     t_ok(old.token <> m.backdropTimer.token, "new generation")
     ev = { timer: old, getRoSGNode: function() as object
