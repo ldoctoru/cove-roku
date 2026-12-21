@@ -23,6 +23,14 @@ sub Main()
     t_eq(m.rows.jumpToRowItem,[0,0],"same item in surviving row")
     onLiveRows(t_hl_answer([], ["L1"]))
     t_ok(m.top.reload,"last row disappears")
+    t_hl_home([t_hl_row("L2","Movies",["a","b","c","d","e","f","g","h","i","j"])])
+    m.rows.rowItemFocused = [0,8]
+    m.visits = { L2: {first:2,slot:6,item:"i",leading:"c"} }
+    onLiveRows(t_hl_answer([t_hl_row("L2","Movies",["new","a","b","c","d","e","f","g","h","i","j"])],["L2"]))
+    t_eq(m.rows.jumpToRowItem,[0,9],"moved selection")
+    t_eq(m.visits.L2.first,3,"visible window follows insertion")
+    t_eq(m.visits.L2.slot,6,"same slot")
+    t_eq(m.visits.L2.leading,"c","same neighbor")
     t_end()
 end sub
 

@@ -36,5 +36,21 @@ sub Main()
     t_ok(m.top.applied,"apply")
     t_ok(not HomeLayout_isOn("srv","resume"),"saved visibility")
     t_eq(HomeLayout_orderedIds("srv",[])[1],"resume","saved order")
+    root = createObject("roSGNode","ContentNode")
+    for each id in ["resume","favorites"]
+        row = root.createChild("ContentNode")
+        row.addFields({rowId:id})
+        card = row.createChild("ContentNode")
+        card.title = id
+        card.addFields({itemType:"Movie",favorite:id="favorites",backdrop:"fixture"})
+    end for
+    m.top.addFields({content:root})
+    m.d.source = "favorites"
+    refreshPreview()
+    t_eq(m.preview.getChild(1).text,"favorites","preview follows source")
+    m.d.source = "rows"
+    m.d.flags.favorites = false
+    refreshPreview()
+    t_ok(m.preview.getChild(1).text <> "resume","hidden row cannot supply banner")
     t_end()
 end sub
