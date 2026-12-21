@@ -54,6 +54,8 @@ sub t_st_profile()
     keepTerm("bluey")
     t_st_page("kid")
     t_eq(m.keyboard.text, "bluey", "its own")
+    t_st_page("u1")
+    t_eq(m.keyboard.text, "alien", "the other profile retained its own recall")
 end sub
 
 sub t_st_once()

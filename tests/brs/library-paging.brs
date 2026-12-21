@@ -16,6 +16,15 @@ sub Main()
     t_lp_new_load()
     t_case("visible_first_page_unchanged")
     t_lp_visible()
+    t_lp_page()
+    e = t_lp_answer(0, 0, 36, 0)
+    e.d.unknownTotal = true
+    e.d.pageKey = "same"
+    onPage(e)
+    t_eq(t_lp_loads(), "36", "unknown total continues by served")
+    e.d.startIndex = 36
+    onPage(e)
+    t_eq(t_lp_loads(), "36", "repeated page stops")
     t_end()
 end sub
 

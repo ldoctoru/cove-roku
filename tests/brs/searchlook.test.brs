@@ -141,3 +141,18 @@ sub test_pr8_session_keys()
     t_eq(SearchLook_sessionListKey([a, twin]), SearchLook_sessionListKey([a, twin]), "the same list: the same key")
     t_eq(SearchLook_sessionListKey([]), "", "none")
 end sub
+
+sub test_recent_selections()
+    entries = {}
+    for each q in ["one","two","three","four","five"," TWO "]
+        entries = Items_updateSearch(entries, "a", q, true)
+    end for
+    t_eq(Util_join(Items_recentTerms(entries,"a"), ","), "TWO,five,four,three", "trim, deduplicate and cap")
+    t_eq(Items_recentTerms(entries,"b").count(), 0, "another server")
+    entries = Items_updateSearch(entries, "a", "", false)
+    t_eq(Items_recentTerms(entries,"a").count(), 4, "clear query preserves history")
+    entries = Items_updateSearch(entries, "a", "", false, true)
+    t_eq(Items_recentTerms(entries,"a").count(), 0, "clear history")
+    t_eq(Items_recallTerm(entries,"a"), "", "clear recall too")
+    t_ok(Items_restricted({maxRating:"PG"}), "restricted directories suppressed")
+end sub
