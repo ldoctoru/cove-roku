@@ -130,6 +130,25 @@ namespace Servers
         return invalid
     end function
 
+    ' Retry once. On persistent failure use the same read barrier and recovery
+    ' path as a refused undo, with the refused credential removed.
+    sub deferTokenClear(server as object)
+        list = all()
+        for each rec in list
+            if rec.id = server.id
+                u = userOf(rec, server.userId)
+                if u = invalid then return
+                u.t = ""
+                if saveAll(list) then return
+                notes = Util.undoNotes()
+                notes.servers = { e: true, v: storedJson(list) }
+                Util.setUndoNotes(notes)
+                Log.line("Cove: sign-in clear pending registry recovery")
+                return
+            end if
+        end for
+    end sub
+
     ' Adds the server or updates the saved one with the same id. The users list is the stored one (profile
     ' settings change only through the functions below, so an older copy of the server can't undo them); the
     ' passed userId / userName / token / avatar update that user and make them the active one.
