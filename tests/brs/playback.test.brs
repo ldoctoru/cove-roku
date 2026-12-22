@@ -125,3 +125,14 @@ sub test_trickplayBadIntervalUsesDefault()
     item = { Id: "it1", Trickplay: { src1: { "320": { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 50, Interval: "x" } } } }
     t_eq(Playback_trickplayInfo(pb_jelly(), item, "src1").interval, 10000, "a bad interval is the 10 s default")
 end sub
+
+sub test_findSourceMalformed()
+    good = { Id: "a" }
+    t_eq(MediaInfo_findSource({ MediaSources: [invalid, "x", good] }, "a").Id, "a", "the object entry by id, past junk")
+    t_eq(MediaInfo_findSource({ MediaSources: [invalid, "x", good] }, "zz"), invalid, "first entry is junk: invalid, no crash")
+    t_eq(MediaInfo_findSource({ MediaSources: [good] }, "zz").Id, "a", "unknown id: the first source")
+    t_eq(MediaInfo_findSource([], "a"), invalid, "a list instead of an item")
+    t_eq(MediaInfo_findSource("text", "a"), invalid, "a string instead of an item")
+    t_eq(MediaInfo_findSource(invalid, "a"), invalid, "no item")
+    t_eq(MediaInfo_findSource({ MediaSources: "x" }, "a"), invalid, "MediaSources not a list")
+end sub
