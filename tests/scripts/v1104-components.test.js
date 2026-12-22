@@ -109,10 +109,10 @@ test("library: a refresh reloads in normal pages up to the focused card", async 
 test("see all: back after a change lands on the same card past the first page", async (t) => {
     const r = await runHarness(t, {
         component: "components/seeall/SeeAllScreen.brs",
-        names: ["onFocusChanged", "reload", "refreshPage", "onPage", "keptCard", "onError", "pageMore", "focusedId"],
-        stub: "seeall-refresh.brs",
+        names: ["onFocusChanged", "reload", "refreshPage", "detachPage", "onPage", "onErrorChosen", "keptCard", "onError", "pageMore", "focusedId"],
+        stub: "seeall-refresh.brs", noHostObserve: true,
     });
-    assert.equal(r.cases, 11);
+    assert.equal(r.cases, 12);
     assert.ok(r.checks >= 44, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
