@@ -980,6 +980,26 @@ sub authSignIn(source as string)
 end sub
 
 sub t_auth_checks()
+    for each op in ["write", "flush"]
+        t_scene()
+        t_mv_saved(true)
+        m.server = Servers_find("abc")
+        m.topId = "home"
+        t_so_plan(op, "fail,fail")
+        if op = "write"
+            authConfirmed("test")
+        else
+            m.topId = "connecting"
+            onValidate({code:401, tag:{generation:Util_toNumber(m.authGeneration), serverId:"abc", userId:"u1"}})
+        end if
+        t_ok(topIs("signin") and m.server.token = "", "refused session closed")
+        t_ok(Servers_userOf(m.server, "u1").t = "", "profile copy cleared")
+        t_ok(Servers_find("abc").token = "", "refused session unavailable after persistence failure")
+        t_so_plan(op, "")
+        t_ok(Util_writeText("probe", "1"), "next save recovers")
+        createObject("roRegistrySection", "__mockFail").write("restart", "1")
+        t_ok(Servers_find("abc").token = "", "clear survived restart")
+    end for
     for each launch in [true, false]
         for each code in [401, 403]
             t_scene()

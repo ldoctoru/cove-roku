@@ -694,8 +694,7 @@ sub onDeepLinkItem(r as object)
     if r.code = 401
         ' the saved sign-in has expired: sign in again, then the link opens from Home
         holdLink({ contentId: r.tag.contentId, mediaType: r.tag.linkType })
-        m.server.token = ""
-        Servers.upsert(m.server)
+        Servers.clearRefused(m.server)
         openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
         return
     end if
@@ -2027,8 +2026,7 @@ sub onValidate(r as object)
         else if (r.code = 401 or r.code = 403) and topIs("home") and Util.toText(m.server.id) = v.serverId
             ' (as before: the saved sign-in no longer works; Home's own 401 may have led here first, then
             ' the top is no longer Home and nothing is done twice)
-            m.server.token = ""
-            Servers.upsert(m.server)
+            Servers.clearRefused(m.server)
             openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
         end if
         ' (other answers: Home's requests show their own error with Try Again / Switch Server)
@@ -2046,8 +2044,7 @@ sub onValidate(r as object)
     else if r.code = 401 or r.code = 403
         ' (C2-12: a 404 is a proxy path change or a server still starting: "Couldn't reach" below, the token stays)
         ' The saved sign-in no longer works (password changed, device removed on the server)
-        m.server.token = ""
-        Servers.upsert(m.server)
+        Servers.clearRefused(m.server)
         openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
     else
         t = top()
@@ -2560,8 +2557,7 @@ sub onResumeCheck(r as object)
         Log.line("Cove: the saved sign-in no longer works after the resume")
         ' (v1.5.2 CS-5) a deep link held by its own 401 stays: it opens after the sign-in (holdLink's age check
         ' drops it after 90 s)
-        m.server.token = ""
-        Servers.upsert(m.server)
+        Servers.clearRefused(m.server)
         if not topIs("signin") then openSignIn(m.server, "Your sign-in has expired. Please sign in again.")
         return
     end if
@@ -3120,17 +3116,15 @@ sub liveStop()
 end sub
 
 sub onLiveState(ev as object)
+    if m.liveTask = invalid or not m.liveTask.isSameNode(ev.getRoSGNode()) then return
     st = Util.toText(ev.getData())
-    ' (v1.9.0 JA-5) only the current socket's state counts
-    if m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
-        isOpen = st = "open"
-        if m.global.liveOpen <> isOpen then m.global.liveOpen = isOpen
-    end if
+    isOpen = st = "open"
+    if m.global.liveOpen <> isOpen then m.global.liveOpen = isOpen
     ' (no roWebSocket on this Roku OS: not asked again this session; polling as before. v1.7.1 LV-13: a server
     ' address with no socket says "noaddress" and only that server goes without)
     if st = "unsupported" then m.liveUnsupported = true
     ' (v1.8.2 A-12) the socket's sign-in was refused: the task stopped retrying; the shared check decides
-    if st = "auth" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
+    if st = "auth"
         key = m.liveKey
         liveStop()
         m.liveAuthKey = key
@@ -3138,7 +3132,7 @@ sub onLiveState(ev as object)
         return
     end if
     ' (v1.7.1 LV-1) the task stopped on an error: forget it, and try again in a minute
-    if st = "failed" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
+    if st = "failed"
         liveStop()
         Log.line("Cove: live task stopped: retrying in 60 s")
         m.liveRetryTimer.control = "stop"
@@ -3159,11 +3153,14 @@ end function
 
 ' A change pushed by the server, for the server and profile on Home only
 sub onLiveEvent(ev as object)
+    if m.liveTask = invalid or not m.liveTask.isSameNode(ev.getRoSGNode()) then return
     d = ev.getData()
     srv = m.server
     if not Util.isAA(d) or srv = invalid then return
     if Util.toText(d.serverId) <> Util.toText(srv.id) or Util.toText(d.userId) <> Util.toText(srv.userId) then return
-    if d.kind = "userData"
+    if d.kind = "sessions"
+        m.global.liveSessions = d
+    else if d.kind = "userData"
         ' (a few changes in a row - a whole season marked, progress reports - make one refresh, 3 s later)
         if m.liveIds.count() = 0 then m.liveFirstAt = nowSecs()
         for each id in d.ids
@@ -3530,8 +3527,7 @@ end sub
 sub authConfirmed(source as string)
     if m.server = invalid or Util.toText(m.server.token) = "" then return
     Log.line("Cove: the saved sign-in no longer works (" + source + "): asking to sign in again")
-    m.server.token = ""
-    Servers.upsert(m.server)
+    Servers.clearRefused(m.server)
     ' (a film playing on: the sign-in comes when the player closes)
     if topIs("player")
         m.authAfterPlayer = true

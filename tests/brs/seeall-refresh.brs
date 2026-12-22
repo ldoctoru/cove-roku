@@ -26,6 +26,39 @@ sub Main()
     t_sr_first_moved()
     t_case("no_focus_no_restore")
     t_sr_no_focus()
+    t_case("filtered_and_released")
+    t_sr_page(0, 0)
+    reload()
+    for i = 0 to 3
+        e = t_sr_answer(i, 0, 0, true)
+        e.d.served = 1
+        e.d.pageIds = ["hidden" + i.toStr()]
+        e.d.unknownTotal = true
+        onPage(e)
+    end for
+    t_eq(m.loads.count(), 4, "three automatic follow-ups")
+    t_eq(m.grid.content.getChildCount(), 0, "no hidden cards")
+    onErrorChosen(t_sr_ev({id:"retry", gen:m.gen}))
+    t_eq(m.loads.peek(), "4:96", "retry continues")
+    e = t_sr_answer(4, 0, 1, true)
+    e.d.pageIds = ["i5"]
+    e.d.unknownTotal = true
+    onPage(e)
+    t_eq(m.grid.content.getChildCount(), 1, "later allowed card")
+    e = t_sr_answer(5, 0, 1, true)
+    e.d.pageIds = ["i5"]
+    e.d.unknownTotal = true
+    e.d.nodes.getChild(0).itemId = "i5"
+    onPage(e)
+    t_eq(m.grid.content.getChildCount(), 1, "repeat dropped")
+    t_ok(m.nextStart >= m.total, "repeat stops")
+    t_sr_page(0, 0)
+    reload()
+    late = t_sr_answer(0, 900, 1, true)
+    m.top.released = true
+    onPage(late)
+    t_eq(m.loads.count(), 1, "no follow-up after pop")
+    t_eq(m.grid.content.getChildCount(), 0, "late cards dropped")
     t_end()
 end sub
 
@@ -94,7 +127,8 @@ end sub
 
 function t_sr_ev(d as object) as object
     task = createObject("roSGNode", "ContentNode")
-    task.addFields({ gen: d.gen })
+    task.addFields({ gen: d.gen, result: {}, error: "" })
+    m.task = task
     return { d: d, n: task, getData: function() as object
         return m.d
     end function, getRoSGNode: function() as object

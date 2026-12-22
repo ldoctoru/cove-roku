@@ -90,6 +90,9 @@ end sub
 ' (v1.10.4 UX-2, round 2) m.total / m.nextStart stay those of the list on screen until the new first page
 ' replaces it (onPage): a reload that fails keeps the list and its paging
 sub reload()
+    if m.top.released = true then return
+    m.autoPaged = 0
+    m.reloadSeen = {}
     m.gen = m.gen + 1
     m.refreshHold = invalid
     firstLimit = SeeAll.firstPage()
@@ -112,7 +115,7 @@ end sub
 ' card's screen is not in yet. Returns them all as a first page for onPage once done, else invalid.
 function refreshPage(r as object) as dynamic
     hold = m.refreshHold
-    if r.startIndex = 0 then m.refreshTotal = r.total
+    m.refreshTotal = r.total
     served = Util.toNumber(r.served)
     m.refreshNext = r.startIndex + served
     if served = 0 or r.paged <> true then m.refreshNext = m.refreshTotal
@@ -122,21 +125,42 @@ function refreshPage(r as object) as dynamic
     end for
     if nodes.count() > 0 then hold.appendChildren(nodes)
     limit = LibGrid.refreshNext(m.keepIndex, hold.getChildCount(), m.refreshNext, m.refreshTotal)
-    if limit > 0
+    if limit > 0 and m.autoPaged < LibGrid.autoPageMax()
+        if nodes.count() = 0 then m.autoPaged = m.autoPaged + 1
         loadPage(m.refreshNext, limit)
         return invalid
     end if
     m.refreshHold = invalid
     Log.line("Cove: see all reload " + Util.toText(hold.getChildCount()) + " cards to " + Util.toText(m.refreshNext) + " of " + Util.toText(m.refreshTotal) + " for card " + Util.toText(m.keepIndex))
-    if m.keepIndex > hold.getChildCount() - 1 and m.refreshNext < m.refreshTotal then Toasts.notify("Back near where you were", "info")
-    return { gen: r.gen, startIndex: 0, total: m.refreshTotal, served: m.refreshNext, paged: r.paged, nodes: hold }
+    if m.top.isInFocusChain() and m.keepIndex > hold.getChildCount() - 1 and m.refreshNext < m.refreshTotal then Toasts.notify("Back near where you were", "info")
+    return { gen: r.gen, unknownTotal: r.unknownTotal, startIndex: 0, total: m.refreshTotal, served: m.refreshNext, paged: r.paged, nodes: hold }
 end function
 
+sub onReleased()
+    if not m.top.released then return
+    m.gen = m.gen + 1
+    m.loading = false
+    m.refreshHold = invalid
+    detachPage()
+    m.bdTimer.control = "stop"
+    m.grid.unobserveField("itemFocused")
+    m.grid.unobserveField("itemSelected")
+    m.errorPanel.unobserveField("chosen")
+    m.top.unobserveField("focusedChild")
+    m.bdTimer.unobserveField("fire")
+    m.bdFront.unobserveField("loadStatus")
+end sub
+
+sub detachPage()
+    if m.task = invalid then return
+    m.task.unobserveField("result")
+    m.task.unobserveField("error")
+    m.task = invalid
+end sub
+
 sub loadPage(startIndex as integer, limit as integer)
-    if m.task <> invalid
-        m.task.unobserveField("result")
-        m.task.unobserveField("error")
-    end if
+    if m.top.released then return
+    detachPage()
     m.loading = true
     t = createObject("roSGNode", "SeeAllTask")
     t.server = m.top.server
@@ -151,8 +175,38 @@ sub loadPage(startIndex as integer, limit as integer)
 end sub
 
 sub onPage(ev as object)
+    if m.top.released = true then return
     r = ev.getData()
+    if m.task = invalid or not m.task.isSameNode(ev.getRoSGNode()) then return
     if ev.getRoSGNode().gen <> m.gen or r.gen <> m.gen then return
+    detachPage()
+    ' Track raw IDs independently of the visible grid during a refresh.
+    seen = m.seen
+    if r.startIndex = 0 or m.refreshHold <> invalid then seen = m.reloadSeen
+    fresh = {}
+    if type(r.pageIds) = "roArray"
+        for each id in r.pageIds
+            if not seen.doesExist(id) then fresh[id] = true
+            seen[id] = true
+        end for
+        if fresh.count() = 0 then r.served = 0
+        unique = createObject("roSGNode", "ContentNode")
+        cards = []
+        for i = 0 to r.nodes.getChildCount() - 1
+            card = r.nodes.getChild(i)
+            if fresh.doesExist(card.itemId)
+                cards.push(card)
+                fresh.delete(card.itemId)
+            end if
+        end for
+        if cards.count() > 0 then unique.appendChildren(cards)
+        r.nodes = unique
+    end if
+    if r.served = 0
+        r.total = r.startIndex
+    else if r.unknownTotal = true
+        r.total = r.startIndex + r.served + 1
+    end if
     if m.refreshHold <> invalid
         r = refreshPage(r)
         if r = invalid then return
@@ -160,8 +214,10 @@ sub onPage(ev as object)
     m.loading = false
     m.skeleton.active = false
     m.paged = r.paged = true
+    m.total = r.total
+    m.unknownTotal = r.unknownTotal = true
     if r.startIndex = 0
-        m.total = r.total
+        m.seen = seen
         m.grid.content = PicMem.cardRoot(createObject("roSGNode", "ContentNode"), m.top.visible)
     end if
     served = Util.toNumber(r.served)
@@ -176,7 +232,12 @@ sub onPage(ev as object)
     count = m.grid.content.getChildCount()
     ' (titles dropped by the rating limit leave the count short: the cards shown are what there is)
     if not m.paged or m.nextStart >= m.total then m.total = count
-    m.top.findNode("info").text = SeeAll.countText(m.total)
+    if m.unknownTotal then m.top.findNode("info").text = SeeAll.countText(count) else m.top.findNode("info").text = SeeAll.countText(m.total)
+    if LibGrid.keepLooking(count, served, m.nextStart, m.total, m.autoPaged)
+        m.autoPaged = m.autoPaged + 1
+        loadPage(m.nextStart, SeeAll.nextPage())
+        return
+    end if
     if count = 0
         m.errorPanel.glyph = "folder"
         m.errorPanel.detail = "This row has nothing more to show right now."
@@ -184,7 +245,7 @@ sub onPage(ev as object)
     else
         m.status.visible = false
         hidePanel()
-        if r.startIndex = 0 and m.top.isInFocusChain() then m.grid.setFocus(true)
+        if count = nodes.count() and m.top.isInFocusChain() then m.grid.setFocus(true)
         ' (round 3: the first card too; -1 = nothing to come back on)
         if r.startIndex = 0 and m.keepIndex >= 0 then m.grid.jumpToItem = keptCard(count)
     end if
@@ -207,7 +268,10 @@ function keptCard(count as integer) as integer
 end function
 
 sub onError(ev as object)
+    if m.top.released = true then return
+    if m.task = invalid or not m.task.isSameNode(ev.getRoSGNode()) then return
     if ev.getRoSGNode().gen <> m.gen then return
+    detachPage()
     ' (a reload that fails part way keeps the list on screen, with its paging)
     m.refreshHold = invalid
     m.loading = false
@@ -232,7 +296,7 @@ sub showPanel(text as string, icon as string, buttons as object)
     m.errorPanel.visible = true
     m.top.findNode("info").text = ""
     if m.top.isInFocusChain() then m.errorPanel.setFocus(true)
-    if Speak.isOn() then Speak.say(text)
+    if m.top.isInFocusChain() and Speak.isOn() then Speak.say(text)
 end sub
 
 sub hidePanel()
@@ -243,10 +307,18 @@ sub hidePanel()
 end sub
 
 sub onErrorChosen(ev as object)
+    if m.top.released = true then return
     id = ev.getData().id
     if id = "retry"
         hidePanel()
-        reload()
+        if m.nextStart > 0 and m.nextStart < m.total
+            m.autoPaged = 0
+            m.status.visible = true
+            m.skeleton.active = true
+            loadPage(m.nextStart, SeeAll.nextPage())
+        else
+            reload()
+        end if
     else if id = "settings"
         m.top.action = { id: "settings" }
     end if
@@ -254,16 +326,24 @@ end sub
 
 ' Near the end of what's loaded: the next page
 sub pageMore(count as integer)
-    if m.paged and not m.loading and m.nextStart < m.total and LibGrid.needsMore(m.grid.itemFocused, count, m.cols) then loadPage(m.nextStart, SeeAll.nextPage())
+    if m.top.released = true or m.autoPaged >= LibGrid.autoPageMax() then return
+    if m.paged and not m.loading and m.nextStart < m.total and LibGrid.needsMore(m.grid.itemFocused, count, m.cols)
+        m.autoPaged = m.autoPaged + 1
+        loadPage(m.nextStart, SeeAll.nextPage())
+    end if
 end sub
 
 sub onFocused()
+    if m.top.released then return
+    m.autoPaged = 0
     if m.grid.content = invalid then return
     f = m.grid.itemFocused
     c = m.grid.content.getChild(f)
     if c = invalid then return
     queueBackdrop(c)
-    if m.grid.isInFocusChain() and Speak.isOn() then Speak.say(Speak.card(c) + Speak.position(f, m.total))
+    spokenTotal = m.total
+    if m.unknownTotal then spokenTotal = m.grid.content.getChildCount()
+    if m.grid.isInFocusChain() and Speak.isOn() then Speak.say(Speak.card(c) + Speak.position(f, spokenTotal))
     pageMore(m.grid.content.getChildCount())
 end sub
 
@@ -395,6 +475,7 @@ sub onBackdropLoaded()
 end sub
 
 sub onFocusChanged()
+    if m.top.released = true then return
     ' (back after playback or a change on Details: the list again, on the same card)
     if m.top.stale and m.top.isInFocusChain() and m.top.preset <> invalid
         m.top.stale = false

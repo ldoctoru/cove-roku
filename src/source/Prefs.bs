@@ -425,6 +425,16 @@ namespace Prefs
         if key = "show" then forgetLibFilter(id, "w")
     end sub
 
+    ' Commit the shared destination first. Interrupted cleanup is safe to repeat.
+    function moveShared(sec as object, k as string, nk as string) as boolean
+        if not Util.settle(sec) then return false
+        if not sec.exists(nk)
+            if not Util.writeAll([{ k: nk, v: sec.read(k), shared: true }]) then return false
+        end if
+        if not sec.delete(k) then return false
+        return Util.flushSection(sec)
+    end function
+
     ' (v1.5.2 ST-1) Once, at launch (main.bs): the shared keys of v1.5.1 and before ("lib:<libId>", "navtop",
     ' "navside", unscoped ids in "libFilters" / "seriesLangs") move to the given server (the active one, else the
     ' first). Returns how many keys or entries moved.
@@ -441,30 +451,25 @@ namespace Prefs
                 nk = k + ":" + tg
             end if
             if nk <> ""
-                v = sec.read(k)
-                sec.delete(k)
-                if not sec.exists(nk) then sec.write(nk, v)
-                moved = moved + 1
+                if moveShared(sec, k, nk) then moved = moved + 1
             end if
         end for
         for each listKey in ["libFilters", "seriesLangs"]
             ' (v1.6 ST-9: the shared list as stored, not the active profile's copy)
             list = invalid
-            if sec.exists(listKey) then list = parseJson(sec.read(listKey))
+            if sec.exists(listKey) then list = parseJson(Util.toText(Util.savedText(sec, listKey)))
             if type(list) = "roArray"
-                changed = false
+                changes = 0
                 for each e in list
                     if Util.isAA(e) and Util.toText(e.id) <> "" and Util.toText(e.id).instr(":") < 0
                         e.id = tg + ":" + Util.toText(e.id)
-                        changed = true
-                        moved = moved + 1
+                        changes = changes + 1
                     end if
                 end for
-                if changed then sec.write(listKey, formatJson(list))
+                if changes > 0 and Util.writeAll([{ k: listKey, v: formatJson(list), shared: true }]) then moved = moved + changes
             end if
         end for
         if moved > 0
-            if not Util.flushSection(sec) then Log.line("Cove: registry flush failed after moving library settings")
             Log.line("Cove: moved " + Util.toText(moved) + " library settings to the active server")
         end if
         return moved
@@ -531,10 +536,7 @@ namespace Prefs
         ' saves an order of its own; Util.writeText put it in the active profile's copy only
         sec = createObject("roRegistrySection", "Cove")
         if sec.exists("libOrder")
-            old = sec.read("libOrder")
-            if old <> "" and not sec.exists(key) then sec.write(key, old)
-            sec.delete("libOrder")
-            Util.flushSection(sec)
+            if not moveShared(sec, "libOrder", key) and Util.savedText(sec, key) = invalid then return "libOrder"
         end if
         return key
     end function
