@@ -2,6 +2,25 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Details no longer shows Play, From Beginning or Trailer for music, photos and books, which Cove can't play. Recently Added lists films, shows, episodes, videos and collections only.
+- "Add to Playlist" is no longer offered: playlists can't be opened yet.
+- Reset All Settings also clears the saved Bazarr address, user name and password.
+- `npm test` builds first, Node 22 to 26 is declared (`engines`, `.nvmrc`), and CI runs the monochrome UI image test. The README no longer says the rings and badges are green. PRIVACY.md notes the stored Bazarr password and the `api_key` in Emby stream addresses.
+
+### Fixed
+
+- Jellyfin seek previews skip tile entries with missing, zero, fractional or oversized sizes and fall back to the clock.
+- A series rating asked for one profile or limit is never kept for, or acted on by, another after Who's watching? or a limit change.
+- The latest deep link wins: older answers, including a late sign-in expiry, no longer open over it or replace the link held for sign-in.
+- A failed "Ask who's watching" save shows the failure notice and the switch returns to the stored value.
+- A malformed MediaSources list no longer stops Details or the player.
+- A seek frame whose file couldn't be written is not treated as cached.
+- See All no longer fades an earlier title's backdrop over the current one when the focus moves A, B, A.
+
 ## [1.21.0] - 2026-12-22
 
 ### Fixed

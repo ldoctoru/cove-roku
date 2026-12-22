@@ -17,7 +17,7 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation runs across the top of the screen.
 
 - **Home** opens with a shorter banner, a featured title, Play or Resume and a row of dots showing your place in the banner.
-- **Movies and Series** pair recommended rows with a larger Browse grid. The selected card lifts slightly and has a white outline. Green rings show resume progress, and green badges mark new, 4K or watched titles.
+- **Movies and Series** pair recommended rows with a larger Browse grid. The selected card lifts slightly and has a white outline. White rings show resume progress, and white badges mark new, 4K or watched titles.
 - **Details** keeps Play in focus when you open a title. The **Player** puts a white timeline and chapter marks above the controls.
 - **Search, Favorites, Now Playing and Settings** use the same dark backgrounds, Inter lettering and white focus cues.
 - Library pages show a faint picture of the focused title in the background, fading softly as you move. **Backdrop style** (Settings → Appearance, per profile): Dim or Off (no backdrop pictures).
