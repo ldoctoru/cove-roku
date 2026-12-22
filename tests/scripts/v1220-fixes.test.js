@@ -17,3 +17,13 @@ test("See All backdrop: A -> B -> A cancels B's timer and rejects its late compl
     });
     assert.ok(r.checks >= 10, `checks run: ${r.checks}`);
 });
+
+// W1: a failed "Ask who's watching" save shows the existing failure notice and redraws from storage
+test("Settings: a failed Who's watching save shows the failure notice and redraws from storage", async (t) => {
+    const r = await runHarness(t, {
+        stub: "settings-ask-who.brs",
+        noHostObserve: true,
+        parts: [{ component: "components/settings/SettingsScreen.brs", names: ["runAct"] }],
+    });
+    assert.ok(r.checks >= 9, `checks run: ${r.checks}`);
+});
