@@ -132,14 +132,21 @@ namespace Servers
 
     ' Retry once. On persistent failure use the same read barrier and recovery
     ' path as a refused undo, with the refused credential removed.
-    sub deferTokenClear(server as object)
+    sub clearRefused(server as object)
+        refused = Util.toText(server.token)
+        server.token = ""
+        uid = Util.toText(server.userId)
+        profile = userOf(server, uid)
+        if profile <> invalid then profile.t = ""
         list = all()
         for each rec in list
             if rec.id = server.id
-                u = userOf(rec, server.userId)
-                if u = invalid then return
+                u = userOf(rec, uid)
+                if u = invalid or Util.toText(u.t) <> refused then return
                 u.t = ""
-                if saveAll(list) then return
+                for attempt = 1 to 2
+                    if saveAll(list) then return
+                end for
                 notes = Util.undoNotes()
                 notes.servers = { e: true, v: storedJson(list) }
                 Util.setUndoNotes(notes)

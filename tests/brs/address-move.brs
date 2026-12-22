@@ -986,8 +986,14 @@ sub t_auth_checks()
         m.server = Servers_find("abc")
         m.topId = "home"
         t_so_plan(op, "fail,fail")
-        authConfirmed("test")
+        if op = "write"
+            authConfirmed("test")
+        else
+            m.topId = "connecting"
+            onValidate({code:401, tag:{generation:Util_toNumber(m.authGeneration), serverId:"abc", userId:"u1"}})
+        end if
         t_ok(topIs("signin") and m.server.token = "", "refused session closed")
+        t_ok(Servers_userOf(m.server, "u1").t = "", "profile copy cleared")
         t_ok(Servers_find("abc").token = "", "refused session unavailable after persistence failure")
         t_so_plan(op, "")
         t_ok(Util_writeText("probe", "1"), "next save recovers")
