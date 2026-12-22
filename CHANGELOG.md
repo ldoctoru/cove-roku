@@ -2,6 +2,16 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Emby seek previews load from valid BIF indexes without parsing on the render thread.
+- See All continues past filtered titles, stops repeated pages and ignores replies after Back.
+- Library settings survive failed registry moves. Refused sign-ins stay cleared while storage recovers.
+- Live updates and Now Playing sessions come only from the current connection.
+- CI catches analyzer process failures and error messages on either output stream.
+
 ## [1.20.0] - 2026-12-21
 
 ### Fixed
