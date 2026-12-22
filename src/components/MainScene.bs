@@ -3120,17 +3120,15 @@ sub liveStop()
 end sub
 
 sub onLiveState(ev as object)
+    if m.liveTask = invalid or not m.liveTask.isSameNode(ev.getRoSGNode()) then return
     st = Util.toText(ev.getData())
-    ' (v1.9.0 JA-5) only the current socket's state counts
-    if m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
-        isOpen = st = "open"
-        if m.global.liveOpen <> isOpen then m.global.liveOpen = isOpen
-    end if
+    isOpen = st = "open"
+    if m.global.liveOpen <> isOpen then m.global.liveOpen = isOpen
     ' (no roWebSocket on this Roku OS: not asked again this session; polling as before. v1.7.1 LV-13: a server
     ' address with no socket says "noaddress" and only that server goes without)
     if st = "unsupported" then m.liveUnsupported = true
     ' (v1.8.2 A-12) the socket's sign-in was refused: the task stopped retrying; the shared check decides
-    if st = "auth" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
+    if st = "auth"
         key = m.liveKey
         liveStop()
         m.liveAuthKey = key
@@ -3138,7 +3136,7 @@ sub onLiveState(ev as object)
         return
     end if
     ' (v1.7.1 LV-1) the task stopped on an error: forget it, and try again in a minute
-    if st = "failed" and m.liveTask <> invalid and m.liveTask.isSameNode(ev.getRoSGNode())
+    if st = "failed"
         liveStop()
         Log.line("Cove: live task stopped: retrying in 60 s")
         m.liveRetryTimer.control = "stop"
@@ -3159,11 +3157,14 @@ end function
 
 ' A change pushed by the server, for the server and profile on Home only
 sub onLiveEvent(ev as object)
+    if m.liveTask = invalid or not m.liveTask.isSameNode(ev.getRoSGNode()) then return
     d = ev.getData()
     srv = m.server
     if not Util.isAA(d) or srv = invalid then return
     if Util.toText(d.serverId) <> Util.toText(srv.id) or Util.toText(d.userId) <> Util.toText(srv.userId) then return
-    if d.kind = "userData"
+    if d.kind = "sessions"
+        m.global.liveSessions = d
+    else if d.kind = "userData"
         ' (a few changes in a row - a whole season marked, progress reports - make one refresh, 3 s later)
         if m.liveIds.count() = 0 then m.liveFirstAt = nowSecs()
         for each id in d.ids
