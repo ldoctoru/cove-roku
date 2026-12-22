@@ -34,3 +34,14 @@ sub test_recentlyAddedTypes()
     end for
     t_eq(HomeLayout_recentPaths("u1", "", "F").emby, "/Users/u1/Items/Latest?Limit=20&" + types + "&F", "nothing hidden: no gap")
 end sub
+
+sub test_resetKeepsServersButClearsBazarr()
+    Util_writeText("servers", "[{""id"":""abc""}]")
+    Util_writeText("active", "abc")
+    Bazarr_saveConfig({ url: "https://bz.example.com", user: "liviu", pass: "pw" })
+    Prefs_resetAll()
+    t_eq(Util_readText("servers"), "[{""id"":""abc""}]", "servers kept")
+    t_eq(Util_readText("active"), "abc", "the active server kept")
+    t_eq(Bazarr_config().pass, "", "Bazarr password gone")
+    t_eq(Util_readText("bazarr"), "", "and its registry key")
+end sub
