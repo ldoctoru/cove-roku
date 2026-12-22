@@ -44,6 +44,7 @@ sub init()
     m.quickPending = invalid
     m.seasonPending = invalid
     m.linkGen = 0
+    m.linkSerial = 0
     m.pinGen = 0
     m.pendingLink = invalid
     m.lastLinkId = ""
@@ -186,7 +187,32 @@ function probe(x = invalid as dynamic) as object
     end for
     vis = false
     if m.stack.count() > 0 then vis = m.stack.peek().visible
-    return { kinds: kinds.join(","), focus: focus, visible: vis, requests: m.requests.join(","), who: m.whoShown, lockPass: m.lockPass, homeStale: m.homeStale, server: m.server, deepLink: m.top.deepLink, barSyncs: m.barSyncs, beacons: Util_toText(m.beacons), themeDirty: m.themeDirty, navPrint: m.navPrint, liveAfter: m.liveAfter, homesShown: m.homesShown, suspendReason: m.suspendReason, plays: m.plays.join(","), opened: m.opened.join(","), acts: m.acts.join(","), quickPending: m.quickPending <> invalid, seasonPending: m.seasonPending <> invalid, notices: m.notices, dialog: m.top.dialog }
+    return { kinds: kinds.join(","), focus: focus, visible: vis, requests: m.requests.join(","), who: m.whoShown, lockPass: m.lockPass, homeStale: m.homeStale, server: m.server, deepLink: m.top.deepLink, barSyncs: m.barSyncs, beacons: Util_toText(m.beacons), themeDirty: m.themeDirty, navPrint: m.navPrint, liveAfter: m.liveAfter, homesShown: m.homesShown, suspendReason: m.suspendReason, plays: m.plays.join(","), opened: m.opened.join(","), acts: m.acts.join(","), quickPending: m.quickPending <> invalid, seasonPending: m.seasonPending <> invalid, notices: m.notices, dialog: m.top.dialog, held: heldId() }
+end function
+
+' (v1.22.0) the id of the deep link held until Home is ready or the sign-in is done ("" when none)
+function heldId() as string
+    if m.pendingLink = invalid then return ""
+    return Util_toText(m.pendingLink.contentId)
+end function
+
+' Interface (v1.22.0): MainScene's server replaced (Who's watching? picked another profile, or a limit changed)
+function useServer(srv as object) as object
+    m.server = srv
+    return invalid
+end function
+
+' Interface (v1.22.0): the sign-in of MainScene's server gone (signed out, token cleared)
+function setToken(token as string) as object
+    m.server.token = token
+    return invalid
+end function
+
+' Interface (v1.22.0): the series rating this server / profile has cached ("none" when it hasn't asked)
+function cachedSeries(args as object) as string
+    v = Ratings_cachedSeries(args.server, args.id)
+    if v = invalid then return "none"
+    return "[" + v + "]"
 end function
 
 sub liveAfterSettings()
