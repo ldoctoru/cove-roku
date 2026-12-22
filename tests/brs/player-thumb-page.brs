@@ -23,13 +23,6 @@ sub init()
     m.opts = { sourceId: "" }
 end sub
 
-' (round 1) The frames of the accepted BIF answer, read (a stand-in for Playback.readBif, whose partial read gives no
-' frames in the interpreter): the load in use now holds frames from its own file
-function parsed(a as object) as object
-    m.thumbs = { kind: "bif", path: m.bifPath, offsets: [0, 0], times: [0, -1] }
-    return state(m.bifPath)
-end function
-
 ' (round 1) A title starts (resetState's thumbnail part): no thumbnails, no deferred download
 sub newTitle(id as string)
     m.top.item = { id: id, title: "x" }
@@ -82,8 +75,9 @@ end function
 function deliver(a as object) as object
     t = m.tasks[a.index]
     tag = t.request.tag
-    if a.code = 200 then writeBif(Util_toText(tag.path))
-    t.response = { code: a.code, tag: tag }
+    frames = invalid
+    if a.code = 200 and t.request.parse = "bif" then frames = writeBif(Util_toText(tag.path))
+    t.response = { code: a.code, tag: tag, bif: frames }
     return state(Util_toText(tag.path))
 end function
 
@@ -117,7 +111,7 @@ function seek(a as object) as object
 end function
 
 ' A two-frame BIF (0 s and 10 s)
-sub writeBif(path as string)
+function writeBif(path as string) as dynamic
     b = createObject("roByteArray")
     for i = 0 to 63
         b.push(0)
@@ -137,7 +131,8 @@ sub writeBif(path as string)
         b.push(65 + i)
     end for
     b.writeFile(path)
-end sub
+    return Playback_parseBif(path, b, b, b.count())
+end function
 
 sub pushLe32(b as object, v as integer)
     if v = -1

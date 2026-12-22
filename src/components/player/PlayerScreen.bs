@@ -3803,7 +3803,7 @@ sub loadThumbs(s as object)
     url = "/Videos/" + m.top.item.id + "/index.bif?Width=320&MediaSourceId=" + Util.toText(s.mediaSourceId)
     Log.line("Cove: GET " + Util.toText(url))
     t = createObject("roSGNode", "ApiTask")
-    t.request = { method: "GET", url: Util.toText(srv.url) + url, headers: Api.headers(srv, true), saveTo: path, timeout: 60000, tag: { kind: "bif", itemId: m.top.item.id, path: path, gen: m.thumbGen, sourceId: m.thumbSource } }
+    t.request = { method: "GET", url: Util.toText(srv.url) + url, headers: Api.headers(srv, true), saveTo: path, parse: "bif", timeout: 60000, tag: { kind: "bif", itemId: m.top.item.id, path: path, gen: m.thumbGen, sourceId: m.thumbSource } }
     t.observeField("response", "onResponse")
     m.bifTask = t
     m.bifPath = path
@@ -3820,7 +3820,7 @@ sub onBif(r as object)
         DeleteFile(Util.toText(r.tag.path))
         return
     end if
-    b = Playback.readBif(r.tag.path)
+    b = r.bif
     if b = invalid
         Log.line("Cove: no usable BIF")
         return
@@ -3890,7 +3890,8 @@ sub showPreview(atSec as float, x as integer)
                 ba = createObject("roByteArray")
                 start_ = th.offsets[i]
                 size = th.offsets[i + 1] - start_
-                if size <= 0 or not ba.readFile(th.path, start_, size) then return
+                if size <= 0 or size > 2097152 then return
+                if not ba.readFile(th.path, start_, size) or ba.count() <> size then return
                 ba.writeFile(f)
                 m.thumbFiles[f] = true
             end if

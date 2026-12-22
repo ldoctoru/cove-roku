@@ -948,36 +948,71 @@ namespace Playback
     ' 89 42 49 46, frame count at 12, time unit (ms) at 16, then from 64 an index of (timestamp, offset)
     ' pairs, 4-byte little-endian each, then the JPEGs. Returns { path, times (ms), offsets } or invalid.
     function readBif(path as string) as dynamic
-        ' (no roFileSystem here: it can't be created on the render thread, where this runs)
+        fs = createObject("roFileSystem")
+        info = fs.stat(path)
+        if not Util.isAA(info) or info.size = invalid then return invalid
+        size = info.size
+        if size < 81 or size > 2147483647 then return invalid
         head = createObject("roByteArray")
-        ok = head.readFile(path, 0, 64)
-        if not ok or head.count() < 64
-            ' (some firmware refuses a partial read: read it all, it's a few MB at most)
-            head = createObject("roByteArray")
-            head.readFile(path)
-        end if
-        Log.line("Cove: BIF read " + Util.toText(head.count()) + " bytes, starts " + Util.toText(head.toHexString().left(32)))
-        if head.count() < 72 then return invalid
-        if head[0] <> &h89 or head[1] <> &h42 or head[2] <> &h49 or head[3] <> &h46 then return invalid
-        count = le32(head, 12)
-        unit = le32(head, 16)
-        if unit <= 0 then unit = 1000
-        if count <= 0 or count > 50000 then return invalid
-        idx = head
-        if head.count() < 64 + (count + 1) * 8
+        if head.readFile(path, 0, 64) and head.count() = 64
+            count = bifCount(head)
+            if count = 0 or size <= 64 + (count + 1) * 8 then return invalid
             idx = createObject("roByteArray")
-            if not idx.readFile(path, 64, (count + 1) * 8) then return invalid
-            base = 0
+            if idx.readFile(path, 64, (count + 1) * 8) then return parseBif(path, head, idx, size)
+        end if
+        ' Firmware without range reads: only allow a small, complete file.
+        if size > 8388608 then return invalid
+        full = createObject("roByteArray")
+        if not full.readFile(path) then return invalid
+        return parseBif(path, full, full, size)
+    end function
+
+    function bifCount(head as object) as integer
+        if head.count() < 64 then return 0
+        magic = [137, 66, 73, 70, 13, 10, 26, 10]
+        for i = 0 to 7
+            if head[i] <> magic[i] then return 0
+        end for
+        if le32(head, 8) <> 0 then return 0
+        count = le32(head, 12)
+        if count <= 0 or count > 50000 then return 0
+        return count
+    end function
+
+    function parseBif(path as string, head as object, idx as object, size as integer) as dynamic
+        count = bifCount(head)
+        if count = 0 then return invalid
+        bytes = (count + 1) * 8
+        base = 0
+        if head.count() = 64
+            if idx.count() <> bytes then return invalid
         else
+            if head.count() <> size or idx.count() <> size or size <= 64 + bytes then return invalid
             base = 64
         end if
+        unit = le32(head, 16)
+        if unit < 0 then return invalid
+        if unit = 0 then unit = 1000
         times = []
         offsets = []
+        prev = 63 + bytes
+        lastTime = -1
         for i = 0 to count
-            ts = le32(idx, base + i * 8)
-            if ts = &hFFFFFFFF or ts = -1 then ts = -1
-            times.push(ts * unit)
-            offsets.push(le32(idx, base + i * 8 + 4))
+            at = base + i * 8
+            ts = le32(idx, at)
+            frameOffset = le32(idx, at + 4)
+            if frameOffset <= prev or frameOffset > size then return invalid
+            if i > 0 and frameOffset - prev > 2097152 then return invalid
+            if i = count
+                if ts <> -1 or frameOffset <> size then return invalid
+                times.push(-1)
+            else
+                if ts < 0 or ts < lastTime then return invalid
+                times.push(ts * 1.0# * unit)
+                lastTime = ts
+            end if
+            offsets.push(frameOffset)
+            prev = frameOffset
         end for
         return { path: path, times: times, offsets: offsets }
     end function
