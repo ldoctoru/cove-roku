@@ -22,6 +22,8 @@ sub Main()
     t_pt_version_tiles()
     t_case("same_version_restart_keeps_the_thumbnails")
     t_pt_same_version()
+    t_case("failed_frame_write_is_not_marked_cached")
+    t_pt_failed_write()
     t_case("version_without_tiles")
     p = t_pt_page()
     p.callFunc("newTitle", "i1")
@@ -165,3 +167,21 @@ function t_pt_page() as object
     if m.ptPage = invalid then m.ptPage = createObject("roSGNode", "PlayerThumbPage")
     return m.ptPage
 end function
+
+' (v1.22.0 B6) A frame whose file can't be written is not counted as cached: no broken picture, and the next look at it
+' tries the write again
+sub t_pt_failed_write()
+    p = t_pt_page()
+    p.callFunc("newTitle", "i1")
+    a = p.callFunc("stream", { server: "emby", asked: "sA", source: "sA", start: true })
+    p.callFunc("deliver", { index: a.index, code: 200 })
+    p.callFunc("blockFrame", { i: 1, block: true })
+    r = p.callFunc("seek", { at: 12.0 })
+    t_eq(p.callFunc("cachedFrames", invalid), 0, "a failed write is not marked cached")
+    t_ok(r.uri <> "tmp:/cove_th" + p.callFunc("state", a.current).gen.toStr() + "_1.jpg", "no picture from the file that was not written")
+    p.callFunc("blockFrame", { i: 1, block: false })
+    r = p.callFunc("seek", { at: 12.0 })
+    t_eq(p.callFunc("cachedFrames", invalid), 1, "the retry writes it")
+    t_ok(r.uri.instr("_1.jpg") > 0, "and shows it")
+    p.callFunc("seek", { at: -1.0 })
+end sub
