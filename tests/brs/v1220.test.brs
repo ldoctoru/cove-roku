@@ -20,3 +20,17 @@ sub test_headerButtonsByType()
         t_eq(Util_join(DetailsHead_headerButtonIds(ty, true, true, 1), ","), "play,restart,trailer,watched,fav,more", ty + ": as a film")
     end for
 end sub
+
+sub test_recentlyAddedTypes()
+    ' (v1.22.0 B1) Recently Added asks for playable / browsable types only, on both routes, whatever the other parts
+    p = HomeLayout_recentPaths("u1", "&IsPlayed=false", "Fields=X")
+    types = "IncludeItemTypes=Movie,Series,Episode,Video,MusicVideo,BoxSet"
+    t_eq(p.emby, "/Users/u1/Items/Latest?Limit=20&" + types + "&IsPlayed=false&Fields=X", "Emby route")
+    t_eq(p.jellyfin, "/Items/Latest?userId=u1&Limit=20&" + types + "&IsPlayed=false&Fields=X", "Jellyfin route")
+    for each route in [p.emby, p.jellyfin]
+        for each bad in ["MusicAlbum", "Audio", "Photo", "Book", "Playlist"]
+            t_ok(route.instr(bad) < 0, "no " + bad + " in " + route)
+        end for
+    end for
+    t_eq(HomeLayout_recentPaths("u1", "", "F").emby, "/Users/u1/Items/Latest?Limit=20&" + types + "&F", "nothing hidden: no gap")
+end sub

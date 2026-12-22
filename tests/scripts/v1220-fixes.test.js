@@ -27,3 +27,14 @@ test("Settings: a failed Who's watching save shows the failure notice and redraw
     });
     assert.ok(r.checks >= 9, `checks run: ${r.checks}`);
 });
+
+// B1: both Recently Added requests of the Home task go through HomeLayout.recentPaths (no unfiltered Latest left)
+test("Home task: every Recently Added request is the type-filtered one", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const task = fs.readFileSync(path.resolve(__dirname, "../../build/staging/components/tasks/HomeTask.brs"), "utf8");
+    const rows = task.match(/"Recently Added"/g) || [];
+    assert.equal(rows.length, 2, "the two Recently Added rows");
+    assert.equal((task.match(/HomeLayout_recentPaths\(/g) || []).length, 2, "both ask recentPaths");
+    assert.equal((task.match(/Items\/Latest\?Limit=20/g) || []).length, 0, "no unfiltered Latest request for them");
+});
