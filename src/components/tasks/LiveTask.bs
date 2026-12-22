@@ -21,7 +21,46 @@ sub work()
         Log.line("Cove: live failed: " + Util.redact(Util.toText(e.message) + where))
         m.top.liveState = "failed"
     end try
+    releaseLive()
     Log.flush()
+end sub
+
+sub observeLive()
+    m.top.observeFieldScoped("command", m.port)
+    ' (v1.8.2 A-2) a close sent before the observer above was in place (suspend or switch right after RUN)
+    if closeAsked() then return
+    m.wantSessions = false
+    if m.global <> invalid and m.global.hasField("liveWantSessions")
+        m.watchSessions = true
+        m.global.observeFieldScoped("liveWantSessions", m.port)
+        m.wantSessions = m.global.liveWantSessions = true
+    end if
+    ' (v1.9.0 JA-5) Home on top wants only its Now Playing count from the push (no /Sessions polling)
+    m.wantHome = false
+    if m.global <> invalid and m.global.hasField("liveHomeSessions")
+        m.watchHome = true
+        m.global.observeFieldScoped("liveHomeSessions", m.port)
+        m.wantHome = m.global.liveHomeSessions = true
+    end if
+end sub
+
+sub releaseLive()
+    if m.port <> invalid then m.top.unobserveFieldScoped("command")
+    if m.watchSessions = true then m.global.unobserveFieldScoped("liveWantSessions")
+    if m.watchHome = true then m.global.unobserveFieldScoped("liveHomeSessions")
+    m.watchSessions = false
+    m.watchHome = false
+    if m.devInfo <> invalid then m.devInfo.enableLinkStatusEvent(false)
+    m.devInfo = invalid
+    m.port = invalid
+    if m.socket <> invalid
+        try
+            m.socket.close(1000, "")
+        catch e
+            Log.line("Cove: live socket close failed")
+        end try
+        m.socket = invalid
+    end if
 end sub
 
 ' Connects, reads, reconnects, until MainScene sends "close". (v1.7.1 LV-1) It never stops for good: after 3
@@ -31,20 +70,8 @@ sub socketLoop()
     if not Util.isAA(srv) or Util.toText(srv.token) = "" then return
     m.srv = srv
     m.port = createObject("roMessagePort")
-    m.top.observeField("command", m.port)
-    ' (v1.8.2 A-2) a close sent before the observer above was in place (suspend or switch right after RUN)
+    observeLive()
     if closeAsked() then return
-    m.wantSessions = false
-    if m.global <> invalid and m.global.hasField("liveWantSessions")
-        m.global.observeField("liveWantSessions", m.port)
-        m.wantSessions = m.global.liveWantSessions = true
-    end if
-    ' (v1.9.0 JA-5) Home on top wants only its Now Playing count from the push (no /Sessions polling)
-    m.wantHome = false
-    if m.global <> invalid and m.global.hasField("liveHomeSessions")
-        m.global.observeField("liveHomeSessions", m.port)
-        m.wantHome = m.global.liveHomeSessions = true
-    end if
     m.sessionsMode = ""
     ' (v1.7.1 LV-2) the network coming back cuts the wait short; going away is logged
     m.linkUp = true
@@ -83,7 +110,9 @@ sub socketLoop()
             m.top.liveState = "unsupported"
             return
         end if
+        m.socket = ws
         openMs = openAndRead(ws, url, attempt)
+        m.socket = invalid
         if m.closing = true
             m.top.liveState = "closed"
             return
@@ -338,7 +367,7 @@ function onText(ws as object, text as dynamic) as integer
         ids = Live.addedIds(f.data)
         if ids.count() > 0 then m.top.event = { kind: "library", ids: ids, serverId: Util.toText(srv.id), userId: Util.toText(srv.userId) }
     else if t = "Sessions"
-        if type(f.data) = "roArray" and m.global <> invalid and m.global.hasField("liveSessions")
+        if type(f.data) = "roArray"
             ' (v1.8.3 A-13) only what the cards use, and only when a card would change: each m.global write is a
             ' copy of the whole list into the render thread
             slim = Live.slimSessions(f.data)
@@ -348,7 +377,7 @@ function onText(ws as object, text as dynamic) as integer
                 m.counts["Sessions (unchanged)"] = Util.toNumber(m.counts["Sessions (unchanged)"]) + 1
             else
                 m.sessionsSig = sig
-                m.global.liveSessions = { serverId: Util.toText(srv.id), userId: Util.toText(srv.userId), list: slim, at: createObject("roDateTime").asSeconds() }
+                m.top.event = { kind: "sessions", serverId: Util.toText(srv.id), userId: Util.toText(srv.userId), list: slim, at: createObject("roDateTime").asSeconds() }
             end if
         end if
     else if Live.isRemoteCommand(t)

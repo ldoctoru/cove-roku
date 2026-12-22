@@ -90,7 +90,7 @@ test("player overlay: late thumbnail answers and the preview's picture", async (
                 name: "PlayerThumbPage", stub: "player-thumb-page.brs", children: groupXml(xml, "osd"),
                 iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
                     + '<function name="load" /><function name="deliver" /><function name="state" /><function name="leave" /><function name="seek" />'
-                    + '<function name="newTitle" /><function name="stream" /><function name="parsed" />',
+                    + '<function name="newTitle" /><function name="stream" />',
                 parts: [{
                     component: player,
                     names: ["loadThumbs", "onResponse", "onBif", "clearThumbFiles", "showPreview", "releasePreview",
