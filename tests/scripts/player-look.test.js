@@ -41,7 +41,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
                 name: "PlayerLookPage", stub: "player-look-page.brs", children,
                 iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
                     + '<function name="setup" /><function name="press" /><function name="overlay" /><function name="title" />'
-                    + '<function name="bar" /><function name="transition" /><function name="card" /><function name="cardKey" /><function name="tick" /><function name="still" />'
+                    + '<function name="titleBox" /><function name="bar" /><function name="transition" /><function name="card" /><function name="cardKey" /><function name="tick" /><function name="still" />'
                     + '<function name="teardown" /><function name="titleJunk" />'
                     + '<function name="cardStill" /><function name="stillDone" /><function name="stillTeardown" />',
                 parts: [{
@@ -55,7 +55,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
                         "buildTools", "buildRow", "roundButton", "drawControls", "controlGlyph", "drawCaption", "toolIcon",
                         "toolCaption", "captionWithValue", "effectiveAudio", "chapterEntries",
                         // the title block and the scrubber
-                        "drawTitleMeta", "titleMetaParts", "updateBar", "drawChapterTicks",
+                        "drawTitleMeta", "titleMetaParts", "sizeTitleBlock", "updateBar", "drawChapterTicks",
                         // Up Next and still watching
                         "setUpNextText", "collectionNext", "showUpNextStill", "placeUpNextCard", "drawUpNextCard", "drawEpisodeCard",
                         "paintCardButton", "paintFlat", "drawStill", "stillLabels", "seriesKey",
@@ -74,7 +74,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
             },
         ],
     });
-    assert.equal(r.cases, 20);
+    assert.equal(r.cases, 22);
     assert.ok(r.checks >= 175, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
@@ -185,6 +185,27 @@ test("player overlay: owners release the card stills; callbacks only add the tit
     const body = (name) => bs.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"))[0];
     for (const owner of ["resetState", "close"]) assert.ok(/releaseCardStills\(\)/.test(body(owner)), `${owner} lets the stills go`);
     for (const cb of ["onStream", "onInfo", "onMethodInfo"]) assert.equal((body(cb).match(/drawTitleMeta\(\)/g) || []).length, 1, cb);
+});
+
+// (v1.22.0) The short plot summary: its label lives in the osd group (shown and hidden with the controls, paused
+// included), Playback Info sizes it with the title block, the item fetch that already runs asks for the Overview
+test("player overlay: the summary lives in the osd and rides the existing item fetch", () => {
+    const xml = read("src/components/player/PlayerScreen.xml");
+    assert.ok(groupXml(xml, "osd").includes('id="summary"'), "the summary label is in the osd group");
+    const label = (id) => {
+        const el = xml.match(new RegExp(`<Label id="${id}"[^>]*>`))[0];
+        const num = (re) => Number(el.match(re)[1]);
+        return { x: num(/translation="\[(\d+),\d+\]"/), y: num(/translation="\[\d+,(\d+)\]"/), h: num(/height="(\d+)"/) };
+    };
+    assert.equal(label("summary").x, label("meta").x, "same left edge as the meta line");
+    assert.ok(label("summary").y >= label("meta").y + label("meta").h, "under the meta line, no overlap");
+    assert.ok(label("summary").y + label("summary").h <= 260, "inside the top scrim, far above the bottom controls (from y 760)");
+    const bs = read("src/components/player/PlayerScreen.bs");
+    const body = (name) => bs.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"))[0];
+    assert.match(body("requestInfo"), /\?Fields=Overview,MediaSources,MediaStreams,Chapters,Trickplay"/, "the existing request asks for it");
+    assert.match(body("togglePlaybackInfo"), /^\s+sizeTitleBlock\(\)$/m, "Playback Info sizes the title block");
+    assert.equal((body("togglePlaybackInfo").match(/sizeTitleBlock\(\)/g) || []).length, 2, "on and off");
+    assert.match(body("drawTitleMeta"), /"summary"/, "drawn with the title block");
 });
 
 // Every node the player's code looks up by a literal id on m.top is in its own XML (the overlay restyle moved and renamed

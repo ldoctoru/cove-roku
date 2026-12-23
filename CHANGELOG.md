@@ -9,6 +9,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Season lists show up to three lines of each episode's summary, and Options on an episode has "Read Summary" for the whole text (not for an unwatched episode while Hide spoilers is on, or one without a summary).
 - A person's biography cut at four lines now ends in "..." with MORE, which opens the whole text in the same panel.
 - The full-text panel shows the title's tagline under its name when the server has one.
+- The player controls show a short summary of what is playing under the title and details line: up to two lines, hidden with the controls, narrowed beside Playback Info, and left out when the item has none or Hide spoilers keeps an unwatched episode's back.
 
 ### Changed
 
