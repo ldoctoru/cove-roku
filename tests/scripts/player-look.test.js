@@ -74,7 +74,7 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
             },
         ],
     });
-    assert.equal(r.cases, 19);
+    assert.equal(r.cases, 20);
     assert.ok(r.checks >= 175, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

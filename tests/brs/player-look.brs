@@ -53,6 +53,13 @@ sub Main()
     t_ok(info.findNode("rows").getChildCount() >= 38, "long values leave space for remaining facts")
     info.lines = [{ k: "Play method", v: "Direct play" }]
     t_eq(info.findNode("rows").getChildCount(), 2, "stale facts cleared")
+    t_case("info_rows_limited_while_controls_or_captions_are_up")
+    info.maxRows = 17
+    info.lines = [{ k: "A", v: "1" }, { k: "B", v: "2" }, { k: "C", v: "3" }, { k: "D", v: "4" }, { k: "E", v: "5" }, { k: "F", v: "6" }, { k: "G", v: "7" }, { k: "H", v: "8" }, { k: "I", v: "9" }, { k: "J", v: "10" }, { k: "K", v: "11" }, { k: "L", v: "12" }, { k: "M", v: "13" }, { k: "N", v: "14" }, { k: "O", v: "15" }, { k: "P", v: "16" }, { k: "Q", v: "17" }, { k: "R", v: "18" }, { k: "S", v: "19" }]
+    t_eq(info.findNode("rows").getChildCount(), 34, "17 facts, one name and one value each")
+    t_ok(info.findNode("bg").height <= 90 + 32 * 17, "the panel ends above the bottom block")
+    info.maxRows = 21
+    t_eq(info.findNode("rows").getChildCount(), 38, "all 19 facts again")
     t_case("card_stills_let_go_with_their_owner")
     t_pl_card_teardown()
     t_case("title_block_from_incomplete_callbacks_never_throws")

@@ -13,6 +13,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- Show Playback Info appears at once and stays over the controls and subtitles: the panel moves clear of them (under the title block or sleep timer, above the buttons and captions, with fewer lines if needed) and hides only under the pickers, side panels, error box and loading screen.
 - Jellyfin seek previews skip tile entries with missing, zero, fractional or oversized sizes and fall back to the clock.
 - A series rating asked for one profile or limit is never kept for, or acted on by, another after Who's watching? or a limit change.
 - The latest deep link wins: older answers, including a late sign-in expiry, no longer open over it or replace the link held for sign-in.
