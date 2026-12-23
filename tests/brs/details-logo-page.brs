@@ -68,8 +68,12 @@ function probe(a as dynamic) as object
 end function
 
 function overview(a as object) as object
+    kind = "Movie"
+    if a.type <> invalid then kind = a.type
+    Prefs_setFlag("hideSpoilers", a.spoilers = true)
+    m.spoilerClock = invalid
     lines = wrapOverview(a.text, 3)
-    placeMore({ Overview: a.text, Type: "Movie", UserData: { Played: false } }, lines)
+    placeMore({ Overview: a.text, Type: kind, UserData: { Played: a.played = true } }, lines)
     more = m.top.findNode("ovMore")
     return { lines: lines, more: m.ovMore, moreVisible: more.visible, moreX: more.translation[0], moreY: more.translation[1], moreW: m.moreW }
 end function
