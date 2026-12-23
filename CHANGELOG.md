@@ -4,6 +4,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+
+- Season lists show up to three lines of each episode's summary, and Options on an episode has "Read Summary" for the whole text (not for an unwatched episode while Hide spoilers is on, or one without a summary).
+- A person's biography cut at four lines now ends in "..." with MORE, which opens the whole text in the same panel.
+- The full-text panel shows the title's tagline under its name when the server has one.
+
 ### Changed
 
 - Details no longer shows Play, From Beginning or Trailer for music, photos and books, which Cove can't play. Recently Added lists films, shows, episodes, videos and collections only.

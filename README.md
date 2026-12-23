@@ -33,7 +33,7 @@ Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation r
 
 **Details**
 
-Movies, series and episodes use full-screen artwork when enabled. Select MORE to read a long synopsis. Details shows playback choices, labels focused actions and pairs resumable episodes with time left. Upcoming episodes show air dates when available. On a movie or episode, move right through the actions to choose audio, subtitles or quality when available. On a series, use Left and Right on the season tabs, then Down to browse episodes. OK opens episode details and Play starts an available episode.
+Movies, series and episodes use full-screen artwork when enabled. Select MORE to read a long synopsis (on a person's page, a long biography); Options on an episode has Read Summary. Details shows playback choices, labels focused actions and pairs resumable episodes with time left. Upcoming episodes show air dates when available. On a movie or episode, move right through the actions to choose audio, subtitles or quality when available. On a series, use Left and Right on the season tabs, then Down to browse episodes. OK opens episode details and Play starts an available episode.
 
 **Home**
 
