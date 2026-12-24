@@ -468,3 +468,13 @@ function t_pb_keyed(keys as object, uri as string) as boolean
     end for
     return false
 end function
+
+' Low or critical turns the buffers off; only a measured normal (a percentage, or the device's own level) turns
+' them on again
+sub test_gate_after_a_memory_reading()
+    t_ok(PicBuffer_gateAfter(false, "low", false), "low: off")
+    t_ok(PicBuffer_gateAfter(false, "critical", true), "critical: off")
+    t_ok(PicBuffer_gateAfter(true, "normal", false), "an unmeasured normal keeps it off")
+    t_ok(not PicBuffer_gateAfter(true, "normal", true), "a measured normal: on")
+    t_ok(not PicBuffer_gateAfter(false, "normal", false), "on stays on")
+end sub

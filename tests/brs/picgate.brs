@@ -32,6 +32,19 @@ sub Main()
     onMemEvent()
     t_eq(m.global.picGate.epoch, e3, "a normal tick while on changes nothing")
 
+    t_case("a_guess_of_normal_does_not_end_a_device_low")
+    ' (a model without a per-app limit: no percentage; only the device's own level says how memory is)
+    m.top.memEvent = { level: "low", avail: 1000, pct: invalid, why: "device level" }
+    m.memReleasedAt = 0
+    onMemEvent()
+    t_ok(m.global.picGate.off, "off at the device's low")
+    m.top.memEvent = { level: "normal", avail: 1000, pct: invalid, why: "every 5 min" }
+    onMemEvent()
+    t_ok(m.global.picGate.off, "a tick with no percentage cannot tell: still off")
+    m.top.memEvent = { level: "normal", avail: 1000, pct: invalid, why: "device level" }
+    onMemEvent()
+    t_ok(not m.global.picGate.off, "on again when the device says normal")
+
     t_case("releases_keep_the_level_and_change_the_epoch")
     e = m.global.picGate.epoch
     releasePicBuffers("playback")

@@ -3712,7 +3712,7 @@ sub onMemEvent()
     if not Util.isAA(d) then return
     lvl = Util.toText(d.level)
     Log.line(PicMem.memLine(d.avail, lvl, invalid, m.stack.count(), d.pct, Util.toText(d.why)))
-    followMemoryLevel(lvl)
+    followMemoryLevel(lvl, d.pct <> invalid or Util.toText(d.why) = "device level")
     if not PicMem.isLow(lvl) then return
     Log.line("Cove: PicMem warning level=" + lvl + " screens=" + Util.toText(m.stack.count()))
     now = nowSecs()
@@ -3723,9 +3723,10 @@ sub onMemEvent()
     releasePictures(lvl)
 end sub
 
-' (v1.23.0) The picture buffers stay off from the first low / critical level until a normal one
-sub followMemoryLevel(lvl as string)
-    off = PicBuffer.gateForLevel(lvl)
+' (v1.23.0) The picture buffers stay off from the first low / critical level until a measured normal one
+' (PicBuffer.gateAfter)
+sub followMemoryLevel(lvl as string, measured as boolean)
+    off = PicBuffer.gateAfter(PicBuffer.gateOff(m.global.picGate), lvl, measured)
     if off = PicBuffer.gateOff(m.global.picGate) then return
     reason = "memory " + lvl
     setPicGate(off, reason)
