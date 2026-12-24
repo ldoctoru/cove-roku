@@ -3,7 +3,7 @@
 sub test_sections_gone_codes()
     t_ok(HomeLayout_sectionsGone(404), "404: the route is not there")
     t_ok(HomeLayout_sectionsGone(405), "405")
-    t_ok(HomeLayout_sectionsGone(501), "501")
+    t_ok(not HomeLayout_sectionsGone(501), "501 is a 5xx: never kept")
     t_ok(not HomeLayout_sectionsGone(200), "200 is an answer")
     t_ok(not HomeLayout_sectionsGone(401), "401: a sign-in problem, not the route")
     t_ok(not HomeLayout_sectionsGone(403), "403")
