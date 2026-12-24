@@ -3,6 +3,7 @@ import "pkg:/source/Util.bs"
 import "pkg:/source/HomeBanner.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/Account.bs"
+import "pkg:/source/Bazarr.bs"
 
 ' Settings kept on the Roku (registry), with the same defaults as Cove for macOS (Sources/Settings.swift):
 ' accent / background (read by Theme.bs), "Always load my subtitle language" + the language, skip intros and
@@ -721,13 +722,13 @@ namespace Prefs
     ' wrong-PIN counters (v0.9.1: a reset must not restart the PIN lockout)
     ' (v1.6 ST-9) The settings of the whole TV and the active profile's own ones; the other profiles keep their
     ' own (PrefScope.resetGoes). The active profile ("pscope"), the sign-in form memory ("authShape", CS-8) and the
-    ' What's New version last shown ("whatsNewSeen", Q-1) stay; (v1.11) so does the Bazarr setup ("bazarr"), like
-    ' the servers.
+    ' What's New version last shown ("whatsNewSeen", Q-1) stay. (v1.22.0) The Bazarr setup ("bazarr": address, user
+    ' name and password) and the sign-in key held in memory go: a reset must leave no login of a service behind.
     ' (v1.8.3 A-6) The New list ("newMedia", one shared key with an entry per profile) is kept too: only the
     ' active profile's entry goes (noticeKey = Live.noticeKey of the active server and profile)
     sub resetAll(noticeKey = "" as string)
         sec = createObject("roRegistrySection", "Cove")
-        keep = { servers: true, active: true, pinWait: true, pscope: true, authShape: true, whatsNewSeen: true, newMedia: true, bazarr: true }
+        keep = { servers: true, active: true, pinWait: true, pscope: true, authShape: true, whatsNewSeen: true, newMedia: true }
         p = PrefScope.current()
         ' (v1.8.6 S-1) the shared copies of personal settings (from before v1.6, which other profiles still read
         ' while they have no copy of their own) are copied to those profiles before they go
@@ -771,6 +772,7 @@ namespace Prefs
             end if
         end if
         Util.flushSection(sec)
+        Bazarr.forgetKey()
     end sub
 
     ' (v1.8.3 A-6) The New list's entries without this profile's (key "" or unknown: all kept; a list that

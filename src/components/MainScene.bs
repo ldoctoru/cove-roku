@@ -73,6 +73,7 @@ sub init()
     m.lastLinkId = ""           ' the last deep link and when it came (repeats within 2 s are dropped)
     m.lastLinkAt = 0
     m.linkGen = 0               ' (Instant Resume) the deep links' generation: answers of an earlier one are dropped
+    m.linkSerial = 0            ' (v1.22.0) the latest accepted deep link: the answers of an older one are dropped
     m.homeReady = false         ' Home is on screen with a signed-in server: deep links can be opened
     ' (v1.0 LAN discovery: servers that answered the UDP broadcast, and the task while it listens)
     m.found = []
@@ -639,6 +640,9 @@ sub onDeepLink()
     end if
     m.lastLinkId = cid
     m.lastLinkAt = nowSecs()
+    ' (v1.22.0 D1) the latest accepted link wins: answers of an older one (a title lookup, its series' rating, a 401)
+    ' still on their way are dropped, so they can't open over this link or replace the link held for the sign-in
+    m.linkSerial = m.linkSerial + 1
     if not m.homeReady or m.server = invalid or Util.toText(m.server.token) = ""
         holdLink(link)
         return
@@ -654,7 +658,7 @@ sub openDeepLink(link as object)
         closeDialog()
     end if
     stopPlayers()
-    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId), linkGen: m.linkGen })
+    request("GET", m.server, "/Users/" + Util.toText(m.server.userId) + "/Items/" + Util.toText(link.contentId), true, "", { kind: "deeplink", mediaType: LCase(Util.toText(link.mediaType)), contentId: Util.toText(link.contentId), linkType: Util.toText(link.mediaType), serverId: Util.toText(m.server.id), userId: Util.toText(m.server.userId), linkGen: m.linkGen, linkSerial: m.linkSerial })
 end sub
 
 ' A link while a video plays: end that player properly (video, stop report, timers) before the new title,
@@ -685,6 +689,10 @@ sub onDeepLinkItem(r as object)
         Log.line("Cove: ignored a deep link answer from before the Roku home screen")
         return
     end if
+    if Util.toNumber(Util.field(r.tag, "linkSerial")) <> m.linkSerial
+        Log.line("Cove: ignored an answer of an older deep link")
+        return
+    end if
     ' (v1.5.2 CS-6) a late answer for another server or profile (Who's watching? picked meanwhile) is dropped:
     ' its 401 must not clear the sign-in of the profile now on screen
     if m.server = invalid or Util.toText(r.tag.serverId) <> Util.toText(m.server.id) or Util.toText(r.tag.userId) <> Util.toText(m.server.userId)
@@ -706,7 +714,7 @@ sub onDeepLinkItem(r as object)
     if Ratings.seriesUnknown(m.server, it)
         ' (v0.9.1: an episode without its own rating, under a limit: its series' rating decides)
         sid = Util.toText(it.SeriesId)
-        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "deeplinkSeries", seriesId: sid, serverId: Util.toText(m.server.id), linkGen: m.linkGen, link: r })
+        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "deeplinkSeries", seriesId: sid, serverId: Util.toText(m.server.id), linkGen: m.linkGen, linkSerial: m.linkSerial, scope: Ratings.seriesCacheKey(m.server, sid), link: r })
         return
     end if
     if not Ratings.allowed(m.server, it)
@@ -1076,7 +1084,7 @@ sub onQuickItem(r as object)
     if Ratings.seriesUnknown(m.server, it)
         ' (an unrated episode under a limit: its series' rating decides, as for deep links)
         sid = Util.toText(it.SeriesId)
-        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "qpSeries", reqId: m.quickPending.id, seriesId: sid, item: it })
+        request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "qpSeries", reqId: m.quickPending.id, seriesId: sid, scope: Ratings.seriesCacheKey(m.server, sid), item: it })
         return
     end if
     quickRated(it)
@@ -1112,7 +1120,7 @@ sub quickRated(it as object)
         end if
         if Ratings.limitOf(m.server) > 0 and Ratings.cachedSeries(m.server, sid) = invalid
             ' (a season with its own rating: the series' rating, for its unrated episodes, first)
-            request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "qpSeries", reqId: rid, seriesId: sid, item: it })
+            request("GET", m.server, Ratings.seriesPath(m.server, [sid]), true, "", { kind: "qpSeries", reqId: rid, seriesId: sid, scope: Ratings.seriesCacheKey(m.server, sid), item: it })
             return
         end if
         request("GET", m.server, "/Shows/" + sid + "/Episodes?SeasonId=" + id + "&UserId=" + uid + "&Fields=OfficialRating&EnableUserData=true", true, "", { kind: "qpList", phase: "episodes", reqId: rid })
@@ -1486,7 +1494,9 @@ sub dispatchResponse(r as object)
         onValidate(r)
     else if kind = "deeplinkSeries"
         ' (v0.9.1) the series' rating of an unrated episode from a deep link
-        if m.server <> invalid and Util.toText(r.tag.serverId) = Util.toText(m.server.id) and Util.toNumber(r.tag.linkGen) = m.linkGen
+        ' (v1.22.0 R1, D1) only for the profile, limit and link that asked: another profile's cache is never written
+        ' and its screen shows no notice for it
+        if m.server <> invalid and Util.toText(r.tag.serverId) = Util.toText(m.server.id) and Util.toNumber(r.tag.linkGen) = m.linkGen and Util.toNumber(r.tag.linkSerial) = m.linkSerial and Ratings.seriesCacheKey(m.server, Util.toText(r.tag.seriesId)) = Util.toText(r.tag.scope)
             if r.code = 200
                 Ratings.rememberSeries(m.server, [Util.toText(r.tag.seriesId)], r.json)
                 onDeepLinkItem(r.tag.link)
@@ -1517,7 +1527,8 @@ sub dispatchResponse(r as object)
         onQuickItem(r)
     else if kind = "qpSeries"
         ' (v1.1 U-1) the series' rating of an unrated episode, for the Play key
-        if quickCurrent(r)
+        ' (v1.22.0 R1) and only for the profile and limit that asked
+        if quickCurrent(r) and m.server <> invalid and Ratings.seriesCacheKey(m.server, Util.toText(r.tag.seriesId)) = Util.toText(r.tag.scope)
             if r.code = 200
                 Ratings.rememberSeries(m.server, [Util.toText(r.tag.seriesId)], r.json)
                 quickRated(r.tag.item)

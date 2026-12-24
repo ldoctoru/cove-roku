@@ -3,6 +3,7 @@ import "pkg:/source/Util.bs"
 import "pkg:/source/Theme.bs"
 import "pkg:/source/Playback.bs"
 import "pkg:/source/MediaInfo.bs"
+import "pkg:/source/Items.bs"
 
 ' (review19 PR7) The player overlay in the monochrome look, as pure rules the brs tests check. Reimplemented from the
 ' review19 build plan and the mockup's player and Up Next screens (1920 x 1080 px, no scaling): the title block top
@@ -203,6 +204,14 @@ namespace PlayerLook
         return Util.join(out, " · ")
     end function
 
+    ' (v1.22.0) The plot summary under the meta line: the item's Overview trimmed (Items.summaryText, so Hide spoilers
+    ' keeps an unwatched episode's back); "" for no details, details of another kind or no text
+    function summaryText(info as dynamic) as string
+        if not Util.isAA(info) then return ""
+        if GetInterface(Util.field(info, "Overview"), "ifString") = invalid then return ""
+        return Items.summaryText(info)
+    end function
+
     ' The title block's facts from the item's details, tolerant of anything a server or a fixture sends (drawn from
     ' the stream and details callbacks, so it must never stop them): year, rating, and the resolution and range of the
     ' version playing (sourceId, else the first); "" for whatever is missing or not the expected kind
@@ -328,10 +337,33 @@ namespace PlayerLook
         return "Next episode"
     end function
 
-    ' Keep the bottom 320 px clear for captions and overscan.
-    function infoBounds(card as boolean, busy as boolean) as object
-        if card then return { x: 96, y: 70, w: 800, visible: not busy }
-        return { x: 892, y: 64, w: 940, visible: not busy }
+    ' Where the Playback Info panel sits and how many fact rows fit. Only a modal thing (picker, side panel, error
+    ' box, still / loading) hides it; the controls and an active caption move it instead. Top right (docked top left
+    ' beside the Up Next card); with the controls up it starts under the sleep timer (right) or the title block (left)
+    ' and, with the controls or a caption, ends above the bottom block (the scrubber, the buttons and the captions
+    ' lifted over them from y 760). Beside the card it also stays above the seek preview (x 88 to 424, from y 600).
+    function infoBounds(card as boolean, modal as boolean, osd as boolean, cue as boolean) as object
+        x = 892
+        y = 64
+        w = 940
+        if card
+            x = 96
+            y = 70
+            w = 800
+        end if
+        bottom = 1026
+        if osd
+            if card
+                y = 160
+                bottom = 590
+            else
+                y = 110
+            end if
+        end if
+        if (osd or cue) and bottom > 760 then bottom = 760
+        rows = Int((bottom - y - 90) / 32)
+        if rows > 21 then rows = 21
+        return { x: x, y: y, w: w, rows: rows, visible: not modal }
     end function
 
     function upNextLayout() as object

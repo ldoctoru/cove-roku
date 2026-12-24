@@ -104,7 +104,7 @@ sub test_config_refused_save()
     t_ok(not Bazarr_isConfigured(), "gone")
 end sub
 
-' the key is never written to the registry, and Reset All keeps the setup (like the servers)
+' the key is never written to the registry, and Reset All clears the setup and the key held in memory (v1.22.0 B4)
 sub test_key_memory_only_and_reset()
     Bazarr_saveConfig({ url: "https://bz.example.com", user: "liviu", pass: "pw" })
     Bazarr_holdKey(Bazarr_config(), "0123456789abcdef0123456789abcdef")
@@ -115,7 +115,11 @@ sub test_key_memory_only_and_reset()
     t_eq(Bazarr_heldKey({ url: "https://other", user: "liviu" }), "", "another setup gets no key")
     t_ok(not PrefScope_isPersonal("bazarr"), "one setup for every profile")
     Prefs_resetAll()
-    t_eq(Bazarr_config().user, "liviu", "Reset All keeps it")
+    t_eq(Bazarr_config().user, "", "Reset All clears the user")
+    t_eq(Bazarr_config().pass, "", "and the password")
+    t_eq(Bazarr_config().url, "", "and the address")
+    t_ok(not Bazarr_isConfigured(), "Bazarr is not set up any more")
+    t_eq(Bazarr_heldKey({ url: "https://bz.example.com", user: "liviu" }), "", "and the key held in memory is gone")
 end sub
 
 sub test_failure_texts()

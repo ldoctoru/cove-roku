@@ -16,6 +16,24 @@ sub init()
     m.rows.addField("content", "node", false)
     m.errorPanel = m.top.createChild("Group")
     m.errorPanel.visible = false
+    for each id in ["bio0", "bio1", "bio2", "bio3"]
+        l = m.top.createChild("Label")
+        l.id = id
+        l.font = Theme_monoFont("regular", 24)
+    end for
+    hl = m.top.createChild("Poster")
+    hl.id = "bioFocus"
+    more = m.top.createChild("Label")
+    more.id = "bioMore"
+    more.font = Theme_monoFont("bold", 22)
+    meas = m.top.createChild("Label")
+    meas.id = "bioMeasure"
+    meas.font = Theme_monoFont("regular", 24)
+    m.inBio = false
+    m.bioMore = false
+    m.bioFull = ""
+    m.bioLit = false
+    m.textPanel = invalid
     m.inHead = false
     m.favKnown = true
     m.isFav = false
@@ -45,7 +63,27 @@ end function
 
 ' The heart drawn focused, the page's stop on it (inHead), the rows with the remote
 function heart(a as dynamic) as object
-    return { lit: m.top.findNode("favBtn").focused, inHead: m.inHead, rows: m.rows.hasFocus(), log: Util_join(m.log, ",") }
+    return { lit: m.top.findNode("favBtn").focused, inHead: m.inHead, rows: m.rows.hasFocus(), log: Util_join(m.log, ","), inBio: m.inBio, bioLit: m.top.findNode("bioFocus").visible, more: m.bioMore, moreVisible: m.top.findNode("bioMore").visible, moreX: m.top.findNode("bioMore").translation[0], panel: m.textPanel <> invalid }
+end function
+
+' (v1.22.0) The person's biography arrives (the deployed drawBio): MORE after a cut one
+function bio(a as object) as object
+    if a.fav <> invalid then m.favKnown = a.fav
+    m.top.person = { id: "p", name: "Pat" }
+    drawBio(a.text)
+    return heart(invalid)
+end function
+
+' The biography's panel: its heading and text, and whether it has the remote; a.close: it closes (Back)
+function bioPanel(a as dynamic) as object
+    out = { open: m.textPanel <> invalid, heading: "", text: "", focus: false }
+    if m.textPanel <> invalid
+        out.heading = m.textPanel.heading
+        out.text = m.textPanel.text
+        out.focus = m.textPanel.hasFocus()
+        if a.close = true then m.textPanel.closed = true
+    end if
+    return out
 end function
 
 sub load()
@@ -66,7 +104,7 @@ end sub
 function personReply(a as object) as object
     m.top.person = {id:"p", name:"Pat"}
     m.top.server = {userId:"u"}
-    for each id in ["photoInitial","bio0","bio1","bio2","bio3","born"]
+    for each id in ["photoInitial","born"]
         label = m.top.createChild("Label")
         label.id = id
     end for

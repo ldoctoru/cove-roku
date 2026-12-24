@@ -2,7 +2,7 @@ sub Main()
     t_begin("info")
     t_case("wrap_budget")
     m.top = createObject("roSGNode","Group")
-    m.top.addFields({panelWidth:800,lines:[]})
+    m.top.addFields({panelWidth:800,maxRows:21,lines:[]})
     bg = m.top.createChild("Poster")
     bg.id = "bg"
     hint = m.top.createChild("Label")

@@ -2,6 +2,33 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.22.0] - 2026-12-24
+
+### Added
+
+- Season lists show up to three lines of each episode's summary, and Options on an episode has "Read Summary" for the whole text (not for an unwatched episode while Hide spoilers is on, or one without a summary).
+- A person's biography cut at four lines now ends in "..." with MORE, which opens the whole text in the same panel.
+- The full-text panel shows the title's tagline under its name when the server has one.
+- The player controls show a short summary of what is playing under the title and details line: up to two lines, hidden with the controls, narrowed beside Playback Info, and left out when the item has none or Hide spoilers keeps an unwatched episode's back.
+
+### Changed
+
+- Details no longer shows Play, From Beginning or Trailer for music, photos and books, which Cove can't play. Recently Added lists films, shows, episodes, videos and collections only.
+- "Add to Playlist" is no longer offered: playlists can't be opened yet.
+- Reset All Settings also clears the saved Bazarr address, user name and password.
+- `npm test` builds first, Node 22 to 26 is declared (`engines`, `.nvmrc`), and CI runs the monochrome UI image test. The README no longer says the rings and badges are green. PRIVACY.md notes the stored Bazarr password and the `api_key` in Emby stream addresses.
+
+### Fixed
+
+- Show Playback Info appears at once and stays over the controls and subtitles: the panel moves clear of them (under the title block or sleep timer, above the buttons and captions, with fewer lines if needed) and hides only under the pickers, side panels, error box and loading screen.
+- Jellyfin seek previews skip tile entries with missing, zero, fractional or oversized sizes and fall back to the clock.
+- A series rating asked for one profile or limit is never kept for, or acted on by, another after Who's watching? or a limit change.
+- The latest deep link wins: older answers, including a late sign-in expiry, no longer open over it or replace the link held for sign-in.
+- A failed "Ask who's watching" save shows the failure notice and the switch returns to the stored value.
+- A malformed MediaSources list no longer stops Details or the player.
+- A seek frame whose file couldn't be written is not treated as cached.
+- See All no longer fades an earlier title's backdrop over the current one when the focus moves A, B, A.
+
 ## [1.21.0] - 2026-12-22
 
 ### Fixed

@@ -30,12 +30,41 @@ sub Main()
         t_ok(m.speakGuide.lines[0].instr("Back to Credits") >= 0,"Back explained")
         placePlaybackInfo()
         t_eq(m.pbInfo.translation,[96,70],"dock")
+        t_eq(m.pbInfo.maxRows,21,"all rows")
         m.subLayer.cueActive = true
         placePlaybackInfo()
-        t_ok(not m.pbInfo.visible,"cue takes precedence")
+        t_ok(m.pbInfo.visible,"shown over an active cue")
+        t_ok(96 + 800 <= 1184 and m.pbInfo.translation[1] + 90 + 32 * m.pbInfo.maxRows <= 760,"clear of the captions")
         m.subLayer.cueActive = false
+        m.osdShown = true
+        placePlaybackInfo()
+        t_ok(m.pbInfo.visible,"shown the moment the controls are up")
+        t_ok(m.pbInfo.translation[1] >= 148 and m.pbInfo.translation[1] + 90 + 32 * m.pbInfo.maxRows <= 590,"under the title, above the seek preview")
+        m.subLayer.cueActive = true
+        placePlaybackInfo()
+        t_ok(m.pbInfo.visible,"controls and cue together")
+        m.subLayer.cueActive = false
+        m.osdShown = false
+        for each modal in ["picker","still","errorBox"]
+            if modal = "picker" then m.picker = {}
+            if modal = "still" then m.still.visible = true
+            if modal = "errorBox" then m.errorBox.visible = true
+            placePlaybackInfo()
+            t_ok(not m.pbInfo.visible,modal + " hides it")
+            m.picker = invalid
+            m.still.visible = false
+            m.errorBox.visible = false
+        end for
         placePlaybackInfo()
         t_ok(m.pbInfo.visible,"restored")
+        t_eq(m.pbInfo.maxRows,21,"all rows again")
+        m.osdShown = true
+        m.upNext.visible = false
+        placePlaybackInfo()
+        t_eq(m.pbInfo.translation,[892,110],"undocked under the sleep timer")
+        t_ok(m.pbInfo.translation[1] + 90 + 32 * m.pbInfo.maxRows <= 760,"above the bottom block")
+        m.osdShown = false
+        m.upNext.visible = true
         onCountdown()
         t_eq(m.count,7,"time retained")
         t_eq(m.speakGuide.lines.count(),1,"silent tick and placement")

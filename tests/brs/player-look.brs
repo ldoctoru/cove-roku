@@ -24,6 +24,10 @@ sub Main()
     t_pl_row_episode()
     t_case("title_block_with_parts_missing")
     t_pl_title()
+    t_case("title_summary_from_overview_spoilers_and_advance")
+    t_pl_summary()
+    t_case("title_summary_box_ellipsis_and_playback_info_width")
+    t_pl_summary_box()
     t_case("scrubber_fill_buffer_ticks_knob_times")
     t_pl_bar()
     t_case("scrubber_chapters_missing_and_another_title")
@@ -53,6 +57,13 @@ sub Main()
     t_ok(info.findNode("rows").getChildCount() >= 38, "long values leave space for remaining facts")
     info.lines = [{ k: "Play method", v: "Direct play" }]
     t_eq(info.findNode("rows").getChildCount(), 2, "stale facts cleared")
+    t_case("info_rows_limited_while_controls_or_captions_are_up")
+    info.maxRows = 17
+    info.lines = [{ k: "A", v: "1" }, { k: "B", v: "2" }, { k: "C", v: "3" }, { k: "D", v: "4" }, { k: "E", v: "5" }, { k: "F", v: "6" }, { k: "G", v: "7" }, { k: "H", v: "8" }, { k: "I", v: "9" }, { k: "J", v: "10" }, { k: "K", v: "11" }, { k: "L", v: "12" }, { k: "M", v: "13" }, { k: "N", v: "14" }, { k: "O", v: "15" }, { k: "P", v: "16" }, { k: "Q", v: "17" }, { k: "R", v: "18" }, { k: "S", v: "19" }]
+    t_eq(info.findNode("rows").getChildCount(), 34, "17 facts, one name and one value each")
+    t_ok(info.findNode("bg").height <= 90 + 32 * 17, "the panel ends above the bottom block")
+    info.maxRows = 21
+    t_eq(info.findNode("rows").getChildCount(), 38, "all 19 facts again")
     t_case("card_stills_let_go_with_their_owner")
     t_pl_card_teardown()
     t_case("title_block_from_incomplete_callbacks_never_throws")
@@ -232,6 +243,57 @@ sub t_pl_title()
     r = p.callFunc("title", { item: { id: "x", title: "", subtitle: "" }, info: invalid, session: invalid })
     t_eq(r.title, "", "no title")
     t_eq(r.meta, "", "nothing known yet")
+end sub
+
+' (v1.22.0) The short plot summary under the meta line: the item's Overview, nothing for a hidden spoiler or when
+' there is none, and the next title's own after an advance
+sub t_pl_summary()
+    p = t_pl_page()
+    film = { id: "m1", title: "Northern Lights", subtitle: "" }
+    r = p.callFunc("title", { item: film, info: { Type: "Movie", Overview: "  A ferry leaves late.  " }, session: invalid })
+    t_eq(r.summary, "A ferry leaves late.", "the movie's Overview, trimmed")
+    t_ok(r.summaryOn, "shown when there is one")
+    ep1 = { Type: "Episode", Overview: "Ray fixes a problem.", UserData: { Played: false } }
+    r = p.callFunc("title", { item: { id: "e1", title: "Ray Donovan", subtitle: "S5:E4" }, info: ep1, session: invalid })
+    t_eq(r.summary, "Ray fixes a problem.", "an episode's Overview")
+    r = p.callFunc("title", { item: { id: "e1", title: "Ray Donovan", subtitle: "S5:E4" }, info: ep1, session: invalid, spoilers: true })
+    t_eq(r.summary, "", "Hide spoilers, unwatched: empty")
+    t_ok(not r.summaryOn, "and no gap")
+    ep1.UserData.Played = true
+    r = p.callFunc("title", { item: { id: "e1", title: "Ray Donovan", subtitle: "S5:E4" }, info: ep1, session: invalid, spoilers: true })
+    t_eq(r.summary, "Ray fixes a problem.", "a watched episode is shown with Hide spoilers on")
+    r = p.callFunc("title", { item: film, info: { Type: "Movie" }, session: invalid })
+    t_eq(r.summary, "", "no Overview: empty")
+    t_ok(not r.summaryOn, "no Overview: hidden, no gap")
+    r = p.callFunc("title", { item: film, info: { Type: "Movie", Overview: 5 }, session: invalid })
+    t_eq(r.summary, "", "an odd Overview type draws nothing")
+    r = p.callFunc("title", { item: film, info: "not json", session: invalid })
+    t_eq(r.summary, "", "details not an object")
+    ' the episode advance: the next title's own text, nothing of the last one while its details are on the way
+    p.callFunc("title", { item: { id: "e1", title: "Ray Donovan", subtitle: "S5:E4" }, info: ep1, session: invalid })
+    r = p.callFunc("title", { item: { id: "e2", title: "Ray Donovan", subtitle: "S5:E5" }, info: invalid, session: invalid })
+    t_eq(r.summary, "", "next episode, details not in yet: empty")
+    r = p.callFunc("title", { item: { id: "e2", title: "Ray Donovan", subtitle: "S5:E5" }, info: { Type: "Episode", Overview: "A new deal.", UserData: { Played: false } }, session: invalid })
+    t_eq(r.summary, "A new deal.", "next episode: its own summary")
+end sub
+
+sub t_pl_summary_box()
+    p = t_pl_page()
+    r = p.callFunc("titleBox", { info: false })
+    t_eq(r.summaryW, 1300, "same width as the meta line")
+    t_eq(r.summaryW, r.metaW, "width follows the meta line")
+    t_eq(r.lines, 2, "at most 2 lines")
+    t_ok(r.wrap, "wraps")
+    t_eq(r.ellipsis, "…", "ellipsised")
+    t_ok(r.color <> "", "has a colour")
+    t_eq(r.color, r.metaColor, "the secondary text colour")
+    r = p.callFunc("titleBox", { info: true })
+    t_eq(r.summaryW, 780, "Playback Info on: 780, clear of the panel at x 892")
+    t_eq(r.titleW, 780, "title as before")
+    t_eq(r.metaW, 780, "meta as before")
+    t_ok(88 + r.summaryW <= 892, "ends before the panel")
+    r = p.callFunc("titleBox", { info: false })
+    t_eq(r.summaryW, 1300, "Playback Info off again: 1300")
 end sub
 
 sub t_pl_bar()

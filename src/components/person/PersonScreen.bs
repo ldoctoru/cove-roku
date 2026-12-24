@@ -8,6 +8,7 @@ import "pkg:/source/Speak.bs"
 import "pkg:/source/Toasts.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/DetailsLook.bs"
+import "pkg:/source/UiKit.bs"
 
 sub init()
     t = m.global.theme
@@ -31,6 +32,11 @@ sub init()
     m.isFav = false
     m.favKnown = false
     m.inHead = false
+    m.inBio = false         ' (v1.22.0) MORE, under the biography, has the remote
+    m.bioMore = false       ' the biography is cut: MORE shows
+    m.bioFull = ""
+    m.bioLit = false
+    m.textPanel = invalid   ' the whole biography, while open
     m.headAuto = false   ' (SC5-6) the heart has the focus only as a stand-in until the titles arrive
     m.favBusy = false
     ' Audio Guide: Cove says the cards and the heart itself
@@ -56,6 +62,9 @@ sub styleMono()
         l.font = Theme.monoFont(s[1], s[2])
         l.color = s[3]
     end for
+    m.top.findNode("bioMore").font = Theme.monoFont("bold", 22)
+    m.top.findNode("bioMore").color = "0xFFFFFFCC"
+    m.top.findNode("bioMeasure").font = Theme.monoFont("regular", 24)
     m.rows.rowLabelFont = Theme.monoFont("semibold", mono.type.rowTitle)
     tile = HomeLook.tileSize(false)
     m.rows.itemSize = [1840, tile.h]
@@ -167,12 +176,103 @@ sub onResponse(ev as object)
         end if
     end if
     m.top.findNode("born").text = born
-    lines = Util.wrapLines(Util.toText(it.Overview), 96, 4)
+    drawBio(Util.toText(it.Overview))
+end sub
+
+' (v1.22.0) The biography in four lines; a longer one ends in "..." with MORE after it (the whole text in a panel)
+sub drawBio(text as string)
+    full = text.trim()
+    lines = Util.wrapLines(full, 96, 4)
     for i = 0 to 3
         s = ""
         if i < lines.count() then s = lines[i]
         m.top.findNode("bio" + i.toStr()).text = s
     end for
+    m.bioFull = full
+    m.bioMore = full <> "" and Util.wrapLines(full, 96, 5).count() > 4
+    more = m.top.findNode("bioMore")
+    more.visible = m.bioMore
+    if m.bioMore
+        meas = m.top.findNode("bioMeasure")
+        x = 290 + UiKit.textWidth(meas, lines[3]) + 14
+        if x > 1400 then x = 1400
+        more.translation = [x, 242]
+        w = UiKit.textWidth(more, "MORE")
+        more.width = w
+        hl = m.top.findNode("bioFocus")
+        hl.translation = [x - 14, 242]
+        hl.width = w + 28
+        hl.height = 34
+    else if m.inBio
+        ' the text now has no MORE (another load): the remote goes to the heart, or the titles
+        m.inBio = false
+        if m.top.isInFocusChain()
+            if m.favKnown
+                enterHead()
+            else
+                m.rows.setFocus(true)
+            end if
+        end if
+    end if
+    drawBioFocus()
+end sub
+
+' MORE focused: the white capsule behind it, the word black (the page's one focus cue); drawn only while the page has
+' the remote
+sub drawBioFocus()
+    on = m.bioMore and m.inBio and m.top.isInFocusChain() and m.textPanel = invalid
+    m.top.findNode("bioFocus").visible = on
+    more = m.top.findNode("bioMore")
+    if on
+        more.color = Theme.mono().chrome.onFocus
+        if not m.bioLit and Speak.isOn() then Speak.say(Speak.button("Read More"))
+    else
+        more.color = "0xFFFFFFCC"
+    end if
+    m.bioLit = on
+end sub
+
+sub enterBio()
+    m.inBio = true
+    m.inHead = false
+    m.top.findNode("headKeys").setFocus(true)
+    drawFav()
+    drawBioFocus()
+end sub
+
+' Down from MORE: the titles (an error panel in their place takes it)
+sub leaveBio()
+    if m.errorPanel.visible
+        m.inBio = false
+        drawBioFocus()
+        m.errorPanel.setFocus(true)
+        return
+    end if
+    if m.rows.content = invalid or m.rows.content.getChildCount() = 0 then return
+    m.inBio = false
+    drawBioFocus()
+    m.rows.setFocus(true)
+end sub
+
+sub openBio()
+    if m.textPanel <> invalid or m.bioFull = "" then return
+    p = createObject("roSGNode", "TextPanel")
+    p.heading = Util.toText(m.top.person.name)
+    p.text = m.bioFull
+    p.observeField("closed", "onBioClosed")
+    m.top.appendChild(p)
+    m.textPanel = p
+    drawBioFocus()
+    p.setFocus(true)
+end sub
+
+sub onBioClosed()
+    if m.textPanel <> invalid
+        m.textPanel.unobserveField("closed")
+        m.top.removeChild(m.textPanel)
+        m.textPanel = invalid
+    end if
+    enterBio()
 end sub
 
 sub onTitles(ev as object)
@@ -239,7 +339,7 @@ sub buildRows()
         m.errorPanel.message = "Movies and Shows unavailable. Try again."
         m.errorPanel.index = 0
         m.errorPanel.visible = true
-        if m.top.isInFocusChain() and (not m.inHead or m.headAuto)
+        if m.top.isInFocusChain() and (not m.inHead or m.headAuto) and not m.inBio
             leaveAutoHead()
             m.errorPanel.setFocus(true)
         end if
@@ -252,7 +352,7 @@ sub buildRows()
     if not m.rows.visible
         m.status.text = "No movies or shows available."
         m.status.translation = [DetailsLook.inset(), 460]
-        if m.favKnown and m.top.isInFocusChain() then enterHead()
+        if m.favKnown and m.top.isInFocusChain() and not m.inBio then enterHead()
         return
     end if
     m.keepFocus = invalid
@@ -264,7 +364,7 @@ sub buildRows()
         end if
     end if
     ' (SC5-6) also when the heart only stood in for the titles (the person's record answered first)
-    if m.top.isInFocusChain() and (not m.inHead or m.headAuto)
+    if m.top.isInFocusChain() and (not m.inHead or m.headAuto) and not m.inBio
         leaveAutoHead()
         m.rows.setFocus(true)
     end if
@@ -305,6 +405,7 @@ sub onFocusChanged()
     ' (review19 PR6) the remote left the page (the top bar summoned over it): the heart's cue goes, the heart stays
     ' the page's stop (inHead), so the focus coming back draws it again
     if not m.top.isInFocusChain() and m.inHead then drawFav()
+    if not m.top.isInFocusChain() and m.inBio then drawBioFocus()
     if not m.top.hasFocus() then return
     ' (SC-1) back after playback or a change: progress bars and watched checks again, on the same card
     if m.top.stale
@@ -313,7 +414,9 @@ sub onFocusChanged()
         if m.rows.visible and f <> invalid and f.count() >= 2 then m.keepFocus = HomeLook.anchor(m.rows.content, f)
         load()
     end if
-    if not m.inHead and m.errorPanel.visible
+    if m.inBio and m.textPanel = invalid
+        enterBio()
+    else if not m.inHead and m.errorPanel.visible
         m.errorPanel.setFocus(true)
     else if m.inHead or m.rows.content = invalid or m.rows.content.getChildCount() = 0
         if m.favKnown then enterHead()
@@ -416,12 +519,32 @@ function onKeyEvent(key as string, press as boolean) as boolean
     ' (SC5-6) a key pressed on the heart: the user's own focus from now on
     m.headAuto = false
     m.keepFocus = invalid
+    if m.inBio
+        if key = "OK"
+            openBio()
+            return true
+        else if key = "down"
+            leaveBio()
+            return true
+        else if key = "up" and m.favKnown
+            enterHead()
+            m.inBio = false
+            drawBioFocus()
+            return true
+        end if
+        ' (Up with no heart is the scene's top bar)
+        return key = "left" or key = "right"
+    end if
     if m.inHead
         if key = "OK"
             toggleFavourite()
             return true
         else if key = "down"
-            leaveHead()
+            if m.bioMore
+                enterBio()
+            else
+                leaveHead()
+            end if
             return true
         end if
         ' (review19 PR6: Up from the heart, the page's top, is the scene's)
@@ -435,7 +558,11 @@ function onKeyEvent(key as string, press as boolean) as boolean
         if a <> invalid then m.top.action = a
         return a <> invalid
     end if
-    ' Up from the first row: the heart
+    ' Up from the first row: MORE (a cut biography), then the heart
+    if key = "up" and m.bioMore
+        enterBio()
+        return true
+    end if
     if key = "up" and m.favKnown
         enterHead()
         return true

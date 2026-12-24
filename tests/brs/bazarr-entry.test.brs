@@ -11,12 +11,12 @@ end function
 
 sub test_more_entry_when_set_up()
     film = DetailsHead_moreEntries({ itemType: "Movie", isFav: false, played: false, isAdmin: false, collections: 0, versions: 1, bazarr: true })
-    t_eq(bze_ids(film), "addcoll,addlist,fav,watched,info,quality,bazarr", "a film: after Quality")
-    t_eq(film[6], { icon: "captions", id: "bazarr", label: "Subtitles (Bazarr)" }, "its row")
+    t_eq(bze_ids(film), "addcoll,fav,watched,info,quality,bazarr", "a film: after Quality")
+    t_eq(film[5], { icon: "captions", id: "bazarr", label: "Subtitles (Bazarr)" }, "its row")
     ep = DetailsHead_moreEntries({ itemType: "Episode", hasSeries: true, hasSeason: true, seasonLabel: "Season 2", bazarr: true })
     t_ok(bze_ids(ep).instr("quality,bazarr,series,season") >= 0, "an episode: " + bze_ids(ep))
     adm = DetailsHead_moreEntries({ itemType: "Movie", isAdmin: true, collections: 1, versions: 2, bazarr: true })
-    t_eq(bze_ids(adm), "addcoll,addlist,fav,watched,info,version,quality,bazarr,gocoll,refresh,activity", "with the admin entries")
+    t_eq(bze_ids(adm), "addcoll,fav,watched,info,version,quality,bazarr,gocoll,refresh,activity", "with the admin entries")
 end sub
 
 sub test_more_entry_not_set_up_or_other_kinds()
