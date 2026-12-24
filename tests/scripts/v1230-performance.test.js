@@ -53,3 +53,53 @@ test("Picture buffer gate: playback and suspend release the buffers", () => {
     assert.match(body("openPlayer"), /releasePicBuffers\("playback"\)/, "playback starts");
     assert.match(body("customSuspend"), /releasePicBuffers\("suspend"\)/, "the app is suspended");
 });
+
+// A: the glue on the five pages: the touch, the plan at the cards' own size, nothing while hidden, closed or elsewhere
+for (const [name, stub, comp] of [["Library", "picscreen-grid.brs", "library/LibraryScreen"], ["See All", "picscreen-seeall.brs", "seeall/SeeAllScreen"]]) {
+    test(`${name}: the picture buffer follows the grid's focus`, async (t) => {
+        const r = await runHarness(t, {
+            stub,
+            parts: [{ component: `components/${comp}.brs`, names: ["touchPicBuffer", "onPicDue", "onPicVisible", "onPicReleased"] }],
+        });
+        assert.ok(r.checks >= 22, `checks run: ${r.checks}`);
+    });
+}
+
+test("Home: the picture buffer follows the rows' focus", async (t) => {
+    const r = await runHarness(t, {
+        stub: "picscreen-home.brs",
+        parts: [{ component: "components/home/HomeScreen.brs", names: ["touchPicBuffer", "onPicDue", "onPicVisible", "onPicReleased"] }],
+    });
+    assert.ok(r.checks >= 12, `checks run: ${r.checks}`);
+});
+
+test("Search: the picture buffer follows the results' focus", async (t) => {
+    const r = await runHarness(t, {
+        stub: "picscreen-search.brs",
+        parts: [{ component: "components/search/SearchScreen.brs", names: ["onPicFocused", "onPicDue", "onPicVisible"] }],
+    });
+    assert.ok(r.checks >= 10, `checks run: ${r.checks}`);
+});
+
+test("Favorites: the picture buffer follows the grid's focus", async (t) => {
+    const r = await runHarness(t, {
+        stub: "picscreen-favorites.brs",
+        parts: [{ component: "components/favorites/FavoritesScreen.brs", names: ["onPicFocused", "onPicDue", "onPicVisible", "onPicReleased"] }],
+    });
+    assert.ok(r.checks >= 20, `checks run: ${r.checks}`);
+});
+
+// every page that has a pool lets go of it when it closes, and builds it in its own children
+test("Picture buffer: every page has its pool and releases it when it closes", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const staging = path.resolve(__dirname, "../../build/staging/components");
+    for (const [dir, file] of [["home", "HomeScreen"], ["library", "LibraryScreen"], ["seeall", "SeeAllScreen"], ["favorites", "FavoritesScreen"], ["search", "SearchScreen"]]) {
+        const xml = fs.readFileSync(path.join(staging, dir, file + ".xml"), "utf8");
+        const code = fs.readFileSync(path.join(staging, dir, file + ".brs"), "utf8");
+        assert.match(xml, /<PicPool id="picPool"/, `${file} has a pool`);
+        assert.match(code, /"page closed"/, `${file} releases it when closed`);
+        assert.match(code, /observeFieldScoped\("released", "onPicReleased"\)/, `${file} hears that it closed`);
+        assert.match(code, /"page hidden"/, `${file} releases it when hidden`);
+    }
+});

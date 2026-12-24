@@ -1,4 +1,5 @@
 import "pkg:/source/PicMem.bs"
+import "pkg:/source/PicBuffer.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/QuickPlay.bs"
 import "pkg:/source/Items.bs"
@@ -55,7 +56,39 @@ sub init()
     m.seg.items = labels
     ' Audio Guide: Cove says the cards (title, progress) and the tabs
     m.grid.observeField("itemFocused", "onCardFocused")
+    ' (v1.23.0) the picture buffer: the pictures just past the cards on screen load in hidden Posters (PicBuffer, PicPool)
+    m.picPool = m.top.findNode("picPool")
+    m.picPool.screenName = "favorites"
+    m.picPool.observeField("due", "onPicDue")
+    m.top.observeFieldScoped("visible", "onPicVisible")
+    m.top.observeFieldScoped("released", "onPicReleased")
+    m.grid.observeField("itemFocused", "onPicFocused")
+    m.picFocus = -1
+    m.picPrev = -1
     Speak.mute([m.grid, m.segKeys])
+end sub
+
+' (v1.23.0) The focus moved: the buffer looks ahead once it rests (onPicDue)
+sub onPicFocused()
+    m.picPrev = m.picFocus
+    m.picFocus = m.grid.itemFocused
+    m.picPool.touch = m.picPool.touch + 1
+end sub
+
+' The focus has rested on the grid: the cards past the rows on screen (a person's photo is not a card picture)
+sub onPicDue()
+    if not m.top.visible or m.released or not m.grid.isInFocusChain() then return
+    sz = UiKit.cardSize(SearchLook.tileKind(Int(m.grid.itemSize[0])))
+    g = { cols: Int(m.grid.numColumns), rows: Int(m.grid.numRows), w: sz.w, h: sz.h, style: Util.toText(m.global.backdropStyle), bdW: 0, bdH: 0, shown: "" }
+    m.picPool.plan = PicBuffer.gridPlan(m.grid.content, m.grid.itemFocused, m.picPrev, g)
+end sub
+
+sub onPicVisible()
+    if not m.top.visible then m.picPool.release = "page hidden"
+end sub
+
+sub onPicReleased()
+    if m.top.released = true then m.picPool.release = "page closed"
 end sub
 
 sub onCardFocused()

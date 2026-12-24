@@ -9,6 +9,7 @@ import "pkg:/source/Log.bs"
 import "pkg:/source/HomeLive.bs"
 import "pkg:/source/PicMem.bs"
 import "pkg:/source/BrowseLook.bs"
+import "pkg:/source/PicBuffer.bs"
 
 sub init()
     m.grid = m.top.findNode("grid")
@@ -19,6 +20,14 @@ sub init()
     m.errorPanel = m.top.findNode("errorPanel")
     m.errorPanel.observeField("chosen", "onErrorChosen")
     m.grid.observeField("itemFocused", "onFocused")
+    ' (v1.23.0) the picture buffer: the pictures just past the cards on screen load in hidden Posters (PicBuffer, PicPool)
+    m.picPool = m.top.findNode("picPool")
+    m.picPool.screenName = "seeall"
+    m.picPool.observeField("due", "onPicDue")
+    m.top.observeFieldScoped("visible", "onPicVisible")
+    m.top.observeFieldScoped("released", "onPicReleased")
+    m.picFocus = -1
+    m.picPrev = -1
     m.grid.observeField("itemSelected", "onSelected")
     m.top.observeField("focusedChild", "onFocusChanged")
     t = m.global.theme
@@ -327,10 +336,34 @@ sub onFocused()
     c = m.grid.content.getChild(f)
     if c = invalid then return
     queueBackdrop(c)
+    touchPicBuffer(f)
     spokenTotal = m.total
     if m.unknownTotal then spokenTotal = m.grid.content.getChildCount()
     if m.grid.isInFocusChain() and Speak.isOn() then Speak.say(Speak.card(c) + Speak.position(f, spokenTotal))
     pageMore(m.grid.content.getChildCount())
+end sub
+
+' (v1.23.0) The focus moved: the buffer looks ahead once it rests (onPicDue)
+sub touchPicBuffer(f as integer)
+    m.picPrev = m.picFocus
+    m.picFocus = f
+    m.picPool.touch = m.picPool.touch + 1
+end sub
+
+' The focus has rested on the grid: the cards past the rows on screen and the likely next title's backdrop
+sub onPicDue()
+    if not m.top.visible or m.top.released = true or not m.grid.isInFocusChain() then return
+    sz = PicBuffer.browseSize(Int(m.grid.itemSize[0]))
+    g = { cols: m.cols, rows: Int(m.grid.numRows), w: sz.w, h: sz.h, style: Util.toText(m.global.backdropStyle), bdW: 1280, bdH: 720, shown: Util.toText(m.bdUrl) }
+    m.picPool.plan = PicBuffer.gridPlan(m.grid.content, m.grid.itemFocused, m.picPrev, g)
+end sub
+
+sub onPicVisible()
+    if not m.top.visible then m.picPool.release = "page hidden"
+end sub
+
+sub onPicReleased()
+    if m.top.released = true then m.picPool.release = "page closed"
 end sub
 
 function isUnairedCard(c as dynamic) as boolean
