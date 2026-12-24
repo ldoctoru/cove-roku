@@ -89,7 +89,7 @@ const logoScreen = [{
         component: "components/home/HomeScreen.brs",
         names: ["showHero", "applyHeroes", "paintButtons", "placeRows", "clockText", "onHeroTimer", "enterHero", "enterRows", "goTop", "animateTo",
             "onItemFocused", "focusedItem", "isSeeAllCard"],
-        optional: ["showHeroLogo", "retireHeroLogo", "onHeroLogoStatus", "retargetSlide", "showInfoTitle", "lendHeroLogo", "returnHeroLogo"],
+        optional: ["showHeroLogo", "retireHeroLogo", "onHeroLogoStatus", "retargetSlide", "showInfoTitle", "lendHeroLogo", "returnHeroLogo", "touchPicBuffer"],
     }],
 }];
 

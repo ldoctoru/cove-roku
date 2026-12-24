@@ -169,7 +169,7 @@ test("Details OK and Play deliver the selected episode or movie to the player", 
         components: [{
             name: "DetailsPlayScene", stub: "details-play-scene.brs",
             iface: '<function name="watch" />',
-            parts: [{ component: "components/MainScene.brs", names: ["onPlay", "isTopScreen", "top", "startPlayer", "openPlayer"] }],
+            parts: [{ component: "components/MainScene.brs", names: ["onPlay", "isTopScreen", "top", "startPlayer", "openPlayer"], optional: ["releasePicBuffers", "setPicGate"] }],
         }, {
             name: "PlayerScreen", stub: "details-play-player.brs",
             parts: [{ component: "components/player/PlayerScreen.brs",

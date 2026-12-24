@@ -1,5 +1,6 @@
 import "pkg:/source/HomeLook.bs"
 import "pkg:/source/PicMem.bs"
+import "pkg:/source/PicBuffer.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/QuickPlay.bs"
 import "pkg:/source/Items.bs"
@@ -63,11 +64,67 @@ sub init()
     ' Audio Guide: Roku says the keyboard keys; Cove says the result cards and the result count
     m.speakRow = -1
     m.grid.observeField("rowItemFocused", "onResultFocused")
+    ' (v1.23.0) the picture buffer: the pictures just past the cards on screen load in hidden Posters (PicBuffer, PicPool)
+    m.picPool = m.top.findNode("picPool")
+    m.picPool.screenName = "search"
+    m.picPool.observeField("due", "onPicDue")
+    m.top.observeFieldScoped("visible", "onPicVisible")
+    m.top.observeFieldScoped("released", "onPicReleased")
+    m.grid.observeField("rowItemFocused", "onPicFocused")
+    m.picFocus = invalid
+    m.picPrev = invalid
+    m.picRoot = invalid
+    m.picFirst = {}
     Speak.mute([m.grid])
 end sub
 
 sub onResultFocused()
     Speak.rowCard(m.grid)
+end sub
+
+' (v1.23.0) The focus moved: the buffer looks ahead once it rests (onPicDue)
+sub onPicFocused()
+    f = m.grid.rowItemFocused
+    m.picPrev = m.picFocus
+    m.picFocus = { row: Int(f[0]), item: Int(f[1]) }
+    rememberPicWindow(Int(f[0]), Int(f[1]))
+    m.picPool.touch = m.picPool.touch + 1
+end sub
+
+' The rows' focus floats: a row scrolls only when the focus passes the edge of the cards on screen, so where each
+' row's window starts is followed move by move (HomeLook.windowFor); new results start every window again
+sub rememberPicWindow(row as integer, item as integer)
+    root = m.grid.content
+    if root = invalid or row < 0 or row >= root.getChildCount() then return
+    if m.picRoot = invalid or not m.picRoot.isSameNode(root)
+        m.picRoot = root
+        m.picFirst = {}
+    end if
+    key = row.toStr()
+    prior = 0
+    if m.picFirst.doesExist(key) then prior = m.picFirst[key]
+    across = PicBuffer.acrossOf({ rowItemSize: m.grid.rowItemSize, width: Int(m.grid.itemSize[0]) }, row)
+    m.picFirst[key] = HomeLook.windowFor(item, across, root.getChild(row).getChildCount(), prior).first
+end sub
+
+' The focus has rested on a result: the cards past the ones across the screen, and the first of the next row
+sub onPicDue()
+    if not m.top.visible or m.released or not m.grid.isInFocusChain() then return
+    f = m.grid.rowItemFocused
+    prev = m.picPrev
+    if prev = invalid then prev = { row: Int(f[0]), item: Int(f[1]) }
+    g = { mode: "search", rowItemSize: m.grid.rowItemSize, width: Int(m.grid.itemSize[0]), visibleRows: Int(m.grid.numRows), style: Util.toText(m.global.backdropStyle), bdW: 0, bdH: 0, shown: "" }
+    key = Int(f[0]).toStr()
+    if m.picRoot <> invalid and m.picRoot.isSameNode(m.grid.content) and m.picFirst.doesExist(key) then g.first = m.picFirst[key]
+    m.picPool.plan = PicBuffer.rowsPlan(m.grid.content, Int(f[0]), Int(f[1]), prev, g)
+end sub
+
+sub onPicReleased()
+    if m.top.released = true then m.picPool.release = "page closed"
+end sub
+
+sub onPicVisible()
+    if not m.top.visible then m.picPool.release = "page hidden"
 end sub
 
 ' (v1.10.4 UX-4) A new Search page: the term last searched this session on this server and profile, searched again

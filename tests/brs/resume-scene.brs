@@ -11,6 +11,7 @@
 ' A kind "menuhome" is a HomeMenuTestScreen (home-menu-screen.brs: Home's deployed * menu with the real Picker).
 
 sub init()
+    if not m.global.hasField("picGate") then m.global.addFields({ picGate: { epoch: 0, off: false, reason: "" } })
     m.topBar = m.top.createChild("Group")
     m.topBar.focusable = true
     m.topBar.addFields({ cursor: "search", current: "search" })

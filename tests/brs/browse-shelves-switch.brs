@@ -14,6 +14,10 @@
 sub init()
     if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
     if not m.global.hasField("backdropStyle") then m.global.addFields({ backdropStyle: "dim" })
+    ' (v1.23.0) the picture buffer's pool, as the page's touchPicBuffer finds it
+    m.picPool = { touch: 0 }
+    m.picFocus = -1
+    m.picPrev = -1
     m.grid = m.top.createChild("Group")
     m.grid.focusable = true
     m.grid.addField("itemFocused", "integer", true)

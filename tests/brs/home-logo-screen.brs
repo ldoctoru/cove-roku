@@ -9,6 +9,10 @@
 sub init()
     if not m.global.hasField("theme") then m.global.addFields({ theme: Theme_get() })
     if not m.global.hasField("backdropStyle") then m.global.addFields({ backdropStyle: "dim" })
+    ' (v1.23.0) the picture buffer's pool, as the page's touchPicBuffer finds it
+    m.picPool = { touch: 0 }
+    m.picFocus = invalid
+    m.picPrev = invalid
     for each id in ["bdLayer", "rowsBg"]
         m.top.createChild("Group").id = id
     end for

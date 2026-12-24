@@ -1,0 +1,218 @@
+import "pkg:/source/PicBuffer.bs"
+import "pkg:/source/Log.bs"
+import "pkg:/source/Util.bs"
+
+sub init()
+    m.entries = []          ' [{ key, uri, w, h, kind, bytes, state, slot }] in the order wished
+    m.free = []             ' Posters with no picture
+    m.made = 0
+    m.rested = false        ' the focus has rested long enough for the backdrop
+    m.blocked = false       ' memory level low or critical
+    m.closed = false        ' the page is gone: nothing is loaded for it any more
+    m.epoch = 0
+    m.stats = { ahead: 0, reused: 0, dropped: 0, peakBytes: 0 }
+    m.loggedAt = 0
+    ' (children by position: the test interpreter's findNode searches every instance)
+    m.settle = m.top.getChild(0)
+    m.bdRest = m.top.getChild(1)
+    m.idle = m.top.getChild(2)
+    m.settle.duration = PicBuffer.settleMs() / 1000
+    m.bdRest.duration = PicBuffer.backdropRestMs() / 1000
+    m.idle.duration = PicBuffer.idleSecs()
+    m.settle.observeField("fire", "onSettled")
+    m.bdRest.observeField("fire", "onBackdropRest")
+    m.idle.observeField("fire", "onIdle")
+    if m.global <> invalid and m.global.hasField("picGate")
+        g = m.global.picGate
+        m.blocked = PicBuffer.gateOff(g)
+        if Util.isAA(g) then m.epoch = Int(Util.toNumber(g.epoch))
+        m.global.observeFieldScoped("picGate", "onGate")
+    end if
+end sub
+
+' The page's focus moved: nothing is looked ahead for until it rests; a backdrop being loaded for the title the
+' focus has just left is cancelled
+sub onTouch()
+    if m.blocked or m.closed then return
+    m.rested = false
+    m.settle.control = "stop"
+    m.settle.control = "start"
+    m.bdRest.control = "stop"
+    m.idle.control = "stop"
+    m.idle.control = "start"
+    for i = m.entries.count() - 1 to 0 step -1
+        e = m.entries[i]
+        if e.kind = "backdrop" and (e.state = "queued" or e.state = "loading") then dropEntry(i, false)
+    end for
+end sub
+
+sub onSettled()
+    if m.blocked or m.closed then return
+    m.top.due = m.top.due + 1
+    m.bdRest.control = "stop"
+    m.bdRest.control = "start"
+end sub
+
+sub onBackdropRest()
+    m.rested = true
+    pump()
+end sub
+
+sub onIdle()
+    releaseAll("idle")
+end sub
+
+sub onRelease()
+    releaseAll(Util.toText(m.top.release))
+end sub
+
+sub onGate()
+    g = m.global.picGate
+    changed = PicBuffer.gateChanged(m.epoch, g)
+    if Util.isAA(g) then m.epoch = Int(Util.toNumber(g.epoch))
+    if PicBuffer.gateOff(g)
+        m.blocked = true
+        releaseAll(PicBuffer.gateReason(g))
+    else
+        m.blocked = false
+        if changed then releaseAll(PicBuffer.gateReason(g))
+    end if
+end sub
+
+' What the page wants loaded ahead, nearest first, and which pictures it shows now
+sub onPlan()
+    d = m.top.plan
+    if m.blocked or m.closed or not Util.isAA(d) then return
+    seen = {}
+    if type(d.visible) = "roArray"
+        for each k in d.visible
+            seen[Util.toText(k)] = true
+        end for
+    end if
+    want = []
+    if type(d.want) = "roArray" then want = d.want
+    target = PicBuffer.fit(want, seen)
+    held = []
+    for each e in m.entries
+        held.push({ key: e.key, state: e.state, kind: e.kind, bytes: e.bytes })
+    end for
+    r = PicBuffer.reconcile(target, held, seen)
+    m.stats.reused = m.stats.reused + r.reused
+    for each dr in r.drop
+        for i = 0 to m.entries.count() - 1
+            if m.entries[i].key = dr.key
+                dropEntry(i, dr.onScreen)
+                exit for
+            end if
+        end for
+    end for
+    for each s in r.start
+        addEntry(s)
+    end for
+    m.idle.control = "stop"
+    m.idle.control = "start"
+    pump()
+end sub
+
+sub addEntry(s as object)
+    p = invalid
+    if m.free.count() > 0
+        p = m.free.pop()
+    else if m.made < PicBuffer.maxCards() + PicBuffer.maxBackdrops()
+        m.made = m.made + 1
+        p = m.top.createChild("Poster")
+        p.id = "pool" + m.made.toStr()
+        p.visible = false
+        p.loadDisplayMode = "scaleToZoom"
+        p.observeField("loadStatus", "onPoolStatus")
+    end if
+    if p = invalid then return
+    p.loadWidth = s.w
+    p.loadHeight = s.h
+    p.width = s.w
+    p.height = s.h
+    m.entries.push({ key: s.key, uri: s.uri, w: s.w, h: s.h, kind: s.kind, bytes: s.bytes, state: "queued", slot: p })
+end sub
+
+' Starts the queued pictures the pace allows (visible work first: few loads at once, the backdrop after its rest)
+sub pump()
+    states = []
+    kinds = []
+    for each e in m.entries
+        states.push(e.state)
+        kinds.push(e.kind)
+    end for
+    for each i in PicBuffer.pickStartsFor(states, kinds, PicBuffer.maxInFlight(), m.rested)
+        e = m.entries[i]
+        e.state = "loading"
+        e.slot.uri = e.uri
+    end for
+    held = 0
+    for each e in m.entries
+        if e.state = "loading" or e.state = "ready" then held = held + e.bytes
+    end for
+    if held > m.stats.peakBytes then m.stats.peakBytes = held
+end sub
+
+' A pool Poster ended in ready or failed. The status is read as it is now, for the picture the slot holds now: a
+' late event of a picture that was let go of finds no entry and does nothing.
+sub onPoolStatus(ev as object)
+    p = ev.getRoSGNode()
+    if p = invalid then return
+    status = Util.toText(p.loadStatus)
+    if status <> "ready" and status <> "failed" then return
+    for each e in m.entries
+        if e.slot.isSameNode(p)
+            if e.state <> "loading" or p.uri <> e.uri then return
+            if status = "ready"
+                e.state = "ready"
+                m.stats.ahead = m.stats.ahead + 1
+            else
+                ' (silent: no report, no retry; the slot is free, the entry stays so it is not asked for again)
+                e.state = "failed"
+                p.uri = ""
+                m.free.push(p)
+                e.slot = invalid
+            end if
+            pump()
+            return
+        end if
+    end for
+end sub
+
+sub dropEntry(i as integer, onScreen as boolean)
+    e = m.entries[i]
+    if e.slot <> invalid
+        e.slot.uri = ""
+        m.free.push(e.slot)
+    end if
+    if not onScreen and (e.state = "loading" or e.state = "ready") then m.stats.dropped = m.stats.dropped + 1
+    m.entries.delete(i)
+end sub
+
+' Every picture let go of, then the one summary line (when something happened and the last line is old enough)
+sub releaseAll(reason as string)
+    for each e in m.entries
+        if e.slot <> invalid
+            e.slot.uri = ""
+            m.free.push(e.slot)
+        end if
+        if e.state = "loading" or e.state = "ready" then m.stats.dropped = m.stats.dropped + 1
+    end for
+    m.entries = []
+    m.rested = false
+    m.settle.control = "stop"
+    m.bdRest.control = "stop"
+    m.idle.control = "stop"
+    ' (the page closed: its pool stops listening to the gate too, so a page that is gone can be freed)
+    if reason = "page closed"
+        m.closed = true
+        if m.global <> invalid and m.global.hasField("picGate") then m.global.unobserveFieldScoped("picGate")
+    end if
+    if not PicBuffer.hasActivity(m.stats) then return
+    now = createObject("roDateTime").asSeconds()
+    if not PicBuffer.summaryDue(m.loggedAt, now) then return
+    m.loggedAt = now
+    Log.line(PicBuffer.summaryLine(Util.toText(m.top.screenName), m.stats, reason))
+    m.stats = { ahead: 0, reused: 0, dropped: 0, peakBytes: 0 }
+end sub
