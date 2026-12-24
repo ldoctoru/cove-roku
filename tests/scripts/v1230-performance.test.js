@@ -35,3 +35,21 @@ test("Picture buffer pool: exact load size, few loads at once, release, gate, fa
     assert.match(after("line"), /^Cove: pictures test ahead 1 reused 0 dropped 1 est \d+ KB \(page hidden\)$/);
     for (const l of lines.filter((s) => s.startsWith("Cove: pictures"))) assert.ok(!l.includes("http"), "no uri in: " + l);
 });
+
+// A: MainScene's gate: the memory level holds the buffers off, and a new profile or server, playback and suspend release them
+test("Picture buffer gate: memory level and releases from MainScene", async (t) => {
+    const r = await runHarness(t, {
+        stub: "picgate.brs",
+        parts: [{ component: "components/MainScene.brs", names: ["onMemEvent", "reset"], optional: ["releasePicBuffers", "setPicGate", "followMemoryLevel"] }],
+    });
+    assert.ok(r.checks >= 12, `checks run: ${r.checks}`);
+});
+
+test("Picture buffer gate: playback and suspend release the buffers", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const scene = fs.readFileSync(path.resolve(__dirname, "../../build/staging/components/MainScene.brs"), "utf8");
+    const body = (name) => scene.match(new RegExp(`^(sub|function) ${name}\\(.*?^end \\1`, "ms"))[0];
+    assert.match(body("openPlayer"), /releasePicBuffers\("playback"\)/, "playback starts");
+    assert.match(body("customSuspend"), /releasePicBuffers\("suspend"\)/, "the app is suspended");
+});

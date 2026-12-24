@@ -17,12 +17,15 @@ import "pkg:/source/WhatsNew.bs"
 import "pkg:/source/Live.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/PicMem.bs"
+import "pkg:/source/PicBuffer.bs"
 
 sub init()
     Clock.startupMark("MainScene init")
     ' Colours and theme images for every component (v1.5 flat: the page colour chosen in Settings, no accent)
     look = Theme.get()
     m.global.addFields({ theme: look, backdropStyle: Prefs.backdropStyle() })
+    ' (v1.23.0) the picture buffers' gate (PicBuffer.gateOff / gateChanged): every PicPool follows it
+    m.global.addFields({ picGate: { epoch: 0, off: false, reason: "" } })
     ' (v1.5 flat) the system dialogs (messages, PIN pad, keyboards) in the same flat neutral look: a dark grey
     ' panel, the focused button solid white with dark text; keyboards keep Roku's own key colours
     pal = createObject("roSGNode", "RSGPalette")
@@ -338,6 +341,8 @@ end sub
 
 ' Replace the whole stack with one screen (after signing in, or when starting over)
 sub reset(s as object)
+    ' (another server or profile, or none: the pictures buffered for the old one are no use)
+    releasePicBuffers("profile or server change")
     for each old in m.stack
         detachScreen(old)
     end for
@@ -1185,6 +1190,7 @@ sub quickStart(it as object, extra = invalid as dynamic)
 end sub
 
 sub openPlayer(item as object)
+    releasePicBuffers("playback")
     p = createObject("roSGNode", "PlayerScreen")
     p.server = m.server
     p.observeField("done", "onPlayerDone")
@@ -2403,6 +2409,7 @@ sub customSuspend(args as dynamic)
     Log.line("Cove: suspended (" + Util.toText(reason) + ") on " + Util.toText(where))
     m.suspendedAt = nowSecs()
     m.suspendReason = reason
+    releasePicBuffers("suspend")
     try
         ' (left for the Roku home screen: what was asked for on the way opens nothing, even when its answer is
         ' delivered while the app is in the background)
@@ -3705,6 +3712,7 @@ sub onMemEvent()
     if not Util.isAA(d) then return
     lvl = Util.toText(d.level)
     Log.line(PicMem.memLine(d.avail, lvl, invalid, m.stack.count(), d.pct, Util.toText(d.why)))
+    followMemoryLevel(lvl)
     if not PicMem.isLow(lvl) then return
     Log.line("Cove: PicMem warning level=" + lvl + " screens=" + Util.toText(m.stack.count()))
     now = nowSecs()
@@ -3713,6 +3721,24 @@ sub onMemEvent()
     if not PicMem.isDue(m.memReleasedAt, now, PicMem.releaseGapSecs()) then return
     m.memReleasedAt = now
     releasePictures(lvl)
+end sub
+
+' (v1.23.0) The picture buffers stay off from the first low / critical level until a normal one
+sub followMemoryLevel(lvl as string)
+    off = PicBuffer.gateForLevel(lvl)
+    if off = PicBuffer.gateOff(m.global.picGate) then return
+    reason = "memory " + lvl
+    setPicGate(off, reason)
+end sub
+
+' Every picture buffer lets go of what it holds (a profile or server change, playback, suspend); the memory level's
+' hold stays as it is
+sub releasePicBuffers(reason as string)
+    setPicGate(PicBuffer.gateOff(m.global.picGate), reason)
+end sub
+
+sub setPicGate(off as boolean, reason as string)
+    m.global.picGate = { epoch: Int(Util.toNumber(m.global.picGate.epoch)) + 1, off: off, reason: reason }
 end sub
 
 ' Low / critical memory: every hidden page gives up its pictures (backdrops, logos and its cards' pictures,
