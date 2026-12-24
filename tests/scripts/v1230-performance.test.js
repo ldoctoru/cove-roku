@@ -54,6 +54,15 @@ test("Picture buffer gate: playback and suspend release the buffers", () => {
     assert.match(body("customSuspend"), /releasePicBuffers\("suspend"\)/, "the app is suspended");
 });
 
+// D: the session's HomeSections memory is a global MainScene declares, so HomeTask (a Task thread) only writes it
+test("HomeSections memory: MainScene declares the global the Home task writes", () => {
+    const fs = require("node:fs");
+    const path = require("node:path");
+    const scene = fs.readFileSync(path.resolve(__dirname, "../../build/staging/components/MainScene.brs"), "utf8");
+    const init = scene.match(/^sub init\(.*?^end sub/ms)[0];
+    assert.match(init, /homeSectionsGone:\s*""/, "declared empty at start");
+});
+
 // A: the glue on the five pages: the touch, the plan at the cards' own size, nothing while hidden, closed or elsewhere
 for (const [name, stub, comp] of [["Library", "picscreen-grid.brs", "library/LibraryScreen"], ["See All", "picscreen-seeall.brs", "seeall/SeeAllScreen"]]) {
     test(`${name}: the picture buffer follows the grid's focus`, async (t) => {
