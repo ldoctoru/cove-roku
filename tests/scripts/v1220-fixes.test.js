@@ -58,7 +58,7 @@ test("Deep links: the latest accepted link wins; series ratings are kept only fo
                     "top", "topIs", "closeDialog", "endLockPass", "stopNextAsk", "nowSecs",
                     "playFromCard", "quickCurrent", "quickFailed", "onQuickItem", "quickRated", "quickStart", "onQuickList", "dispatchResponse",
                     "openItem", "nextReqId", "isTopScreen", "onDeepLink", "openDeepLink", "onDeepLinkItem", "holdLink", "askPin", "onPinResult", "runAct"],
-                optional: ["resumeHome", "settingsClosed", "retireForHome", "homeIsBase"],
+                optional: ["resumeHome", "settingsClosed", "retireForHome", "homeIsBase", "releasePicBuffers", "setPicGate"],
             }],
         }],
     });

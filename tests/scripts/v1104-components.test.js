@@ -112,8 +112,8 @@ test("see all: back after a change lands on the same card past the first page", 
         names: ["onFocusChanged", "reload", "refreshPage", "detachPage", "onPage", "onErrorChosen", "keptCard", "onError", "pageMore", "focusedId"],
         stub: "seeall-refresh.brs", noHostObserve: true,
     });
-    assert.equal(r.cases, 12);
-    assert.ok(r.checks >= 44, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 17);
+    assert.ok(r.checks >= 70, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

@@ -88,7 +88,7 @@ test("Recommended: three existing presets, 20 cards a shelf from a 412-title ans
                     optional: ["paintStatus", "bindViewBackdrop", "dropShelves",
                         // (round 4) the rest timer renewed and the other view's picture dropped on a switch (the
                         // timer itself is the stub's newBackdropTimer)
-                        "ownsShuffle", "renewBackdropTimer", "cancelBackdropLoad"],
+                        "ownsShuffle", "renewBackdropTimer", "cancelBackdropLoad", "touchPicBuffer"],
                 }],
             },
         ],

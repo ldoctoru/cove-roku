@@ -1,0 +1,459 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Backdrop.bs"
+import "pkg:/source/PicMem.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/HomeLook.bs"
+import "pkg:/source/BrowseLook.bs"
+import "pkg:/source/SearchLook.bs"
+import "pkg:/source/NavUtil.bs"
+
+' (v1.23.0) The picture buffer: pictures the user is about to reach are loaded a little before they come on
+' screen, in hidden Posters (components/common/PicPool) that use the exact uri and loadWidth / loadHeight of the
+' real card, so the device can reuse the decoded picture. Only decisions live here, all pure and unit tested
+' (tests/brs/picbuffer.test.brs): which cards are next, what fits the budget, what to drop. No request is made
+' for anything the content does not hold already: the uris are the cards' own (hdPosterUrl).
+'
+' What the lists load by themselves is not known without a device (RowList and MarkupGrid make the cells of
+' their own window); the buffer looks past the cards on screen, never at them, and a picture that turns out to be
+' on screen is let go of at once. Nothing here is a measured speed-up.
+namespace PicBuffer
+
+    ' ---------------------------------------------------------------- limits (the only place)
+
+    ' Card pictures held or loading at once, and their decoded size (width x height x 4). 3 MiB is 7 Browse cards
+    ' (270 x 405 = 427 KiB), 16 Home poster cards (176 x 264 = 182 KiB): the count binds for small cards, the
+    ' bytes for big ones.
+    function maxCards() as integer
+        return 10
+    end function
+
+    function maxCardBytes() as integer
+        return 3 * 1024 * 1024
+    end function
+
+    ' One backdrop, the likely next title's, at the size its page decodes it (1280 x 720 = 3.5 MiB; Home's
+    ' 1920 x 704 = 5.2 MiB, so 5.5 MiB fits that and nothing bigger)
+    function maxBackdrops() as integer
+        return 1
+    end function
+
+    function maxBackdropBytes() as integer
+        return 5767168
+    end function
+
+    ' Everything the buffer can hold, decoded: 8.5 MiB
+    function worstCaseBytes() as integer
+        return maxCardBytes() + maxBackdropBytes()
+    end function
+
+    ' Loads running at once, so the pictures of the page itself always come first
+    function maxInFlight() as integer
+        return 2
+    end function
+
+    ' The focus must rest this long before cards are looked ahead for; the backdrop waits this much more
+    function settleMs() as integer
+        return 350
+    end function
+
+    function backdropRestMs() as integer
+        return 1000
+    end function
+
+    ' Nothing moved for this long: the buffer is let go of (a page left alone does not keep it)
+    function idleSecs() as integer
+        return 90
+    end function
+
+    ' At most one "Cove: pictures" line per this many seconds
+    function summaryGapSecs() as integer
+        return 30
+    end function
+
+    ' Grid: rows past the rows on screen; a row: cards past the ones across the screen; Home: rows coming into view
+    function gridRowsAhead() as integer
+        return 2
+    end function
+
+    function rowCardsAhead() as integer
+        return 4
+    end function
+
+    function rowsAheadHome() as integer
+        return 1
+    end function
+
+    function bytesOf(w as integer, h as integer) as integer
+        return w * h * 4
+    end function
+
+    ' The picture's identity: the uri and the size it is decoded at. Never printed (the uri can hold a token).
+    function keyOf(uri as string, w as integer, h as integer) as string
+        return uri + "|" + w.toStr() + "x" + h.toStr()
+    end function
+
+    ' ---------------------------------------------------------------- where the focus is heading
+
+    ' +1 forward (the focus moved on, or has not moved), -1 back
+    function travel(prev as integer, latest as integer) as integer
+        if prev >= 0 and latest < prev then return -1
+        return 1
+    end function
+
+    ' Card indices of the rows past the rows on screen, nearest first, left to right; the grid's focus row is at the
+    ' top of the screen (fixedFocus). Back: the rows above it.
+    function gridAhead(focus as integer, count as integer, cols as integer, visibleRows as integer, dir as integer, rowsAhead as integer) as object
+        out = []
+        if focus < 0 or count <= 0 or cols <= 0 then return out
+        row = focus \ cols
+        rows = (count + cols - 1) \ cols
+        for k = 0 to rowsAhead - 1
+            r = row - 1 - k
+            if dir >= 0 then r = row + visibleRows + k
+            if r >= 0 and r < rows
+                for i = r * cols to r * cols + cols - 1
+                    if i < count then out.push(i)
+                end for
+            end if
+        end for
+        return out
+    end function
+
+    ' The cards on screen by the same model: the focus row and the rows under it
+    function gridVisible(focus as integer, count as integer, cols as integer, visibleRows as integer) as object
+        out = []
+        if focus < 0 or count <= 0 or cols <= 0 then return out
+        first = (focus \ cols) * cols
+        for i = first to first + cols * visibleRows - 1
+            if i < count then out.push(i)
+        end for
+        return out
+    end function
+
+    ' Cards of a row past the across on screen, in the direction of travel, nearest first
+    function rowAhead(focus as integer, length as integer, across as integer, dir as integer, n as integer) as object
+        out = []
+        if focus < 0 or length <= 0 then return out
+        for k = 0 to n - 1
+            i = focus - 1 - k
+            if dir >= 0 then i = focus + across + k
+            if i >= 0 and i < length then out.push(i)
+        end for
+        return out
+    end function
+
+    ' Rows about to come into view (a RowList shows visibleRows from the focus row)
+    function rowsEntering(row as integer, rowCount as integer, visibleRows as integer, dir as integer, n as integer) as object
+        out = []
+        if row < 0 then return out
+        for k = 0 to n - 1
+            r = row - 1 - k
+            if dir >= 0 then r = row + visibleRows + k
+            if r >= 0 and r < rowCount then out.push(r)
+        end for
+        return out
+    end function
+
+    ' ---------------------------------------------------------------- what to load
+
+    ' A card's picture as the card itself loads it (uri through Backdrop.card, loadWidth / loadHeight w x h), or
+    ' invalid: no art, a package icon, a loading placeholder, the See All card, a person's photo. style is the
+    ' Backdrop style: Off gives a backdrop card its other art, or nothing.
+    function cardSpec(c as dynamic, w as integer, h as integer, style as string) as dynamic
+        if c = invalid then return invalid
+        if c.hasField("kind")
+            k = Util.toText(c.kind)
+            if k = "placeholder" or k = "seeall" or k = "person" then return invalid
+        end if
+        fallback = ""
+        if c.hasField("nonBackdropArt") then fallback = Util.toText(c.nonBackdropArt)
+        uri = Backdrop.card(Util.toText(c.hdPosterUrl), fallback, style)
+        if uri = "" or not PicMem.isRemote(uri) then return invalid
+        return { key: keyOf(uri, w, h), uri: uri, w: w, h: h, bytes: bytesOf(w, h), kind: "card" }
+    end function
+
+    ' A page's backdrop at the size its Poster decodes it, or invalid (style Off, no url, not a server picture)
+    function backdropSpec(url as string, style as string, w as integer, h as integer) as dynamic
+        uri = Backdrop.request(url, style)
+        if uri = "" or not PicMem.isRemote(uri) then return invalid
+        return { key: keyOf(uri, w, h), uri: uri, w: w, h: h, bytes: bytesOf(w, h), kind: "backdrop" }
+    end function
+
+    ' The wanted pictures (nearest first, invalid skipped) cut to the budget: by count and by decoded bytes, cards
+    ' and the backdrop each in their own. The first picture that does not fit ends that kind (a small card further
+    ' away never goes before a bigger one nearer). Pictures on screen already (visible: key -> true) are not wanted.
+    function fit(want as object, visible as object) as object
+        out = []
+        seen = {}
+        cards = 0
+        cardBytes = 0
+        drops = 0
+        dropBytes = 0
+        cardsFull = false
+        dropsFull = false
+        for each s in want
+            if s <> invalid and not seen.doesExist(s.key) and not visible.doesExist(s.key)
+                seen[s.key] = true
+                if s.kind = "backdrop"
+                    if not dropsFull
+                        if drops >= maxBackdrops() or dropBytes + s.bytes > maxBackdropBytes()
+                            dropsFull = true
+                        else
+                            drops = drops + 1
+                            dropBytes = dropBytes + s.bytes
+                            out.push(s)
+                        end if
+                    end if
+                else if not cardsFull
+                    if cards >= maxCards() or cardBytes + s.bytes > maxCardBytes()
+                        cardsFull = true
+                    else
+                        cards = cards + 1
+                        cardBytes = cardBytes + s.bytes
+                        out.push(s)
+                    end if
+                end if
+            end if
+        end for
+        return out
+    end function
+
+    ' What to do now: target = the fitted wishes, held = [{ key, state, kind, bytes }] (state "queued", "loading",
+    ' "ready" or "failed"), visible = keys on screen (key -> true).
+    '   start  the wishes not held yet
+    '   drop   [{ key, shown, onScreen }] held and no longer wished, or on screen now (its slot is free, the card
+    '          holds the picture): onScreen = it is on screen now, shown = it had finished loading before
+    '   reused how many of those were shown. A failed picture stays held (not asked for again) while it is wished.
+    function reconcile(target as object, held as object, visible as object) as object
+        wished = {}
+        for each s in target
+            wished[s.key] = true
+        end for
+        heldKeys = {}
+        out = { start: [], drop: [], reused: 0 }
+        for each h in held
+            heldKeys[h.key] = true
+            if visible.doesExist(h.key)
+                shown = h.state = "ready"
+                if shown then out.reused = out.reused + 1
+                out.drop.push({ key: h.key, shown: shown, onScreen: true })
+            else if not wished.doesExist(h.key)
+                out.drop.push({ key: h.key, shown: false, onScreen: false })
+            end if
+        end for
+        for each s in target
+            if not heldKeys.doesExist(s.key) and not visible.doesExist(s.key) then out.start.push(s)
+        end for
+        return out
+    end function
+
+    ' Positions of the queued entries to start now: at most maxIn loads run at once, in the order queued
+    function pickStarts(states as object, maxIn as integer) as object
+        kinds = []
+        for each s in states
+            kinds.push("card")
+        end for
+        return pickStartsFor(states, kinds, maxIn, true)
+    end function
+
+    ' As pickStarts; a backdrop is not started until the focus has rested (rested)
+    function pickStartsFor(states as object, kinds as object, maxIn as integer, rested as boolean) as object
+        out = []
+        running = 0
+        for each s in states
+            if s = "loading" then running = running + 1
+        end for
+        for i = 0 to states.count() - 1
+            if running + out.count() >= maxIn then exit for
+            if states[i] = "queued" and (rested or kinds[i] <> "backdrop") then out.push(i)
+        end for
+        return out
+    end function
+
+    ' ---------------------------------------------------------------- plans from a list's content
+
+    ' The decode size of a Home row card (HomeCard: poster 176 x 264, wide 360 x 200, dense 168 x 252)
+    function homeSize(c as object) as object
+        kind = "poster"
+        if HomeLook.isLandscape(c) then kind = "landscape"
+        if c.hasField("densePoster") and c.densePoster = true then kind = "dense"
+        return UiKit.cardSize(kind)
+    end function
+
+    ' A Library / See All grid tile tileW wide (BrowseCard)
+    function browseSize(tileW as integer) as object
+        return UiKit.cardSize(BrowseLook.cardKind(tileW))
+    end function
+
+    ' The card the focus is heading to: one step on in the direction it last moved (a jump counts as one row), the
+    ' next one when it has not moved; -1 when there is none
+    function likelyNext(focus as integer, prev as integer, stride as integer, count as integer) as integer
+        delta = 1
+        if prev >= 0 and focus <> prev then delta = focus - prev
+        if delta > stride then delta = stride
+        if delta < -stride then delta = -stride
+        i = focus + delta
+        if i < 0 or i >= count then return -1
+        return i
+    end function
+
+    ' A MarkupGrid's plan: { want, visible } for the card at focus (prev: where it was before). g: { cols, rows (on
+    ' screen), w, h (the card's decode size), style (Backdrop style), bdW, bdH (the page's backdrop decode size,
+    ' 0 = none), shown (the backdrop on screen now) }. Cards first, nearest first; the backdrop last.
+    function gridPlan(content as dynamic, focus as integer, prev as integer, g as object) as object
+        out = { want: [], visible: [] }
+        if content = invalid then return out
+        count = content.getChildCount()
+        if count = 0 or focus < 0 or focus >= count then return out
+        for each i in gridVisible(focus, count, g.cols, g.rows)
+            s = cardSpec(content.getChild(i), g.w, g.h, g.style)
+            if s <> invalid then out.visible.push(s.key)
+        end for
+        dir = travel(prev, focus)
+        for each i in gridAhead(focus, count, g.cols, g.rows, dir, gridRowsAhead())
+            s = cardSpec(content.getChild(i), g.w, g.h, g.style)
+            if s <> invalid then out.want.push(s)
+        end for
+        addBackdrop(out, content, likelyNext(focus, prev, g.cols, count), g)
+        return out
+    end function
+
+    sub addBackdrop(out as object, parent as object, index as integer, g as object)
+        if g.bdW <= 0 or index < 0 then return
+        n = parent.getChild(index)
+        if n = invalid or not n.hasField("backdrop") then return
+        s = backdropSpec(Util.toText(n.backdrop), g.style, g.bdW, g.bdH)
+        if s <> invalid and s.uri <> Util.toText(g.shown) then out.want.push(s)
+    end sub
+
+    ' A RowList's plan: the focused card is item of row; prev { row, item } is where the focus was. g: { mode
+    ' ("home": the card's size from the card, else a tile's from its width), rowItemSize (the list's), width (the
+    ' list's itemSize[0]), visibleRows, style, bdW, bdH, shown (see gridPlan), first (optional: the first card on
+    ' screen in the focused row) }. The rows' focus floats: it crosses the screen and scrolls the row only past an
+    ' edge, so the cards on screen start at first, not at the focus; without a first that holds the focus they are
+    ' taken to start at it. Along the focused row past the cards across the screen, then the first cards of the row
+    ' coming into view; the backdrop is the next card of the row.
+    function rowsPlan(content as dynamic, row as integer, item as integer, prev as object, g as object) as object
+        out = { want: [], visible: [] }
+        if content = invalid or row < 0 then return out
+        rowCount = content.getChildCount()
+        if row >= rowCount then return out
+        focused = content.getChild(row)
+        n = focused.getChildCount()
+        if item < 0 or item >= n then return out
+        dir = 1
+        if prev.row <> row
+            if prev.row > row then dir = -1
+        else if prev.item > item
+            dir = -1
+        end if
+        across = acrossOf(g, row)
+        lead = windowStart(g, item, across)
+        for i = lead to lead + across - 1
+            if i < n then addCard(out.visible, focused.getChild(i), g, row)
+        end for
+        for each i in rowAhead(lead, n, across, dir, rowCardsAhead())
+            addWant(out.want, focused.getChild(i), g, row)
+        end for
+        for each r in rowsEntering(row, rowCount, g.visibleRows, dir, rowsAheadHome())
+            entering = content.getChild(r)
+            first = acrossOf(g, r)
+            for i = 0 to first - 1
+                if i < entering.getChildCount() then addWant(out.want, entering.getChild(i), g, r)
+            end for
+        end for
+        along = 1
+        if dir < 0 then along = -1
+        addBackdrop(out, focused, item + along, g)
+        return out
+    end function
+
+    ' The first card on screen in the focused row: g.first when the window it gives holds the focus, else the focus
+    function windowStart(g as object, item as integer, across as integer) as integer
+        if not g.doesExist("first") or g.first = invalid then return item
+        f = Int(Util.toNumber(g.first))
+        if f >= 0 and f <= item and item < f + across then return f
+        return item
+    end function
+
+    function acrossOf(g as object, row as integer) as integer
+        tile = NavUtil.rowCardWidth(g.rowItemSize, row)
+        if tile <= 0 then return 1
+        across = Int(Util.toNumber(g.width)) \ tile
+        if across < 1 then return 1
+        return across
+    end function
+
+    ' The row's card decode size: Home reads it from the card, Search from the tile's width
+    function rowSize(c as object, g as object, row as integer) as object
+        if g.mode = "home" then return homeSize(c)
+        return UiKit.cardSize(SearchLook.tileKind(NavUtil.rowCardWidth(g.rowItemSize, row)))
+    end function
+
+    sub addWant(list as object, c as dynamic, g as object, row as integer)
+        if c = invalid then return
+        sz = rowSize(c, g, row)
+        s = cardSpec(c, sz.w, sz.h, g.style)
+        if s <> invalid then list.push(s)
+    end sub
+
+    sub addCard(keys as object, c as dynamic, g as object, row as integer)
+        if c = invalid then return
+        sz = rowSize(c, g, row)
+        s = cardSpec(c, sz.w, sz.h, g.style)
+        if s <> invalid then keys.push(s.key)
+    end sub
+
+    ' ---------------------------------------------------------------- the one log line
+
+    ' "Cove: pictures library ahead 14 reused 9 dropped 3 est 2610 KB (page hidden)". ahead: pictures that finished
+    ' loading before they were needed; reused: of those, the ones that were on screen afterwards (by the lists'
+    ' own window, not a rendering event); dropped: loaded or asked for and let go of before that; est: the most
+    ' the buffer held (decoded bytes / 1024). No uri.
+    function summaryLine(screen as string, st as object, reason as string) as string
+        kb = Int(Util.toNumber(st.peakBytes) / 1024)
+        line = "Cove: pictures " + screen + " ahead " + Util.toText(Int(Util.toNumber(st.ahead))) + " reused " + Util.toText(Int(Util.toNumber(st.reused))) + " dropped " + Util.toText(Int(Util.toNumber(st.dropped))) + " est " + Util.toText(kb) + " KB"
+        if reason <> "" then line = line + " (" + reason + ")"
+        return line
+    end function
+
+    function hasActivity(st as object) as boolean
+        return Util.toNumber(st.ahead) > 0 or Util.toNumber(st.reused) > 0 or Util.toNumber(st.dropped) > 0
+    end function
+
+    function summaryDue(lastAt as integer, now as integer) as boolean
+        if lastAt <= 0 then return true
+        return now - lastAt >= summaryGapSecs()
+    end function
+
+    ' ---------------------------------------------------------------- the global gate (MainScene)
+
+    ' m.global.picGate = { epoch, off, reason }: epoch changes whenever every buffer must let go (profile or server
+    ' change, playback, suspend); off holds them off while the memory level is low or critical.
+    function gateOff(g as dynamic) as boolean
+        return Util.isAA(g) and g.off = true
+    end function
+
+    function gateChanged(seenEpoch as integer, g as dynamic) as boolean
+        if not Util.isAA(g) then return false
+        return Int(Util.toNumber(g.epoch)) <> seenEpoch
+    end function
+
+    function gateReason(g as dynamic) as string
+        if not Util.isAA(g) then return ""
+        return Util.toText(g.reason)
+    end function
+
+    function gateForLevel(level as string) as boolean
+        return PicMem.isLow(level)
+    end function
+
+    ' The gate's off state after a memory reading: low or critical turns it off; normal turns it on only when the
+    ' reading was measured (a percentage, or the device's own level). A model without a per-app limit has no
+    ' percentage, and its periodic reading comes out "normal" whatever the device last said.
+    function gateAfter(off as boolean, level as string, measured as boolean) as boolean
+        if gateForLevel(level) then return true
+        if not measured then return off
+        return false
+    end function
+end namespace

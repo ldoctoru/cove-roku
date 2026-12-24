@@ -2,6 +2,17 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.23.0] - 2026-12-24
+
+### Added
+
+- A picture buffer on Home, Library, See All, Favorites and Search: the pictures just past the cards on screen, and the backdrop of the title the focus is heading to, load early in hidden Posters at the cards' own decode size, so the device can reuse them when the card comes on screen. On Home and Search rows it looks past the cards actually on screen, wherever the floating focus sits in them, and Home asks for no backdrop while a banner marquee rotates. It starts a moment after the focus rests, runs two loads at a time, holds at most 10 card pictures (3 MiB decoded) and one backdrop, asks the server for nothing the lists don't already hold, and follows Backdrop style Off. It is let go of when its page is hidden or closed, on a profile or server change, when playback starts, on suspend, after 90 seconds without movement and while the memory level is low or critical (on models without a per-app memory limit, until the device itself reports normal). Failed buffer loads are silent. Diagnostics gets one throttled `Cove: pictures` line (loaded ahead, reused, dropped, estimated KB, why it was released).
+
+### Changed
+
+- An Emby server that answers 404 or 405 for the Home sections is asked once per session (per server, user and version) instead of on every Home load. Timeouts, network errors, 401, 403 and every 5xx are asked again.
+- See All's refresh back to a card reads each loaded card once and shows the collected list as it is, instead of copying it twice and scanning it for the card.
+
 ## [1.22.0] - 2026-12-24
 
 ### Added
