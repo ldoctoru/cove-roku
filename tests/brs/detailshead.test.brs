@@ -103,19 +103,19 @@ sub test_moreEntries()
     for each e in film
         ids.push(e.id)
     end for
-    t_eq(Util_join(ids, ","), "addcoll,addlist,fav,watched,info,quality", "film, not an admin")
-    t_eq(film[2].label, "Add to Favorites", "add favourite")
-    t_eq(film[3].label, "Mark Played", "mark played")
-    t_ok(film[4].divider, "a line above Playback Info")
+    t_eq(Util_join(ids, ","), "addcoll,fav,watched,info,quality", "film, not an admin")
+    t_eq(film[1].label, "Add to Favorites", "add favourite")
+    t_eq(film[2].label, "Mark Played", "mark played")
+    t_ok(film[3].divider, "a line above Playback Info")
     adm = DetailsHead_moreEntries({ itemType: "Movie", isFav: true, played: true, isAdmin: true, collections: 2, versions: 2 })
     ids = []
     for each e in adm
         ids.push(e.id)
     end for
-    t_eq(Util_join(ids, ","), "addcoll,addlist,fav,watched,info,version,quality,gocoll,refresh,activity", "admin, in two collections, two files")
-    t_eq(adm[2].label, "Remove from Favorites", "remove favourite")
-    t_eq(adm[3].label, "Mark Unplayed", "mark unplayed")
-    t_eq(adm[7].label, "Go to Collections", "several collections")
+    t_eq(Util_join(ids, ","), "addcoll,fav,watched,info,version,quality,gocoll,refresh,activity", "admin, in two collections, two files")
+    t_eq(adm[1].label, "Remove from Favorites", "remove favourite")
+    t_eq(adm[2].label, "Mark Unplayed", "mark unplayed")
+    t_eq(adm[6].label, "Go to Collections", "several collections")
     ep = DetailsHead_moreEntries({ itemType: "Episode", hasSeries: true, hasSeason: true, seasonLabel: "Season 2" })
     ids = []
     for each e in ep
@@ -128,9 +128,9 @@ sub test_moreEntries()
     for each e in show
         ids.push(e.id)
     end for
-    t_eq(Util_join(ids, ","), "addcoll,addlist,fav,watched", "series: no media entries")
+    t_eq(Util_join(ids, ","), "addcoll,fav,watched", "series: no media entries")
     coll = DetailsHead_moreEntries({ itemType: "BoxSet" })
-    t_eq(coll[0].id, "addlist", "collection: no Add to Collection")
+    t_eq(coll[0].id, "fav", "collection: no Add to Collection")
     for each e in adm
         t_ok(e.id <> "delete" and e.id <> "download" and e.id <> "edit", "never delete / download / edit")
     end for

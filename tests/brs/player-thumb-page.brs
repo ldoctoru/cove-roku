@@ -86,7 +86,7 @@ function state(path as string) as object
     if m.thumbs <> invalid then kind = Util_toText(m.thumbs.kind)
     thumbPath = ""
     if m.thumbs <> invalid then thumbPath = Util_toText(m.thumbs.path)
-    return { kind: kind, thumbPath: thumbPath, exists: fileExists(path), current: m.bifPath }
+    return { kind: kind, thumbPath: thumbPath, exists: fileExists(path), current: m.bifPath, gen: m.thumbGen }
 end function
 
 function fileExists(path as string) as boolean
@@ -146,3 +146,18 @@ sub pushLe32(b as object, v as integer)
     b.push((v \ 65536) mod 256)
     b.push(v \ 16777216)
 end sub
+
+' (v1.22.0 B6) The frame file of BIF frame i made unwritable (a folder in its place), or writable again; how many frames
+' the player counts as cached
+sub blockFrame(a as object)
+    f = "tmp:/cove_th" + m.thumbGen.toStr() + "_" + a.i.toStr() + ".jpg"
+    if a.block
+        CreateDirectory(f)
+    else
+        DeleteDirectory(f)
+    end if
+end sub
+
+function cachedFrames() as integer
+    return m.thumbFiles.count()
+end function

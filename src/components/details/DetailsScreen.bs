@@ -1234,6 +1234,8 @@ sub openFullText()
     if m.item = invalid or m.textPanel <> invalid then return
     p = createObject("roSGNode", "TextPanel")
     p.heading = Util.toText(m.item.Name)
+    ' (v1.22.0) the tagline under the title, when the server has one
+    p.tagline = DetailsHead.taglineOf(m.item)
     p.text = Util.toText(m.item.Overview)
     p.observeField("closed", "onTextClosed")
     m.top.appendChild(p)
@@ -1249,6 +1251,31 @@ sub onTextClosed()
         m.textPanel = invalid
     end if
     enterOverview()
+end sub
+
+' (v1.22.0) An episode's whole summary from its Options list ("Read Summary"): its title, then the text; nothing for
+' an episode without one or whose text Hide spoilers keeps back. Back returns the remote to the episode row.
+sub openEpisodeSummary(e as object)
+    if e = invalid or m.textPanel <> invalid then return
+    text = Items.summaryText(e)
+    if text = "" then return
+    p = createObject("roSGNode", "TextPanel")
+    p.heading = Items.episodeLabel(e)
+    p.text = text
+    p.observeField("closed", "onEpisodeSummaryClosed")
+    m.top.appendChild(p)
+    m.textPanel = p
+    p.setFocus(true)
+end sub
+
+sub onEpisodeSummaryClosed()
+    if m.textPanel <> invalid
+        m.textPanel.unobserveField("closed")
+        m.top.removeChild(m.textPanel)
+        m.textPanel = invalid
+    end if
+    m.state = "rows"
+    m.rows.setFocus(true)
 end sub
 
 ' (review19 PR6) The logo for an answer (DetailsLook.logoStep): the same picture stays as it is; another picture
@@ -1924,6 +1951,8 @@ sub episodeMenu()
     else
         o.push({ id: "watched", label: "Mark as Watched" })
     end if
+    ' (v1.22.0) the whole summary, when there is one to show (the row cuts it at three lines)
+    if Items.summaryText(e) <> "" then o.push({ id: "summary", label: "Read Summary" })
     o.push({ id: "page", label: "Episode Details" })
     openPicker("epmenu", Items.episodeLabel(e), o, "")
 end sub
@@ -2903,6 +2932,8 @@ sub onPicked(ev as object)
             requestPlay(e, 0)
         else if c.id = "watched" or c.id = "unwatched"
             markPlayed(Util.toText(e.Id), c.id = "watched", Util.toText(e.Name))
+        else if c.id = "summary"
+            openEpisodeSummary(e)
         else if c.id = "page"
             m.top.openItem = { id: "open", itemId: Util.toText(e.Id), itemType: "Episode", collectionType: "", title: Util.toText(e.Name) }
         end if

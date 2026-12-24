@@ -301,8 +301,27 @@ function title(a as object) as object
     m.session = a.session
     m.opts.sourceId = ""
     if a.sourceId <> invalid then m.opts.sourceId = a.sourceId
+    Prefs_setFlag("hideSpoilers", a.spoilers = true)
+    m.spoilerClock = invalid
     drawTitleMeta()
-    return { title: m.top.findNode("title").text, meta: m.top.findNode("meta").text }
+    sm = m.top.findNode("summary")
+    return { title: m.top.findNode("title").text, meta: m.top.findNode("meta").text, summary: sm.text, summaryOn: sm.visible }
+end function
+
+' (v1.22.0) The title block's widths with Playback Info on / off, and the summary label's box
+function titleBox(a as object) as object
+    if a.info = true
+        m.pbInfo = m.top.createChild("Group")
+    else
+        m.pbInfo = invalid
+    end if
+    sizeTitleBlock()
+    sm = m.top.findNode("summary")
+    meta = m.top.findNode("meta")
+    return {
+        titleW: m.top.findNode("title").width, metaW: meta.width, summaryW: sm.width, lines: sm.numLines, wrap: sm.wrap,
+        ellipsis: sm.ellipsisText, color: sm.color, metaColor: meta.color
+    }
 end function
 
 ' a = { info (chapters), duration, position, buffer, area, newTitle }

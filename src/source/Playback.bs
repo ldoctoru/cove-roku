@@ -1022,6 +1022,27 @@ namespace Playback
         return b[at] + b[at + 1] * 256 + b[at + 2] * 65536 + b[at + 3] * 16777216
     end function
 
+    ' A whole number from lo to hi (a JSON number the server sent), else false: no string, fraction, zero or huge value
+    function wholeBetween(v as dynamic, lo as integer, hi as integer) as boolean
+        t = type(v)
+        if t <> "Integer" and t <> "LongInteger" and t <> "Float" and t <> "Double" and t <> "roInt" and t <> "roFloat" and t <> "roDouble" and t <> "roLongInteger" then return false
+        if v < lo or v > hi then return false
+        return v = Int(v)
+    end function
+
+    ' Is this Jellyfin tile entry safe to seek with? Every size a positive whole number, a thumbnail up to 1920 x 1080
+    ' (a larger one would be decoded at that size), at most 50 per side, a sheet up to 8192 pixels each way, and a
+    ' count (when given) of at least 1. The player divides and multiplies by these, so a bad entry is skipped and the
+    ' seek bar falls back to the clock.
+    function tileUsable(tile as dynamic) as boolean
+        if not Util.isAA(tile) then return false
+        if not wholeBetween(tile.Width, 1, 1920) or not wholeBetween(tile.Height, 1, 1080) then return false
+        if not wholeBetween(tile.TileWidth, 1, 50) or not wholeBetween(tile.TileHeight, 1, 50) then return false
+        if Int(tile.Width) * Int(tile.TileWidth) > 8192 or Int(tile.Height) * Int(tile.TileHeight) > 8192 then return false
+        if tile.ThumbnailCount <> invalid and not wholeBetween(tile.ThumbnailCount, 1, 1000000) then return false
+        return true
+    end function
+
     ' Jellyfin trickplay: tiles of TileWidth x TileHeight thumbnails, from the item's "Trickplay" field.
     ' Returns { width, height, cols, rows, count, interval, url, query } or invalid.
     function trickplayInfo(server as object, item as object, sourceId as string) as dynamic
@@ -1041,20 +1062,21 @@ namespace Playback
         for each w in widths
             n = w.toInt()
             ' the smallest at least 240 wide (Roku memory), else the largest
-            if best = invalid or (n >= 240 and (bestW < 240 or n < bestW)) or (bestW < 240 and n > bestW)
+            if n >= 1 and tileUsable(widths[w]) and (best = invalid or (n >= 240 and (bestW < 240 or n < bestW)) or (bestW < 240 and n > bestW))
                 best = widths[w]
                 bestW = n
             end if
         end for
-        if best = invalid or best.Width = invalid or best.TileWidth = invalid then return invalid
+        if best = invalid then return invalid
         r = {}
-        r.width = best.Width
-        r.height = best.Height
-        r.cols = best.TileWidth
-        r.rows = best.TileHeight
-        r.count = best.ThumbnailCount
-        r.interval = best.Interval
-        if r.interval = invalid or r.interval <= 0 then r.interval = 10000
+        r.width = Int(best.Width)
+        r.height = Int(best.Height)
+        r.cols = Int(best.TileWidth)
+        r.rows = Int(best.TileHeight)
+        r.count = invalid
+        if best.ThumbnailCount <> invalid then r.count = Int(best.ThumbnailCount)
+        r.interval = 10000
+        if wholeBetween(best.Interval, 1, 3600000) then r.interval = Int(best.Interval)
         r.url = Util.toText(server.url) + "/Videos/" + Util.toText(item.Id) + "/Trickplay/" + bestW.toStr() + "/"
         ' (a Poster can't send headers, so the token stays in the URL: ApiKey for Jellyfin 12, see tokenParam)
         r.query = ".jpg?MediaSourceId=" + sourceId + "&" + tokenParam(server)

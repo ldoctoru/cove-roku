@@ -136,6 +136,14 @@ sub Main()
     t_dl_resume()
     t_case("cards_missing_art_long_text_one_focus_cue")
     t_dl_cards()
+    t_case("full_text_panel_shows_title_summary_tagline_and_back_returns_to_the_overview")
+    t_dl_full_text()
+    t_case("episode_options_read_the_whole_summary_not_when_missing_or_hidden")
+    t_dl_episode_summary()
+    t_case("episode_row_shows_three_lines_and_nothing_when_missing")
+    t_dl_episode_row()
+    t_case("person_biography_cut_at_four_lines_has_more_and_a_panel")
+    t_dl_person_bio()
     t_case("season_bar_keeps_its_control_by_id_ok_never_marks_by_accident")
     t_dl_season_bar()
     t_case("another_title_loaded_clears_the_header_and_asks_the_account_again")
@@ -666,6 +674,15 @@ sub t_dl_panels()
     t_eq(p.getChild(6).color, mono.text2, "the hint: secondary text")
     t_eq(p.getChild(6).font.uri, Theme_monoFontUri("medium"), "Inter Medium")
     t_eq(p.getChild(5).color, mono.text, "the scroll thumb white")
+    tg = p.getChild(7)
+    t_eq(tg.id, "tagline", "(v1.22.0) the tagline line")
+    t_ok(not tg.visible and tg.text = "", "no tagline: nothing shown, no gap")
+    p.tagline = "Under the ice"
+    t_ok(tg.visible and tg.text = "Under the ice", "a tagline: shown under the title")
+    t_eq(tg.color, mono.text2, "in secondary text")
+    t_eq(tg.font.uri, Theme_monoFontUri("medium"), "Inter Medium")
+    p.tagline = ""
+    t_ok(not tg.visible, "the tagline taken away: gone")
 end sub
 
 function t_dl_has(o as object) as object
@@ -902,6 +919,27 @@ sub t_dl_overview()
     r = p.callFunc("overview", { text: "" })
     t_eq(r.lines.count(), 0, "no description: no lines")
     t_ok(not r.more, "no MORE")
+    ' (v1.22.0) the edge: a text of exactly three lines is whole (no MORE), one word more is cut
+    word = "abcdefghi "
+    three = ""
+    for i = 1 to 27
+        three = three + word
+    end for
+    r = p.callFunc("overview", { text: three.trim() })
+    t_eq(r.lines.count(), 3, "exactly three lines")
+    t_ok(Right(r.lines[2], 3) <> "..." and not r.more and not r.moreVisible, "nothing cut: no MORE")
+    r = p.callFunc("overview", { text: three + "abcdefghi" })
+    t_ok(Right(r.lines[2], 3) = "..." and r.more and r.moreVisible, "one word more: cut, MORE")
+    ' a cut description of a title whose text is hidden (Settings -> Hide spoilers, unwatched episode): no MORE
+    r = p.callFunc("overview", { text: three + "abcdefghi", type: "Episode", played: false, spoilers: true })
+    t_ok(not r.more and not r.moreVisible, "spoiler hidden: no MORE, nothing to open")
+    r = p.callFunc("overview", { text: three + "abcdefghi", type: "Episode", played: true, spoilers: true })
+    t_ok(r.more, "watched: MORE as any title")
+    ' (a season or a collection reads as the others)
+    for each kind in ["Season", "BoxSet", "Series", "Movie"]
+        r = p.callFunc("overview", { text: three + "abcdefghi", type: kind })
+        t_ok(r.more and r.moreVisible, kind + ": MORE")
+    end for
 end sub
 
 function t_dl_reply_page() as object
@@ -1060,7 +1098,7 @@ sub t_dl_cards()
     ovl = ep.getChild(9)
     t_eq(title.text, longTitle, "the long title kept (the Label cuts it)")
     t_ok(title.width > 0 and title.translation[0] + title.width <= 1300, "inside the row")
-    t_eq(ovl.maxLines, 2, "the description at most two lines")
+    t_eq(ovl.maxLines, 3, "the description at most three lines")
     t_ok(ep.getChild(5).visible, "in progress: the inset bar on the still's place")
     t_ok(not ep.getChild(6).visible, "not watched: no check")
     ring = ep.getChild(10)
@@ -1097,4 +1135,189 @@ sub t_dl_cards()
     big.width = 230
     big.itemContent = pn
     t_eq(big.getChild(1).getChild(0).width, 190, "Cast & Crew Large: the 190 px photo")
+end sub
+
+' (v1.22.0 summaries) MORE opens the title and its whole description, with the tagline when the server has one;
+' the text scrolls with Up / Down; Back closes it and the remote returns to MORE
+sub t_dl_full_text()
+    d = createObject("roSGNode", "DetailsSummaryPage")
+    long = ""
+    for i = 1 to 60
+        long = long + "The crew of the station receives a transmission and answers it, line " + i.toStr() + ". "
+    end for
+    d.callFunc("setPage", { item: { Id: "mv1", Type: "Movie", Name: "Northern Lights", Overview: long.trim(), Taglines: ["Under the ice"] } })
+    r = d.callFunc("openMore", invalid)
+    t_ok(r.open and r.panelFocus, "the panel opens with the remote")
+    t_eq(r.heading, "Northern Lights", "the title")
+    t_eq(r.text, long.trim(), "the whole summary, not the three lines")
+    t_eq(r.tagline, "Under the ice", "the server's tagline")
+    p = d.getChild(d.getChildCount() - 1)
+    t_eq(p.subtype(), "TextPanel", "a TextPanel")
+    t_ok(p.getChild(4).visible, "a long text: the scroll track")
+    t_eq(p.getChild(6).text, "Up / Down to scroll  ·  Back to close", "says how to scroll")
+    first = p.getChild(3).getChild(0).text
+    p.callFunc("scrollBy", 3)
+    t_ok(p.getChild(3).getChild(0).text <> first, "Down scrolls the text")
+    p.callFunc("scrollBy", -3)
+    t_eq(p.getChild(3).getChild(0).text, first, "Up scrolls back")
+    r = d.callFunc("close", invalid)
+    t_ok(not r.open, "Back closes the panel")
+    t_eq(r.state, "overview", "the remote is on MORE again")
+    t_eq(r.log, "overview", "through the page's own stop")
+    ' no tagline on the server: none in the panel, nothing in its place
+    d.callFunc("setPage", { item: { Id: "mv2", Type: "Movie", Name: "Plain", Overview: long.trim() } })
+    r = d.callFunc("openMore", invalid)
+    t_eq(r.tagline, "", "no tagline: none")
+    d.callFunc("close", invalid)
+    d.callFunc("setPage", { item: { Id: "mv3", Type: "Movie", Name: "Blank", Overview: long.trim(), Taglines: [" "] } })
+    r = d.callFunc("openMore", invalid)
+    t_eq(r.tagline, "", "a blank tagline: none")
+    d.callFunc("close", invalid)
+    ' the kinds that reach it: a season, a collection, a series, an episode (watched) read the same way
+    for each kind in ["Season", "BoxSet", "Series", "Episode"]
+        d.callFunc("setPage", { item: { Id: "x1", Type: kind, Name: kind + " one", Overview: long.trim(), UserData: { Played: true } }, spoilers: true })
+        r = d.callFunc("openMore", invalid)
+        t_ok(r.open and r.heading = kind + " one" and r.text = long.trim(), kind + ": its whole summary")
+        d.callFunc("close", invalid)
+    end for
+end sub
+
+' (v1.22.0 summaries) The episode's Options list gets "Read Summary" when the episode has one to show; Back from
+' the panel returns the remote to the row
+sub t_dl_episode_summary()
+    d = createObject("roSGNode", "DetailsSummaryPage")
+    d.callFunc("setPage", { item: { Id: "ser1", Type: "Series", Name: "Harbour Lights" } })
+    eps = [
+        { Id: "e1", Type: "Episode", Name: "Departures", IndexNumber: 1, ParentIndexNumber: 1, Overview: "A ferry leaves late.", UserData: { Played: false } },
+        { Id: "e2", Type: "Episode", Name: "Static", IndexNumber: 2, ParentIndexNumber: 1, UserData: { Played: false } },
+        { Id: "e3", Type: "Episode", Name: "The Long Table", IndexNumber: 3, ParentIndexNumber: 1, Overview: "   ", UserData: { Played: true } },
+        { Id: "e4", Type: "Episode", Name: "Low Tide", IndexNumber: 4, ParentIndexNumber: 1, Overview: "The harbour empties.", UserData: { Played: true } }
+    ]
+    d.callFunc("setEpisodes", { eps: eps })
+    r = d.callFunc("options", { index: 0 })
+    t_ok(r.ids.instr("summary") >= 0, "an episode with a summary: Read Summary")
+    t_ok(r.labels.instr("Read Summary") >= 0, "worded so")
+    t_ok(r.ids.instr("page") > r.ids.instr("summary"), "before Episode Details")
+    r = d.callFunc("options", { index: 1 })
+    t_ok(r.ids.instr("summary") < 0, "no summary: no entry (nothing to read)")
+    r = d.callFunc("options", { index: 2 })
+    t_ok(r.ids.instr("summary") < 0, "a blank summary: no entry")
+    r = d.callFunc("readSummary", { index: 0 })
+    t_ok(r.open and r.panelFocus, "chosen: the panel opens with the remote")
+    t_eq(r.heading, Items_episodeLabel(eps[0]), "the episode's title, as its list")
+    t_eq(r.text, "A ferry leaves late.", "its whole summary")
+    r = d.callFunc("close", invalid)
+    t_ok(not r.open, "Back closes it")
+    t_eq(r.state, "rows", "the remote is back on the episodes")
+    t_ok(r.rowsFocus, "the row has the focus")
+    ' Hide spoilers: an unwatched episode has none to read, a watched one does
+    d.callFunc("setPage", { item: { Id: "ser1", Type: "Series", Name: "Harbour Lights" }, spoilers: true })
+    r = d.callFunc("options", { index: 0 })
+    t_ok(r.ids.instr("summary") < 0, "spoilers hidden: unwatched, no Read Summary")
+    r = d.callFunc("readSummary", { index: 0 })
+    t_ok(not r.open, "and the panel cannot be opened for it")
+    r = d.callFunc("options", { index: 3 })
+    t_ok(r.ids.instr("summary") >= 0, "watched: Read Summary stays")
+end sub
+
+' (v1.22.0 summaries) The episode row: up to three lines, ellipsised by the label; the block centred on the row; no
+' summary: no lines, no gap
+sub t_dl_episode_row()
+    c = createObject("roSGNode", "DetailsCard")
+    c.width = 1340
+    c.height = 209
+    n = createObject("roSGNode", "ContentNode")
+    n.addFields({ epRow: true, epBadge: "", epSub: "48m", overview: "", progress: 0.0, resumable: false, played: false })
+    n.title = "1. Departures"
+    n.hdPosterUrl = ""
+    ov = ""
+    for i = 1 to 30
+        ov = ov + "A long summary of the episode. "
+    end for
+    n.overview = ov
+    c.itemContent = n
+    ep = c.getChild(2)
+    ovl = ep.getChild(9)
+    t_eq(ovl.maxLines, 3, "three lines, the label ends the cut with an ellipsis")
+    t_ok(ovl.wrap, "wrapped")
+    t_ok(ovl.height >= 3 * 26, "tall enough for three lines")
+    t_ok(ovl.translation[1] + ovl.height <= 193 - 6, "inside the row")
+    t_ok(ep.getChild(7).translation[1] >= 12, "the title under the row's top edge")
+    withText = ep.getChild(7).translation[1]
+    t_eq(ovl.text, ov, "the summary handed to the label whole")
+    ' a short one: the same label, its own lines
+    n2 = createObject("roSGNode", "ContentNode")
+    n2.addFields({ epRow: true, epBadge: "", epSub: "48m", overview: "A ferry leaves late.", progress: 0.0, resumable: false, played: false })
+    n2.title = "2. Static"
+    n2.hdPosterUrl = ""
+    c.itemContent = n2
+    t_eq(ep.getChild(9).text, "A ferry leaves late.", "a short one as it is")
+    ' none: nothing in the label and the title / sub centred on the row, no empty gap under them
+    n3 = createObject("roSGNode", "ContentNode")
+    n3.addFields({ epRow: true, epBadge: "", epSub: "48m", overview: "", progress: 0.0, resumable: false, played: false })
+    n3.title = "3. Quiet"
+    n3.hdPosterUrl = ""
+    c.itemContent = n3
+    t_eq(ep.getChild(9).text, "", "no summary: no text, no placeholder")
+    t_ok(ep.getChild(7).translation[1] > withText, "the title block recentred without the summary lines")
+    t_eq(ep.getChild(7).translation[1], Int((193 - 62) / 2), "centred on the row")
+end sub
+
+' (v1.22.0 summaries) A person's biography cut at four lines ends in "..." with MORE after it: Down from the heart (or
+' Up from the titles) lands on it, OK opens the whole text, Back returns to MORE; a short one has no MORE
+sub t_dl_person_bio()
+    long = ""
+    for i = 1 to 40
+        long = long + "She charted the northern coast for thirty winters and never lost a ship. "
+    end for
+    p = createObject("roSGNode", "PersonCuePage")
+    p.setFocus(true)
+    p.callFunc("addRows", invalid)
+    r = p.callFunc("bio", { text: long })
+    t_ok(r.more and r.moreVisible and r.moreX > 290, "a long biography: MORE after the fourth line")
+    t_ok(not r.inBio and not r.bioLit, "not focused yet: no capsule")
+    r = p.callFunc("press", { key: "down" })
+    t_ok(r.used and r.inBio and r.bioLit and not r.lit and not r.inHead, "Down from the heart: MORE, lit, the heart not")
+    r = p.callFunc("press", { key: "OK" })
+    t_ok(r.used and r.panel and not r.bioLit, "OK: the panel opens, the capsule gone")
+    b = p.callFunc("bioPanel", {})
+    t_ok(b.open and b.focus, "the panel has the remote")
+    t_eq(b.heading, "Pat", "the person's name")
+    t_eq(b.text, long.trim(), "the whole biography")
+    b = p.callFunc("bioPanel", { close: true })
+    r = p.callFunc("heart", invalid)
+    t_ok(not r.panel and r.inBio and r.bioLit, "Back: the panel gone, MORE lit again")
+    r = p.callFunc("press", { key: "up" })
+    t_ok(r.used and r.inHead and r.lit and not r.inBio and not r.bioLit, "Up from MORE: the heart")
+    p.callFunc("press", { key: "down" })
+    r = p.callFunc("press", { key: "down" })
+    t_ok(r.rows and not r.inBio and not r.bioLit, "Down from MORE: the titles")
+    r = p.callFunc("press", { key: "up" })
+    t_ok(r.used and r.inBio and r.bioLit and not r.rows, "Up from the titles: MORE first")
+    ' no heart (the record has not answered): Up from MORE is the scene's
+    p2 = createObject("roSGNode", "PersonCuePage")
+    p2.setFocus(true)
+    p2.callFunc("addRows", invalid)
+    p2.callFunc("bio", { text: long, fav: false })
+    p2.callFunc("press", { key: "down" })
+    r = p2.callFunc("press", { key: "up" })
+    t_ok(not r.used, "no heart: Up from MORE is the scene's")
+    ' a short biography, or none: no MORE, the heart as before
+    p3 = createObject("roSGNode", "PersonCuePage")
+    p3.setFocus(true)
+    p3.callFunc("addRows", invalid)
+    for each text in ["A cartographer.", ""]
+        r = p3.callFunc("bio", { text: text })
+        t_ok(not r.more and not r.moreVisible, "no MORE for " + Chr(34) + text + Chr(34))
+    end for
+    p3.callFunc("press", { key: "down" })
+    r = p3.callFunc("press", { key: "up" })
+    t_ok(r.used and r.inHead and not r.inBio, "Up from the titles: the heart, no MORE stop")
+    ' the biography answering again without MORE while MORE has the remote: the remote moves on
+    p.callFunc("press", { key: "up" })
+    p.callFunc("press", { key: "down" })
+    r = p.callFunc("heart", invalid)
+    t_ok(r.inBio, "(on MORE)")
+    r = p.callFunc("bio", { text: "Short now." })
+    t_ok(not r.inBio and not r.more and not r.bioLit and r.lit, "a short text now: MORE gone, the remote on the heart")
 end sub

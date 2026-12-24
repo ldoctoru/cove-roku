@@ -26,6 +26,7 @@ sub init()
     m.bdBack = m.top.findNode("bdB")
     m.bdUrl = ""
     m.bdPending = ""
+    m.bdAwaiting = false
     m.backdropStyle = "dim"
     m.backdropDirty = false
     m.top.findNode("bdScrim").uri = t.scrimBottom
@@ -403,11 +404,17 @@ end sub
 
 ' The focused title's backdrop, once the focus rests (as the library page)
 sub queueBackdrop(c as object)
+    ' (v1.22.0) the wait for an earlier card is dropped first: a card without art, or the one already shown, leaves
+    ' no other card's picture to load on the next rest (focus A, B, A would otherwise fade B in over A)
+    m.bdTimer.control = "stop"
+    m.bdPending = ""
     url = ""
     if c.hasField("backdrop") then url = Util.toText(c.backdrop)
-    if url = "" then return
     style = m.global.backdropStyle
-    if style <> "off" and Backdrop.request(url, style) = m.bdUrl then return
+    requested = Backdrop.request(url, style)
+    if requested <> m.bdUrl then cancelBackdropLoad()
+    if url = "" then return
+    if style <> "off" and requested = m.bdUrl then return
     m.bdPending = url
     if not m.top.visible
         m.backdropDirty = true
@@ -416,6 +423,20 @@ sub queueBackdrop(c as object)
     if style = "off" then return
     m.bdTimer.control = "stop"
     m.bdTimer.control = "start"
+end sub
+
+' (v1.22.0) A picture of an earlier card still loading when the focus moves on: dropped (it can't fade in over the
+' card now shown), and the one on screen (the back poster's, when it has one) is what the next card is compared with
+sub cancelBackdropLoad()
+    ' The node may already say ready while its completion is still queued.
+    if m.bdAwaiting <> true and not BrowseLook.posterInFlight(Util.toText(m.bdFront.uri), Util.toText(m.bdUrl), Util.toText(m.bdFront.loadStatus)) then return
+    m.bdAwaiting = false
+    m.bdFront.unobserveField("loadStatus")
+    m.bdFront.uri = ""
+    m.bdFront.observeField("loadStatus", "onBackdropLoaded")
+    shown = ""
+    if m.bdBack.loadStatus = "ready" then shown = Util.toText(m.bdBack.uri)
+    m.bdUrl = shown
 end sub
 
 function syncBackdropStyle() as boolean
@@ -427,6 +448,7 @@ function syncBackdropStyle() as boolean
         m.top.findNode("bdFade").control = "stop"
         m.top.findNode("bdGroup").visible = style <> "off"
         m.bdUrl = ""
+        m.bdAwaiting = false
         for each p in [m.bdFront, m.bdBack]
             p.uri = ""
             p.opacity = 0
@@ -455,16 +477,26 @@ sub onBackdropTimer()
     m.bdBack.unobserveField("loadStatus")
     m.bdFront.observeField("loadStatus", "onBackdropLoaded")
     m.bdUrl = uri
+    m.bdAwaiting = true
     PicMem.targetBackdrop(m.bdFront, m.bdBack)
     m.bdFront.uri = m.bdUrl
     if m.bdFront.loadStatus = "ready" then onBackdropLoaded()
 end sub
 
-sub onBackdropLoaded()
+sub onBackdropLoaded(ev = invalid as dynamic)
+    status = Util.toText(m.bdFront.loadStatus)
+    ' (v1.22.0) a late event of the other poster, or of a picture this poster held before it was pointed at a newer
+    ' url, fades nothing in: the event's status must be the poster's loadStatus now
+    if ev <> invalid
+        src = ev.getRoSGNode()
+        if src = invalid or not src.isSameNode(m.bdFront) then return
+        if Util.toText(ev.getData()) <> status then return
+    end if
     ' (v1.9.2) "Cove: image failed ... backdrop"
     if not m.top.visible or m.global.backdropStyle = "off" or m.bdFront.uri = "" or m.bdFront.uri <> m.bdUrl then return
-    if m.bdFront.loadStatus = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
-    if m.bdFront.loadStatus <> "ready" then return
+    if status = "failed" then PicMem.reportFail(m.bdFront, "backdrop")
+    if status <> "ready" or m.bdAwaiting <> true then return
+    m.bdAwaiting = false
     a = m.top.findNode("bdFade")
     a.control = "stop"
     m.top.findNode("bdIn").fieldToInterp = m.bdFront.id + ".opacity"

@@ -53,13 +53,19 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             {
                 name: "PersonCuePage", stubSources: ["Toasts.brs"], stub: "person-cue-page.brs",
                 iface: '<field id="person" type="assocarray" /><field id="released" type="boolean" /><field id="server" type="assocarray" /><function name="personReply" /><field id="stale" type="boolean" /><field id="action" type="assocarray" alwaysNotify="true" />'
-                    + '<function name="credits" /><function name="addRows" /><function name="press" /><function name="heart" />',
-                parts: [{ component: "components/person/PersonScreen.brs", names: ["onResponse", "toggleFavourite", "onFavourite", "onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard", "buildRows", "leaveAutoHead", "onSelected"] }],
+                    + '<function name="credits" /><function name="addRows" /><function name="press" /><function name="heart" /><function name="bio" /><function name="bioPanel" />',
+                parts: [{ component: "components/person/PersonScreen.brs", names: ["onResponse", "toggleFavourite", "onFavourite", "onKeyEvent", "onFocusChanged", "drawFav", "enterHead", "leaveHead", "focusedCard", "buildRows", "leaveAutoHead", "onSelected", "drawBio", "drawBioFocus", "enterBio", "leaveBio", "openBio", "onBioClosed"] }],
             },
             {
                 name: "DetailsLogoPage", stub: "details-logo-page.brs",
                 iface: '<function name="logo" /><function name="clear" /><function name="deliver" /><function name="deliverOld" /><function name="probe" /><function name="overview" />',
                 parts: [{ component: details, names: ["applyLogo", "clearLogo", "onLogoLoaded", "swapLogo", "showLogo", "wrapOverview", "placeMore"] }],
+            },
+            {
+                // (v1.22.0 summaries) the full text from MORE, an episode's summary from its Options list
+                name: "DetailsSummaryPage", stub: "details-summary-page.brs",
+                iface: '<function name="setPage" /><function name="setEpisodes" /><function name="openMore" /><function name="options" /><function name="readSummary" /><function name="close" />',
+                parts: [{ component: details, names: ["openFullText", "onTextClosed", "openEpisodeSummary", "onEpisodeSummaryClosed", "episodeMenu"] }],
             },
             {
                 name: "DetailsReplyPage", stub: "details-reply-page.brs",
@@ -78,8 +84,8 @@ test("details page: keys, choice lists, logo, long text, stale answers, rows, re
             },
         ],
     });
-    assert.equal(r.cases, 25);
-    assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 29);
+    assert.ok(r.checks >= 600, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -126,6 +132,21 @@ test("details and person markup: monochrome parts, one focus cue (no list focus 
     }
     const menu = read("src/components/details/DetailsMenu.xml");
     assert.match(menu, /<field id="look" type="string" \/>/, "the menu's mono look is opt-in (library pages unchanged)");
+});
+
+test("the text panel's tagline line sits between the heading and the text, hidden until set", () => {
+    const xml = noComments(read("src/components/details/TextPanel.xml"));
+    const at = (id) => {
+        const m = xml.match(new RegExp(`<(?:Label|Group|Poster|Rectangle) id="${id}"[^>]*?translation="\\[(\\d+),(\\d+)\\]"[^>]*?(?:height="(\\d+)")?[^>]*/?>`));
+        assert.ok(m, `${id} placed`);
+        return { y: Number(m[2]), tag: m[0] };
+    };
+    const heading = at("heading"), tagline = at("tagline"), body = at("body");
+    const h = (tag) => Number((tag.match(/height="(\d+)"/) || [])[1]);
+    assert.ok(tagline.y >= heading.y + 40 && tagline.y < body.y, "under the heading, over the text");
+    assert.ok(tagline.y + h(tagline.tag) <= body.y, "ends before the text starts");
+    assert.match(tagline.tag, /visible="false"/, "no tagline: no line");
+    assert.match(xml, /<field id="tagline" type="string" onChange="onTagline" \/>/);
 });
 
 test("details look: option A (reimplemented, no ported code, no trademark)", () => {

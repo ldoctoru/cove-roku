@@ -12,15 +12,40 @@ sub test_progress_without_inventing_a_position()
 end sub
 
 sub test_overlay_clearance()
-    for each n in [10,11,21]
-        for each x in [1184,1164]
-            a = PlayerLook_infoBounds(true,false)
-            t_ok(a.x+a.w <= x and a.y+90+32*n <= 1026,"both card styles")
+    for each card in [false,true]
+        for each osd in [false,true]
+            for each cue in [false,true]
+                b = PlayerLook_infoBounds(card,false,osd,cue)
+                tag = "card " + card.toStr() + " osd " + osd.toStr() + " cue " + cue.toStr()
+                t_ok(b.visible,"shown over controls and captions: " + tag)
+                t_ok(b.rows >= 10,"room for the facts: " + tag)
+                panel = {x:b.x,y:b.y,w:b.w,h:90+32*b.rows}
+                t_ok(panel.x >= 0 and panel.x+panel.w <= 1920,"inside the width: " + tag)
+                t_ok(panel.y+panel.h <= 1026,"overscan: " + tag)
+                if osd
+                    t_ok(not t_hit(panel,{x:88,y:60,w:780,h:88}),"title block: " + tag)
+                    t_ok(not t_hit(panel,{x:1232,y:60,w:600,h:40}),"sleep timer: " + tag)
+                    t_ok(not t_hit(panel,{x:88,y:600,w:336,h:236}),"seek preview: " + tag)
+                end if
+                if osd or cue
+                    t_ok(not t_hit(panel,{x:0,y:760,w:1920,h:320}),"scrubber, buttons and captions: " + tag)
+                end if
+                if card then t_ok(not t_hit(panel,{x:1164,y:488,w:660,h:272}),"Up Next card: " + tag)
+            end for
         end for
     end for
-    t_ok(not PlayerLook_infoBounds(true,true).visible,"controls")
-    t_eq(PlayerLook_infoBounds(false,false).w,940,"undock")
+    t_eq(PlayerLook_infoBounds(true,false,false,false).y,70,"dock")
+    t_eq(PlayerLook_infoBounds(false,false,false,false).w,940,"undock")
+    t_eq(PlayerLook_infoBounds(false,false,false,false).rows,21,"all rows without controls")
+    for each card in [false,true]
+        t_ok(not PlayerLook_infoBounds(card,true,false,false).visible,"modal things hide it")
+        t_ok(not PlayerLook_infoBounds(card,true,true,true).visible,"modal over controls")
+    end for
 end sub
+
+function t_hit(a as object, b as object) as boolean
+    return a.x < b.x + b.w and b.x < a.x + a.w and a.y < b.y + b.h and b.y < a.y + a.h
+end function
 
 sub test_home_return()
     rows = [{id:"a",ids:["x"]},{id:"b",ids:["z","x","y"]}]

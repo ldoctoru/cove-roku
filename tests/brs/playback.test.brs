@@ -82,3 +82,57 @@ sub test_trickplayJellyfin()
     t_eq(tp.url, "http://jf.lan:8096/Videos/it1/Trickplay/320/", "tile base")
     t_eq(tp.query, ".jpg?MediaSourceId=src1&ApiKey=TOKJ", "ApiKey for the Poster")
 end sub
+
+function pb_tile(w as dynamic, h as dynamic, cols as dynamic, rows as dynamic, count as dynamic) as object
+    return { Width: w, Height: h, TileWidth: cols, TileHeight: rows, ThumbnailCount: count, Interval: 10000 }
+end function
+
+sub test_trickplayRejectsBadShapes()
+    shapes = [
+        { n: "no TileHeight", t: { Width: 320, Height: 180, TileWidth: 10, ThumbnailCount: 50, Interval: 10000 } }
+        { n: "no Height", t: { Width: 320, TileWidth: 10, TileHeight: 10, ThumbnailCount: 50, Interval: 10000 } }
+        { n: "zero columns", t: pb_tile(320, 180, 0, 10, 50) }
+        { n: "zero rows", t: pb_tile(320, 180, 10, 0, 50) }
+        { n: "negative columns", t: pb_tile(320, 180, -10, 10, 50) }
+        { n: "string columns", t: pb_tile(320, 180, "10", 10, 50) }
+        { n: "string width", t: pb_tile("320", 180, 10, 10, 50) }
+        { n: "fractional rows", t: pb_tile(320, 180, 10, 2.5, 50) }
+        { n: "huge columns", t: pb_tile(320, 180, 100000, 10, 50) }
+        { n: "huge height", t: pb_tile(320, 100000, 10, 10, 50) }
+        { n: "zero width", t: pb_tile(0, 180, 10, 10, 50) }
+        { n: "bad count", t: pb_tile(320, 180, 10, 10, "many") }
+        { n: "negative count", t: pb_tile(320, 180, 10, 10, -1) }
+    ]
+    for each c in shapes
+        item = { Id: "it1", Trickplay: { src1: { "320": c.t } } }
+        t_eq(Playback_trickplayInfo(pb_jelly(), item, "src1"), invalid, c.n + ": no tile info, so the seek bar falls back to the clock")
+    end for
+end sub
+
+sub test_trickplaySkipsBadCandidate()
+    ' a bad 320 entry beside a good 640 one: the good one is used, not the first or the smallest
+    item = { Id: "it1", Trickplay: { src1: { "320": pb_tile(320, 180, 0, 10, 50), "640": pb_tile(640, 360, 5, 5, 50) } } }
+    tp = Playback_trickplayInfo(pb_jelly(), item, "src1")
+    t_ok(tp <> invalid, "the good candidate is kept")
+    if tp <> invalid
+        t_eq(tp.url, "http://jf.lan:8096/Videos/it1/Trickplay/640/", "tile base of the good candidate")
+        t_eq(tp.cols, 5, "its columns")
+        t_eq(tp.rows, 5, "its rows")
+    end if
+end sub
+
+sub test_trickplayBadIntervalUsesDefault()
+    item = { Id: "it1", Trickplay: { src1: { "320": { Width: 320, Height: 180, TileWidth: 10, TileHeight: 10, ThumbnailCount: 50, Interval: "x" } } } }
+    t_eq(Playback_trickplayInfo(pb_jelly(), item, "src1").interval, 10000, "a bad interval is the 10 s default")
+end sub
+
+sub test_findSourceMalformed()
+    good = { Id: "a" }
+    t_eq(MediaInfo_findSource({ MediaSources: [invalid, "x", good] }, "a").Id, "a", "the object entry by id, past junk")
+    t_eq(MediaInfo_findSource({ MediaSources: [invalid, "x", good] }, "zz"), invalid, "first entry is junk: invalid, no crash")
+    t_eq(MediaInfo_findSource({ MediaSources: [good] }, "zz").Id, "a", "unknown id: the first source")
+    t_eq(MediaInfo_findSource([], "a"), invalid, "a list instead of an item")
+    t_eq(MediaInfo_findSource("text", "a"), invalid, "a string instead of an item")
+    t_eq(MediaInfo_findSource(invalid, "a"), invalid, "no item")
+    t_eq(MediaInfo_findSource({ MediaSources: "x" }, "a"), invalid, "MediaSources not a list")
+end sub
