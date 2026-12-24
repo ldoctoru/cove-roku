@@ -18,7 +18,7 @@ test("Picture buffer pool: exact load size, few loads at once, release, gate, fa
     const r = await runSceneHarness(t, {
         main: "picpool.brs",
         timerStub: true,
-        nodes: ["components/ui/PicPool"],
+        nodes: ["components/common/PicPool"],
         components: [{
             name: "PicGateHelper", stub: "picpool-gate.brs",
             iface: '<function name="setGate" /><function name="armFail" /><function name="failCount" />',

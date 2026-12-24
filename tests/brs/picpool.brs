@@ -1,4 +1,4 @@
-' (v1.23.0 A) The REAL PicPool component (components/ui/PicPool), run by tests/scripts/v1230-performance.test.js:
+' (v1.23.0 A) The REAL PicPool component (components/common/PicPool), run by tests/scripts/v1230-performance.test.js:
 ' the pool of hidden Posters that carries out the picture buffer's decisions. Posters report loadStatus by hand
 ' here (the interpreter loads nothing); the cases assert what was asked of them.
 sub Main()
@@ -70,6 +70,17 @@ sub Main()
     t_eq(t_pp_uris(pool).count(), 0, "no poster keeps a uri")
     pool.plan = t_pp_plan(t_pp_cards("c", 1), [])
     t_eq(t_pp_uris(pool).count(), 1, "a plan after a release works again")
+
+    t_case("a_closed_page_loads_nothing_more")
+    pool = t_pp_new()
+    pool.plan = t_pp_plan(t_pp_cards("a", 2), [])
+    pool.release = "page closed"
+    t_eq(t_pp_uris(pool).count(), 0, "released")
+    pool.plan = t_pp_plan(t_pp_cards("a", 2), [])
+    t_eq(t_pp_uris(pool).count(), 0, "a plan that arrives after the page closed is ignored")
+    pool.touch = pool.touch + 1
+    pool.getChild(0).fire = true
+    t_eq(pool.due, 0, "and no more requests for plans")
 
     t_case("the_gate_releases_and_holds_off_until_normal")
     pool = t_pp_new()

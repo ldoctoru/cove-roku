@@ -8,6 +8,7 @@ sub init()
     m.made = 0
     m.rested = false        ' the focus has rested long enough for the backdrop
     m.blocked = false       ' memory level low or critical
+    m.closed = false        ' the page is gone: nothing is loaded for it any more
     m.epoch = 0
     m.stats = { ahead: 0, reused: 0, dropped: 0, peakBytes: 0 }
     m.loggedAt = 0
@@ -32,7 +33,7 @@ end sub
 ' The page's focus moved: nothing is looked ahead for until it rests; a backdrop being loaded for the title the
 ' focus has just left is cancelled
 sub onTouch()
-    if m.blocked then return
+    if m.blocked or m.closed then return
     m.rested = false
     m.settle.control = "stop"
     m.settle.control = "start"
@@ -46,7 +47,7 @@ sub onTouch()
 end sub
 
 sub onSettled()
-    if m.blocked then return
+    if m.blocked or m.closed then return
     m.top.due = m.top.due + 1
     m.bdRest.control = "stop"
     m.bdRest.control = "start"
@@ -81,7 +82,7 @@ end sub
 ' What the page wants loaded ahead, nearest first, and which pictures it shows now
 sub onPlan()
     d = m.top.plan
-    if m.blocked or not Util.isAA(d) then return
+    if m.blocked or m.closed or not Util.isAA(d) then return
     seen = {}
     if type(d.visible) = "roArray"
         for each k in d.visible
@@ -203,6 +204,11 @@ sub releaseAll(reason as string)
     m.settle.control = "stop"
     m.bdRest.control = "stop"
     m.idle.control = "stop"
+    ' (the page closed: its pool stops listening to the gate too, so a page that is gone can be freed)
+    if reason = "page closed"
+        m.closed = true
+        if m.global <> invalid and m.global.hasField("picGate") then m.global.unobserveFieldScoped("picGate")
+    end if
     if not PicBuffer.hasActivity(m.stats) then return
     now = createObject("roDateTime").asSeconds()
     if not PicBuffer.summaryDue(m.loggedAt, now) then return
