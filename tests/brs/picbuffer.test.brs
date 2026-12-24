@@ -185,6 +185,7 @@ sub test_reconcile_starts_new_drops_old_and_keeps_shared()
     t_eq(r.drop.count(), 1, "a is no longer near the focus")
     t_eq(r.drop[0].key, a.key, "a")
     t_ok(not r.drop[0].shown, "never reached the screen")
+    t_ok(not r.drop[0].onScreen, "so it counts as dropped")
 end sub
 
 sub test_reconcile_counts_reuse_only_for_finished_loads()
@@ -199,6 +200,7 @@ sub test_reconcile_counts_reuse_only_for_finished_loads()
     t_eq(r.drop.count(), 2, "both are on screen now: their slots are free")
     t_ok(r.drop[0].shown, "a was shown")
     t_ok(not r.drop[1].shown, "b was still loading: not a reuse")
+    t_ok(r.drop[1].onScreen, "but it is on screen: not a drop either")
 end sub
 
 sub test_reconcile_never_restarts_a_failed_picture()

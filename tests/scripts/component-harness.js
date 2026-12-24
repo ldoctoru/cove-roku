@@ -31,7 +31,24 @@ function deployedSubs(parts) {
     });
 }
 
-function newPackage(t, nodes) {
+// (v1.23.0) The interpreter's own Timer has a function-typed fire that never notifies an observer, so a component
+// whose timers a test must fire is copied with <Timer ...> read as <TimerStub ...>: the same fields, fire a
+// boolean that notifies. Only the copy in the test package changes; the deployed XML is read as it is.
+const TIMER_STUB = [
+    '<?xml version="1.0" encoding="utf-8" ?>',
+    '<component name="TimerStub" extends="Node">',
+    "    <interface>",
+    '        <field id="control" type="string" />',
+    '        <field id="repeat" type="boolean" />',
+    '        <field id="duration" type="float" />',
+    '        <field id="running" type="boolean" />',
+    '        <field id="fire" type="boolean" alwaysNotify="true" />',
+    "    </interface>",
+    "</component>",
+    "",
+].join("\n");
+
+function newPackage(t, nodes, timerStub) {
     const pkg = fs.mkdtempSync(path.join(root, "build/harness-test-"));
     t.after(() => fs.rmSync(pkg, { recursive: true, force: true }));
     fs.copyFileSync(path.join(staging, "manifest"), path.join(pkg, "manifest"));
@@ -40,6 +57,14 @@ function newPackage(t, nodes) {
         for (const node of nodes) {
             fs.mkdirSync(path.join(pkg, path.dirname(node)), { recursive: true });
             for (const ext of [".xml", ".brs"]) fs.copyFileSync(path.join(staging, node + ext), path.join(pkg, node + ext));
+            if (timerStub) {
+                const xml = path.join(pkg, node + ".xml");
+                fs.writeFileSync(xml, fs.readFileSync(xml, "utf8").replace(/<Timer(\s)/g, "<TimerStub$1"));
+            }
+        }
+        if (timerStub) {
+            fs.mkdirSync(path.join(pkg, "components/test"), { recursive: true });
+            fs.writeFileSync(path.join(pkg, "components/test/TimerStub.xml"), TIMER_STUB);
         }
     }
     return pkg;
@@ -108,8 +133,8 @@ function measuringLabels(t, measure) {
 // (review19 PR7) children: optional XML for the test component's <children> (e.g. fragments of a deployed
 // component's XML, so the extracted subs find the real nodes by id)
 // measure: as runHarness's (measuringLabels)
-async function runSceneHarness(t, { main, components, nodes, measure }) {
-    const pkg = newPackage(t, nodes || []);
+async function runSceneHarness(t, { main, components, nodes, measure, timerStub }) {
+    const pkg = newPackage(t, nodes || [], timerStub);
     if (measure) measuringLabels(t, measure);
     fs.mkdirSync(path.join(pkg, "components/test"), { recursive: true });
     const scripts = deployedSources().map((f) => `pkg:/source/${f}`);

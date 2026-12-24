@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<!-- (v1.23.0) The picture buffer's pool: hidden Posters that load the pictures the user is about to reach with the
+     exact uri and loadWidth / loadHeight / loadDisplayMode of the real card, so the device can reuse the decoded
+     picture when the card comes on screen. A page puts one at the end of its children (no layout, nothing drawn);
+     its decisions are PicBuffer's (source/PicBuffer.bs).
+       touch    the page bumps it on every focus move: the settle timer starts again
+       due      bumped once the focus has rested (PicBuffer.settleMs): the page answers with plan
+       plan     { want: [specs, nearest first], visible: [keys on screen] }, from PicBuffer.cardSpec / backdropSpec
+       release  a reason ("page hidden", ...): every picture is let go of
+     Memory: m.global.picGate (MainScene) releases every pool on a profile or server change, playback and suspend,
+     and holds them off at memory level low or critical. A failed load is silent: never PicMem.reportFail. -->
+<component name="PicPool" extends="Group">
+    <script type="text/brightscript" uri="PicPool.bs" />
+    <script type="text/brightscript" uri="pkg:/source/PicBuffer.bs" />
+    <script type="text/brightscript" uri="pkg:/source/Log.bs" />
+    <script type="text/brightscript" uri="pkg:/source/Util.bs" />
+    <interface>
+        <field id="screenName" type="string" value="page" />
+        <field id="touch" type="integer" value="0" onChange="onTouch" />
+        <field id="due" type="integer" value="0" />
+        <field id="plan" type="assocarray" alwaysNotify="true" onChange="onPlan" />
+        <field id="release" type="string" alwaysNotify="true" onChange="onRelease" />
+    </interface>
+    <children>
+        <!-- (in this order: PicPool.bs reads them by position) -->
+        <Timer id="settle" repeat="false" duration="0.35" />
+        <Timer id="bdRest" repeat="false" duration="1.0" />
+        <Timer id="idle" repeat="false" duration="90" />
+    </children>
+</component>
