@@ -258,3 +258,187 @@ sub test_memory_gate_follows_the_level()
     t_ok(PicBuffer_gateForLevel("critical"), "off at critical")
     t_ok(not PicBuffer_gateForLevel("normal"), "on again at normal")
 end sub
+
+' ---- plans from a list's content
+
+function t_pb_node(id as string, kind = "movie" as string) as object
+    c = createObject("roSGNode", "ContentNode")
+    c.addFields({ hdPosterUrl: "http://s/p/" + id, backdrop: "http://s/b/" + id, kind: kind })
+    return c
+end function
+
+function t_pb_grid(n as integer) as object
+    root = createObject("roSGNode", "ContentNode")
+    for i = 0 to n - 1
+        root.appendChild(t_pb_node(i.toStr()))
+    end for
+    return root
+end function
+
+function t_pb_g() as object
+    return { cols: 6, rows: 2, w: 270, h: 405, style: "dim", bdW: 1280, bdH: 720, shown: "" }
+end function
+
+sub test_card_sizes_follow_the_cards()
+    c = createObject("roSGNode", "ContentNode")
+    c.addFields({ landscape: false })
+    t_eq(PicBuffer_homeSize(c).w, 176, "a poster row card")
+    c.landscape = true
+    t_eq(PicBuffer_homeSize(c).w, 360, "a wide row card")
+    d = createObject("roSGNode", "ContentNode")
+    d.addFields({ landscape: true, densePoster: true })
+    t_eq(PicBuffer_homeSize(d).w, 168, "dense")
+    t_eq(PicBuffer_browseSize(298).w, 270, "browse tile")
+    t_eq(PicBuffer_browseSize(400).w, 360, "wide tile")
+end sub
+
+sub test_likely_next()
+    t_eq(PicBuffer_likelyNext(10, 9, 6, 100), 11, "moving right: the next card")
+    t_eq(PicBuffer_likelyNext(16, 10, 6, 100), 22, "moving down: the card below")
+    t_eq(PicBuffer_likelyNext(9, 10, 6, 100), 8, "moving left")
+    t_eq(PicBuffer_likelyNext(10, 10, 6, 100), 11, "no move: the next")
+    t_eq(PicBuffer_likelyNext(10, -1, 6, 100), 11, "first focus: the next")
+    t_eq(PicBuffer_likelyNext(99, 98, 6, 100), -1, "past the last")
+    t_eq(PicBuffer_likelyNext(0, 5, 6, 100), -1, "before the first")
+    t_eq(PicBuffer_likelyNext(40, 0, 6, 100), 46, "a long jump: one row, not the whole way")
+end sub
+
+sub test_grid_plan_asks_for_the_rows_ahead_and_one_backdrop()
+    content = t_pb_grid(100)
+    p = PicBuffer_gridPlan(content, 7, 1, t_pb_g())
+    cards = []
+    bds = []
+    for each s in p.want
+        if s.kind = "card" then cards.push(s) else bds.push(s)
+    end for
+    t_eq(cards.count(), 12, "two rows ahead")
+    t_eq(cards[0].uri, "http://s/p/18", "the first card of the row coming in")
+    t_eq(cards[0].w, 270, "at the card's own size")
+    t_eq(bds.count(), 1, "one backdrop")
+    t_eq(bds[0].uri, "http://s/b/13", "the likely next title (down one row from 7)")
+    t_eq(bds[0].w, 1280, "at the page's decode size")
+    t_eq(p.visible.count(), 12, "what is on screen by the same model")
+    t_eq(p.visible[0], PicBuffer_keyOf("http://s/p/6", 270, 405), "keys, not uris")
+end sub
+
+sub test_grid_plan_leaves_the_backdrop_out_when_it_is_shown_or_off_or_not_wanted()
+    content = t_pb_grid(100)
+    g = t_pb_g()
+    g.shown = "http://s/b/13"
+    p = PicBuffer_gridPlan(content, 7, 1, g)
+    n = 0
+    for each s in p.want
+        if s.kind = "backdrop" then n = n + 1
+    end for
+    t_eq(n, 0, "the backdrop already on screen")
+    g = t_pb_g()
+    g.style = "off"
+    p = PicBuffer_gridPlan(content, 7, 1, g)
+    for each s in p.want
+        t_ok(s.kind <> "backdrop", "Backdrop style Off: none")
+    end for
+    g = t_pb_g()
+    g.bdW = 0
+    p = PicBuffer_gridPlan(content, 7, 1, g)
+    for each s in p.want
+        t_ok(s.kind <> "backdrop", "a page with no backdrop")
+    end for
+end sub
+
+sub test_grid_plan_skips_placeholders_and_empty_content()
+    content = createObject("roSGNode", "ContentNode")
+    for i = 0 to 59
+        k = "movie"
+        if i >= 18 and i < 24 then k = "placeholder"
+        content.appendChild(t_pb_node(i.toStr(), k))
+    end for
+    p = PicBuffer_gridPlan(content, 7, 1, t_pb_g())
+    cards = 0
+    for each s in p.want
+        if s.kind = "card" then cards = cards + 1
+    end for
+    t_eq(cards, 6, "the placeholders are not loaded")
+    t_eq(PicBuffer_gridPlan(invalid, 0, -1, t_pb_g()).want.count(), 0, "no content")
+    t_eq(PicBuffer_gridPlan(createObject("roSGNode", "ContentNode"), 0, -1, t_pb_g()).want.count(), 0, "empty content")
+end sub
+
+sub test_grid_plan_reads_few_nodes()
+    content = t_pb_grid(5000)
+    createObject("roRegistrySection", "__mockFail").write("visits", "")
+    p = PicBuffer_gridPlan(content, 2500, 2499, t_pb_g())
+    v = createObject("roRegistrySection", "__mockFail").read("visits").toInt()
+    t_ok(v <= 40, "node visits " + v.toStr() + ": the windows, not the list")
+    t_ok(p.want.count() > 0, "a plan")
+end sub
+
+function t_pb_rows(rows as integer, perRow as integer, wide as boolean) as object
+    root = createObject("roSGNode", "ContentNode")
+    for r = 0 to rows - 1
+        row = root.createChild("ContentNode")
+        for i = 0 to perRow - 1
+            c = t_pb_node(r.toStr() + "_" + i.toStr())
+            c.addFields({ landscape: wide })
+            row.appendChild(c)
+        end for
+    end for
+    return root
+end function
+
+function t_pb_rg() as object
+    return { mode: "home", rowItemSize: [[216, 364]], width: 1728, visibleRows: 3, style: "dim", bdW: 1920, bdH: 704, shown: "" }
+end function
+
+sub test_rows_plan_home_looks_along_the_row_and_into_the_next_row()
+    content = t_pb_rows(8, 30, false)
+    p = PicBuffer_rowsPlan(content, 1, 2, { row: 1, item: 1 }, t_pb_rg())
+    uris = []
+    for each s in p.want
+        if s.kind = "card" then uris.push(s.uri)
+    end for
+    ' 1728 / 216 = 8 across: the cards after item 2 + 8 are 10..13; the row coming into view is row 4 (1 + 3)
+    t_eq(uris[0], "http://s/p/1_10", "past the 8 across, along the row")
+    t_eq(uris[3], "http://s/p/1_13", "four ahead")
+    t_eq(uris[4], "http://s/p/4_0", "then the first cards of the row coming into view")
+    t_eq(p.want[0].w, 176, "a poster row's card size")
+    t_ok(p.visible.count() > 0, "visible keys")
+end sub
+
+sub test_rows_plan_backwards_and_edges()
+    content = t_pb_rows(8, 30, false)
+    p = PicBuffer_rowsPlan(content, 4, 12, { row: 4, item: 13 }, t_pb_rg())
+    t_eq(p.want[0].uri, "http://s/p/4_11", "back along the row")
+    d = PicBuffer_rowsPlan(content, 7, 29, { row: 7, item: 28 }, t_pb_rg())
+    cards = 0
+    for each s in d.want
+        if s.kind = "card" then cards = cards + 1
+    end for
+    t_eq(cards, 0, "the end of the last row: nothing ahead")
+    t_eq(PicBuffer_rowsPlan(invalid, 0, 0, { row: 0, item: 0 }, t_pb_rg()).want.count(), 0, "no content")
+    t_eq(PicBuffer_rowsPlan(content, -1, 0, { row: 0, item: 0 }, t_pb_rg()).want.count(), 0, "no focus")
+end sub
+
+sub test_rows_plan_home_backdrop_is_the_next_card_in_the_row()
+    content = t_pb_rows(4, 30, true)
+    p = PicBuffer_rowsPlan(content, 0, 5, { row: 0, item: 4 }, t_pb_rg())
+    bd = invalid
+    for each s in p.want
+        if s.kind = "backdrop" then bd = s
+    end for
+    t_ok(bd <> invalid, "a backdrop")
+    t_eq(bd.uri, "http://s/b/0_6", "the card the focus is heading to")
+    t_eq(bd.w, 1920, "Home's decode size")
+    g = t_pb_rg()
+    g.bdW = 0
+    p = PicBuffer_rowsPlan(content, 0, 5, { row: 0, item: 4 }, g)
+    for each s in p.want
+        t_ok(s.kind <> "backdrop", "none where the page has no backdrop")
+    end for
+end sub
+
+sub test_rows_plan_search_sizes_from_the_tile()
+    content = t_pb_rows(5, 20, false)
+    g = { mode: "search", rowItemSize: [[216, 364]], width: 1220, visibleRows: 3, style: "dim", bdW: 0, bdH: 0, shown: "" }
+    p = PicBuffer_rowsPlan(content, 0, 0, { row: 0, item: 0 }, g)
+    t_ok(p.want.count() > 0, "a plan")
+    t_eq(p.want[0].w, UiKit_cardSize(SearchLook_tileKind(216)).w, "the width CatalogTile gives a tile this wide")
+end sub

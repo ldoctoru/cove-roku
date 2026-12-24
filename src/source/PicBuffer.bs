@@ -1,6 +1,11 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Backdrop.bs"
 import "pkg:/source/PicMem.bs"
+import "pkg:/source/UiKit.bs"
+import "pkg:/source/HomeLook.bs"
+import "pkg:/source/BrowseLook.bs"
+import "pkg:/source/SearchLook.bs"
+import "pkg:/source/NavUtil.bs"
 
 ' (v1.23.0) The picture buffer: pictures the user is about to reach are loaded a little before they come on
 ' screen, in hidden Posters (components/ui/PicBuffer) that use the exact uri and loadWidth / loadHeight of the
@@ -263,6 +268,128 @@ namespace PicBuffer
         end for
         return out
     end function
+
+    ' ---------------------------------------------------------------- plans from a list's content
+
+    ' The decode size of a Home row card (HomeCard: poster 176 x 264, wide 360 x 200, dense 168 x 252)
+    function homeSize(c as object) as object
+        kind = "poster"
+        if HomeLook.isLandscape(c) then kind = "landscape"
+        if c.hasField("densePoster") and c.densePoster = true then kind = "dense"
+        return UiKit.cardSize(kind)
+    end function
+
+    ' A Library / See All grid tile tileW wide (BrowseCard)
+    function browseSize(tileW as integer) as object
+        return UiKit.cardSize(BrowseLook.cardKind(tileW))
+    end function
+
+    ' The card the focus is heading to: one step on in the direction it last moved (a jump counts as one row), the
+    ' next one when it has not moved; -1 when there is none
+    function likelyNext(focus as integer, prev as integer, stride as integer, count as integer) as integer
+        delta = 1
+        if prev >= 0 and focus <> prev then delta = focus - prev
+        if delta > stride then delta = stride
+        if delta < -stride then delta = -stride
+        i = focus + delta
+        if i < 0 or i >= count then return -1
+        return i
+    end function
+
+    ' A MarkupGrid's plan: { want, visible } for the card at focus (prev: where it was before). g: { cols, rows (on
+    ' screen), w, h (the card's decode size), style (Backdrop style), bdW, bdH (the page's backdrop decode size,
+    ' 0 = none), shown (the backdrop on screen now) }. Cards first, nearest first; the backdrop last.
+    function gridPlan(content as dynamic, focus as integer, prev as integer, g as object) as object
+        out = { want: [], visible: [] }
+        if content = invalid then return out
+        count = content.getChildCount()
+        if count = 0 or focus < 0 or focus >= count then return out
+        for each i in gridVisible(focus, count, g.cols, g.rows)
+            s = cardSpec(content.getChild(i), g.w, g.h, g.style)
+            if s <> invalid then out.visible.push(s.key)
+        end for
+        dir = travel(prev, focus)
+        for each i in gridAhead(focus, count, g.cols, g.rows, dir, gridRowsAhead())
+            s = cardSpec(content.getChild(i), g.w, g.h, g.style)
+            if s <> invalid then out.want.push(s)
+        end for
+        addBackdrop(out, content, likelyNext(focus, prev, g.cols, count), g)
+        return out
+    end function
+
+    sub addBackdrop(out as object, parent as object, index as integer, g as object)
+        if g.bdW <= 0 or index < 0 then return
+        n = parent.getChild(index)
+        if n = invalid or not n.hasField("backdrop") then return
+        s = backdropSpec(Util.toText(n.backdrop), g.style, g.bdW, g.bdH)
+        if s <> invalid and s.uri <> Util.toText(g.shown) then out.want.push(s)
+    end sub
+
+    ' A RowList's plan: the focused card is item of row; prev { row, item } is where the focus was. g: { mode
+    ' ("home": the card's size from the card, else a tile's from its width), rowItemSize (the list's), width (the
+    ' list's itemSize[0]), visibleRows, style, bdW, bdH, shown } (see gridPlan). Along the focused row past the cards
+    ' across the screen, then the first cards of the row coming into view; the backdrop is the next card of the row.
+    function rowsPlan(content as dynamic, row as integer, item as integer, prev as object, g as object) as object
+        out = { want: [], visible: [] }
+        if content = invalid or row < 0 then return out
+        rowCount = content.getChildCount()
+        if row >= rowCount then return out
+        focused = content.getChild(row)
+        n = focused.getChildCount()
+        if item < 0 or item >= n then return out
+        dir = 1
+        if prev.row <> row
+            if prev.row > row then dir = -1
+        else if prev.item > item
+            dir = -1
+        end if
+        across = acrossOf(g, row)
+        for i = item to item + across - 1
+            if i < n then addCard(out.visible, focused.getChild(i), g, row)
+        end for
+        for each i in rowAhead(item, n, across, dir, rowCardsAhead())
+            addWant(out.want, focused.getChild(i), g, row)
+        end for
+        for each r in rowsEntering(row, rowCount, g.visibleRows, dir, rowsAheadHome())
+            entering = content.getChild(r)
+            first = acrossOf(g, r)
+            for i = 0 to first - 1
+                if i < entering.getChildCount() then addWant(out.want, entering.getChild(i), g, r)
+            end for
+        end for
+        along = 1
+        if dir < 0 then along = -1
+        addBackdrop(out, focused, item + along, g)
+        return out
+    end function
+
+    function acrossOf(g as object, row as integer) as integer
+        tile = NavUtil.rowCardWidth(g.rowItemSize, row)
+        if tile <= 0 then return 1
+        across = Int(Util.toNumber(g.width)) \ tile
+        if across < 1 then return 1
+        return across
+    end function
+
+    ' The row's card decode size: Home reads it from the card, Search from the tile's width
+    function rowSize(c as object, g as object, row as integer) as object
+        if g.mode = "home" then return homeSize(c)
+        return UiKit.cardSize(SearchLook.tileKind(NavUtil.rowCardWidth(g.rowItemSize, row)))
+    end function
+
+    sub addWant(list as object, c as dynamic, g as object, row as integer)
+        if c = invalid then return
+        sz = rowSize(c, g, row)
+        s = cardSpec(c, sz.w, sz.h, g.style)
+        if s <> invalid then list.push(s)
+    end sub
+
+    sub addCard(keys as object, c as dynamic, g as object, row as integer)
+        if c = invalid then return
+        sz = rowSize(c, g, row)
+        s = cardSpec(c, sz.w, sz.h, g.style)
+        if s <> invalid then keys.push(s.key)
+    end sub
 
     ' ---------------------------------------------------------------- the one log line
 
