@@ -29,6 +29,36 @@ namespace SeeAll
         return { list: list, ids: ids, total: total }
     end function
 
+    ' One walk over a page's cards: the ones whose id this list has not shown yet, in order, so a title that a
+    ' moved page repeats, or that the server listed twice, appears once. pageIds is every id of the answer, the
+    ' ones the rating limit hid included (they are in seen too: they are never asked for again); seen is
+    ' changed in place. keepId: the title to come back on, and base the number of cards the page joins: the
+    ' place of that title in the joined list comes out as keepAt (-1 = not on this page), so no later pass
+    ' scans the list for it. fresh = 0: nothing in the answer was new.
+    function takePage(page as object, pageIds as dynamic, seen as object, keepId as string, base as integer) as object
+        out = { cards: [], keepAt: -1, fresh: -1 }
+        wanted = invalid
+        if type(pageIds) = "roArray"
+            wanted = {}
+            for each id in pageIds
+                if not seen.doesExist(id) then wanted[id] = true
+                seen[id] = true
+            end for
+            out.fresh = wanted.count()
+        end if
+        for i = 0 to page.getChildCount() - 1
+            if wanted <> invalid and wanted.count() = 0 then exit for
+            card = page.getChild(i)
+            if wanted <> invalid
+                if not wanted.doesExist(card.itemId) then continue for
+                wanted.delete(card.itemId)
+            end if
+            if keepId <> "" and out.keepAt < 0 and Util.toText(card.itemId) = keepId then out.keepAt = base + out.cards.count()
+            out.cards.push(card)
+        end for
+        return out
+    end function
+
     ' The first page and every page after it, as the library grid (36, then 96)
     function firstPage() as integer
         return 6 * BrowseLook.columns("browse")

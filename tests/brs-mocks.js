@@ -20,6 +20,8 @@
 //   that says "fail" still wins;
 //   (Glass3D v2 round 2) "0" at key "isDev" makes roAppInfo.IsDev() answer false (a channel-store install),
 //   "1" or "" true again (brs's own answer, a sideloaded dev channel); reset() too;
+//   (v1.23.0) key "visits" reads how many times any code called a node's getChild() since it was last reset
+//   (writing "" there starts again): a test counts the node visits of a walk without changing the code;
 // - roEVPDigest: sha1 / sha256 / md5 through Node's crypto (setup, process, update, final);
 // - roRegex.replaceAll / replace: Roku writes back-references as \1, brs's replaceAll passes them to
 //   JavaScript unchanged (JavaScript expects $1), so Util.redact would print "\1\2***" instead of the key.
@@ -35,10 +37,13 @@ let saved = new Map(); // section name → Map(key → value) as last flushed
 let interleave = null; // { key, fn } (see above)
 let writeMax = -1; // (see above: -1 off)
 let isDev = true; // roAppInfo.IsDev() (see above)
+let visits = 0; // getChild() calls (see above)
+let visitsHooked = false;
 const FAIL_SECTION = "__mockFail";
 
 function reset() {
     isDev = true;
+    visits = 0;
     registry = new Map();
     failWrites = false;
     failFlushes = false;
@@ -72,6 +77,7 @@ class RoRegistrySection extends T.BrsComponent {
             ifRegistrySection: [
                 method("read", [str("key")], T.ValueKind.String, (_, k) => {
                     if (name.value === FAIL_SECTION && k.value === "log") return new T.BrsString(opLog.join(" "));
+                    if (name.value === FAIL_SECTION && k.value === "visits") return new T.BrsString(String(visits));
                     if (name.value === FAIL_SECTION && k.value.startsWith("saved:")) {
                         const rest = k.value.slice(6), at = rest.indexOf(":");
                         const got = saved.get(rest.slice(0, at))?.get(rest.slice(at + 1));
@@ -86,6 +92,7 @@ class RoRegistrySection extends T.BrsComponent {
                         const op = { writePlan: "write", flushPlan: "flush", deletePlan: "delete" }[k.value];
                         if (op) plans[op] = v.value ? v.value.split(",") : [];
                         if (k.value === "log") opLog = [];
+                        if (k.value === "visits") visits = 0;
                         if (k.value === "writeMax") writeMax = v.value === "" ? -1 : Number(v.value);
                         if (k.value === "isDev") isDev = v.value !== "0";
                         if (k.value === "interleave") {
@@ -233,7 +240,19 @@ function switchedAppInfo() {
     return info;
 }
 
+// Counts the interpreter's own getChild() calls (a node walk), whichever component makes them
+function hookVisits() {
+    if (visitsHooked) return;
+    visitsHooked = true;
+    const call = T.Callable.prototype.call;
+    T.Callable.prototype.call = function (interpreter, ...args) {
+        if (this.name === "getchild") visits++;
+        return call.call(this, interpreter, ...args);
+    };
+}
+
 function install() {
+    hookVisits();
     // (the third value is the number of CreateObject parameters, as in brs's own table)
     T.BrsObjects.set("roAppInfo", switchedAppInfo, 0);
     T.BrsObjects.set("roRegistrySection", (_, name) => new RoRegistrySection(name), 1);

@@ -43,6 +43,7 @@ sub init()
     m.task = invalid
     m.keepIndex = -1
     m.keepId = ""
+    m.keepAt = -1
     ' (v1.10.4 UX-2) the pages of a reload back to a card past the first page, held until they reach it
     m.refreshHold = invalid
     m.refreshNext = 0
@@ -120,21 +121,18 @@ function refreshPage(r as object) as dynamic
     served = Util.toNumber(r.served)
     m.refreshNext = r.startIndex + served
     if served = 0 or r.paged <> true then m.refreshNext = m.refreshTotal
-    nodes = []
-    for i = 0 to r.nodes.getChildCount() - 1
-        nodes.push(r.nodes.getChild(i))
-    end for
-    if nodes.count() > 0 then hold.appendChildren(nodes)
+    if r.cards.count() > 0 then hold.appendChildren(r.cards)
     limit = LibGrid.refreshNext(m.keepIndex, hold.getChildCount(), m.refreshNext, m.refreshTotal)
     if limit > 0 and m.autoPaged < LibGrid.autoPageMax()
-        if nodes.count() = 0 then m.autoPaged = m.autoPaged + 1
+        if r.cards.count() = 0 then m.autoPaged = m.autoPaged + 1
         loadPage(m.refreshNext, limit)
         return invalid
     end if
     m.refreshHold = invalid
     Log.line("Cove: see all reload " + Util.toText(hold.getChildCount()) + " cards to " + Util.toText(m.refreshNext) + " of " + Util.toText(m.refreshTotal) + " for card " + Util.toText(m.keepIndex))
     if m.top.isInFocusChain() and m.keepIndex > hold.getChildCount() - 1 and m.refreshNext < m.refreshTotal then Toasts.notify("Back near where you were", "info")
-    return { gen: r.gen, unknownTotal: r.unknownTotal, startIndex: 0, total: m.refreshTotal, served: m.refreshNext, paged: r.paged, nodes: hold }
+    ' (the collected list is shown as it is: its cards are not moved into a second root)
+    return { gen: r.gen, unknownTotal: r.unknownTotal, startIndex: 0, total: m.refreshTotal, served: m.refreshNext, paged: r.paged, cards: [], staged: hold }
 end function
 
 sub onReleased()
@@ -184,25 +182,16 @@ sub onPage(ev as object)
     ' Track raw IDs independently of the visible grid during a refresh.
     seen = m.seen
     if r.startIndex = 0 or m.refreshHold <> invalid then seen = m.reloadSeen
-    fresh = {}
-    if type(r.pageIds) = "roArray"
-        for each id in r.pageIds
-            if not seen.doesExist(id) then fresh[id] = true
-            seen[id] = true
-        end for
-        if fresh.count() = 0 then r.served = 0
-        unique = createObject("roSGNode", "ContentNode")
-        cards = []
-        for i = 0 to r.nodes.getChildCount() - 1
-            card = r.nodes.getChild(i)
-            if fresh.doesExist(card.itemId)
-                cards.push(card)
-                fresh.delete(card.itemId)
-            end if
-        end for
-        if cards.count() > 0 then unique.appendChildren(cards)
-        r.nodes = unique
+    keepId = ""
+    base = 0
+    if r.startIndex = 0 or m.refreshHold <> invalid
+        keepId = m.keepId
+        if m.refreshHold <> invalid then base = m.refreshHold.getChildCount()
     end if
+    page = SeeAll.takePage(r.nodes, r.pageIds, seen, keepId, base)
+    r.cards = page.cards
+    if page.fresh = 0 then r.served = 0
+    if page.keepAt >= 0 and m.keepAt < 0 then m.keepAt = page.keepAt
     if r.served = 0
         r.total = r.startIndex
     else if r.unknownTotal = true
@@ -219,16 +208,14 @@ sub onPage(ev as object)
     m.unknownTotal = r.unknownTotal = true
     if r.startIndex = 0
         m.seen = seen
-        m.grid.content = PicMem.cardRoot(createObject("roSGNode", "ContentNode"), m.top.visible)
+        root = r.staged
+        if root = invalid then root = createObject("roSGNode", "ContentNode")
+        m.grid.content = PicMem.cardRoot(root, m.top.visible)
     end if
     served = Util.toNumber(r.served)
     m.nextStart = r.startIndex + served
     if served = 0 or not m.paged then m.nextStart = m.total
-    holder = r.nodes
-    nodes = []
-    for i = 0 to holder.getChildCount() - 1
-        nodes.push(holder.getChild(i))
-    end for
+    nodes = r.cards
     if nodes.count() > 0 then m.grid.content.appendChildren(nodes)
     count = m.grid.content.getChildCount()
     ' (titles dropped by the rating limit leave the count short: the cards shown are what there is)
@@ -252,17 +239,14 @@ sub onPage(ev as object)
     end if
     m.keepIndex = -1
     m.keepId = ""
+    m.keepAt = -1
     if count > 0 then pageMore(count)
 end sub
 
 ' (v1.10.4 UX-2, round 2) The card to come back on: the one with the id that had the focus (titles added or gone
 ' before it move it), else the same place (that title gone, or past the cards loaded)
 function keptCard(count as integer) as integer
-    if m.keepId <> ""
-        for i = 0 to count - 1
-            if Util.toText(m.grid.content.getChild(i).itemId) = m.keepId then return i
-        end for
-    end if
+    if m.keepAt >= 0 and m.keepAt < count then return m.keepAt
     k = m.keepIndex
     if k > count - 1 then k = count - 1
     return k
@@ -279,6 +263,7 @@ sub onError(ev as object)
     m.skeleton.active = false
     m.keepIndex = -1
     m.keepId = ""
+    m.keepAt = -1
     if m.grid.content <> invalid and m.grid.content.getChildCount() > 0
         if m.top.isInFocusChain() then Toasts.notify("Couldn't load more titles. " + Util.toText(ev.getData()), "info")
         return
@@ -513,6 +498,7 @@ sub onFocusChanged()
         m.top.stale = false
         m.keepIndex = m.grid.itemFocused
         m.keepId = focusedId()
+        m.keepAt = -1
         reload()
     end if
     if not m.top.hasFocus() then return

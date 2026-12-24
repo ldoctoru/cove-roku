@@ -26,6 +26,16 @@ sub Main()
     t_sr_first_moved()
     t_case("no_focus_no_restore")
     t_sr_no_focus()
+    t_case("refresh_walks_each_card_once")
+    t_sr_visits()
+    t_case("refresh_shows_the_staged_list_itself")
+    t_sr_adopt()
+    t_case("overlapping_pages_keep_the_card_by_id")
+    t_sr_overlap()
+    t_case("filtered_ids_in_a_refresh")
+    t_sr_filtered_refresh()
+    t_case("back_during_a_refresh")
+    t_sr_back()
     t_case("filtered_and_released")
     t_sr_page(0, 0)
     reload()
@@ -94,6 +104,11 @@ sub t_sr_page(focused as integer, oldCards as integer)
     m.paged = true
     m.loading = false
     m.keepIndex = -1
+    m.keepId = ""
+    m.keepAt = -1
+    m.seen = {}
+    m.reloadSeen = {}
+    m.autoPaged = 0
     m.refreshHold = invalid
     m.refreshNext = 0
     m.refreshTotal = 0
@@ -346,4 +361,136 @@ sub t_sr_no_focus()
     onPage(t_sr_answer(0, 100, 36, true))
     t_eq(m.grid.content.getChildCount(), 36, "the list shown")
     t_eq(m.grid.jumpToItem, -1, "no jump")
+end sub
+
+' ---- (v1.23.0 C) the refresh in one pass
+
+sub t_sr_visit_reset()
+    createObject("roRegistrySection", "__mockFail").write("visits", "")
+end sub
+
+function t_sr_visit_count() as integer
+    return createObject("roRegistrySection", "__mockFail").read("visits").toInt()
+end function
+
+' The ids as the server lists them now, as pages with pageIds (the task's own answer carries them)
+sub t_sr_serveIdsPaged(ids as object)
+    done = 0
+    while done < m.loads.count() and done < 40
+        parts = m.loads[done].split(":")
+        start = parts[0].toInt()
+        n = parts[1].toInt()
+        holder = createObject("roSGNode", "ContentNode")
+        pageIds = []
+        for i = start to start + n - 1
+            if i < ids.count()
+                c = holder.createChild("ContentNode")
+                c.addFields({ itemId: ids[i] })
+                pageIds.push(ids[i])
+            end if
+        end for
+        onPage(t_sr_ev({ nodes: holder, pageIds: pageIds, total: ids.count(), served: pageIds.count(), startIndex: start, gen: m.gen, paged: true }))
+        done = done + 1
+        if m.refreshHold = invalid then exit while
+    end while
+end sub
+
+sub t_sr_visits()
+    ' card 120 of 228 on screen, 500 titles on the server: every card of the refresh is read once, not three times
+    t_sr_pageIds(120, 228)
+    onFocusChanged()
+    t_sr_visit_reset()
+    t_sr_serveIdsPaged(t_sr_ids(500))
+    n = m.grid.content.getChildCount()
+    t_eq(n, 228, "the 228 cards of the refresh")
+    t_eq(m.grid.jumpToItem, 120, "back on card 120")
+    v = t_sr_visit_count()
+    t_ok(v <= n + 4, "node visits " + v.toStr() + " for " + n.toStr() + " cards (one each, a few more for the screen's own reads)")
+end sub
+
+sub t_sr_adopt()
+    t_sr_pageIds(120, 228)
+    onFocusChanged()
+    hold = m.refreshHold
+    t_ok(hold <> invalid, "the cards are collected off screen")
+    t_sr_serveIdsPaged(t_sr_ids(500))
+    t_ok(m.grid.content.isSameNode(hold), "the collected list is the list shown: no copy of it")
+    t_eq(m.grid.content.getChildCount(), 228, "all its cards")
+    t_eq(m.grid.content.picturesHidden, false, "ready for the card pictures lifecycle")
+end sub
+
+sub t_sr_overlap()
+    ' a title added on the server between two pages: the second page repeats the last card of the first
+    t_sr_pageIds(150, 228)
+    onFocusChanged()
+    ids = t_sr_ids(600)
+    first = []
+    for i = 0 to 227
+        first.push(ids[i])
+    end for
+    holder = createObject("roSGNode", "ContentNode")
+    for each id in first
+        holder.createChild("ContentNode").addFields({ itemId: id })
+    end for
+    onPage(t_sr_ev({ nodes: holder, pageIds: first, total: 600, served: 228, startIndex: 0, gen: m.gen, paged: true }))
+    t_eq(m.loads.count(), 1, "the first page was enough")
+    t_eq(m.grid.jumpToItem, 150, "same card")
+    ' paging on: a page that repeats cards 226 and 227 and adds 228..
+    page = ["i227", "i228", "i229", "i230"]
+    p = createObject("roSGNode", "ContentNode")
+    for each id in page
+        p.createChild("ContentNode").addFields({ itemId: id })
+    end for
+    onPage(t_sr_ev({ nodes: p, pageIds: page, total: 600, served: 4, startIndex: 228, gen: m.gen, paged: true }))
+    t_eq(m.grid.content.getChildCount(), 230, "only the new ones added (i229, i230)")
+    t_eq(m.grid.content.getChild(228).itemId, "i229", "in order")
+    ' a refresh where the card sits in the overlap of two collected pages
+    t_sr_pageIds(300, 420)
+    m.keepIndex = 300
+    m.keepId = "i301"
+    m.keepAt = -1
+    m.top.stale = true
+    reload()
+    a = []
+    for i = 0 to 419
+        a.push("i" + (i + 1).toStr())
+    end for
+    ha = createObject("roSGNode", "ContentNode")
+    for each id in a
+        ha.createChild("ContentNode").addFields({ itemId: id })
+    end for
+    ' (the server moved: one title, i5, left before the page ended, so the next page starts one title early)
+    onPage(t_sr_ev({ nodes: ha, pageIds: a, total: 700, served: 420, startIndex: 0, gen: m.gen, paged: true }))
+    t_eq(m.grid.jumpToItem, 300, "the card found in the first page")
+    t_eq(m.grid.content.getChild(m.grid.jumpToItem).itemId, "i301", "the same title")
+end sub
+
+sub t_sr_filtered_refresh()
+    ' titles hidden by the rating limit are in pageIds but not in the cards: they take no place
+    t_sr_pageIds(2, 36)
+    onFocusChanged()
+    hold = createObject("roSGNode", "ContentNode")
+    ids = []
+    for i = 1 to 40
+        ids.push("i" + i.toStr())
+        if i mod 4 <> 0 then hold.createChild("ContentNode").addFields({ itemId: "i" + i.toStr() })
+    end for
+    onPage(t_sr_ev({ nodes: hold, pageIds: ids, total: 40, served: 40, startIndex: 0, gen: m.gen, paged: true }))
+    t_eq(m.grid.content.getChildCount(), 30, "30 shown of the 40")
+    t_eq(m.grid.content.getChild(2).itemId, "i3", "the card by id")
+    t_eq(m.grid.jumpToItem, 2, "back on it")
+end sub
+
+sub t_sr_back()
+    ' Back (the page is released) while a refresh is collecting: the late answer shows nothing and the hold is gone
+    t_sr_pageIds(300, 420)
+    onFocusChanged()
+    t_ok(m.refreshHold <> invalid, "refreshing")
+    onPage(t_sr_answer(0, 2000, 128, true))
+    m.top.released = true
+    onPage(t_sr_answer(128, 2000, 96, true))
+    t_eq(m.loads.count(), 2, "no further page asked for")
+    t_eq(m.grid.content.getChildCount(), 420, "the list on screen is untouched")
+    t_eq(m.grid.content.getChild(0).itemId, "i1", "the old cards")
+    t_ok(not m.grid.content.isSameNode(m.refreshHold), "the collected pages never replace it")
 end sub
