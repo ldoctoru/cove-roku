@@ -8,7 +8,7 @@ import "pkg:/source/SearchLook.bs"
 import "pkg:/source/NavUtil.bs"
 
 ' (v1.23.0) The picture buffer: pictures the user is about to reach are loaded a little before they come on
-' screen, in hidden Posters (components/ui/PicBuffer) that use the exact uri and loadWidth / loadHeight of the
+' screen, in hidden Posters (components/common/PicPool) that use the exact uri and loadWidth / loadHeight of the
 ' real card, so the device can reuse the decoded picture. Only decisions live here, all pure and unit tested
 ' (tests/brs/picbuffer.test.brs): which cards are next, what fits the budget, what to drop. No request is made
 ' for anything the content does not hold already: the uris are the cards' own (hdPosterUrl).
@@ -328,8 +328,11 @@ namespace PicBuffer
 
     ' A RowList's plan: the focused card is item of row; prev { row, item } is where the focus was. g: { mode
     ' ("home": the card's size from the card, else a tile's from its width), rowItemSize (the list's), width (the
-    ' list's itemSize[0]), visibleRows, style, bdW, bdH, shown } (see gridPlan). Along the focused row past the cards
-    ' across the screen, then the first cards of the row coming into view; the backdrop is the next card of the row.
+    ' list's itemSize[0]), visibleRows, style, bdW, bdH, shown (see gridPlan), first (optional: the first card on
+    ' screen in the focused row) }. The rows' focus floats: it crosses the screen and scrolls the row only past an
+    ' edge, so the cards on screen start at first, not at the focus; without a first that holds the focus they are
+    ' taken to start at it. Along the focused row past the cards across the screen, then the first cards of the row
+    ' coming into view; the backdrop is the next card of the row.
     function rowsPlan(content as dynamic, row as integer, item as integer, prev as object, g as object) as object
         out = { want: [], visible: [] }
         if content = invalid or row < 0 then return out
@@ -345,10 +348,11 @@ namespace PicBuffer
             dir = -1
         end if
         across = acrossOf(g, row)
-        for i = item to item + across - 1
+        lead = windowStart(g, item, across)
+        for i = lead to lead + across - 1
             if i < n then addCard(out.visible, focused.getChild(i), g, row)
         end for
-        for each i in rowAhead(item, n, across, dir, rowCardsAhead())
+        for each i in rowAhead(lead, n, across, dir, rowCardsAhead())
             addWant(out.want, focused.getChild(i), g, row)
         end for
         for each r in rowsEntering(row, rowCount, g.visibleRows, dir, rowsAheadHome())
@@ -362,6 +366,14 @@ namespace PicBuffer
         if dir < 0 then along = -1
         addBackdrop(out, focused, item + along, g)
         return out
+    end function
+
+    ' The first card on screen in the focused row: g.first when the window it gives holds the focus, else the focus
+    function windowStart(g as object, item as integer, across as integer) as integer
+        if not g.doesExist("first") or g.first = invalid then return item
+        f = Int(Util.toNumber(g.first))
+        if f >= 0 and f <= item and item < f + across then return f
+        return item
     end function
 
     function acrossOf(g as object, row as integer) as integer

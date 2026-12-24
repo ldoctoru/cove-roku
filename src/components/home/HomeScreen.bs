@@ -1214,14 +1214,23 @@ sub touchPicBuffer()
     m.picPool.touch = m.picPool.touch + 1
 end sub
 
-' The focus has rested on a row's card: the cards past the ones across the screen, the first of the row coming into
-' view and the backdrop of the card the focus is heading to
+' The focus has rested on a row's card: the cards past the ones across the screen (where the row's window is, as
+' HomeLook.rememberWindow keeps it for the floating focus), the first of the row coming into view and the backdrop
+' of the card the focus is heading to. A banner marquee shows its own backdrop, not the focused card's: none then.
 sub onPicDue()
     if m.state <> "rows" or not m.top.visible or m.top.released = true or m.top.suspended = true or m.editor <> invalid or m.picker <> invalid or not m.rows.isInFocusChain() then return
     f = m.rows.rowItemFocused
     prev = m.picPrev
     if prev = invalid then prev = { row: Int(f[0]), item: Int(f[1]) }
-    g = { mode: "home", rowItemSize: m.rows.rowItemSize, width: Int(m.rows.itemSize[0]), visibleRows: Int(m.rows.numRows), style: Util.toText(m.global.backdropStyle), bdW: 1920, bdH: 704, shown: Util.toText(m.wantBackdrop) }
+    bdW = 1920
+    if m.bannerMarquee = true then bdW = 0
+    g = { mode: "home", rowItemSize: m.rows.rowItemSize, width: Int(m.rows.itemSize[0]), visibleRows: Int(m.rows.numRows), style: Util.toText(m.global.backdropStyle), bdW: bdW, bdH: 704, shown: Util.toText(m.wantBackdrop) }
+    row = invalid
+    if m.rows.content <> invalid then row = m.rows.content.getChild(Int(f[0]))
+    if row <> invalid and m.visits <> invalid
+        w = m.visits[Util.toText(row.rowId)]
+        if w <> invalid then g.first = w.first
+    end if
     m.picPool.plan = PicBuffer.rowsPlan(m.rows.content, Int(f[0]), Int(f[1]), prev, g)
 end sub
 

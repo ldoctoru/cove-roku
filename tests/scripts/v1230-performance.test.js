@@ -76,7 +76,7 @@ test("Home: the picture buffer follows the rows' focus", async (t) => {
 test("Search: the picture buffer follows the results' focus", async (t) => {
     const r = await runHarness(t, {
         stub: "picscreen-search.brs",
-        parts: [{ component: "components/search/SearchScreen.brs", names: ["onPicFocused", "onPicDue", "onPicVisible"] }],
+        parts: [{ component: "components/search/SearchScreen.brs", names: ["onPicFocused", "rememberPicWindow", "onPicDue", "onPicVisible"] }],
     });
     assert.ok(r.checks >= 10, `checks run: ${r.checks}`);
 });

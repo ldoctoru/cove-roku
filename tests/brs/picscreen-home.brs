@@ -35,6 +35,26 @@ sub Main()
     onPicDue()
     t_ok(m.picPool.plan = invalid, "the focus is elsewhere")
 
+    t_case("the_window_home_remembers_for_the_row_places_the_look_ahead")
+    t_psr_setup()
+    m.visits["r1"] = { first: 2, slot: 7 }
+    t_psr_touch(1, 8)
+    t_psr_touch(1, 9)
+    onPicDue()
+    t_eq(m.picPool.plan.want[0].uri, "http://s/p/1_10", "focus on the window's right edge: the next card off screen")
+
+    t_case("a_banner_marquee_keeps_its_own_backdrop")
+    t_psr_setup()
+    t_psr_touch(1, 3)
+    onPicDue()
+    t_ok(t_psr_backdrops(m.picPool.plan) = 1, "the next card's backdrop while Home follows the focus")
+    t_psr_setup()
+    m.bannerMarquee = true
+    t_psr_touch(1, 3)
+    onPicDue()
+    t_eq(t_psr_backdrops(m.picPool.plan), 0, "none while the banner rotates on its own")
+    t_ok(m.picPool.plan.want.count() > 0, "the cards still")
+
     t_case("hiding_and_closing_release")
     t_psr_setup()
     m.top.visible = false
@@ -58,10 +78,13 @@ sub t_psr_setup()
     m.editor = invalid
     m.picker = invalid
     m.wantBackdrop = ""
+    m.visits = {}
+    m.bannerMarquee = false
     m.focus = true
     root = createObject("roSGNode", "ContentNode")
     for r = 0 to 5
         row = root.createChild("ContentNode")
+        row.addFields({ rowId: "r" + r.toStr() })
         for i = 0 to 29
             c = createObject("roSGNode", "ContentNode")
             c.addFields({ hdPosterUrl: "http://s/p/" + r.toStr() + "_" + i.toStr(), backdrop: "http://s/b/" + r.toStr() + "_" + i.toStr(), kind: "movie", landscape: false })
@@ -88,3 +111,12 @@ end sub
 sub t_psr_closed()
     onPicReleased()
 end sub
+
+function t_psr_backdrops(p as dynamic) as integer
+    n = 0
+    if p = invalid then return n
+    for each s in p.want
+        if s.kind = "backdrop" then n = n + 1
+    end for
+    return n
+end function

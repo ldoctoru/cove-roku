@@ -442,3 +442,29 @@ sub test_rows_plan_search_sizes_from_the_tile()
     t_ok(p.want.count() > 0, "a plan")
     t_eq(p.want[0].w, UiKit_cardSize(SearchLook_tileKind(216)).w, "the width CatalogTile gives a tile this wide")
 end sub
+
+' A floating focus moves across the row and scrolls it only past the window's edge: with the window the page
+' remembers (g.first), the look-ahead starts right after the cards on screen, wherever the focus sits in them
+sub test_rows_plan_follows_the_floating_focus_window()
+    content = t_pb_rows(8, 30, false)
+    g = t_pb_rg()
+    g.first = 2
+    p = PicBuffer_rowsPlan(content, 1, 9, { row: 1, item: 8 }, g)
+    t_eq(p.want[0].uri, "http://s/p/1_10", "focus on the right edge (2..9 on screen): the next card is 10")
+    t_eq(p.want[3].uri, "http://s/p/1_13", "four ahead")
+    t_ok(t_pb_keyed(p.visible, "http://s/p/1_2"), "the window's first card is on screen")
+    t_ok(not t_pb_keyed(p.visible, "http://s/p/1_10"), "the card after the window is not")
+    g.first = 12
+    b = PicBuffer_rowsPlan(content, 1, 12, { row: 1, item: 13 }, g)
+    t_eq(b.want[0].uri, "http://s/p/1_11", "back on the left edge: the card before the window")
+    g.first = 20
+    s = PicBuffer_rowsPlan(content, 1, 9, { row: 1, item: 8 }, g)
+    t_eq(s.want[0].uri, "http://s/p/1_17", "a window that does not hold the focus is ignored")
+end sub
+
+function t_pb_keyed(keys as object, uri as string) as boolean
+    for each k in keys
+        if Left(k, Len(uri) + 1) = uri + "|" then return true
+    end for
+    return false
+end function
