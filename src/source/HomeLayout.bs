@@ -363,6 +363,32 @@ namespace HomeLayout
         return major > 4 or (major = 4 and minor >= 10)
     end function
 
+    ' (v1.23.0) Answers that mean the server will never have the HomeSections route: not found, method not
+    ' allowed, not implemented. A timeout, a network error, 401, 403 and 5xx can pass, so they are never kept.
+    function sectionsGone(code as dynamic) as boolean
+        c = Int(Util.toNumber(code))
+        return c = 404 or c = 405 or c = 501
+    end function
+
+    ' The server, user and version the route was probed for ("" when the server has no id: nothing is kept)
+    function sectionsKey(srv as dynamic) as string
+        id = Util.toText(Util.field(srv, "id"))
+        if id = "" then return ""
+        return id + "|" + Util.toText(Util.field(srv, "userId")) + "|" + Util.toText(Util.field(srv, "version"))
+    end function
+
+    function sectionsRemembered(stored as string, key as string) as boolean
+        return key <> "" and stored = key
+    end function
+
+    ' What to remember after a probe for key: the key after a definitive "gone", else nothing (a probe for another
+    ' server, user or version drops the old memory)
+    function sectionsMemory(stored as string, key as string, code as dynamic) as string
+        if key <> "" and sectionsGone(code) then return key
+        if stored = key then return stored
+        return ""
+    end function
+
     ' The sections of a HomeSections answer: a bare list, or { Items: [...] }; only objects
     function sectionList(json as dynamic) as object
         list = json

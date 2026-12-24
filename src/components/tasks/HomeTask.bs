@@ -686,7 +686,20 @@ end function
 ' (v1.6 H-1) GET /Users/{id}/HomeSections (Emby 4.10+) mapped to Cove rows (HomeLayout.fromSections), or
 ' invalid (404, an error, nothing usable): the caller falls back to the legacy CustomPrefs
 function homeSections(uid as string, libs as object) as dynamic
+    key = HomeLayout.sectionsKey(m.srv)
+    stored = ""
+    if m.global <> invalid and m.global.hasField("homeSectionsGone") then stored = Util.toText(m.global.homeSectionsGone)
+    if HomeLayout.sectionsRemembered(stored, key)
+        Log.line("Cove: home sections not offered by this server, using the legacy Home layout")
+        return invalid
+    end if
     r = timedGet("/Users/" + uid + "/HomeSections", 10000)
+    ' (a 404 stays true for the whole session; a transient failure is asked again on the next load)
+    kept = HomeLayout.sectionsMemory(stored, key, r.code)
+    if kept <> stored and m.global <> invalid
+        if not m.global.hasField("homeSectionsGone") then m.global.addFields({ homeSectionsGone: "" })
+        m.global.homeSectionsGone = kept
+    end if
     if r.code <> 200
         Log.line("Cove: home sections -> " + Util.toText(r.code) + ", using the legacy Home layout")
         return invalid
