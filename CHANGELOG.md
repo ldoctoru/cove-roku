@@ -2,6 +2,17 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Text that still used Roku's system font (the focused title on Home, the options menus, the library's Filters, Items without Poster, New Episodes, What's New, Chapters, player buttons, toasts, hints and error panels) is now Inter at the same size. Subtitles and their preview keep the Roku caption font.
+- Screens and panels take their colors from one set of tokens, so page titles, menu rows and second lines share the same white and grey. Navy and the Background choices keep their own colors.
+
+### Fixed
+
+- Errors use one color: the error panel's icon is the red used elsewhere instead of orange, the error line of Items without Poster is red too, and the "Autoplay may still start" note is the warning yellow.
+
 ## [1.23.0] - 2026-12-24
 
 ### Added
