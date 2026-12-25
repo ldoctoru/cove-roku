@@ -1,5 +1,6 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Speak.bs"
+import "pkg:/source/Theme.bs"
 
 sub init()
     m.body = m.top.findNode("body")
@@ -51,18 +52,19 @@ end sub
 
 ' (VD-20) An empty page, unlike an error: glyph, title line, a dimmer hint under it
 function drawEmpty(w as integer) as integer
+    tn = Theme.tones()
     g = m.body.createChild("Poster")
     g.uri = "pkg:/images/ui/icon_" + Util.toText(m.top.glyph) + "_96.png"
     g.width = 96
     g.height = 96
-    g.blendColor = "0xFFFFFF66"
+    g.blendColor = Theme.mono().text3
     g.translation = [Int((w - 96) / 2), 0]
     y = 120
     for each line in Util.wrapLines(Util.toText(m.top.message), 60, 2)
         l = m.body.createChild("Label")
         l.font = panelFont(true, 32)
         l.text = line
-        l.color = "0xFFFFFFFF"
+        l.color = tn.title
         l.width = w
         l.height = 44
         l.horizAlign = "center"
@@ -74,7 +76,7 @@ function drawEmpty(w as integer) as integer
         l = m.body.createChild("Label")
         l.font = panelFont(false, 26)
         l.text = line
-        l.color = "0xFFFFFFCC"
+        l.color = tn.soft
         l.width = w
         l.height = 38
         l.horizAlign = "center"
@@ -85,20 +87,21 @@ function drawEmpty(w as integer) as integer
 end function
 
 function drawMessage(w as integer) as integer
+    tn = Theme.tones()
     ic = m.body.createChild("Poster")
     ic.uri = "pkg:/images/ui/icon_info_48.png"
     ic.width = 48
     ic.height = 48
     ic.translation = [Int((w - 48) / 2), 0]
-    ic.blendColor = "0xFFFFFFCC"
-    if m.top.icon = "error" then ic.blendColor = m.global.theme.error
+    ic.blendColor = tn.soft
+    if m.top.icon = "error" then ic.blendColor = Theme.mono().error
     y = 72
     lines = Util.wrapLines(Util.toText(m.top.message), 64, 3)
     for each line in lines
         l = m.body.createChild("Label")
         l.font = panelFont(true, 30)
         l.text = line
-        l.color = "0xFFFFFFFF"
+        l.color = tn.title
         l.width = w
         l.height = 42
         l.horizAlign = "center"
@@ -113,6 +116,7 @@ sub drawButtons(w as integer, y as integer, focused as boolean)
     labels = []
     total = 0
     gap = 20
+    tn = Theme.tones()
     for i = 0 to m.list.count() - 1
         isFocus = focused and i = m.top.index
         l = createObject("roSGNode", "Label")
@@ -139,10 +143,10 @@ sub drawButtons(w as integer, y as integer, focused as boolean)
         ' (v1.5 flat) a flat pill (controlFill); focused = solid white with dark text
         bg.uri = "pkg:/images/ui/flat_pill_60.9.png"
         bg.opacity = 0.12
-        lab.color = "0xFFFFFFFF"
+        lab.color = tn.title
         if b.focus
             bg.opacity = 1.0
-            lab.color = "0x111111FF"
+            lab.color = tn.onPill
         end if
         m.body.appendChild(lab)
         x = x + b.w + gap
@@ -150,11 +154,9 @@ sub drawButtons(w as integer, y as integer, focused as boolean)
 end sub
 
 function panelFont(bold as boolean, size as integer) as object
-    f = createObject("roSGNode", "Font")
-    f.uri = "font:MediumSystemFontFile"
-    if bold then f.uri = "font:BoldSystemFontFile"
-    f.size = size
-    return f
+    weight = "medium"
+    if bold then weight = "bold"
+    return Theme.monoFont(weight, size)
 end function
 
 ' Audio Guide: the message with the first button when the panel takes the focus, then each button
