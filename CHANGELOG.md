@@ -10,6 +10,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Screens and panels take their colors from one set of tokens, so page titles, menu rows and second lines share the same white and grey. Navy and the Background choices keep their own colors.
 - The channel icon, the splash and the logo in page headers are flat and neutral: a dark grey tile with a white play mark and the name once, in Inter, on black instead of dark blue. The splash logo keeps its size and place.
 - Home rows have more room: the row title is 34 px above the cards instead of 12 and in line with the first card, which starts at x 80, and the rows run to the right edge of the screen. Titles under the cards are dimmer until a card has the focus, and move down with it. See All shows an arrow over its label. Dense Posters and Card Text On Picture follow the same spacing.
+- Library grids have slightly smaller posters (260 x 390) with more room between them. A focused poster lifts as on Home, and titles are centered under the posters. The Sort and Filters buttons are slimmer and sit lower, with the grid below them. Filters opens in the middle of the screen with a larger title, and Sort is a little wider. The letters at the right edge are small and faint, except the current one, which is larger on a round mark.
 
 ### Fixed
 
