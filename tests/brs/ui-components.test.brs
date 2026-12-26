@@ -78,6 +78,7 @@ end sub
 sub test_uic_card_sizes()
     t_eq(UiKit_cardSize("poster"), { w: 176, h: 264 }, "row poster 176 x 264")
     t_eq(UiKit_cardSize("browse"), { w: 270, h: 405 }, "browse poster 270 x 405")
+    t_eq(UiKit_cardSize("search"), { w: 240, h: 360 }, "Search's poster 240 x 360")
     t_eq(UiKit_cardSize("library"), { w: 260, h: 390 }, "library poster 260 x 390")
     t_eq(UiKit_rowCaptionGap("library"), 16, "its caption 16 px under it")
     t_eq(UiKit_cardSize("landscape"), { w: 360, h: 200 }, "landscape 360 x 200")
