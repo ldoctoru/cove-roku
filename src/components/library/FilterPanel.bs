@@ -1,6 +1,7 @@
 import "pkg:/source/Theme.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/Speak.bs"
+import "pkg:/source/UiKit.bs"
 
 ' (v1.8.4) The library's Filters panel; see FilterPanel.xml. Focus is Cove's own (drawn rows), so the Audio Guide
 ' is spoken here.
@@ -12,8 +13,10 @@ sub init()
         ["dim", Theme.withAlpha(mono.black, "78")], ["bg", tn.filter], ["moreUp", tn.second],
         ["moreDown", tn.second]
     ])
-    m.ROWH = 66          ' row pitch (60 px focus fill)
-    m.HEADH = 58         ' a small grey caps section heading
+    m.W = 680            ' panel width, and the most it is high (a longer choice list scrolls)
+    m.ROWH = 56          ' row pitch (52 px focus fill)
+    m.TITLEH = 84        ' the panel's title, its first heading
+    m.HEADH = 58         ' a small grey caps heading of a later section
     m.GAP = 16           ' space above Clear All Filters
     m.PAD = 20           ' panel padding above the first and below the last row
     m.mode = "rows"      ' "rows" or "choices" (a value row's choices shown in place)
@@ -31,6 +34,7 @@ sub init()
     m.fontReg = Theme.monoFont("medium", 26)
     m.fontBold = Theme.monoFont("bold", 26)
     m.fontHead = Theme.monoFont("bold", 20)
+    m.fontTitle = Theme.monoFont("semibold", 34)
     m.panelGroup = m.top.findNode("panelGroup")
     m.bg = m.top.findNode("bg")
     m.rowsGroup = m.top.findNode("rowsGroup")
@@ -68,28 +72,10 @@ sub onRows()
     drawPanel()
 end sub
 
-function panelWidthNow() as integer
-    w = m.top.panelWidth
-    if w < 400 then w = 400
-    return w
-end function
-
-' Places the panel (kept on screen) for a content height h
+' Centres the panel on the page for a content height h
 sub placePanel(h as integer)
-    w = panelWidthNow()
-    a = m.top.anchor
-    ax = 1000
-    ay = 184
-    if type(a) = "roArray" and a.count() >= 2
-        ax = Int(a[0])
-        ay = Int(a[1])
-    end if
-    if ax + w > 1880 then ax = 1880 - w
-    if ax < 40 then ax = 40
-    if ay + h > 1040 then ay = 1040 - h
-    if ay < 40 then ay = 40
-    m.panelGroup.translation = [ax, ay]
-    m.bg.width = w
+    m.panelGroup.translation = [(1920 - m.W) \ 2, (1080 - h) \ 2]
+    m.bg.width = m.W
     m.bg.height = h
 end sub
 
@@ -106,15 +92,18 @@ sub drawPanel()
     speakFocus()
 end sub
 
-' FILTER / COLLECTIONS headings, value rows (label left, value and chevron right), Clear All Filters
+' The title, then the COLLECTIONS heading, value rows (label left, value and chevron right), Clear All Filters
 sub drawRows()
     rows = m.rowList
-    w = panelWidthNow()
+    w = m.W
     y = m.PAD
     for i = 0 to rows.count() - 1
         r = rows[i]
         kind = Util.toText(r.kind)
-        if kind = "head"
+        if kind = "head" and i = 0
+            addTitle(Util.toText(r.label), w)
+            y = y + m.TITLEH
+        else if kind = "head"
             addHead(Util.toText(r.label), y, w)
             y = y + m.HEADH
         else
@@ -126,25 +115,18 @@ sub drawRows()
     placePanel(y + m.PAD)
 end sub
 
-' A value row's choices in place: its name as the heading, a check on the current choice, scrolling inside
+' A value row's choices in place: its name as the title, a check on the current choice, scrolling inside
 sub drawChoices()
     r = m.choiceRow
     choices = choiceList()
-    w = panelWidthNow()
-    a = m.top.anchor
-    ay = 184
-    if type(a) = "roArray" and a.count() >= 2 then ay = Int(a[1])
-    room = 1040 - ay - m.PAD * 2 - m.HEADH
-    if room < m.ROWH * 4 then room = 1000 - m.PAD * 2 - m.HEADH
-    fit = Int(room / m.ROWH)
-    if fit > 11 then fit = 11
-    if fit < 1 then fit = 1
+    w = m.W
+    fit = (m.W - m.PAD * 2 - m.TITLEH) \ m.ROWH
     m.cVisible = choices.count()
     if m.cVisible > fit then m.cVisible = fit
     if m.cVisible < 1 then m.cVisible = 1
     keepChoiceVisible()
-    addHead(Util.toText(r.label), m.PAD, w)
-    y = m.PAD + m.HEADH
+    addTitle(Util.toText(r.label), w)
+    y = m.PAD + m.TITLEH
     cur = Util.toText(r.current)
     for k = 0 to m.cVisible - 1
         i = m.cTop + k
@@ -159,7 +141,7 @@ sub drawChoices()
     h = y + m.PAD
     placePanel(h)
     up = m.top.findNode("moreUp")
-    up.translation = [w - 60, m.PAD + m.HEADH - 22]
+    up.translation = [w - 60, m.PAD + m.TITLEH - 22]
     up.visible = m.cTop > 0
     dn = m.top.findNode("moreDown")
     dn.translation = [w - 60, h - 24]
@@ -177,6 +159,17 @@ sub keepChoiceVisible()
     if m.cIdx < m.cTop then m.cTop = m.cIdx
     if m.cIdx >= m.cTop + m.cVisible then m.cTop = m.cIdx - m.cVisible + 1
     if m.cTop < 0 then m.cTop = 0
+end sub
+
+sub addTitle(text as string, w as integer)
+    lbl = m.rowsGroup.createChild("Label")
+    lbl.font = m.fontTitle
+    lbl.text = text
+    lbl.color = Theme.tones().title
+    lbl.width = w - 72
+    lbl.height = m.TITLEH
+    lbl.vertAlign = "center"
+    lbl.translation = [36, m.PAD]
 end sub
 
 sub addHead(text as string, y as integer, w as integer)
@@ -197,10 +190,10 @@ sub addRow(y as integer, w as integer, label as string, value as string, chevron
     row.translation = [0, y]
     if focused
         fill = row.createChild("Poster")
-        fill.uri = "pkg:/images/ui/white_rr12.9.png"
+        fill.uri = UiKit.capsule(52, "focus")
         fill.width = w - 28
-        fill.height = m.ROWH - 6
-        fill.translation = [14, 3]
+        fill.height = 52
+        fill.translation = [14, 2]
     end if
     tn = Theme.tones()
     fg = tn.body
