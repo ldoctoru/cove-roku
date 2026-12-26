@@ -32,6 +32,8 @@ const EXPECTED = {
     "mono_badge_r6.9.png": [26, 26],
     "mono_check_30.png": [30, 30],
     "mono_see_all_66.png": [66, 66],
+    "mono_error_56.png": [56, 48],
+    "mono_spinner_128.png": [128, 128],
 };
 const RINGS = Array.from({ length: 21 }, (_, i) => `mono_ring_44_${String(i * 5).padStart(3, "0")}.png`);
 

@@ -18,6 +18,7 @@ sub init()
     m.errorPanel = m.top.createChild("Group")
     m.errorPanel.visible = false
     m.status = m.top.createChild("Label")
+    m.status.addFields({ busy: true })
     m.status.text = "Loading..."
     cnt = m.top.createChild("Label")
     cnt.id = "count"
@@ -135,5 +136,5 @@ function probe(a = invalid as dynamic) as object
     for each t in m.pollTasks
         observed = observed + 1
     end for
-    return { cards: Util_join(who, ","), items: Util_join(items, ","), keys: Util_join(keys, ","), content: c, at: m.grid.itemFocused, status: m.status.text, statusShown: m.status.visible, count: m.top.findNode("count").text, pending: observed, shownGen: m.shownGen }
+    return { cards: Util_join(who, ","), items: Util_join(items, ","), keys: Util_join(keys, ","), content: c, at: m.grid.itemFocused, status: m.status.text, statusShown: m.status.visible, busy: m.status.busy, count: m.top.findNode("count").text, pending: observed, shownGen: m.shownGen }
 end function

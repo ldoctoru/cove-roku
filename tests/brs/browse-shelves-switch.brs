@@ -35,6 +35,7 @@ sub init()
     m.shelves.observeField("content", "sws_rowListReset")
     m.shelves.observeField("rowItemFocused", "onShelfFocused")
     m.status = m.top.createChild("Label")
+    m.status.addFields({ busy: false })
     m.status.visible = false
     info = m.top.createChild("Label")
     info.id = "info"
@@ -290,7 +291,7 @@ function probe(x = invalid as dynamic) as object
     if m.shelves.hasFocus() then f = "shelves"
     if m.grid.hasFocus() then f = "grid"
     if m.errorPanel.hasFocus() then f = "panel"
-    return { rows: rows, tasks: m.shelfTasks.count(), gen: m.shelfGen, panel: panel, panelView: m.panelView, state: m.shelvesState, focus: f, view: m.view, status: m.status.visible, shelvesShown: m.shelves.visible, gridShown: m.grid.visible, gridCards: m.grid.content.getChildCount(), gridFocus: m.grid.itemFocused, reloads: m.reloads, backdrops: m.bdStarts, pending: m.bdPending, timer: m.bdTimer.running, shown: m.bdUrl, letters: m.letters, fades: m.global.bdFades, posters: m.bdFront.uri + " " + m.bdBack.uri }
+    return { rows: rows, tasks: m.shelfTasks.count(), gen: m.shelfGen, panel: panel, panelView: m.panelView, state: m.shelvesState, focus: f, view: m.view, status: m.status.visible, busy: m.status.busy, shelvesShown: m.shelves.visible, gridShown: m.grid.visible, gridCards: m.grid.content.getChildCount(), gridFocus: m.grid.itemFocused, reloads: m.reloads, backdrops: m.bdStarts, pending: m.bdPending, timer: m.bdTimer.running, shown: m.bdUrl, letters: m.letters, fades: m.global.bdFades, posters: m.bdFront.uri + " " + m.bdBack.uri }
 end function
 
 ' A MarkupGrid given new content puts its focus back on the first card; jumpToItem moves it

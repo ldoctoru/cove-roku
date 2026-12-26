@@ -35,6 +35,7 @@ sub init()
     root.createChild("ContentNode").createChild("ContentNode")
     m.rows.content = root
     m.status = m.top.createChild("Label")
+    m.status.addFields({ busy: false })
     m.status.id = "status"
     m.status.translation = [96, 420]
     m.status.visible = false

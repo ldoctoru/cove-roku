@@ -1,6 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Speak.bs"
 import "pkg:/source/Theme.bs"
+import "pkg:/source/UiKit.bs"
 
 sub init()
     m.body = m.top.findNode("body")
@@ -39,124 +40,111 @@ sub draw()
     m.body.removeChildrenIndex(m.body.getChildCount(), 0)
     w = m.top.width
     if w <= 0 then w = 1600
-    focused = m.top.hasFocus()
-    y = 0
-    if Util.toText(m.top.glyph) <> "" and m.top.icon <> "error"
-        y = drawEmpty(w)
+    y = drawMark(w)
+    said = splitMessage()
+    if m.top.icon = "error"
+        y = drawLines(said.title, "semibold", 36, 46, w, y)
+        if said.text <> "" then y = drawLines(said.text, "regular", 26, 36, w, y + 8)
     else
-        y = drawMessage(w)
+        y = drawLines(said.title, "semibold", 28, 36, w, y)
+        if said.text <> "" then y = drawLines(said.text, "regular", 22, 30, w, y + 8)
     end if
-    y = y + 28
-    drawButtons(w, y, focused)
+    m.top.drawnHeight = drawButtons(w, y + 28, m.top.hasFocus())
 end sub
 
-' (VD-20) An empty page, unlike an error: glyph, title line, a dimmer hint under it
-function drawEmpty(w as integer) as integer
-    tn = Theme.tones()
+' The mark over the message: an error's triangle, an empty page's glyph or the small information icon. Returns
+' where the text starts.
+function drawMark(w as integer) as integer
+    mono = Theme.mono()
+    mark = { uri: "pkg:/images/ui/icon_info_48.png", w: 48, h: 48, color: Theme.tones().soft }
+    glyph = Util.toText(m.top.glyph)
+    if m.top.icon = "error"
+        mark = { uri: mono.images.error, w: 56, h: 48, color: mono.error }
+    else if glyph <> ""
+        mark = { uri: "pkg:/images/ui/icon_" + glyph + "_96.png", w: 96, h: 96, color: mono.text3 }
+    end if
     g = m.body.createChild("Poster")
-    g.uri = "pkg:/images/ui/icon_" + Util.toText(m.top.glyph) + "_96.png"
-    g.width = 96
-    g.height = 96
-    g.blendColor = Theme.mono().text3
-    g.translation = [Int((w - 96) / 2), 0]
-    y = 120
-    for each line in Util.wrapLines(Util.toText(m.top.message), 60, 2)
+    g.uri = mark.uri
+    g.width = mark.w
+    g.height = mark.h
+    g.blendColor = mark.color
+    g.translation = [Int((w - mark.w) / 2), 0]
+    return mark.h + 24
+end function
+
+' The message as { title, text }: with a detail, all of it is the title; else its first sentence is, the rest the text
+function splitMessage() as object
+    title = Util.toText(m.top.message)
+    text = Util.toText(m.top.detail)
+    at = title.instr(". ")
+    if text = "" and at >= 0
+        text = title.mid(at + 2).trim()
+        title = title.left(at + 1)
+    end if
+    return { title: title, text: text }
+end function
+
+' Centred lines from y, three at most. A line's length is estimated (Inter is about 0.56 of its size per letter), 64
+' to 80 letters at most so it stays readable. Returns the y under them.
+function drawLines(text as string, weight as string, size as integer, lineH as integer, w as integer, y as integer) as integer
+    ink = Theme.tones().title
+    most = 64
+    if weight = "regular"
+        ink = Theme.mono().text2
+        most = 80
+    end if
+    fits = Int(w / (size * 0.56))
+    if fits < most then most = fits
+    for each line in Util.wrapLines(text, most, 3)
         l = m.body.createChild("Label")
-        l.font = panelFont(true, 32)
+        l.font = Theme.monoFont(weight, size)
         l.text = line
-        l.color = tn.title
+        l.color = ink
         l.width = w
-        l.height = 44
+        l.height = lineH
         l.horizAlign = "center"
+        l.vertAlign = "center"
         l.translation = [0, y]
-        y = y + 44
-    end for
-    y = y + 6
-    for each line in Util.wrapLines(Util.toText(m.top.detail), 70, 2)
-        l = m.body.createChild("Label")
-        l.font = panelFont(false, 26)
-        l.text = line
-        l.color = tn.soft
-        l.width = w
-        l.height = 38
-        l.horizAlign = "center"
-        l.translation = [0, y]
-        y = y + 38
+        y = y + lineH
     end for
     return y
 end function
 
-function drawMessage(w as integer) as integer
-    tn = Theme.tones()
-    ic = m.body.createChild("Poster")
-    ic.uri = "pkg:/images/ui/icon_info_48.png"
-    ic.width = 48
-    ic.height = 48
-    ic.translation = [Int((w - 48) / 2), 0]
-    ic.blendColor = tn.soft
-    if m.top.icon = "error" then ic.blendColor = Theme.mono().error
-    y = 72
-    lines = Util.wrapLines(Util.toText(m.top.message), 64, 3)
-    for each line in lines
-        l = m.body.createChild("Label")
-        l.font = panelFont(true, 30)
-        l.text = line
-        l.color = tn.title
-        l.width = w
-        l.height = 42
-        l.horizAlign = "center"
-        l.translation = [0, y]
-        y = y + 42
-    end for
-    return y
-end function
-
-sub drawButtons(w as integer, y as integer, focused as boolean)
-    ' the buttons, measured first so the row can be centred
-    labels = []
-    total = 0
+' The hero's pills (UiKit), in a centred row. Returns the y under them.
+function drawButtons(w as integer, y as integer, focused as boolean) as integer
+    size = UiKit.pillSize("hero")
     gap = 20
-    tn = Theme.tones()
-    for i = 0 to m.list.count() - 1
-        isFocus = focused and i = m.top.index
+    pills = []
+    total = 0
+    for each choice in m.list
         l = createObject("roSGNode", "Label")
-        l.font = panelFont(isFocus, 28)
-        l.text = Util.toText(m.list[i].label)
-        bw = l.boundingRect().width + 64
+        l.font = Theme.monoFont(size.weight, size.text)
+        bw = UiKit.textWidth(l, Util.toText(choice.label)) + size.padX * 2
         if bw < 200 then bw = 200
-        labels.push({ label: l, w: bw, focus: isFocus })
+        pills.push({ label: l, w: bw })
         total = total + bw
-        if i > 0 then total = total + gap
     end for
+    total = total + gap * (m.list.count() - 1)
     x = Int((w - total) / 2)
-    for each b in labels
+    for i = 0 to pills.count() - 1
+        b = pills[i]
+        look = UiKit.pillPaint(focused and i = m.top.index, false, true, "hero")
         bg = m.body.createChild("Poster")
+        bg.uri = look.fill
         bg.width = b.w
-        bg.height = 60
+        bg.height = size.h
         bg.translation = [x, y]
         lab = b.label
+        lab.color = look.text
         lab.width = b.w
-        lab.height = 60
+        lab.height = size.h
         lab.horizAlign = "center"
         lab.vertAlign = "center"
         lab.translation = [x, y]
-        ' (v1.5 flat) a flat pill (controlFill); focused = solid white with dark text
-        bg.uri = "pkg:/images/ui/flat_pill_60.9.png"
-        bg.opacity = 0.12
-        lab.color = tn.title
-        if b.focus
-            bg.opacity = 1.0
-            lab.color = tn.onPill
-        end if
         m.body.appendChild(lab)
         x = x + b.w + gap
     end for
-end sub
-
-function panelFont(bold as boolean, size as integer) as object
-    weight = "medium"
-    if bold then weight = "bold"
-    return Theme.monoFont(weight, size)
+    return y + size.h
 end function
 
 ' Audio Guide: the message with the first button when the panel takes the focus, then each button

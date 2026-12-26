@@ -13,8 +13,8 @@ const SYSTEM_FONT = /\bfont:\w+/gi;
 
 // What may stay, and why. Anything not listed is 0.
 const ALLOWED = {
-    // the tokens themselves: mono, the opt-in Navy theme, the Background choices, Roku's dialog palette
-    "source/Theme.bs": { colours: 96, fonts: 0 },
+    // the tokens themselves: mono, the opt-in Navy theme, the Background choices
+    "source/Theme.bs": { colours: 88, fonts: 0 },
     // the viewer's subtitle style: Roku's caption colours, shadow and background, in the captions' own font
     "source/Subs.bs": { colours: 12, fonts: 1 },
     // the Subtitles preview shows that same font

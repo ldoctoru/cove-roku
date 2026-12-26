@@ -257,3 +257,12 @@ sub test_navy_theme()
     t_eq([n.images.capsuleRest52, n.images.capsuleSel52], ["pkg:/images/ui/navy_capsule_rest_52.9.png", "pkg:/images/ui/navy_capsule_sel_52.9.png"], "Navy's own 52 px capsules")
     t_eq(n.images.check, "pkg:/images/ui/navy_check_30.png", "watched art")
 end sub
+
+' Roku's own dialogs take the same shades as the app's panels
+sub test_dialog_colours()
+    d = Theme_dialogColors()
+    t_eq([d["DialogBackgroundColor"], d["DialogTextColor"], d["DialogSecondaryTextColor"]], ["0x1C1C1CFF", "0xEDEDEDFF", "0xEDEDED99"], "panel and text")
+    t_eq([d["DialogItemColor"], d["DialogSecondaryItemColor"]], ["0xFFFFFFFF", "0xFFFFFF1F"], "items")
+    t_eq([d["DialogFocusColor"], d["DialogFocusItemColor"]], ["0xFFFFFFFF", "0x000000FF"], "focus: black on white")
+    t_eq([d["DialogFootprintColor"], d.count()], ["0xFFFFFF33", 8], "where the focus was")
+end sub

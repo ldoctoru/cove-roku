@@ -17,6 +17,7 @@ sub Main()
     n = createObject("roSGNode", "SetNotices")
     n.server = srv
     r = n.callFunc("noticeProbe", { mark: true })
+    t_eq(r.busy, true, "a spinner until the list answers")
     old = n.ask.gen
     r = n.callFunc("noticeProbe", { reload: true })
     n.answer = { op: "list", gen: n.ask.gen, serverId: "s", userId: "u", error: "offline" }
@@ -25,6 +26,7 @@ sub Main()
     r = n.callFunc("noticeProbe", {})
     t_eq(r.count, 7, "old mark cannot change count")
     t_ok(r.status.instr("offline") >= 0, "current failure kept")
+    t_eq(r.busy, false, "and no spinner over it")
     r = n.callFunc("noticeProbe", { mark: true })
     n.answer = { op: "readOne", gen: n.ask.gen, serverId: "s", userId: "u", unread: 1 }
     t_eq(n.callFunc("noticeProbe", {}).count, 1, "current mark accepted")

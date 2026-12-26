@@ -65,6 +65,7 @@ sub init()
     m.skeleton.translation = [80, 200]
     m.skeleton.addFields({ stepY: 488, active: false })
     m.status = m.top.createChild("Label")
+    m.status.addFields({ busy: false })
     m.errorPanel = m.top.createChild("Group")
     m.errorPanel.id = "errorPanel"
     m.errorPanel.visible = false

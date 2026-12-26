@@ -48,6 +48,7 @@ sub t_fn_keep()
     r = p.callFunc("answer", { gen: g, users: [] })
     t_eq(r.cards, "", "nothing playing")
     t_ok(r.statusShown, "the empty line")
+    t_eq(r.busy, false, "no spinner over it")
     t_eq(r.status, "Nothing is playing right now.", "says so")
 end sub
 
@@ -113,6 +114,7 @@ sub t_fn_released()
     r = p.callFunc("answer", { gen: g2, users: ["ann"] })
     t_eq(r.cards, "", "nor the newer one")
     t_eq(r.status, "Loading...", "nothing updated")
+    t_eq(r.busy, true, "still loading")
 end sub
 
 sub t_fn_ok()

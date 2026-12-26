@@ -13,5 +13,5 @@ function noticeProbe(a as object) as object
     if not m.global.hasField("noticesCount") then m.global.addFields({ noticesCount: 7 })
     if a.mark = true then markRead("x")
     if a.reload = true then loadList()
-    return { count: m.global.noticesCount, status: m.status.text }
+    return { count: m.global.noticesCount, status: m.status.text, busy: m.status.busy }
 end function
