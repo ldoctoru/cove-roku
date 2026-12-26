@@ -135,13 +135,12 @@ test("home OK: every card and the hero's info open the details page; the Play ke
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("home cards: Home's rows use HomeRowCard, a library's Recommended shelves HomeCard; the grids BrowseCard; the rest PosterItem", () => {
+test("home cards: Home's rows use HomeRowCard, a library's Recommended shelves HomeCard; the grids LibraryCard and BrowseCard; the rest PosterItem", () => {
     assert.match(read("src/components/home/HomeScreen.xml"), /<RowList id="rows"[^>]*itemComponentName="HomeRowCard"/);
-    // (review19 PR5) a library's Recommended shelves are rows of Home's cards; its grid and See All's draw BrowseCard
+    // (review19 PR5) a library's Recommended shelves are rows of Home's cards; its grid draws LibraryCard, See All's BrowseCard
     assert.match(read("src/components/library/LibraryScreen.xml"), /<RowList id="shelves"[^>]*itemComponentName="HomeCard"/);
-    for (const f of ["src/components/library/LibraryScreen.xml", "src/components/seeall/SeeAllScreen.xml"]) {
-        assert.match(read(f), /<MarkupGrid id="grid"[^>]*itemComponentName="BrowseCard"/, `${f}: BrowseCard grid`);
-    }
+    assert.match(read("src/components/library/LibraryScreen.xml"), /<MarkupGrid id="grid"[^>]*itemComponentName="LibraryCard"/);
+    assert.match(read("src/components/seeall/SeeAllScreen.xml"), /<MarkupGrid id="grid"[^>]*itemComponentName="BrowseCard"/);
     for (const f of ["src/components/search/SearchScreen.xml", "src/components/favorites/FavoritesScreen.xml"]) {
         assert.doesNotMatch(read(f), /HomeCard|BrowseCard/, `${f} unchanged`);
     }

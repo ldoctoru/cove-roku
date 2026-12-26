@@ -16,10 +16,19 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const noComments = (x) => x.replace(/<!--[\s\S]*?-->/g, "");
 
 test("browse card: content node to the 270 x 405 monochrome card, fixed outline, long titles, placeholders, live change", async (t) => {
-    const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "browse-card.brs", nodes: ["components/library/BrowseCard", "components/ui/UiCard"] });
-    assert.equal(r.cases, 8);
-    assert.ok(r.checks >= 52, `checks run: ${r.checks}`);
+    const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "browse-card.brs", nodes: ["components/library/BrowseCard", "components/library/LibraryCard", "components/ui/UiCard"] });
+    assert.equal(r.cases, 10);
+    assert.ok(r.checks >= 77, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
+});
+
+test("library panels: the filter panel centred 680 wide with 56 px rows, the sort panel with 57 px rows, in Inter", async (t) => {
+    const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "library-panels.brs", nodes: ["components/library/FilterPanel", "components/details/DetailsMenu"] });
+    assert.equal(r.cases, 5);
+    assert.ok(r.checks >= 32, `checks run: ${r.checks}`);
+    const bs = read("src/components/library/LibraryScreen.bs");
+    assert.match(bs, /openBarMenu\("sort", "Sort by", o, m\.sort, 460\)/, "Sort 460 wide");
+    assert.match(bs, /d\.look = "library"[\s\S]*?d\.options = options/, "its look set before its rows");
 });
 
 const lists = (name, component, names) => ({
@@ -106,21 +115,21 @@ test("library and See All components: XML / .bs pairs named as their files", () 
         assert.deepEqual(bss, xmls, `${dir}: one .bs per XML`);
         for (const n of xmls) {
             const x = read(`${dir}/${n}.xml`);
-            assert.match(x, new RegExp(`<component name="${n}" extends="(Group|Task)">`), `${n}: component name`);
+            assert.match(x, new RegExp(`<component name="${n}" extends="(Group|Task${n === "LibraryCard" ? "|BrowseCard" : ""})">`), `${n}: component name`);
             assert.match(x, new RegExp(`<script type="text/brightscript" uri="${n}.bs" />`), `${n}: its script`);
         }
     }
     assert.ok(fs.existsSync(path.join(root, "src/source/BrowseLook.bs")), "the pure rules in source/BrowseLook.bs");
 });
 
-test("library and See All grids: BrowseCard tiles 298 x 505, 6 across, 80 px in, no list focus feedback", () => {
+test("library and See All grids: their card and tile, 6 across, 80 px in, no list focus feedback", () => {
     const lib = noComments(read("src/components/library/LibraryScreen.xml"));
     const grid = /<MarkupGrid id="grid"[^>]*>/.exec(lib)[0];
-    assert.match(grid, /itemComponentName="BrowseCard"/);
-    assert.match(grid, /itemSize="\[298,505\]"/);
+    assert.match(grid, /itemComponentName="LibraryCard"/);
+    assert.match(grid, /itemSize="\[300,488\]"/);
     assert.match(grid, /itemSpacing="\[0,0\]"/);
     assert.match(grid, /numColumns="6"/);
-    assert.match(grid, /translation="\[66,/);
+    assert.match(grid, /translation="\[60,/);
     assert.match(grid, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(lib, /<UiSegTabs id="seg"/, "the Recommended / Browse / Collections tabs");
     const shelves = /<RowList id="shelves"[^>]*>/.exec(lib)[0];

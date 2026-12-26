@@ -292,6 +292,15 @@ sub test_card_sizes_follow_the_cards()
     t_eq(PicBuffer_browseSize(400).w, 360, "wide tile")
 end sub
 
+sub test_library_cards_held_at_once()
+    want = []
+    for i = 0 to 11
+        want.push(t_pb_card("l" + i.toStr(), 260, 390))
+    end for
+    fitted = PicBuffer_fit(want, {})
+    t_eq(fitted.count(), 7, "seven library cards inside the byte limit, as many as of the 270 x 405 ones")
+end sub
+
 sub test_likely_next()
     t_eq(PicBuffer_likelyNext(10, 9, 6, 100), 11, "moving right: the next card")
     t_eq(PicBuffer_likelyNext(16, 10, 6, 100), 22, "moving down: the card below")
