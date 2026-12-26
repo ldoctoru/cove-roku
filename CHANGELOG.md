@@ -13,6 +13,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Library grids have slightly smaller posters (260 x 390) with more room between them. A focused poster lifts as on Home, and titles are centered under the posters. The Sort and Filters buttons are slimmer and sit lower, with the grid below them. Filters opens in the middle of the screen with a larger title, and Sort is a little wider. The letters at the right edge are small and faint, except the current one, which is larger on a round mark.
 - See All and the poster tabs of Favorites use the library's posters and spacing. See All has a smaller title with the count under it, and its grid starts lower. Favorites shows placeholder cards while it loads, and its empty messages are centered. Search shows larger posters (240 x 360), four across beside the keyboard and still in rows by kind. Before you type, and when nothing is found, its message is centered in the results area.
 
+- Errors show a triangle with a larger title and a dimmer second line, and empty pages a smaller title and text. Their buttons are the taller flat pills used on Home. The player's error box is as high as its message needs. Toasts and the Options hint use Inter SemiBold.
+- Home, a library's Recommended tab, Now Playing, New Episodes and a title opened without a preview show a turning ring while they load. Pages with placeholder cards keep those.
+- Roku's own dialogs (messages, keyboard, PIN) use the app's neutral grey and white. Their buttons and keys are unchanged.
+
 ### Fixed
 
 - Errors use one color: the error panel's icon is the red used elsewhere instead of orange, the error line of Items without Poster is red too, and the "Autoplay may still start" note is the warning yellow.
