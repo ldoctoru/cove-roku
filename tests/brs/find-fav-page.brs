@@ -211,5 +211,5 @@ function probe(a = invalid as dynamic) as object
     items = m.seg.items
     if items = invalid then items = []
     sz = m.grid.itemSize
-    return { requests: m.pending.count(), tabs: Util_join(items, ","), tab: m.seg.index, cursor: m.seg.cursorIndex, segLit: m.seg.focused, cards: Util_join(cards, "|"), size: Util_toText(sz[0]) + "x" + Util_toText(sz[1]), columns: m.grid.numColumns, gridShown: m.grid.visible, gridAt: m.grid.translation, skeleton: m.skeleton.active, focus: f, at: m.grid.itemFocused, status: m.status.text, statusShown: m.status.visible, hint: m.hint.visible, info: m.info.text, panel: m.errorPanel.visible, panelText: m.errorPanel.message, gen: m.gen, waiting: m.waiting }
+    return { requests: m.pending.count(), tabs: Util_join(items, ","), tab: m.seg.index, cursor: m.seg.cursorIndex, segLit: m.seg.focused, cards: Util_join(cards, "|"), size: Util_toText(sz[0]) + "x" + Util_toText(sz[1]), columns: m.grid.numColumns, gridShown: m.grid.visible, skeleton: m.skeleton.active, focus: f, at: m.grid.itemFocused, status: m.status.text, statusShown: m.status.visible, hint: m.hint.visible, info: m.info.text, panel: m.errorPanel.visible, panelText: m.errorPanel.message, gen: m.gen, waiting: m.waiting }
 end function
