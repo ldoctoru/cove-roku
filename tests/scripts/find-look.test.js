@@ -86,7 +86,7 @@ test("now playing: refresh while navigating keeps the session, slow polls let go
         }],
     });
     assert.equal(r.cases, 6);
-    assert.ok(r.checks >= 28, `checks run: ${r.checks}`);
+    assert.ok(r.checks >= 30, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 

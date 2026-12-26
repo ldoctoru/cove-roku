@@ -231,8 +231,9 @@ test("watch activity and notices reject obsolete replies for the same item and p
     notices.children = notices.children.replace(/<RowList[\s\S]*?<\/RowList>/, '<TestRows id="rows" />');
     const r = await runSceneHarness(t, {
         main: "set-related.brs",
-        nodes: ["components/admin/AdminList", "components/ui/UiSettingsRow", "components/ui/UiToggle"],
+        nodes: ["components/admin/AdminList", "components/ui/UiSettingsRow", "components/ui/UiToggle", "components/common/ErrorPanel", "components/common/StatusPanel"],
         components: [
+            { name: "BusySpinner", stub: "busy-spinner.brs", iface: field(["poster:node", "control:string", "spinInterval:float"]) },
             { name: "SetGlobal", stub: "set-standin.brs", iface: "" },
             { name: "AdminTask", stub: "find-task.brs", iface: field(["server:assocarray", "mode:string", "itemId:string", "result:assocarray", "control:string"]) },
             deployedPage("SetActivity", "components/admin/WatchActivityScreen", "set-related-page.brs", ["captureActivity"]),
@@ -241,5 +242,5 @@ test("watch activity and notices reject obsolete replies for the same item and p
         ],
     });
     assert.equal(r.cases, 2);
-    assert.equal(r.checks, 7);
+    assert.equal(r.checks, 9);
 });
