@@ -42,12 +42,12 @@ test("search: grouped results, late and repeated answers, focus, OK / Play, empt
             parts: [{
                 component: "components/search/SearchScreen.brs",
                 names: ["onText", "search", "searchRequests", "runSearch", "onResult", "onError", "showResults", "undim", "onSelected", "onKeyEvent", "hidePanel", "onErrorChosen", "onFocusChanged", "focusedCard", "keepTerm", "onServer", "drawActions", "focusAction", "actionKey", "expandGroups"],
-                optional: ["onReleased", "ownsTask", "dropRun", "hideResults"],
+                optional: ["onReleased", "ownsTask", "dropRun", "hideResults", "showEmpty"],
             }],
         }],
     });
-    assert.equal(r.cases, 13);
-    assert.ok(r.checks >= 107, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 14);
+    assert.ok(r.checks >= 135, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -121,6 +121,10 @@ test("search, favorites and now playing markup: the cards, one focus cue, the ke
     const search = noComments(read("src/components/search/SearchScreen.xml"));
     const rows = /<RowList id="grid"[^>]*>/.exec(search)[0];
     assert.match(rows, /itemComponentName="CatalogTile"/, "Search's results: the catalog tiles");
+    assert.match(rows, /translation="\[740,44\]"/, "the first card at x 760");
+    assert.match(rows, /itemSize="\[1180,510\]" rowHeights="\[510\]" rowItemSize="\[\[280,458\]\]"/, "SearchLook.resultsList and the poster row");
+    assert.match(search, /<Label id="emptyTitle" width="1080" height="36" translation="\[760,560\]" horizAlign="center"/, "the heading centred in the results area");
+    assert.match(search, /<Label id="emptyLine" width="1080" height="28" translation="\[760,608\]" horizAlign="center"/, "with its line under it");
     assert.match(rows, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(search, /<DynamicMiniKeyboard id="keyboard"/, "the voice-capable keyboard kept (restyled)");
     assert.match(search, /<Timer id="debounce" duration="0\.45" repeat="false" \/>/, "the debounce kept");
@@ -131,6 +135,11 @@ test("search, favorites and now playing markup: the cards, one focus cue, the ke
     assert.match(fav, /<UiSegTabs id="seg"/, "the Favorites tabs");
     const grid = /<MarkupGrid id="grid"[^>]*>/.exec(fav)[0];
     assert.match(grid, /itemComponentName="CatalogTile"/, "Favorites' grid: the catalog tiles");
+    assert.match(grid, /translation="\[60,120\]"/);
+    assert.match(grid, /itemSize="\[300,488\]"/, "the library's tile");
+    assert.match(fav, /<UiSegTabs id="seg" translation="\[80,44\]" \/>/, "the tabs at y 140 under the top bar, as a library's");
+    assert.match(fav, /<Skeleton id="skeleton" translation="\[80,132\]" rows="2" cols="6" cardW="260" cardH="390" stepX="300" stepY="488" \/>/, "loading cards where the posters appear");
+    assert.match(fav, /<StatusPanel id="status"[^>]*horizAlign="center"/);
     assert.match(grid, /vertFocusAnimationStyle="fixedFocus"/, "favorites_scroll_second_row");
     assert.match(grid, /drawFocusFeedback="false"/);
     assert.match(fav, /<StatusPanel id="errorPanel"/, "Try Again kept");

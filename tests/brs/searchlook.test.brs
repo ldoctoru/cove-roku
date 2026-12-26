@@ -41,8 +41,8 @@ end sub
 
 sub test_pr8_row_tiles()
     p = SearchLook_rowTile("poster", false)
-    t_eq(p[0], 216, "poster tile: 176 card + 40 gap")
-    t_eq(p[1], 364, "poster tile: lift room + caption")
+    t_eq(p[0], 280, "poster tile: 240 card + 40 gap")
+    t_eq(p[1], 12 + 360 + 16 + 60 + 10, "poster tile: lift room, the card, the caption 16 px under it, room below")
     l = SearchLook_rowTile("landscape", false)
     t_eq(l[0], 400, "wide tile")
     t_eq(l[1], 300, "wide tile height")
@@ -54,9 +54,25 @@ sub test_pr8_row_tiles()
     t_eq(SearchLook_rowLabelH(), 52, "row title room")
 end sub
 
+sub test_results_column()
+    r = SearchLook_resultsList(false)
+    t_eq(r.x + BrowseLook_tileCardX(), 760, "beside the keyboard: the first card at x 760")
+    t_eq(760 + 4 * SearchLook_rowTile("poster", false)[0] - 40, 1840, "four posters end at the 80 px right inset")
+    t_ok(r.w >= 4 * SearchLook_rowTile("poster", false)[0], "and fit the list")
+    t_eq(r.x + r.w, 1920, "the list runs to the screen's edge")
+    w = SearchLook_resultsList(true)
+    t_eq(w.x + BrowseLook_tileCardX(), 80, "All groups: from the page's left inset")
+    t_eq(w.w \ SearchLook_rowTile("poster", false)[0], 6, "six posters across")
+    t_eq(w.w \ SearchLook_rowTile("landscape", false)[0], 4, "four wide cards")
+    for each l in [r, w]
+        t_eq(l.h, SearchLook_rowTile("poster", false)[1] + SearchLook_rowLabelH(), "a poster row and its title")
+        t_eq(l.y, 44, "under the status line")
+    end for
+end sub
+
 sub test_pr8_tile_kind()
-    t_eq(SearchLook_tileKind(216), "poster", "row tile: poster card")
-    t_eq(SearchLook_tileKind(300), "browse", "grid tile: library card")
+    t_eq(SearchLook_tileKind(280), "search", "row tile: Search's poster")
+    t_eq(SearchLook_tileKind(300), "library", "grid tile: library card")
     t_eq(SearchLook_tileKind(400), "landscape", "wide tile")
 end sub
 
@@ -80,8 +96,8 @@ end sub
 
 sub test_pr8_fav_grid_tiles()
     b = SearchLook_gridTile("movies", false)
-    t_eq(b.w, 298, "library card tile")
-    t_eq(b.h, 505, "library card tile height")
+    t_eq(b.w, 300, "library card tile")
+    t_eq(b.h, 488, "library card tile height")
     t_eq(b.columns, 6, "six across")
     e = SearchLook_gridTile("episodes", false)
     t_eq(e.w, 400, "episodes: wide")
@@ -91,7 +107,7 @@ sub test_pr8_fav_grid_tiles()
     t_eq(pp.columns, 9, "nine across")
     pl = SearchLook_gridTile("people", true)
     t_eq(pl.columns, 7, "Cast & Crew Large: seven across")
-    t_eq(SearchLook_gridTile("collections", false).w, 298, "collections: library cards")
+    t_eq(SearchLook_gridTile("collections", false).w, 300, "collections: library cards")
 end sub
 
 sub test_pr8_first_filled_tab()

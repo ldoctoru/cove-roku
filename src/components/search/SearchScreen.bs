@@ -24,8 +24,14 @@ sub init()
         pal.colors = SearchLook.keyboardColors()
         m.keyboard.palette = pal
     end if
-    m.status.font = Theme.monoFont("regular", 24)
+    m.status.font = Theme.monoFont("regular", 22)
     m.status.color = Theme.mono().text2
+    m.emptyTitle = m.top.findNode("emptyTitle")
+    m.emptyTitle.font = Theme.monoFont("semibold", 28)
+    m.emptyTitle.color = Theme.mono().text
+    m.emptyLine = m.top.findNode("emptyLine")
+    m.emptyLine.font = Theme.monoFont("regular", 22)
+    m.emptyLine.color = Theme.mono().text2
     m.grid.rowLabelColor = Theme.mono().text
     m.errorPanel = m.top.findNode("errorPanel")
     m.errorPanel.observeField("chosen", "onErrorChosen")
@@ -249,6 +255,7 @@ sub searchRequests(retryFailed as boolean)
         return
     end if
     m.status.text = "Searching for " + chr(34) + term + chr(34) + "..."
+    showEmpty("")
     ' (v1.8.6 D-5) another term: the old results put away until the new ones land
     if term <> m.shownTerm then hideResults()
     ' (v1.1.1 SP-17) the older searches' answers are no longer wanted: no copy of them onto this thread
@@ -393,6 +400,7 @@ sub showResults()
             return
         end if
         m.status.text = Items.searchStatus(0, [], m.shownTerm)
+        showEmpty(m.status.text)
         Speak.say("No results", false)
         return
     end if
@@ -577,6 +585,13 @@ function focusedCard(list as object) as dynamic
     return row.getChild(f[1])
 end function
 
+' The message centred in the results area, instead of the status line over it ("": the status line)
+sub showEmpty(title as string, line = "" as string)
+    m.emptyTitle.text = title
+    m.emptyLine.text = line
+    m.status.visible = title = ""
+end sub
+
 sub drawActions()
     if m.actions = invalid then return
     m.actions.removeChildrenIndex(m.actions.getChildCount(), 0)
@@ -595,10 +610,15 @@ sub drawActions()
         m.choices.push({ id: "groups", label: "All groups" })
         if m.failed > 0 and m.waiting = 0 then m.choices.push({ id: "retry", label: "Retry" })
     end if
+    if m.typedTerm = "" and m.choices.count() = 0
+        showEmpty("Search Cove", "Type to search your libraries.")
+    else
+        showEmpty("")
+    end if
     x = 138
     y = 0
     if m.typedTerm = ""
-        x = 632
+        x = 672
         y = -700
     end if
     for each choice in m.choices
@@ -661,6 +681,8 @@ function actionKey(key as string) as boolean
             keepTerm("", false, true)
             m.status.text = "History cleared."
             drawActions()
+            ' (the line says it even over the centred heading)
+            m.status.visible = true
             Speak.say(m.status.text)
         end if
         if choice.id = "retry"
@@ -675,15 +697,14 @@ sub expandGroups(opened as boolean)
     m.expanded = opened
     m.keyboard.visible = not opened
     m.clearKeys.visible = not opened
+    at = SearchLook.resultsList(opened)
+    m.grid.translation = [at.x, at.y]
+    m.grid.itemSize = [at.w, at.h]
     if opened
-        m.grid.translation = [80,44]
-        m.grid.itemSize = [1760,416]
         m.inGrid = true
         m.grid.setFocus(true)
         Speak.rowCard(m.grid)
     else
-        m.grid.translation = [700,44]
-        m.grid.itemSize = [1220,416]
         m.inGrid = false
         focusAction(1)
     end if

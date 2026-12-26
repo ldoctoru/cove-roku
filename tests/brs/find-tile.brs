@@ -1,14 +1,14 @@
 ' (review19 PR8) Search's and Favorites' cards and Now Playing's session card, run by tests/scripts/find-look.test.js
 ' on real nodes: the deployed components/search/CatalogTile (the RowList item of Search, the MarkupGrid item of
-' Favorites) around the real UiCard, and components/nowplaying/SessionItem. The tile's width picks the card (216:
-' the 176 x 264 poster, 300: the library's 260 x 390 card, 400: the 360 x 200 wide card); a person is the round
+' Favorites) around the real UiCard, and components/nowplaying/SessionItem. The tile's width picks the card (280:
+' Search's 240 x 360 poster, 300: the library's 260 x 390 card, 400: the 360 x 200 wide card); a person is the round
 ' photo with the initial until the photo is drawn (a photo that finishes for a tile's earlier person never hides
 ' the initial of the one it shows now); a long title stays one line at the card's width; a missing poster leaves
 ' the raised placeholder; the RowList's or the grid's focus lifts the card (one cue). A session card: long title
 ' on one line, no poster, paused / direct play, the progress fill, the white outline when focused.
 sub Main()
     t_begin("find-tile")
-    t_case("poster_tile_draws_the_176_poster_card")
+    t_case("poster_tile_draws_the_240_poster_card")
     t_ft_poster()
     t_case("long_title_one_line_missing_poster_placeholder")
     t_ft_long()
@@ -62,7 +62,11 @@ sub t_ft_poster()
     t_eq(b.look, "card", "a title card")
     t_ok(card.visible, "the card shows")
     t_ok(not b.getChild(1).visible, "no person tile")
-    t_eq(card.kind, "poster", "the 176 x 264 poster")
+    t_eq(card.kind, "search", "Search's poster")
+    t_eq([card.controlWidth, card.cardHeight], [240, 360], "240 x 360")
+    art = card.getChild(0).getChild(2)
+    t_eq([art.loadWidth, art.loadHeight], [240, 360], "its picture decoded at that size")
+    t_eq([card.getChild(1).horizAlign, card.getChild(1).translation], ["center", [0, 376]], "the caption centred, 16 px under it")
     t_eq(card.uri, "http://x/p1.jpg", "its poster")
     t_eq(card.title, "Northern Lights", "the title")
     t_eq(card.sub, "2025", "the year")
@@ -78,7 +82,7 @@ sub t_ft_long()
     card = b.getChild(0)
     title = card.getChild(1)
     t_eq(title.text, long, "the whole title given to the label")
-    t_eq(title.width, 176, "cut at the card's width")
+    t_eq(title.width, 240, "cut at the card's width")
     t_ok(not title.wrap, "one line")
     t_eq(card.uri, "", "no poster")
     body = card.getChild(0)
@@ -89,7 +93,10 @@ end sub
 sub t_ft_kinds()
     g = SearchLook_gridTile("movies", false)
     b = t_ft_tile(t_ft_node({ itemId: "m1", itemType: "Movie", title: "Paper Moons" }), g.w, g.h)
-    t_eq(b.getChild(0).kind, "browse", "a Favorites grid tile: the library's 260 x 390 card")
+    card = b.getChild(0)
+    t_eq(card.kind, "library", "a Favorites grid tile: the library's card")
+    t_eq([card.controlWidth, card.cardHeight], [260, 390], "260 x 390")
+    t_eq(card.translation, [20, 12], "half the 40 px gap in, the lift room above")
     w = SearchLook_rowTile("landscape", false)
     b = t_ft_tile(t_ft_node({ itemId: "e1", itemType: "Episode", title: "Iron Orchard", landscape: true, progress: 0.4, resumable: true, episode: "S1:E2  ·  Pilot" }), w[0], w[1])
     card = b.getChild(0)
@@ -179,6 +186,10 @@ sub t_ft_focus()
     b.rowListHasFocus = true
     b.focusPercent = 1.0
     t_ok(card.focused, "the results' focused card lifts")
+    o = card.getChild(0).getChild(11)
+    t_eq([o.translation, o.width, o.height], [[-6, -9], 252, 378], "1.05 by whole px")
+    t_eq(card.getChild(1).translation, [0, 385], "its caption goes down with it")
+    t_ok(card.translation[1] + card.getChild(2).translation[1] + 26 <= t[1], "still inside the tile the list clips to")
     b.rowFocusPercent = 0.2
     t_ok(not card.focused, "not while its row slides away")
     b.rowFocusPercent = 1.0
@@ -189,6 +200,7 @@ sub t_ft_focus()
     gb.gridHasFocus = true
     gb.focusPercent = 1.0
     t_ok(gb.getChild(0).focused, "the grid's focused card lifts")
+    t_eq(gb.getChild(0).getChild(0).getChild(11).translation, [-7, -10], "as in the library")
     gb.focusPercent = 0.3
     t_ok(not gb.getChild(0).focused, "not half-lit while the grid moves")
     p = SearchLook_rowTile("person", false)
