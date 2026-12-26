@@ -904,6 +904,31 @@ def mono_see_all(size=66):
     return img
 
 
+def mono_error():
+    """The mark over an error: a filled triangle with round corners, 56 x 48, the "!" cut out of it (tinted by the app)."""
+    w, h = 56, 48
+    mask = Image.new("L", (w * S, h * S), 0)
+    d = ImageDraw.Draw(mask)
+    r = 5 * S
+    # the corners' centres: the shape grows by r around them and fills the box
+    pts = [(28 * S, 6.5 * S), (w * S - 1 - r, h * S - 1 - r), (r, h * S - 1 - r)]
+    d.polygon(pts, fill=255)
+    for i in range(3):
+        d.line([pts[i], pts[(i + 1) % 3]], fill=255, width=2 * r)
+    for x, y in pts:
+        d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+    d.rounded_rectangle([25.5 * S, 15 * S, 30.5 * S, 31 * S], 2.5 * S, fill=0)
+    d.ellipse([25 * S, 36 * S, 31 * S, 42 * S], fill=0)
+    img = Image.new("RGBA", (w, h), MONO_WHITE + (0,))
+    img.putalpha(mask.resize((w, h), Image.LANCZOS))
+    return img
+
+
+def mono_spinner(size=128, width=10):
+    """The loading ring BusySpinner turns: a quarter arc on a faint ring, as the player's loading ring."""
+    return Image.alpha_composite(arc(size, width, 100, (255, 255, 255, 46)), arc(size, width, 25))
+
+
 def draw_mono():
     white = (255, 255, 255)
     save(mono_fixture_bright(), "mono_fixture_bright.png")
@@ -935,6 +960,8 @@ def draw_mono():
     # Watched check, 30 px, 10 px in from the card's top-left
     save(mono_check(30), "mono_check_30.png")
     save(mono_see_all(), "mono_see_all_66.png")
+    save(mono_error(), "mono_error_56.png")
+    save(mono_spinner(), "mono_spinner_128.png")
     ink = (6, 17, 27, 230)
     save(mono_check(30, ink, WHITE), "navy_check_30.png")
     save(nine(shape(24, 24, 6, ink), stretch_x=(6, 18), stretch_y=(6, 18)), "navy_badge_r6.9.png")

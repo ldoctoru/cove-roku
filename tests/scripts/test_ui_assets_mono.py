@@ -182,8 +182,24 @@ class StatusTests(unittest.TestCase):
         self.assertGreater(ring.getpixel((41, 22))[3], 240)
         self.assertLess(ring.getpixel((2, 22))[3], 80)
 
+    def test_error_triangle(self) -> None:
+        img = load("mono_error_56.png")
+        self.assertEqual(img.size, (56, 48))
+        self.assertTrue(white(img.getpixel((10, 42))), "filled near its base")
+        self.assertEqual(img.getpixel((2, 4))[3], 0, "clear beside its tip")
+        self.assertLess(img.getpixel((28, 24))[3], 20, "the mark is cut out")
+        self.assertGreater(img.getpixel((28, 34))[3], 235, "between the bar and the dot")
+        self.assertLess(img.getpixel((28, 39))[3], 20, "the dot is cut out")
+
+    def test_spinner_is_a_flat_arc_on_a_faint_ring(self) -> None:
+        img = load("mono_spinner_128.png")
+        self.assertEqual(img.size, (128, 128))
+        self.assertGreater(img.getpixel((108, 19))[3], 245, "the arc, top right")
+        self.assertTrue(35 <= img.getpixel((19, 108))[3] <= 55, "the ring, bottom left")
+        self.assertEqual(img.getpixel((64, 64))[3], 0, "clear inside")
+
     def test_status_art_is_grayscale(self) -> None:
-        for n in [*NINE, "mono_check_30.png", "mono_see_all_66.png", "badge_capsule.9.png", "badge_watched.png",
+        for n in [*NINE, "mono_check_30.png", "mono_see_all_66.png", "mono_error_56.png", "mono_spinner_128.png", "badge_capsule.9.png", "badge_watched.png",
                   *(p.name for p in UI.glob("mono_ring_*.png"))]:
             with self.subTest(name=n):
                 img = load(n)
