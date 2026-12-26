@@ -8,6 +8,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Text that still used Roku's system font (the focused title on Home, the options menus, the library's Filters, Items without Poster, New Episodes, What's New, Chapters, player buttons, toasts, hints and error panels) is now Inter at the same size. Subtitles and their preview keep the Roku caption font.
 - Screens and panels take their colors from one set of tokens, so page titles, menu rows and second lines share the same white and grey. Navy and the Background choices keep their own colors.
+- The channel icon, the splash and the logo in page headers are flat and neutral: a dark grey tile with a white play mark and the name once, in Inter, on black instead of dark blue. The splash logo keeps its size and place.
 
 ### Fixed
 
