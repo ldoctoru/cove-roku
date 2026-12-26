@@ -16,6 +16,9 @@ WHITE = (255, 255, 255)
 NINE = {
     "mono_outline_r12.9.png": ((12, 28), (12, 28)),
     "mono_shadow_r12.9.png": ((79, 81), (79, 81)),
+    "mono_capsule_rest_52.9.png": ((26, 78), (25, 27)),
+    "mono_capsule_sel_52.9.png": ((26, 78), (25, 27)),
+    "mono_capsule_focus_52.9.png": ((26, 78), (25, 27)),
     "mono_capsule_rest_56.9.png": ((28, 84), (27, 29)),
     "mono_capsule_sel_56.9.png": ((28, 84), (27, 29)),
     "mono_capsule_focus_56.9.png": ((28, 84), (27, 29)),
@@ -105,15 +108,15 @@ class CapsuleTests(unittest.TestCase):
     # The rim is the border over the fill (CSS paints the background under the border):
     # 7 % + 9 % -> 1 - 0.93 x 0.91 = 15.4 % (39); 14 % + 10 % -> 1 - 0.86 x 0.90 = 22.6 % (58)
     def test_rest_7_with_9_border(self) -> None:
-        for h in (56, 76):
+        for h in (52, 56, 76):
             self.check("mono_capsule_rest_%d.9.png" % h, h, 18, 39)
 
     def test_selected_14_with_10_border(self) -> None:
-        for h in (56, 76):
+        for h in (52, 56, 76):
             self.check("mono_capsule_sel_%d.9.png" % h, h, 36, 58)
 
     def test_focus_pure_white(self) -> None:
-        for h in (56, 76):
+        for h in (52, 56, 76):
             self.check("mono_capsule_focus_%d.9.png" % h, h, 255, 255)
 
 
@@ -137,10 +140,11 @@ class ProgressTests(unittest.TestCase):
 class StatusTests(unittest.TestCase):
     def test_no_green_art_in_package(self) -> None:
         for path in (ROOT / "src").rglob("*.png"):
-            # These three controls deliberately use the Navy teal palette.
+            # These controls deliberately use the Navy teal palette.
             # Their exact colours are verified below. Watch status stays neutral.
             if path.parent == UI and path.name in {
-                "navy_progress_fill_6.9.png", "navy_capsule_sel_56.9.png", "navy_capsule_sel_76.9.png"
+                "navy_progress_fill_6.9.png", "navy_capsule_sel_52.9.png", "navy_capsule_sel_56.9.png",
+                "navy_capsule_sel_76.9.png"
             }:
                 continue
             with self.subTest(path=path), Image.open(path) as image:
@@ -192,7 +196,7 @@ class StatusTests(unittest.TestCase):
 class NavyAssetTests(unittest.TestCase):
     def test_navy_surfaces_keep_the_same_dimensions(self):
         for state, rgb in (("rest", (35, 50, 69)), ("sel", (25, 60, 71))):
-            for height in (56, 76):
+            for height in (52, 56, 76):
                 name = f"navy_capsule_{state}_{height}.9.png"
                 image = load(name)
                 self.assertEqual(image.size, load(name.replace("navy_", "mono_")).size)
