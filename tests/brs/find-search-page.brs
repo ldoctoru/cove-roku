@@ -17,7 +17,7 @@ sub init()
     m.keyboard.addFields({ text: "" })
     m.grid = m.top.createChild("Group")
     m.grid.focusable = true
-    m.grid.addFields({ rowItemSize: [], rowHeights: [], itemSize:[1220,416] })
+    m.grid.addFields({ rowItemSize: [], rowHeights: [], itemSize:[1180,510] })
     m.grid.addField("rowItemFocused", "array", true)
     m.grid.addField("rowItemSelected", "array", true)
     m.grid.addField("jumpToRowItem", "array", true)
@@ -27,6 +27,8 @@ sub init()
     m.grid.observeField("jumpToRowItem", "fs_gridJump")
     m.grid.observeField("rowItemSelected", "onSelected")
     m.status = m.top.createChild("Label")
+    m.emptyTitle = m.top.createChild("Label")
+    m.emptyLine = m.top.createChild("Label")
     m.errorPanel = m.top.createChild("Group")
     m.errorPanel.focusable = true
     m.errorPanel.visible = false
@@ -247,5 +249,5 @@ function probe(a = invalid as dynamic) as object
         onServer()
     end if
     memo = Items_recallTerm(m.global.searchMemo, Items_searchKey(m.top.server))
-    return { expanded:m.expanded, actionIndex:m.actionIndex, choices:m.actions.getChildCount(), stopped: stopped, memo: memo, term: m.keyboard.text, obsolete: m.doesExist("task"), rows: Util_join(rows, " / "), sizes: Util_join(sizes, ","), heights: Util_join(heights, ","), focus: f, at: m.grid.rowItemFocused, status: m.status.text, panel: m.errorPanel.visible, panelText: m.errorPanel.message, opacity: m.grid.opacity, shown: m.grid.visible, dimmed: m.dimmed, gen: m.gen, tasks: tasks, waiting: m.waiting, debounce: m.debounce.control }
+    return { expanded:m.expanded, actionIndex:m.actionIndex, choices:m.actions.getChildCount(), stopped: stopped, memo: memo, term: m.keyboard.text, obsolete: m.doesExist("task"), rows: Util_join(rows, " / "), sizes: Util_join(sizes, ","), heights: Util_join(heights, ","), focus: f, at: m.grid.rowItemFocused, status: m.status.text, statusShown: m.status.visible, emptyTitle: m.emptyTitle.text, emptyLine: m.emptyLine.text, listAt: m.grid.translation, listSize: m.grid.itemSize, panel: m.errorPanel.visible, panelText: m.errorPanel.message, opacity: m.grid.opacity, shown: m.grid.visible, dimmed: m.dimmed, gen: m.gen, tasks: tasks, waiting: m.waiting, debounce: m.debounce.control }
 end function
