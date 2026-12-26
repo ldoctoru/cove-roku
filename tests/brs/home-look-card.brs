@@ -1,5 +1,5 @@
-' (review19 PR4) Home's row cards: real HomeCard nodes (the deployed components/home/HomeCard, the RowList item
-' Home's rows draw) around real UiCards, run by tests/scripts/home-look.test.js. A card's content node (as
+' (review19 PR4) Home's row cards: real HomeRowCard nodes (the deployed components/home/HomeRowCard, the RowList
+' item Home's rows draw, on HomeCard) around real UiCards, run by tests/scripts/home-look.test.js. A card's content node (as
 ' Items.node / HomeTask build it) becomes the monochrome card: landscape for Continue Watching / Next Up / My Media,
 ' 176 x 264 posters otherwise; one inset progress capsule for a resume point; the
 ' watched check, the unwatched count badge, Dim Watched; See All; long titles on one line at the card's width; the
@@ -28,6 +28,10 @@ sub Main()
     t_hlc_live()
     t_case("tile_sizes_hold_the_card_gap_and_lift")
     t_hlc_sizes()
+    t_case("caption_gap_and_shades_at_rest_and_on_focus")
+    t_hlc_caption()
+    t_case("other_pages_cards_keep_their_look")
+    t_hlc_other_pages()
     root = createObject("roSGNode", "ContentNode")
     root.addFields({ picturesHidden: false })
     parent = root
@@ -59,7 +63,7 @@ sub Main()
     k = t_hlc_card(dense)
     t_eq(k.controlWidth, 168, "nine poster density")
     t_eq(k.translation[0], 12, "24px gap")
-    t_ok(84 + 8 * 192 + 12 + k.controlWidth + 5 <= 1824, "last lifted poster stays safe")
+    t_ok(HomeLook_homeRowsX() + 8 * 192 + 12 + k.controlWidth + 5 <= 1824, "last lifted poster stays safe")
     t_end()
 end sub
 
@@ -74,10 +78,10 @@ function t_hlc_node(f as object) as object
     return c
 end function
 
-' A HomeCard as the RowList makes one: content first, then the tile's size (and the other order too)
-function t_hlc_item(c as object, landscape as boolean, sizeFirst = false as boolean) as object
-    s = HomeLook_tileSize(landscape)
-    h = createObject("roSGNode", "HomeCard")
+' A row card as the RowList makes one: content first, then the tile's size (and the other order too)
+function t_hlc_item(c as object, landscape as boolean, sizeFirst = false as boolean, kind = "HomeRowCard" as string) as object
+    s = HomeLook_homeTile(landscape)
+    h = createObject("roSGNode", kind)
     if sizeFirst
         h.width = s.w
         h.height = s.h
@@ -173,7 +177,21 @@ sub t_hlc_see_all()
     t_eq(k.title, "", "no caption")
     sa = h.getChild(1)
     t_ok(sa.visible, "the See All label shown")
-    t_eq(sa.getChild(0).text, "See All", "its text")
+    lb = sa.getChild(0)
+    t_eq(lb.text, "See All", "its text")
+    arrow = sa.getChild(1)
+    t_ok(arrow.visible, "the arrow disc")
+    t_eq(arrow.uri, "pkg:/images/ui/mono_see_all_66.png", "its picture")
+    t_eq([arrow.width, arrow.height], [66, 66], "66 px")
+    t_eq(sa.translation[0] + arrow.translation[0], 20 + (176 - 66) / 2, "centred on the card")
+    t_eq(lb.translation[1], arrow.translation[1] + 66 + 18, "18 px above the label")
+    topGap = sa.translation[1] + arrow.translation[1] - 34
+    t_eq(topGap, 264 - (topGap + 66 + 18 + lb.height), "disc and label centred on the card's height")
+    wide = t_hlc_item(t_hlc_node({ itemType: "SeeAll", landscape: true, kind: "seeall" }), true).getChild(1)
+    t_eq(wide.translation[0] + wide.getChild(1).translation[0], 20 + (360 - 66) / 2, "centred on a wide card")
+    t_ok(wide.translation[1] >= 34 and wide.translation[1] + wide.getChild(0).translation[1] + 30 <= 34 + 200, "inside the wide card")
+    dense = t_hlc_item(t_hlc_node({ itemType: "SeeAll", kind: "seeall", densePoster: true }), false).getChild(1)
+    t_eq(dense.translation[0] + dense.getChild(1).translation[0], 12 + (168 - 66) / 2, "centred on a dense card")
     c2 = t_hlc_node({ itemId: "m1", itemType: "Movie", title: "Arrival" })
     h.itemContent = c2
     t_ok(not sa.visible, "a recycled tile hides it again")
@@ -219,11 +237,59 @@ sub t_hlc_live()
 end sub
 
 sub t_hlc_sizes()
-    p = HomeLook_tileSize(false)
-    l = HomeLook_tileSize(true)
+    p = HomeLook_homeTile(false)
+    l = HomeLook_homeTile(true)
     t_eq(p.w, 176 + 40, "poster tile: card + gap")
     t_eq(l.w, 360 + 40, "landscape tile: card + gap")
-    t_ok(p.h >= 12 + 264 + 78, "poster tile holds the lift and the caption (" + Util_toText(p.h) + ")")
-    t_ok(l.h >= 12 + 200 + 78, "landscape tile holds the lift and the caption (" + Util_toText(l.h) + ")")
-    t_ok(Theme_monoLift(264) <= 12 and Theme_monoLift(200) <= 12, "the lift fits the 12 px above the card")
+    t_ok(p.h >= 34 + 264 + 82 + Theme_monoLift(264), "poster tile holds the lift and the caption (" + Util_toText(p.h) + ")")
+    t_ok(l.h >= 34 + 200 + 74 + Theme_monoLift(200), "landscape tile holds the lift and the caption (" + Util_toText(l.h) + ")")
+    t_ok(Theme_monoLift(264) <= 34 and Theme_monoLift(200) <= 34, "the lift fits the 34 px above the card")
+end sub
+
+sub t_hlc_caption()
+    kinds = [
+        { name: "poster", wide: false, h: 264, gap: 22, lift: 7, c: t_hlc_node({ itemType: "Movie", title: "Heat", shortDescriptionLine2: "1995" }) },
+        { name: "wide", wide: true, h: 200, gap: 14, lift: 5, c: t_hlc_node({ itemType: "Episode", title: "Rain", landscape: true, episode: "S1:E1", textUnder: true }) },
+        { name: "dense", wide: false, h: 252, gap: 22, lift: 6, c: t_hlc_node({ itemType: "Movie", title: "Heat", shortDescriptionLine2: "1995", densePoster: true }) }
+    ]
+    for each x in kinds
+        h = t_hlc_item(x.c, x.wide)
+        k = t_hlc_card(h)
+        title = k.getChild(1)
+        second = k.getChild(2)
+        t_eq(k.translation[1], 34, x.name + ": 34 px under the row title")
+        t_eq(title.translation[1], x.h + x.gap, x.name + ": caption gap")
+        t_eq(second.translation[1], x.h + x.gap + 34, x.name + ": second line")
+        t_eq(title.color, "0xEDEDED73", x.name + ": title 45 % at rest")
+        t_eq(second.color, "0xEDEDED52", x.name + ": second line 32 % at rest")
+        h.rowListHasFocus = true
+        h.focusPercent = 1.0
+        t_eq(Theme_monoLift(x.h), x.lift, x.name + ": the lift")
+        t_eq(title.translation[1], x.h + x.gap + x.lift, x.name + ": down by the lift")
+        t_eq(second.translation[1], x.h + x.gap + 34 + x.lift, x.name + ": the second line too")
+        t_eq(title.color, "0xFFFFFFFF", x.name + ": focused title white")
+        t_eq(second.color, "0xFFFFFF66", x.name + ": focused second line white 40 %")
+        tileH = HomeLook_homeTile(x.wide).h
+        if x.name = "dense" then tileH = tileH - 12
+        t_ok(k.translation[1] + second.translation[1] + second.height <= tileH, x.name + ": inside the tile when focused")
+        h.focusPercent = 0.0
+        t_eq(title.translation[1], x.h + x.gap, x.name + ": back at rest")
+        t_eq(title.color, "0xEDEDED73", x.name + ": and dim again")
+    end for
+end sub
+
+' HomeCard as a library's shelves and a person's titles use it
+sub t_hlc_other_pages()
+    h = t_hlc_item(t_hlc_node({ itemType: "Movie", title: "Heat", shortDescriptionLine2: "1995" }), false, false, "HomeCard")
+    k = t_hlc_card(h)
+    t_eq(k.translation[1], 12, "12 px down its tile")
+    t_eq(k.getChild(1).translation[1], 264 + 18, "caption 18 px under the art")
+    t_eq(k.getChild(1).color, "0xEDEDEDFF", "title at full")
+    t_eq(k.getChild(2).color, "0xFFFFFF66", "second line white 40 %")
+    h.rowListHasFocus = true
+    h.focusPercent = 1.0
+    t_eq(k.getChild(1).translation[1], 264 + 18, "the caption stays on focus")
+    sa = t_hlc_item(t_hlc_node({ itemType: "SeeAll", kind: "seeall" }), false, false, "HomeCard").getChild(1)
+    t_ok(not sa.getChild(1).visible, "See All: text only")
+    t_eq(sa.translation[1], 12 + (264 - 44) / 2, "in the middle")
 end sub

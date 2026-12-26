@@ -39,7 +39,7 @@ sub t_hlh_page(cards as object)
     m.heroIndex = 0
     m.btn = 0
     m.state = "hero"
-    m.firstTileH = HomeLook_tileSize(true).h
+    m.firstTileH = HomeLook_homeTile(true).h
     m.rowsTop = 400
     ' (the slide Animation, idle)
     m.slide = { state: "stopped" }
@@ -119,7 +119,7 @@ sub t_hlh_long()
     long = "An Extraordinarily Long Film Title That Needs Two Lines On The Hero"
     mv = t_hlh_card({ itemId: "m1", title: long, overview: "Line one. Line two. Line three." })
     t_hlh_page([mv])
-    m.firstTileH = HomeLook_tileSize(false).h
+    m.firstTileH = HomeLook_homeTile(false).h
     showHero(0)
     t_eq(m.hero.getChild(1).font.size, 60, "two-line title font")
     t_eq(m.hero.getChild(3).maxLines, 1, "shorter synopsis")
@@ -168,7 +168,7 @@ sub t_hlh_marquee()
         m.top.createChild("Group").id = id
     end for
     m.top.setFocus(true)
-    m.rowsX = 84
+    m.rowsX = HomeLook_homeRowsX()
     m.rows.addFields({ rowItemFocused: [0,0] })
     m.rows.addField("content", "node", false)
     root = createObject("roSGNode", "ContentNode")
@@ -199,7 +199,7 @@ sub t_hlh_marquee()
     t_ok(m.hero.added, "favorite check")
     t_eq(m.hero.resumeText, "Resume 1:00", "elapsed")
     t_ok(t_hlh_pill(0).controlWidth < 300, "compact resume action")
-    t_eq(m.rows.translation, [84,596], "row stays put")
+    t_eq(m.rows.translation, [60,596], "row stays put")
     t_eq(m.heroGroup.translation, [96,136], "copy stays put")
     t_eq(m.backdropTimer.duration, 0.15, "decode delay")
     t_ok(old.token <> m.backdropTimer.token, "new generation")

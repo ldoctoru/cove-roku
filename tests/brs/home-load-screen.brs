@@ -21,7 +21,7 @@ sub init()
     m.rows.id = "rows"
     m.rows.focusable = true
     m.rows.visible = false
-    m.rows.addFields({ rowItemFocused: [0, 0], rowHeights: [], rowItemSize: [], jumpToRowItem: [] })
+    m.rows.addFields({ rowItemFocused: [0, 0], rowHeights: [], rowItemSize: [], rowLabelOffset: [], jumpToRowItem: [] })
     m.rows.addField("content", "node", false)
     heroKeys = m.top.createChild("Group")
     heroKeys.id = "heroKeys"
@@ -43,7 +43,7 @@ sub init()
     if not m.global.hasField("launchAt") then m.global.addFields({ launchAt: Clock_stampNow() })
     m.readySent = false
     m.partialShown = false
-    m.rowsX = HomeLook_rowsX()
+    m.rowsX = HomeLook_homeRowsX()
     m.firstTileH = 0
     m.rowsTop = 400
     ' (the slide Animation, idle)

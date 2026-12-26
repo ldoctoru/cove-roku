@@ -55,8 +55,8 @@ sub init()
         ip.addField("keyValue", "array", false)
     end for
     ' (as HomeScreen.init)
-    m.rowsX = HomeLook_rowsX()
-    m.firstTileH = HomeLook_tileSize(true).h
+    m.rowsX = HomeLook_homeRowsX()
+    m.firstTileH = HomeLook_homeTile(true).h
     m.rowsTop = 400
     m.heroes = []
     m.heroIndex = 0
@@ -165,7 +165,7 @@ end function
 
 ' Interface: the first row's tiles (true: landscape, false: posters), the rows placed again (as sizeRows)
 function rowTiles(landscape as boolean) as object
-    m.firstTileH = HomeLook_tileSize(landscape).h
+    m.firstTileH = HomeLook_homeTile(landscape).h
     placeRows()
     return invalid
 end function

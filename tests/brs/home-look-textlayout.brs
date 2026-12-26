@@ -42,8 +42,8 @@ end function
 
 function t_hltl_item(c as object) as object
     wide = HomeLook_isLandscape(c)
-    s = HomeLook_tileSize(wide, HomeLook_isOnPicture(c))
-    h = createObject("roSGNode", "HomeCard")
+    s = HomeLook_homeTile(wide, HomeLook_isOnPicture(c))
+    h = createObject("roSGNode", "HomeRowCard")
     h.itemContent = c
     h.width = s.w
     h.height = s.h
@@ -111,7 +111,7 @@ sub t_hltl_under()
     t_ok(k.findNode("title").translation[1] >= 200, "the title under the art")
     t_ok(k.findNode("sub").translation[1] > k.findNode("title").translation[1], "the second line under it")
     t_ok(not k.findNode("scrim").visible, "no scrim on the art")
-    t_eq(k.controlHeight, UiKit_captionLayout(200).total, "the caption's height under the card")
+    t_eq(k.controlHeight, UiKit_captionLayout(200, 14).total, "the caption's height under the card")
 end sub
 
 sub t_hltl_on()
@@ -129,6 +129,8 @@ sub t_hltl_on()
     t_ok(k.findNode("sub").translation[1] > k.findNode("title").translation[1], "the second line under the title")
     sc = k.findNode("scrim")
     t_ok(sc.visible, "the card scrim under the text")
+    t_eq(k.getChild(1).color, Theme_mono().text, "on the picture the title keeps its full shade")
+    t_eq(k.getChild(2).color, Theme_mono().soft, "and the second line its own")
     t_eq(sc.uri, "pkg:/images/ui/scrim_card.png", "an existing asset")
     t_ok(sc.translation[1] + sc.height = 200 and sc.width = 360, "along the picture's bottom")
     t_eq(k.controlHeight, 200, "nothing under the card")
@@ -204,18 +206,18 @@ sub t_hltl_recycle()
 end sub
 
 sub t_hltl_tiles()
-    under = HomeLook_tileSize(true)
-    on = HomeLook_tileSize(true, true)
+    under = HomeLook_homeTile(true)
+    on = HomeLook_homeTile(true, true)
     t_eq(on.w, under.w, "the same tile width: 360 + the 40 px gap")
     t_eq(on.w, 400, "400")
     t_eq(on.cardW, 360, "card 360")
     t_eq(on.cardH, 200, "card 200")
     t_ok(on.h < under.h, "shorter tile without the caption under")
-    t_ok(on.h >= HomeLook_tilePadTop() + 200 + Theme_monoLift(200), "still holds the lift")
-    t_eq(HomeLook_tileSize(false, true).h, HomeLook_tileSize(false).h, "posters never change")
+    t_ok(on.h >= HomeLook_homePadTop() + 200 + Theme_monoLift(200), "still holds the lift")
+    t_eq(HomeLook_homeTile(false, true).h, HomeLook_homeTile(false).h, "posters never change")
     ' sizeRows: per row
     m.rows = createObject("roSGNode", "Group")
-    m.rows.addFields({ rowHeights: [], rowItemSize: [] })
+    m.rows.addFields({ rowHeights: [], rowItemSize: [], rowLabelOffset: [] })
     m.hero = createObject("roSGNode", "Group")
     m.hero.addFields({ controlHeight: 442 })
     m.heroGroup = createObject("roSGNode", "Group")
