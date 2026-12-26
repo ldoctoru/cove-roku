@@ -24,7 +24,7 @@ const libraryRenderer = ["drawBar", "barFocused", "moveBarFocus", "paintPill", "
     "sortLabel", "orderLabel", "sortDescending", "activeFilters", "groupingOn", "groupApplies", "updateInfo", "filterQuery", "kindNoun",
     // (review19 PR5) the tabs, the views, the alphabet rail and the Play key's card
     "hasSeg", "setupSeg", "relayout", "enterSeg", "paintSeg", "leaveSegDown", "selectSeg", "showView", "speakSeg", "focusContent",
-    "buildRail", "paintRail", "isPlaceholder", "realCount", "playCard", "shelfCard", "quickAction"];
+    "buildRail", "paintRail", "paintRailLetter", "isPlaceholder", "realCount", "playCard", "shelfCard", "quickAction"];
 const layoutField ='<field id="inShell" type="boolean" value="false" onChange="onShellLayout" />';
 // (review19 PR5) Down from the bar on a library page: its tabs (Movies, Series), else where the focus was
 const libraryDown = '<field id="shellDown" type="boolean" alwaysNotify="true" onChange="onShellDown" />';
@@ -52,8 +52,8 @@ test("deployed pages declare the shell fields MainScene sets", () => {
     for (const id of ["bdA", "bdB", "bdScrim", "bdShade"]) assert.match(lib, new RegExp(`id="${id}" width="1920" height="1080"`), id);
     assert.match(lib, /<UiSegTabs id="seg" translation="\[80,116\]" visible="false" \/>/);
     assert.match(lib, /<Group id="bar" translation="\[80,116\]" \/>/);
-    assert.match(lib, /<MarkupGrid id="grid" translation="\[66,256\]" itemComponentName="BrowseCard" itemSize="\[298,505\]"/);
-    assert.match(lib, /<Skeleton id="skeleton" translation="\[80,268\]"[^>]* stepY="505" \/>/);
+    assert.match(lib, /<MarkupGrid id="grid" translation="\[60,188\]" itemComponentName="LibraryCard" itemSize="\[300,488\]"/);
+    assert.match(lib, /<Skeleton id="skeleton" translation="\[80,200\]" rows="2" cols="6" cardW="260" cardH="390" stepX="300" stepY="488" \/>/);
 });
 
 test("real page key handlers under the top bar and outside it", async (t) => {

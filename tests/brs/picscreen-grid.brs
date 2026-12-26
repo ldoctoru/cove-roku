@@ -18,8 +18,9 @@ sub Main()
     p = m.picPool.plan
     t_ok(p <> invalid, "a plan")
     t_eq(p.want[0].uri, "http://s/p/18", "the row past the two on screen")
-    t_eq(p.want[0].w, 270, "loadWidth of a BrowseCard")
-    t_eq(p.want[0].h, 405, "loadHeight of a BrowseCard")
+    t_eq(p.want[0].w, 260, "loadWidth of a LibraryCard")
+    t_eq(p.want[0].h, 390, "loadHeight of a LibraryCard")
+    t_eq(p.want[0].bytes, 260 * 390 * 4, "decoded size")
     t_eq(p.visible.count(), 12, "what is on screen")
     bd = p.want[p.want.count() - 1]
     t_eq(bd.kind, "backdrop", "and the likely next title's backdrop")
@@ -82,7 +83,7 @@ sub t_psg_setup()
         c.addFields({ hdPosterUrl: "http://s/p/" + i.toStr(), backdrop: "http://s/b/" + i.toStr(), kind: "movie" })
         root.appendChild(c)
     end for
-    m.grid = { content: root, itemFocused: 7, numRows: 2, numColumns: 6, itemSize: [298, 505], isInFocusChain: function() as boolean
+    m.grid = { content: root, itemFocused: 7, numRows: 2, numColumns: 6, itemSize: [300, 488], isInFocusChain: function() as boolean
         return GetGlobalAA().focus
     end function }
 end sub

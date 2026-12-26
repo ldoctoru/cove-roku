@@ -209,10 +209,35 @@ sub sp_checkLayout(page as object, what as string)
     t_ok(p.barY + 56 <= p.gridY + BrowseLook_tilePadTop() - Theme_monoLift(390), what + ": the buttons above the first row's lifted card")
     t_eq(p.info[1], p.barY, what + ": the count on the buttons' row")
     t_ok(p.infoRight <= 1824, what + ": the count inside the right margin")
-    t_eq([p.gridX, p.tileW, p.tileH], [66, 298, 505], what + ": Browse tiles, the first card 80 px in")
+    t_eq([p.gridX, p.tileW, p.tileH], [60, 300, 488], what + ": Browse tiles, the first card 80 px in")
     t_ok(p.gridY + p.tileH <= 1026, what + ": the focused row's caption ends at " + Util_toText(p.gridY + p.tileH) + " (action-safe 1026)")
     t_eq(p.gridY, LibGrid_layout(true, p.hasSeg).gridY, what + ": as LibGrid.layout says")
+    t_eq(p.infoH, 52, what + ": centred on them")
+    for each pill in p.pills
+        t_eq([pill.h, pill.labelH], [52, 52], what + ": " + pill.id + " 52 high")
+        if pill.id <> "more" then t_eq([pill.font, pill.size], [Theme_monoFontUri("medium"), 24], what + ": " + pill.id + " in Inter Medium 24")
+    end for
+    sp_checkRail(p.rail, what)
     t_eq([p.skeletonY, p.stepY], [p.gridY + BrowseLook_tilePadTop(), p.tileH], what + ": the loading cards follow the grid")
+end sub
+
+' The rail: small faint letters, the marked one a readable letter on a 38 px chip clear of its neighbours' ink
+sub sp_checkRail(rail as object, what as string)
+    t_eq(rail.letters.count(), 28, what + ": every letter")
+    marked = invalid
+    for each l in rail.letters
+        if l.size <> 10
+            t_ok(marked = invalid, what + ": one letter marked")
+            marked = l
+        else
+            t_eq(Int(l.op * 100 + 0.5), 35, what + ": " + l.text + " at 35 %")
+        end if
+    end for
+    t_ok(marked <> invalid and marked.text = "A", what + ": the focused title's letter")
+    t_eq([marked.size, marked.op], [18, 1], what + ": drawn larger, in full")
+    c = rail.chip
+    t_eq([c.shown, c.w, c.h, c.color], [true, 38, 38, Theme_mono().chrome.selected], what + ": on the 38 px chip")
+    t_eq([c.cx, c.cy], [marked.cx, marked.cy], what + ": centred on its letter")
 end sub
 
 sub t_sp_library()
@@ -271,7 +296,7 @@ sub t_sp_library_local()
     t_eq(p.translation, [0, 0], "full screen")
     t_eq(p.header, true, "its own header")
     full = LibGrid_layout(false, true)
-    t_eq([p.segY, p.barY, p.gridY, p.tileH], [full.segY, full.barY, full.gridY, 505], "the full-screen layout under its header")
+    t_eq([p.segY, p.barY, p.gridY, p.tileH], [full.segY, full.barY, full.gridY, 488], "the full-screen layout under its header")
     t_eq(m.topBar.visible, false, "no bar over it")
     sp_key("up")
     p = m.lib.callFunc("probe", {})
@@ -392,7 +417,7 @@ end sub
 function sp_litPills(page as object) as string
     lit = []
     for each p in page.callFunc("probe", {}).pills
-        if p.uri = UiKit_capsule(56, "focus") and p.color = Theme_mono().chrome.onFocus then lit.push(p.id)
+        if p.uri = UiKit_capsule(52, "focus") and p.color = Theme_mono().chrome.onFocus then lit.push(p.id)
     end for
     return lit.join(",")
 end function
@@ -474,7 +499,7 @@ end sub
 ' The pills' viewport: from the pills' left inset, the capsule's height, ending before the count's range
 sub sp_checkStrip(p as object, what as string)
     t_eq(p.clip.count(), 4, what + ": the pills' group has a clipping rectangle")
-    t_ok(p.clip[2] > 0 and p.clip[1] <= -6 and p.clip[1] + p.clip[3] >= 62, what + ": the viewport holds the 56 px pills (" + formatJson(p.clip) + ")")
+    t_ok(p.clip[2] > 0 and p.clip[1] <= -6 and p.clip[1] + p.clip[3] >= 58, what + ": the viewport holds the 52 px pills (" + formatJson(p.clip) + ")")
     t_eq(p.viewLeft, 80, what + ": the viewport starts at the side inset")
     t_ok(p.viewRight <= p.info[0], what + ": the viewport ends at x " + Util_toText(p.viewRight) + ", before the count from x " + Util_toText(p.info[0]))
 end sub

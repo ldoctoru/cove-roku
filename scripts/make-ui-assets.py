@@ -916,9 +916,9 @@ def draw_mono():
     # Card shadow: place at (x - 40, y - 40), size (w + 80, h + 80); the 2 px middle of an 80 px card stretches
     c = 80 + 2 * MONO_SHADOW_OUT
     save(nine(mono_shadow(), stretch_x=(c // 2 - 1, c // 2 + 1), stretch_y=(c // 2 - 1, c // 2 + 1)), "mono_shadow_r12.9.png")
-    # Capsules: tabs and small pills (56) and hero pills (76). Resting chrome white 7 % + 9 % border, selected
+    # Capsules: a library's buttons and panel rows (52), tabs and small pills (56) and hero pills (76). Resting chrome white 7 % + 9 % border, selected
     # 14 % + 10 % border, focused pure white (black content)
-    for h in (56, 76):
+    for h in (52, 56, 76):
         save(mono_capsule(h, 7, 9), "mono_capsule_rest_%d.9.png" % h)
         save(mono_capsule(h, 14, 10), "mono_capsule_sel_%d.9.png" % h)
         save(mono_capsule(h, 100, 0), "mono_capsule_focus_%d.9.png" % h)
@@ -940,7 +940,7 @@ def draw_mono():
     save(nine(shape(24, 24, 6, ink), stretch_x=(6, 18), stretch_y=(6, 18)), "navy_badge_r6.9.png")
     save(nine(shape(24, 6, 3, (118, 235, 211, 255)), stretch_x=(3, 21), stretch_y=(2, 4)), "navy_progress_fill_6.9.png")
     save(nine(ring(40, 40, 12, 4, WHITE)), "navy_outline_r12.9.png")
-    for h in (56, 76):
+    for h in (52, 56, 76):
         for state, rgb in (("rest", (35, 50, 69)), ("sel", (25, 60, 71))):
             save(nine(shape(2*h, h, h//2, rgb + (255,)), stretch_x=(h//2, 3*h//2),
                       stretch_y=(h//2-1, h//2+1)), f"navy_capsule_{state}_{h}.9.png")

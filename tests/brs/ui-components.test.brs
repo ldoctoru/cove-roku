@@ -2,8 +2,9 @@
 ' components under components/ui/ draw from (tokens: Theme.mono, PR1)
 
 sub test_uic_pill_sizes_and_width()
-    t_eq(UiKit_pillSize("hero"), { h: 76, padX: 44, text: 28 }, "hero pill: 76 high, 44 each side, 28 px label")
-    t_eq(UiKit_pillSize("small"), { h: 56, padX: 28, text: 24 }, "small pill: 56 high, 28 each side, 24 px label")
+    t_eq(UiKit_pillSize("hero"), { h: 76, padX: 44, text: 28, weight: "semibold" }, "hero pill: 76 high, 44 each side, 28 px label")
+    t_eq(UiKit_pillSize("small"), { h: 56, padX: 28, text: 24, weight: "semibold" }, "small pill: 56 high, 28 each side, 24 px label")
+    t_eq(UiKit_pillSize("compact"), { h: 52, padX: 28, text: 24, weight: "medium" }, "a library's buttons: 52 high, Medium 24")
     t_eq(UiKit_pillSize("other"), UiKit_pillSize("hero"), "unknown size: hero")
     t_eq(UiKit_pillWidth(100, false, "pill", "hero"), 188, "label + padX each side")
     t_eq(UiKit_pillWidth(100, true, "pill", "hero"), 100 + 88 + 30 + 12, "a leading 30 px glyph and a 12 px gap")
@@ -32,11 +33,14 @@ sub test_uic_pill_paint_states()
     t_ok(off.opacity < 0.5, "disabled: dimmed")
     t_eq(UiKit_pillPaint(false, false, true, "small").fill, mono.images.capsuleRest56, "small: the 56 capsule")
     t_eq(UiKit_pillPaint(true, false, true, "small").fill, mono.images.capsuleFocus56, "small focus: the 56 capsule")
+    t_eq(UiKit_pillPaint(false, false, true, "compact").fill, mono.images.capsuleRest52, "compact: the 52 capsule")
+    t_eq(UiKit_pillPaint(true, false, true, "compact").fill, mono.images.capsuleFocus52, "compact focus: the 52 capsule")
     for each p in [rest, sel, foc, off]
         t_eq(p.scale, 1.0, "pills never scale (whole-pixel rule)")
     end for
     ' (regression) a boxed roString is refused by a Poster's string uri field: the capsule is a plain string
     for each st in ["rest", "sel", "focus"]
+        t_eq(type(UiKit_capsule(52, st)), "String", "capsule 52 " + st + ": a plain string")
         t_eq(type(UiKit_capsule(56, st)), "String", "capsule 56 " + st + ": a plain string")
         t_eq(type(UiKit_capsule(76, st)), "String", "capsule 76 " + st + ": a plain string")
     end for
@@ -74,6 +78,8 @@ end sub
 sub test_uic_card_sizes()
     t_eq(UiKit_cardSize("poster"), { w: 176, h: 264 }, "row poster 176 x 264")
     t_eq(UiKit_cardSize("browse"), { w: 270, h: 405 }, "browse poster 270 x 405")
+    t_eq(UiKit_cardSize("library"), { w: 260, h: 390 }, "library poster 260 x 390")
+    t_eq(UiKit_rowCaptionGap("library"), 16, "its caption 16 px under it")
     t_eq(UiKit_cardSize("landscape"), { w: 360, h: 200 }, "landscape 360 x 200")
     t_eq(UiKit_cardSize(""), { w: 176, h: 264 }, "unknown: row poster")
 end sub

@@ -42,8 +42,8 @@ sub init()
     m.grid = m.top.createChild("Group")
     m.grid.id = "grid"
     m.grid.focusable = true
-    m.grid.translation = [66, 256]
-    m.grid.addFields({ itemSize: [298, 505], itemFocused: 0, jumpToItem: 0 })
+    m.grid.translation = [60, 188]
+    m.grid.addFields({ itemSize: [300, 488], itemFocused: 0, jumpToItem: 0 })
     m.grid.addField("content", "node", false)
     root = createObject("roSGNode", "ContentNode")
     card = root.createChild("ContentNode")
@@ -62,8 +62,8 @@ sub init()
     m.rail.id = "rail"
     m.skeleton = m.top.createChild("Group")
     m.skeleton.id = "skeleton"
-    m.skeleton.translation = [80, 268]
-    m.skeleton.addFields({ stepY: 505, active: false })
+    m.skeleton.translation = [80, 200]
+    m.skeleton.addFields({ stepY: 488, active: false })
     m.status = m.top.createChild("Label")
     m.errorPanel = m.top.createChild("Group")
     m.errorPanel.id = "errorPanel"
@@ -135,13 +135,24 @@ function probe(x = invalid as dynamic) as object
     b = m.top.findNode("bar")
     pills = []
     for each p in m.barNodes
-        pills.push({ id: p.id, x: Int(b.translation[0]) + Int(p.g.translation[0]), w: Int(p.w), op: p.bg.opacity, color: pillColor(p), uri: p.bg.uri })
+        pills.push({ id: p.id, x: Int(b.translation[0]) + Int(p.g.translation[0]), w: Int(p.w), op: p.bg.opacity, color: pillColor(p), uri: p.bg.uri, h: p.bg.height, labelH: p.lab.height, font: p.lab.font.uri, size: p.lab.font.size })
     end for
     clip = b.clippingRect
     ' (no clipping rectangle set: the interpreter's default may be empty)
     if type(clip) <> "roArray" or clip.count() <> 4 then clip = [0, 0, 0, 0]
     info = m.top.findNode("info")
-    return { focus: f, inBar: m.inBar, used: m.used, pills: pills, clip: clip, viewLeft: Int(b.translation[0]) + Int(clip[0]), viewRight: Int(b.translation[0]) + Int(clip[0]) + Int(clip[2]), infoText: info.text, infoShown: info.visible, translation: m.top.translation, bdTranslation: bd.translation, shadeW: shade.width, shadeH: shade.height, header: m.top.findNode("logo").visible and m.top.findNode("title").visible, info: info.translation, infoRight: info.translation[0] + info.width, barY: b.translation[1], gridX: m.grid.translation[0], gridY: m.grid.translation[1], tileW: m.grid.itemSize[0], tileH: m.grid.itemSize[1], skeletonY: m.skeleton.translation[1], stepY: m.skeleton.stepY, hasSeg: m.seg.visible, segX: m.seg.translation[0], segY: m.seg.translation[1], segItems: m.seg.items, segIndex: m.seg.index, segCursor: m.seg.cursorIndex, segFocused: m.seg.focused, view: m.view, gridVisible: m.grid.visible, barVisible: b.visible, shelvesVisible: m.shelves.visible, shelvesY: m.shelves.translation[1], railShown: m.rail.visible, reloads: m.reloads, shelvesLoads: m.shelfLoads }
+    return { focus: f, inBar: m.inBar, used: m.used, pills: pills, clip: clip, viewLeft: Int(b.translation[0]) + Int(clip[0]), viewRight: Int(b.translation[0]) + Int(clip[0]) + Int(clip[2]), infoText: info.text, infoShown: info.visible, translation: m.top.translation, bdTranslation: bd.translation, shadeW: shade.width, shadeH: shade.height, header: m.top.findNode("logo").visible and m.top.findNode("title").visible, info: info.translation, infoRight: info.translation[0] + info.width, barY: b.translation[1], gridX: m.grid.translation[0], gridY: m.grid.translation[1], tileW: m.grid.itemSize[0], tileH: m.grid.itemSize[1], skeletonY: m.skeleton.translation[1], stepY: m.skeleton.stepY, hasSeg: m.seg.visible, segX: m.seg.translation[0], segY: m.seg.translation[1], segItems: m.seg.items, segIndex: m.seg.index, segCursor: m.seg.cursorIndex, segFocused: m.seg.focused, view: m.view, gridVisible: m.grid.visible, barVisible: b.visible, shelvesVisible: m.shelves.visible, shelvesY: m.shelves.translation[1], railShown: m.rail.visible, rail: railLook(), infoH: info.height, reloads: m.reloads, shelvesLoads: m.shelfLoads }
+end function
+
+' The rail as drawn: each letter's font size, opacity and centre, the chip behind the marked one
+function railLook() as object
+    out = []
+    for i = 1 to m.rail.getChildCount() - 1
+        l = m.rail.getChild(i)
+        out.push({ text: l.text, size: l.font.size, op: l.opacity, color: l.color, cx: l.translation[0] + l.width / 2, cy: l.translation[1] + l.height / 2 })
+    end for
+    chip = m.rail.getChild(0)
+    return { letters: out, chip: { shown: chip.visible, w: chip.width, h: chip.height, color: chip.blendColor, cx: chip.translation[0] + chip.width / 2, cy: chip.translation[1] + chip.height / 2 } }
 end function
 
 ' A pill's foreground as painted (the label; the ••• pill's icon)

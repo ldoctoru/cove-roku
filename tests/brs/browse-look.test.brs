@@ -1,6 +1,7 @@
 ' (review19 PR5) Movies / Series / other libraries and See All in the monochrome look (source/BrowseLook.bs and the
-' grid maths in source/LibGrid.bs): Browse cards 270 x 405 in 298 x 505 tiles (the card, the 28 px gap, the whole-px
-' lift room and the two-line caption), 5 across from x 80; wide See All cards 4 across; the page parts under the
+' grid maths in source/LibGrid.bs): a library's cards 260 x 390 in 300 x 488 tiles (the card, the 40 px gap, the
+' whole-px lift room and the two-line caption), See All's and Favorites' 270 x 405 in 298 x 505, both 6 across from
+' x 80; wide See All cards 4 across; the page parts under the
 ' top bar with and without the Recommended / Browse / Collections tabs; the tabs a library gets; the Recommended
 ' shelves (existing presets, capped); the alphabet rail; the card view from existing data only (resume capsule,
 ' watched check, unwatched count, Dim Watched; no NEW without data); the paging maths over a 412-title library.
@@ -36,19 +37,46 @@ sub test_browse_tiles()
     t_eq(BrowseLook_cardKind(0), "browse", "before the size is known: Browse")
 end sub
 
+sub test_library_tiles()
+    b = BrowseLook_tileSize("library")
+    t_eq([b.cardW, b.cardH], [260, 390], "library card 260 x 390")
+    t_eq(b.w, 300, "tile: the card and the 40 px gap")
+    t_eq(b.h, 12 + 390 + 16 + 60 + 10, "tile: lift room, the card, the caption 16 px under it, room below")
+    t_ok(Theme_monoLift(390) <= BrowseLook_tilePadTop(), "the lift fits above the card")
+    t_ok(Theme_monoLift(260) <= BrowseLook_tileCardX("library"), "and beside it")
+    t_ok(Theme_monoLift(390) <= BrowseLook_tilePadBottom(), "and the caption, down by the lift, stays inside the tile")
+    t_eq(BrowseLook_columns("library"), 6, "6 across")
+    t_eq(BrowseLook_gridX("library") + BrowseLook_tileCardX("library"), 80, "the first card at x 80")
+    t_eq(80 + 6 * b.w - 40, 1920 - 80, "6 cards end at the 80 px right inset")
+    t_eq(BrowseLook_tileSize("browse").w, 298, "See All and Favorites keep their tile")
+end sub
+
+sub test_library_audit_positions()
+    seg = LibGrid_layout(true, true)
+    t_eq(seg.segY, 140, "the tabs stay where they were")
+    t_eq(seg.barY, 248, "sort and filter buttons at y 248")
+    t_eq(seg.skeletonY, 332, "the first card at y 332")
+    t_eq(seg.tileH, 488, "the library's tile")
+    t_eq(seg.shelvesY, 214, "Recommended's shelves stay where they were")
+    home = LibGrid_layout(false, true)
+    t_eq([home.segY, home.barY, home.skeletonY, home.shelvesY], [116, 224, 308, 190], "opened from Home: the same steps under its own header")
+    plain = LibGrid_layout(true, false)
+    t_eq([plain.barY, plain.skeletonY, plain.shelvesY], [140, 224, 140], "no tabs: the buttons in their place")
+end sub
+
 sub test_browse_layout_in_shell()
     seg = LibGrid_layout(true, true)
     t_eq(seg.header, false, "under the top bar: no header of its own")
     t_ok(seg.segY >= ShellNav_barBottom(), "the tabs under the top bar")
     t_ok(seg.barY >= seg.segY + 56 + 8, "the buttons under the tabs")
-    t_ok(seg.gridY + BrowseLook_tilePadTop() - Theme_monoLift(405) >= seg.barY + 56 + 8, "the lifted first row clear of the buttons")
+    t_ok(seg.gridY + BrowseLook_tilePadTop() - Theme_monoLift(390) >= seg.barY + 52 + 8, "the lifted first row clear of the buttons")
     t_eq(seg.barX, 80, "tabs and buttons 80 px in")
     t_eq(seg.skeletonY, seg.gridY + BrowseLook_tilePadTop(), "loading cards where the cards go")
-    t_ok(seg.gridY + BrowseLook_tileSize("browse").h <= 1026, "the focused row with its caption inside action-safe")
+    t_ok(seg.gridY + BrowseLook_tileSize("library").h <= 1026, "the focused row with its caption inside action-safe")
     t_ok(seg.infoX + seg.infoW <= 1824, "the count inside the right margin")
     t_ok(seg.barX + seg.barRoom <= seg.infoX, "the buttons' room ends before the count")
-    t_eq(seg.shelvesY, seg.barY, "Recommended's shelves where the buttons would be")
-    t_ok(seg.railX >= BrowseLook_gridX() + 6 * BrowseLook_tileSize("browse").w, "the alphabet rail right of the sixth column")
+    t_ok(seg.shelvesY >= seg.segY + 56 + 8, "Recommended's shelves under the tabs")
+    t_ok(seg.railX >= 1840 + Theme_monoLift(260), "the alphabet rail right of the sixth column")
     t_ok(seg.railY + 28 * BrowseLook_railStep() <= 1040, "all 28 rail entries on screen")
     plain = LibGrid_layout(true, false)
     t_eq(plain.barY, seg.segY, "no tabs (Recently Added, a folder): the buttons take their place")
@@ -59,7 +87,7 @@ sub test_browse_layout_full_screen()
     lay = LibGrid_layout(false, true)
     t_eq(lay.header, true, "opened from Home's rows: its own header")
     t_ok(lay.segY >= 96 + 12, "the tabs under the header")
-    t_ok(lay.gridY + BrowseLook_tileSize("browse").h <= 1026, "the focused row inside action-safe")
+    t_ok(lay.gridY + BrowseLook_tileSize("library").h <= 1026, "the focused row inside action-safe")
     t_eq(lay.barX, 80, "80 px in")
     t_eq(LibGrid_layout(false, false).barY, lay.segY, "no tabs: the buttons take their place")
 end sub
@@ -100,6 +128,7 @@ sub test_browse_shelves()
 end sub
 
 sub test_browse_rail()
+    t_eq(BrowseLook_railStep(), 24, "the rail's entries 24 px apart")
     r = BrowseLook_railLetters()
     t_eq(r.count(), 28, "All, # and A to Z")
     t_eq(r[0], "All", "All first")

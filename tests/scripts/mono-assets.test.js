@@ -18,6 +18,9 @@ const PYTHON = process.env.PYTHON || "python3";
 const EXPECTED = {
     "mono_outline_r12.9.png": [42, 42],
     "mono_shadow_r12.9.png": [162, 162],
+    "mono_capsule_rest_52.9.png": [106, 54],
+    "mono_capsule_sel_52.9.png": [106, 54],
+    "mono_capsule_focus_52.9.png": [106, 54],
     "mono_capsule_rest_56.9.png": [114, 58],
     "mono_capsule_sel_56.9.png": [114, 58],
     "mono_capsule_focus_56.9.png": [114, 58],

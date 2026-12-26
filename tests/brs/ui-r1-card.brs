@@ -70,7 +70,7 @@ sub t_r1c_check_gap(c as object, what as string)
 end sub
 
 sub t_r1c_gap()
-    for each kind in ["poster", "browse", "landscape"]
+    for each kind in ["poster", "browse", "library", "landscape"]
         for each f in [false, true]
             for each p in [41, 100]
                 c = t_r1c_card(kind, f, p, p)
@@ -96,7 +96,7 @@ sub t_r1c_check_keyline(c as object, what as string)
 end sub
 
 sub t_r1c_keyline()
-    for each kind in ["poster", "browse", "landscape"]
+    for each kind in ["poster", "browse", "library", "landscape"]
         for each f in [false, true]
             what = t_r1c_what(kind, f)
             full = t_r1c_card(kind, f, 100, 100)
@@ -113,7 +113,7 @@ sub t_r1c_keyline()
 end sub
 
 sub t_r1c_ring_alone()
-    for each kind in ["poster", "browse", "landscape"]
+    for each kind in ["poster", "browse", "library", "landscape"]
         for each f in [false, true]
             c = t_r1c_card(kind, f, 0, 41)
             art = t_r1c_find(c, "art")
