@@ -887,6 +887,23 @@ def mono_check(size=30, disc=MONO_WHITE + (255,), tick=(0, 0, 0, 255)):
     return down(img, size, size)
 
 
+def mono_see_all(size=66):
+    """The See All tile's mark: a flat disc, white 10 % (a round button at rest), with a white arrow to the right."""
+    mask = Image.new("L", (size * S, size * S), 0)
+    n = size * S
+    ImageDraw.Draw(mask).ellipse([0, 0, n - 1, n - 1], fill=mono_alpha(10))
+    d = ImageDraw.Draw(mask)
+    w = 4 * S
+    tip, mid, head = 47 * S, n // 2, 10 * S
+    d.line([(20 * S, mid), (tip, mid)], fill=255, width=w)
+    d.line([(tip - head, mid - head), (tip, mid), (tip - head, mid + head)], fill=255, width=w, joint="curve")
+    for x, y in ((20 * S, mid), (tip, mid), (tip - head, mid - head), (tip - head, mid + head)):
+        d.ellipse([x - w // 2, y - w // 2, x + w // 2, y + w // 2], fill=255)
+    img = Image.new("RGBA", (size, size), MONO_WHITE + (0,))
+    img.putalpha(mask.resize((size, size), Image.LANCZOS))
+    return img
+
+
 def draw_mono():
     white = (255, 255, 255)
     save(mono_fixture_bright(), "mono_fixture_bright.png")
@@ -917,6 +934,7 @@ def draw_mono():
          "mono_badge_r6.9.png")
     # Watched check, 30 px, 10 px in from the card's top-left
     save(mono_check(30), "mono_check_30.png")
+    save(mono_see_all(), "mono_see_all_66.png")
     ink = (6, 17, 27, 230)
     save(mono_check(30, ink, WHITE), "navy_check_30.png")
     save(nine(shape(24, 24, 6, ink), stretch_x=(6, 18), stretch_y=(6, 18)), "navy_badge_r6.9.png")
