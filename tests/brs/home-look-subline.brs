@@ -27,8 +27,8 @@ function t_hls_row(name as string) as object
 end function
 
 function t_hls_tile(c as object) as object
-    s = HomeLook_tileSize(true)
-    h = createObject("roSGNode", "HomeCard")
+    s = HomeLook_homeTile(true)
+    h = createObject("roSGNode", "HomeRowCard")
     h.itemContent = c
     h.width = s.w
     h.height = s.h

@@ -6,34 +6,37 @@ import "pkg:/source/Util.bs"
 ' (review19 PR5) Movies / Series / other libraries and See All in the monochrome tvOS look: the Browse grid's tiles
 ' and columns, what a grid card shows, the Recommended / Browse / Collections tabs a library gets, the Recommended
 ' shelves and the alphabet rail, kept pure so the brs tests check them. Reimplemented from the review19 build plan
-' (sections 2 and 3, PR5) and the mockup (03-movies / 04-browse) with Cove's own pieces: Browse cards 270 x 405
-' (UiCard "browse"), 28 px apart, 80 px in; the data on the cards is Items.node's, unchanged.
+' (sections 2 and 3, PR5) and the mockup (03-movies / 04-browse) with Cove's own pieces: the cards of a library, See All
+' and Favorites 260 x 390 (UiCard "library"), Search's 240 x 360 ("search"), 40 px apart; the data on the cards is
+' Items.node's, unchanged.
 namespace BrowseLook
 
-    ' Above a card inside its grid tile: the focus lift (Theme.monoLift: at most 10 px on a Browse card) stays
+    ' Above a card inside its grid tile: the focus lift (Theme.monoLift: at most 10 px) stays
     ' inside the tile the grid clips to
     function tilePadTop() as integer
         return 12
     end function
 
+    ' Below its caption, which a poster's focus moves down by the same lift
     function tilePadBottom() as integer
         return 10
     end function
 
     ' The card's x inside its tile: half the gap
-    function tileCardX(kind = "browse" as string) as integer
-        if kind = "browse" then return 14
+    function tileCardX() as integer
         return Theme.mono().cardGap \ 2
     end function
 
-    ' A grid tile (MarkupGrid itemSize) for a card kind ("browse" 270 x 405, "landscape" 360 x 200): the card, the
-    ' 28 px gap, the lift room and the two-line caption (UiKit.captionLayout)
+    ' A tile (MarkupGrid itemSize, RowList rowItemSize) for a card kind ("library" 260 x 390, "search" 240 x 360,
+    ' "landscape" 360 x 200): the card, the 40 px gap, the lift room and the two-line caption (UiKit.captionLayout)
     function tileSize(kind as string) as object
         s = UiKit.cardSize(kind)
-        return { w: s.w + 2 * tileCardX(kind), h: tilePadTop() + UiKit.captionLayout(s.h).total + tilePadBottom(), cardW: s.w, cardH: s.h }
+        body = UiKit.captionLayout(s.h).total
+        if UiKit.gridPoster(kind) then body = UiKit.captionLayout(s.h, UiKit.rowCaptionGap(kind)).total
+        return { w: s.w + 2 * tileCardX(), h: tilePadTop() + body + tilePadBottom(), cardW: s.w, cardH: s.h }
     end function
 
-    ' Cards across: 6 Browse cards (the mockup's grid, the alphabet rail beside it), 4 wide ones
+    ' Cards across: 6 library cards (the mockup's grid, the alphabet rail beside it), 4 wide ones
     function columns(kind as string) as integer
         if kind = "landscape" then return 4
         return 6
@@ -44,10 +47,10 @@ namespace BrowseLook
         return Theme.mono().inset.browse - tileCardX()
     end function
 
-    ' The card kind a tile tileW wide holds: a wide See All list's tiles are the wide card's
+    ' The card kind a tile tileW wide holds: a wide See All list's tiles are the wide card's, any other the library's
     function cardKind(tileW as integer) as string
         if tileW >= tileSize("landscape").w then return "landscape"
-        return "browse"
+        return "library"
     end function
 
     ' Settings → General → Dim Watched (on unless turned off), from the global theme
@@ -139,9 +142,15 @@ namespace BrowseLook
         return out
     end function
 
-    ' The rail's entries are railStep px apart
+    ' The rail's entries are railStep px apart (all 28 beside the grid, inside the screen's safe area)
     function railStep() as integer
-        return 26
+        return 24
+    end function
+
+    ' The rail never takes the remote, so its letters stay small and faint and only the marked one is drawn to be
+    ' read: larger, on a round chip that reaches no neighbour's ink
+    function railLook() as object
+        return { rest: 10, restOpacity: 0.35, marked: 18, chip: 38 }
     end function
 
     ' The rail entry marked: the Letter filter when set; else, sorted by Name, the focused title's letter (All when

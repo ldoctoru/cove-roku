@@ -288,8 +288,25 @@ sub test_card_sizes_follow_the_cards()
     d = createObject("roSGNode", "ContentNode")
     d.addFields({ landscape: true, densePoster: true })
     t_eq(PicBuffer_homeSize(d).w, 168, "dense")
-    t_eq(PicBuffer_browseSize(298).w, 270, "browse tile")
+    t_eq(PicBuffer_browseSize(300).w, 260, "library tile")
     t_eq(PicBuffer_browseSize(400).w, 360, "wide tile")
+end sub
+
+sub test_library_cards_held_at_once()
+    want = []
+    for i = 0 to 11
+        want.push(t_pb_card("l" + i.toStr(), 260, 390))
+    end for
+    fitted = PicBuffer_fit(want, {})
+    t_eq(fitted.count(), 7, "seven library cards inside the byte limit, as many as of the 270 x 405 ones")
+end sub
+
+sub test_search_posters_held_at_once()
+    want = []
+    for i = 0 to 11
+        want.push(t_pb_card("s" + i.toStr(), 240, 360))
+    end for
+    t_eq(PicBuffer_fit(want, {}).count(), 9, "nine of Search's posters inside the byte limit: two rows' worth of four")
 end sub
 
 sub test_likely_next()
@@ -437,10 +454,11 @@ end sub
 
 sub test_rows_plan_search_sizes_from_the_tile()
     content = t_pb_rows(5, 20, false)
-    g = { mode: "search", rowItemSize: [[216, 364]], width: 1220, visibleRows: 3, style: "dim", bdW: 0, bdH: 0, shown: "" }
+    g = { mode: "search", rowItemSize: [[280, 458]], width: 1180, visibleRows: 3, style: "dim", bdW: 0, bdH: 0, shown: "" }
     p = PicBuffer_rowsPlan(content, 0, 0, { row: 0, item: 0 }, g)
     t_ok(p.want.count() > 0, "a plan")
-    t_eq(p.want[0].w, UiKit_cardSize(SearchLook_tileKind(216)).w, "the width CatalogTile gives a tile this wide")
+    t_eq(p.want[0].w, 240, "the width CatalogTile gives a tile this wide")
+    t_eq(p.want[0].h, 360, "and its height")
 end sub
 
 ' A floating focus moves across the row and scrolls it only past the window's edge: with the window the page

@@ -35,18 +35,104 @@ namespace Theme
     '   card (focus.scale, whole px: monoLift).
     ' - shadow: under a focused card at (x - focus.shadowOut, y - focus.shadowOut), size (w + 2 x shadowOut,
     '   h + 2 x shadowOut); the 10 px drop is in the PNG.
-    ' - capsule*56 / *76: tabs and small pills (56) and hero pills (76), drawn at their own height (sideways only).
+    ' - capsule*52 / *56 / *76: a library's buttons (52), tabs and small pills (56) and hero pills (76), drawn at their own height (sideways only).
     ' - progressTrack / progressFill: 6 high (sideways only), progress.insetX from the sides, insetBottom up.
     ' - badge: white chip, badge.height high, badge.padX each side, black text (chrome.onFocus), type.badge.
     ' - check: white disc with a black tick, check.size, check.inset px in from the card's top-left.
     ' - resume ring: monoRingFrame(percent), ring.inset from bottom-right.
+    ' - error: the triangle over an error, 56 x 48, tinted with the error colour. spinner: 128 px, for a BusySpinner.
     function mono() as object
+        return palette(themeName())
+    end function
+
+    ' The theme in use: "navy" (Settings, Appearance), else "mono"
+    function themeName() as string
         if m.global <> invalid and m.global.hasField("theme")
             look = m.global.theme
-            if look <> invalid and look.uiTheme = "navy" then return palette("navy")
+            if look <> invalid and look.uiTheme = "navy" then return "navy"
         end if
-        return palette("mono")
+        return "mono"
     end function
+
+    ' Shades by role for screens and panels, beside mono's shared colours; apart from mono() because that is read on
+    ' every focus change and these are not. In the default look most roles are one of mono's text shades.
+    function tones() as object
+        return toneSet(themeName())
+    end function
+
+    function toneSet(name as string) as object
+        p = monochrome()
+        t = {
+            title: p.text,                  ' page titles, names and other lead text
+            plain: p.text,                  ' headings on the player's and Settings' panels, row titles
+            plain2: p.text2,                ' the lines under them
+            body: p.text,                   ' menu and list rows
+            note: p.text,                   ' the player's "Loading subtitles..."
+            chip: "0xFFFFFFED",             ' text in rating chips and media captions (white 93 %)
+            detail: "0xFFFFFFE0",           ' title page info line and overview (white 88 %)
+            soft: p.soft,                   ' status lines, MORE, second lines
+            series: p.soft,                 ' the series line of the Up Next cards
+            panelHead: p.soft,              ' the Subtitles panel's column heads and hints
+            panelValue: p.soft,             ' values on the player's panels
+            role: "0xFFFFFFBD",             ' a cast member's role (white 74 %)
+            value: "0xFFFFFFB3",            ' a Filters row's value (white 70 %)
+            second: p.text2,                ' meta lines, "..." marks
+            dim: p.text2,                   ' counts and the year under a card
+            heading: p.text2,               ' small section heads, file paths
+            label: p.text2,                 ' the caption inside a media pill
+            faint: "0xFFFFFF59",            ' resting hero dots, unavailable rows, thin tracks (white 35 %)
+            divider: "0xFFFFFF55",          ' between the title page's buttons and its media controls
+            track: "0xFFFFFF40",            ' the scrubber, a countdown, a card's initials (white 25 %)
+            rail: "0xFFFFFF33",             ' the title page's progress track (white 20 %)
+            onPill: p.chrome.onFocus,       ' text on a focused white pill or row
+            solid: "0x303034FF",            ' a resting button that must cover the picture behind it
+            panel: "0x1C1C1CFF",            ' flat cards, toasts, badges: the colour of mask_r18_charcoal
+            menu: "0x1C1C1CFF",             ' the options menu
+            filter: "0x1C1C1CFF",           ' the library's Filters panel
+            side: "0x15171CF2",             ' side panels: the raised surface, slightly see-through
+            sidePlayer: "0x15171CF2",       ' the same in the player
+            band: "0x181819D9",             ' behind the player's controls and its seek preview
+            badgeBed: withAlpha(p.surfaceRaised, "F5"),  ' under the badge on an episode's still
+            still: p.placeholder,           ' the Up Next still before it loads
+            tile: p.placeholder,            ' a card in the Home editor's preview
+            avatar: "0x363636FF",           ' an avatar without a picture
+            profile: "0x363636FF",          ' the same under "Who's watching?"
+            log: p.text,                    ' Diagnostics' log lines
+            sampleDark: "0x4D4D4DFF",       ' the Subtitles preview's sample picture, its dark half
+            sampleLight: "0xB3B3B3FF"       ' and its bright half
+        }
+        if name = "navy" then t.append(navyTones())
+        return t
+    end function
+
+    ' Navy's own shade where it isn't the default look's
+    function navyTones() as object
+        white = "0xFFFFFFFF"
+        return {
+            title: white, plain: "0xEDEDEDFF", plain2: "0xEDEDED99", body: "0xFFFFFFEB", note: "0xFFFFFFE6",
+            series: "0xFFFFFFD9", panelHead: "0xFFFFFFCE", panelValue: "0xFFFFFFDD", second: "0xFFFFFF9E",
+            dim: "0xFFFFFF99", heading: "0xFFFFFF8C", label: "0xFFFFFF80", onPill: "0x111111FF",
+            menu: "0x1C1C1EFF", filter: "0x202024FF", sidePlayer: "0x122133F5", badgeBed: "0x151518F5",
+            still: "0x2A2C33FF", tile: "0x333333FF", profile: "0x48484AFF", log: "0xEDEDEDDD",
+            sampleDark: "0x404D66FF", sampleLight: "0xBFB399FF"
+        }
+    end function
+
+    ' A token at another opacity: alpha = two hex digits
+    function withAlpha(color as string, alpha as string) as string
+        return color.left(8) + alpha
+    end function
+
+    ' Colours by node id ([[id, colour], ...]) from a component's init, as its XML can't name a token: a Poster's
+    ' tint, any other node's color
+    sub paint(root as object, colours as object)
+        for each c in colours
+            n = root.findNode(c[0])
+            if n <> invalid
+                if n.isSubtype("Poster") then n.blendColor = c[1] else n.color = c[1]
+            end if
+        end for
+    end sub
 
     function palette(name as string) as object
         p = monochrome()
@@ -56,6 +142,8 @@ namespace Theme
         p.text = "0xF7FAFCFF"
         p.text2 = "0xB7C7D7FF"
         p.tabRest = p.text2
+        p.captionRest = p.text
+        p.captionSubRest = p.text2
         p.surface = "0x122133FF"
         p.surfaceRaised = p.surface
         p.surfaceVariant = "0x233245FF"
@@ -67,7 +155,7 @@ namespace Theme
         p.progress.fill = p.selection
         p.focus.outlineColor = p.chrome.focus
         p.badgeText = p.chrome.focus
-        for each key in ["outline", "capsuleRest56", "capsuleSel56", "capsuleRest76", "capsuleSel76", "progressFill", "badge", "check"]
+        for each key in ["outline", "capsuleRest52", "capsuleSel52", "capsuleRest56", "capsuleSel56", "capsuleRest76", "capsuleSel76", "progressFill", "badge", "check"]
             p.images[key] = p.images[key].replace("/mono_", "/navy_")
         end for
         return p
@@ -77,11 +165,18 @@ namespace Theme
         ui = "pkg:/images/ui/"
         return {
             navy: false, bg: "0x000000FF", selection: "0xFFFFFFFF", badgeText: "0x000000FF",
+            white: "0xFFFFFFFF", black: "0x000000FF",
             surface: "0x0A0A0AFF",
             surfaceVariant: "0x0E0F12FF",
             surfaceRaised: "0x15171CFF",
             text: "0xEDEDEDFF",
             text2: "0xEDEDED99",
+            text3: "0xFFFFFF66",
+            captionRest: "0xEDEDED73",      ' a Home card's title while another card has the focus (45 %)
+            captionSubRest: "0xEDEDED52",   ' and its second line (32 %)
+            soft: "0xFFFFFFCC",
+            disabled: "0xFFFFFF6B",
+            placeholder: "0x262626FF",
             tabRest: "0xFFFFFF9E",
             hairline: "0xFFFFFF1F",
             hairlineDetails: "0xFFFFFF14",
@@ -97,6 +192,7 @@ namespace Theme
             radius: { card: 12, still: 18, badge: 6, panel: 22, flyout: 18 },
             poster: { w: 176, h: 264 },
             posterBrowse: { w: 270, h: 405 },
+            posterLibrary: { w: 260, h: 390 },
             posterSearch: { w: 240, h: 360 },
             landscape: { w: 360, h: 200 },
             cardGap: 40,
@@ -109,7 +205,7 @@ namespace Theme
             },
             focus: { scale: 1.05, outline: 4, outlineColor: "0xFFFFFFB3", shadowAlpha: 0.5, shadowBlur: 20, shadowDy: 10, shadowOut: 40 },
             progress: { height: 6, insetX: 10, insetBottom: 8, track: "0x0000008C", keyline: "0x00000059", fill: "0xEDEDEDFF", overlayLift: 16 },
-            pill: { height: 76, padX: 44, smallHeight: 56, smallPadX: 28 },
+            pill: { height: 76, padX: 44, smallHeight: 56, smallPadX: 28, compactHeight: 52 },
             round: 76,
             ring: { size: 44, inset: 12 },
             check: { size: 30, inset: 10 },
@@ -126,6 +222,9 @@ namespace Theme
             images: {
                 outline: ui + "mono_outline_r12.9.png",
                 shadow: ui + "mono_shadow_r12.9.png",
+                capsuleRest52: ui + "mono_capsule_rest_52.9.png",
+                capsuleSel52: ui + "mono_capsule_sel_52.9.png",
+                capsuleFocus52: ui + "mono_capsule_focus_52.9.png",
                 capsuleRest56: ui + "mono_capsule_rest_56.9.png",
                 capsuleSel56: ui + "mono_capsule_sel_56.9.png",
                 capsuleFocus56: ui + "mono_capsule_focus_56.9.png",
@@ -135,7 +234,10 @@ namespace Theme
                 progressTrack: ui + "mono_progress_track_6.9.png",
                 progressFill: ui + "mono_progress_fill_6.9.png",
                 badge: ui + "mono_badge_r6.9.png",
-                check: ui + "mono_check_30.png"
+                check: ui + "mono_check_30.png",
+                seeAll: ui + "mono_see_all_66.png",
+                error: ui + "mono_error_56.png",
+                spinner: ui + "mono_spinner_128.png"
             }
         }
     end function
@@ -168,17 +270,19 @@ namespace Theme
     end function
 
     ' (v1.5 flat) Scene.palette for the standard dialogs (message, PIN pad, keyboard dialogs): flat and neutral,
-    ' a dark grey panel, white text, the focused button solid white with dark text (keys quoted: case kept)
+    ' the app's dark grey panel and text, the focused button solid white with black text (keys quoted: case kept)
     function dialogColors() as object
+        p = monochrome()
+        t = toneSet("mono")
         return {
-            "DialogBackgroundColor": "0x1C1C1EFF",
-            "DialogTextColor": "0xFFFFFFEB",
-            "DialogSecondaryTextColor": "0xFFFFFF9E",
-            "DialogItemColor": "0xFFFFFFFF",
-            "DialogSecondaryItemColor": "0xFFFFFF1F",
-            "DialogFocusColor": "0xFFFFFFFF",
-            "DialogFocusItemColor": "0x111111FF",
-            "DialogFootprintColor": "0xFFFFFF33"
+            "DialogBackgroundColor": t.panel,
+            "DialogTextColor": p.text,
+            "DialogSecondaryTextColor": p.text2,
+            "DialogItemColor": p.white,
+            "DialogSecondaryItemColor": p.hairline,
+            "DialogFocusColor": p.chrome.focus,
+            "DialogFocusItemColor": p.chrome.onFocus,
+            "DialogFootprintColor": t.rail
         }
     end function
 
@@ -193,19 +297,20 @@ namespace Theme
             name = "navy"
             bgName = "deepnavy"
         end if
+        p = palette(name)
         look = {
             uiTheme: name, bgName: bgName, savedBackground: saved,
             bg: b[saved],
-            text: "0xFFFFFFFF",
+            text: p.text,
             ' (v1.5 flat) Apple TV / Emby-style flat tokens shared by every screen: a focused control is a plain white
             ' fill with dark content (no glow, glass, shine or zoom); unfocused controls are a faint white fill.
-            focusFill: "0xFFFFFFFF",
-            onFocus: "0x111111FF",
-            controlFill: "0xFFFFFF1F",
-            text1: "0xFFFFFFEB",
-            text2: "0xFFFFFF9E",
-            placeholder: "0x262626FF",
-            error: "0xFF9F0AFF",
+            focusFill: p.chrome.focus,
+            onFocus: p.chrome.onFocus,
+            controlFill: p.hairline,
+            text1: p.text,
+            text2: p.text2,
+            placeholder: p.placeholder,
+            error: p.error,
             ' (v1.4) Settings → General → Dim Watched: watched cards at 60 % (on unless switched off, as on the Mac)
             dimWatched: Util.readText("dimWatched") <> "off",
             maskPoster: ui + "mask_r12_" + bgName + ".9.png",
@@ -216,14 +321,9 @@ namespace Theme
             fade: ui + "fade_" + bgName + ".png"
         }
         if name = "navy"
-            p = palette(name)
             look.bg = p.bg
-            look.text = p.text
-            look.text1 = p.text
-            look.text2 = p.text2
             look.placeholder = p.surfaceRaised
             look.controlFill = p.chrome.rest
-            look.onFocus = p.bg
         end if
         return look
     end function

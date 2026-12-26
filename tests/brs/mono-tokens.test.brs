@@ -8,6 +8,10 @@ sub test_mono_colours()
     t_eq(mo.surfaceRaised, "0x15171CFF", "raised surface 15171C")
     t_eq(mo.text, "0xEDEDEDFF", "text EDEDED")
     t_eq(mo.text2, "0xEDEDED99", "secondary text EDEDED at 60 %")
+    t_eq(mo.captionRest, "0xEDEDED73", "Home card title at rest EDEDED at 45 %")
+    t_eq(mo.captionSubRest, "0xEDEDED52", "Home card second line at rest EDEDED at 32 %")
+    navy = Theme_palette("navy")
+    t_eq([navy.captionRest, navy.captionSubRest], [navy.text, navy.text2], "Navy keeps its own caption shades")
     t_eq(mo.tabRest, "0xFFFFFF9E", "resting tab label white 62 %")
     t_eq(mo.hairline, "0xFFFFFF1F", "hairline white 12 %")
     t_eq(mo.hairlineDetails, "0xFFFFFF14", "details hairline white 8 %")
@@ -55,6 +59,7 @@ sub test_mono_radii_and_cards()
     t_eq(mo.poster.h, 264, "poster 264 high")
     t_eq(mo.posterBrowse.w, 270, "Browse poster 270")
     t_eq(mo.posterBrowse.h, 405, "Browse poster 405")
+    t_eq(mo.posterLibrary, { w: 260, h: 390 }, "library poster 260 x 390")
     t_eq(mo.posterSearch.w, 240, "Search poster 240")
     t_eq(mo.posterSearch.h, 360, "Search poster 360")
     t_eq(mo.landscape.w, 360, "landscape 360")
@@ -165,6 +170,9 @@ sub test_mono_images()
     end for
     t_eq(imgs.outline, "pkg:/images/ui/mono_outline_r12.9.png", "card outline ring")
     t_eq(imgs.shadow, "pkg:/images/ui/mono_shadow_r12.9.png", "card shadow")
+    t_eq(imgs.capsuleRest52, "pkg:/images/ui/mono_capsule_rest_52.9.png", "resting capsule 52")
+    t_eq(imgs.capsuleSel52, "pkg:/images/ui/mono_capsule_sel_52.9.png", "selected capsule 52")
+    t_eq(imgs.capsuleFocus52, "pkg:/images/ui/mono_capsule_focus_52.9.png", "focused capsule 52")
     t_eq(imgs.capsuleRest56, "pkg:/images/ui/mono_capsule_rest_56.9.png", "resting capsule 56")
     t_eq(imgs.capsuleSel56, "pkg:/images/ui/mono_capsule_sel_56.9.png", "selected capsule 56")
     t_eq(imgs.capsuleFocus56, "pkg:/images/ui/mono_capsule_focus_56.9.png", "focused capsule 56")
@@ -190,9 +198,53 @@ end sub
 
 sub test_get_shared_colours()
     t = Theme_get()
+    mo = Theme_mono()
     t_eq(t.focusFill, "0xFFFFFFFF", "existing focusFill")
-    t_eq(t.text2, "0xFFFFFF9E", "existing text2")
-    t_eq(t.text1, "0xFFFFFFEB", "primary text on shared panels")
+    t_eq([t.text, t.text1, t.text2], [mo.text, mo.text, mo.text2], "shared text: the mono tokens")
+    t_eq([t.onFocus, t.controlFill], [mo.chrome.onFocus, mo.hairline], "shared controls: the mono tokens")
+    t_eq([t.error, t.placeholder], ["0xFF6961FF", "0x262626FF"], "the one error colour; the placeholder")
+end sub
+
+' Every shade in the default look is grey (red, green and blue within 8 of each other), so nothing typed as a
+' token brings a colour back
+sub test_tones_are_neutral()
+    tn = Theme_toneSet("mono")
+    for each k in tn
+        r = val(tn[k].mid(2, 2), 16)
+        g = val(tn[k].mid(4, 2), 16)
+        b = val(tn[k].mid(6, 2), 16)
+        t_ok(tn[k].len() = 10 and abs(r - g) <= 8 and abs(g - b) <= 8 and abs(r - b) <= 8, k + " is neutral: " + tn[k])
+    end for
+    t_eq([tn.title, tn.body, tn.second, tn.soft], ["0xEDEDEDFF", "0xEDEDEDFF", "0xEDEDED99", "0xFFFFFFCC"], "text roles")
+end sub
+
+' The shades Navy's screens had before the default look moved to the mono text colours
+sub test_navy_tones()
+    d = Theme_toneSet("mono")
+    n = Theme_toneSet("navy")
+    t_eq(n.count(), d.count(), "the same roles")
+    t_eq([n.title, n.plain, n.plain2, n.body, n.note], ["0xFFFFFFFF", "0xEDEDEDFF", "0xEDEDED99", "0xFFFFFFEB", "0xFFFFFFE6"], "lead text")
+    t_eq([n.series, n.panelHead, n.panelValue], ["0xFFFFFFD9", "0xFFFFFFCE", "0xFFFFFFDD"], "player panels")
+    t_eq([n.second, n.dim, n.heading, n.label], ["0xFFFFFF9E", "0xFFFFFF99", "0xFFFFFF8C", "0xFFFFFF80"], "second lines")
+    t_eq([n.menu, n.filter, n.sidePlayer, n.badgeBed], ["0x1C1C1EFF", "0x202024FF", "0x122133F5", "0x151518F5"], "panels")
+    t_eq([n.still, n.tile, n.profile, n.log, n.onPill], ["0x2A2C33FF", "0x333333FF", "0x48484AFF", "0xEDEDEDDD", "0x111111FF"], "beds and rows")
+    t_eq([n.soft, n.detail, n.solid, n.panel], [d.soft, d.detail, d.solid, d.panel], "shared by both looks")
+end sub
+
+' The shared rules under Navy: only the colours Navy names change
+sub test_navy_controls()
+    m.global = createObject("roSGNode", "Node")
+    m.global.addFields({ theme: { uiTheme: "navy" } })
+    t_eq(UiKit_togglePaint(true, false), { track: "0x76EBD3FF", knob: "0x08121FFF", knobX: 43 }, "on: the teal accent")
+    t_eq(UiKit_togglePaint(false, false), { track: "0xFFFFFF33", knob: "0xFFFFFFB3", knobX: 5 }, "off: as in the default look")
+    t_eq(UiKit_togglePaint(false, true), { track: "0x00000033", knob: "0x00000099", knobX: 5 }, "off, on a focused row")
+    t_eq(UiKit_settingsPaint(false), { fill: "0x233245FF", text: "0xF7FAFCFF", sub: "0xB7C7D7FF" }, "a row at rest")
+    t_eq(SettingsLook_panelColors(), { panel: "0x122133FF", title: "0xB7C7D7FF", shade: "0x000000B3" }, "a choice list")
+    t_eq(Theme_tones().title, "0xFFFFFFFF", "tones follow the theme in use")
+end sub
+
+sub test_with_alpha()
+    t_eq(Theme_withAlpha("0x000000FF", "B3"), "0x000000B3", "the same colour, another opacity")
 end sub
 
 sub test_navy_theme()
@@ -202,5 +254,15 @@ sub test_navy_theme()
     t_eq([n.selection, n.progress.fill, n.chrome.focus, n.chrome.onFocus], ["0x76EBD3FF", "0x76EBD3FF", "0xFFFFFFFF", n.bg], "selection and focus")
     t_eq(n.posterBrowse, Theme_palette("").posterBrowse, "geometry unchanged")
     t_eq(Theme_palette("unknown").bg, "0x000000FF", "unknown preference falls back")
+    t_eq([n.images.capsuleRest52, n.images.capsuleSel52], ["pkg:/images/ui/navy_capsule_rest_52.9.png", "pkg:/images/ui/navy_capsule_sel_52.9.png"], "Navy's own 52 px capsules")
     t_eq(n.images.check, "pkg:/images/ui/navy_check_30.png", "watched art")
+end sub
+
+' Roku's own dialogs take the same shades as the app's panels
+sub test_dialog_colours()
+    d = Theme_dialogColors()
+    t_eq([d["DialogBackgroundColor"], d["DialogTextColor"], d["DialogSecondaryTextColor"]], ["0x1C1C1CFF", "0xEDEDEDFF", "0xEDEDED99"], "panel and text")
+    t_eq([d["DialogItemColor"], d["DialogSecondaryItemColor"]], ["0xFFFFFFFF", "0xFFFFFF1F"], "items")
+    t_eq([d["DialogFocusColor"], d["DialogFocusItemColor"]], ["0xFFFFFFFF", "0x000000FF"], "focus: black on white")
+    t_eq([d["DialogFootprintColor"], d.count()], ["0xFFFFFF33", 8], "where the focus was")
 end sub

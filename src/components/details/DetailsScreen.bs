@@ -22,6 +22,9 @@ import "pkg:/source/Bazarr.bs"
 import "pkg:/source/DetailsLook.bs"
 
 sub init()
+    tn = Theme.tones()
+    mono = Theme.mono()
+    Theme.paint(m.top, [["progTrack", tn.rail], ["progFill", mono.white]])
     ' (v1.2) "Cove: details <ms> header / item answered / rows ready": from the screen's creation (MainScene
     ' creates and pushes it in one go)
     m.pushClock = createObject("roTimespan")
@@ -57,6 +60,8 @@ sub init()
     m.subLangs = []         ' [{ code, label }] subtitle languages of the series (from one episode)
     m.streamsFor = ""
     m.status = m.top.findNode("status")
+    m.loader = m.top.findNode("loader")
+    m.status.observeField("text", "onStatusText")
     m.episodeStatus = m.top.findNode("episodeStatus")
     ' (review19 PR6) the logo drawn and its spare (DetailsLook.logoStep): m.logo is always the one shown
     m.logo = m.top.findNode("logo")
@@ -81,10 +86,10 @@ sub init()
     styleText()
     m.actionHint = m.top.findNode("actionHint")
     m.actionHint.font = Theme.monoFont("semibold", 22)
-    m.actionHint.color = "0xFFFFFFFF"
+    m.actionHint.color = mono.white
     m.mediaHint = m.top.findNode("mediaHint")
     m.mediaHint.font = Theme.monoFont("medium", 22)
-    m.mediaHint.color = "0xFFFFFFED"
+    m.mediaHint.color = tn.chip
     m.btnGroup = m.top.findNode("buttons")
     m.inlineMedia = false
     m.restoreMedia = false
@@ -271,21 +276,28 @@ end sub
 ' tagline SemiBold 26, description Regular 26 at white 62 %, Director Regular / SemiBold 23, the mini title Bold 48
 sub styleText()
     mono = Theme.mono()
+    tn = Theme.tones()
+    lead = tn.title
+    detail = tn.detail
+    soft = tn.soft
+    faded = tn.dim
+    if mono.navy
+        lead = mono.text
+        detail = mono.text2
+        soft = mono.text2
+        faded = mono.text2
+    end if
     styles = [
-        ["title", "bold", 72, "0xFFFFFFFF"], ["epLine", "bold", 36, mono.text], ["tagline", "semibold", 26, mono.text],
-        ["ovMeasure", "regular", 26, "0xFFFFFFE0"], ["ov0", "regular", 26, "0xFFFFFFE0"], ["ov1", "regular", 26, "0xFFFFFFE0"],
-        ["ov2", "regular", 26, "0xFFFFFFE0"], ["ovMore", "bold", 22, "0xFFFFFFCC"], ["creditKey", "regular", 23, "0xFFFFFF99"],
-        ["creditName", "semibold", 23, mono.text], ["progText", "medium", 22, "0xFFFFFFE0"], ["miniTitle", "bold", 48, "0xFFFFFFFF"],
-        ["status", "medium", 28, "0xFFFFFFCC"]
+        ["title", "bold", 72, lead], ["epLine", "bold", 36, mono.text], ["tagline", "semibold", 26, mono.text],
+        ["ovMeasure", "regular", 26, detail], ["ov0", "regular", 26, detail], ["ov1", "regular", 26, detail],
+        ["ov2", "regular", 26, detail], ["ovMore", "bold", 22, soft], ["creditKey", "regular", 23, faded],
+        ["creditName", "semibold", 23, mono.text], ["progText", "medium", 22, detail], ["miniTitle", "bold", 48, lead],
+        ["status", "medium", 28, soft]
     ]
     for each s in styles
         l = m.top.findNode(s[0])
         l.font = Theme.monoFont(s[1], s[2])
         l.color = s[3]
-        if mono.navy and s[3] <> mono.text
-            l.color = mono.text2
-            if s[3] = "0xFFFFFFFF" then l.color = mono.text
-        end if
     end for
 end sub
 
@@ -305,6 +317,11 @@ sub onOpenSeason()
         return
     end if
     selectSeason(k, true)
+end sub
+
+' "Loading..." with no title on the page yet, not even a card's preview (which clears it): the spinner in the middle
+sub onStatusText()
+    m.loader.busy = m.item = invalid and m.status.text = "Loading..."
 end sub
 
 function itemPath() as string
@@ -596,7 +613,7 @@ end sub
 
 function skeletonColor() as string
     c = Util.toText(m.global.theme.placeholder)
-    if c = "" then c = "0x262626FF"
+    if c = "" then c = Theme.mono().placeholder
     return c
 end function
 
@@ -1003,7 +1020,7 @@ sub drawInfoRow(segs as object)
             ic.width = 22
             ic.height = 22
             ic.translation = [x, 7]
-            ic.blendColor = "0xFFFFFFE0"
+            ic.blendColor = Theme.tones().detail
             x = x + 28
         else if s.kind = "critic"
             ic = g.createChild("Poster")
@@ -1042,10 +1059,10 @@ function infoLabel(g as object, text as string, chip as boolean) as object
     lbl = g.createChild("Label")
     if chip
         lbl.font = Theme.monoFont("semibold", 19)
-        lbl.color = "0xFFFFFFED"
+        lbl.color = Theme.tones().chip
     else
         lbl.font = Theme.monoFont("medium", Theme.mono().type.detailMeta)
-        lbl.color = "0xFFFFFFE0"
+        lbl.color = Theme.tones().detail
     end if
     lbl.height = 36
     lbl.vertAlign = "center"
@@ -1220,7 +1237,7 @@ sub drawOverviewFocus()
     if on
         more.color = Theme.mono().chrome.onFocus
     else
-        more.color = "0xFFFFFFCC"
+        more.color = Theme.tones().soft
     end if
 end sub
 
@@ -2089,7 +2106,7 @@ sub buildMediaRow()
         divider.translation = [-19, 9]
         divider.width = 2
         divider.height = 38
-        divider.color = "0xFFFFFF55"
+        divider.color = Theme.tones().divider
         if previous <> "" then m.mediaIdx = NavUtil.indexOfId(m.mediaPills, previous)
     end if
     if m.mediaIdx < 0 or m.mediaIdx >= m.mediaPills.count() then m.mediaIdx = 0
@@ -2230,19 +2247,20 @@ end sub
 sub paintMedia()
     focused = m.state = "media" and m.picker = invalid and m.menu = invalid and m.barCueOff <> true
     mono = Theme.mono()
+    tn = Theme.tones()
     for i = 0 to m.mediaPills.count() - 1
         p = m.mediaPills[i]
         on = focused and i = m.mediaIdx
         p.bg.opacity = 1.0
-        p.bg.blendColor = "0xFFFFFFFF"
+        p.bg.blendColor = mono.white
         if p.glyph <> invalid
             if on
                 p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
                 p.glyph.blendColor = mono.chrome.onFocus
             else
                 p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
-                p.bg.blendColor = "0x303034FF"
-                p.glyph.blendColor = "0xFFFFFFFF"
+                p.bg.blendColor = tn.solid
+                p.glyph.blendColor = mono.white
             end if
         else if on
             p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
@@ -2252,13 +2270,13 @@ sub paintMedia()
         else
             if m.compact
                 p.bg.uri = UiKit.capsule(Int(p.bg.height), "focus")
-                p.bg.blendColor = "0x303034FF"
-                p.cap.color = "0xFFFFFFED"
-                p.lbl.color = "0xFFFFFFFF"
-                p.chev.blendColor = "0xFFFFFFFF"
+                p.bg.blendColor = tn.solid
+                p.cap.color = tn.chip
+                p.lbl.color = mono.white
+                p.chev.blendColor = mono.white
             else
                 p.bg.uri = UiKit.capsule(Int(p.bg.height), "rest")
-                p.cap.color = "0xFFFFFF80"
+                p.cap.color = tn.label
                 p.lbl.color = mono.text
                 p.chev.blendColor = mono.text
             end if

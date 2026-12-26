@@ -13,16 +13,16 @@ const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const ui = ["UiCard", "UiHero", "UiPill"].map((n) => `components/ui/${n}`);
 
 test("home cards: content node to the monochrome card, focus, See All, live change", async (t) => {
-    const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "home-look-card.brs", nodes: ["components/home/HomeCard", ...ui] });
-    assert.equal(r.cases, 11);
-    assert.ok(r.checks >= 56, `checks run: ${r.checks}`);
+    const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "home-look-card.brs", nodes: ["components/home/HomeCard", "components/home/HomeRowCard", ...ui] });
+    assert.equal(r.cases, 13);
+    assert.ok(r.checks >= 120, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
 test("home rows: tile sizes, the first row fully visible under the hero, the hero under the bar", async (t) => {
     const r = await runHarness(t, { component: "components/home/HomeScreen.brs", names: ["sizeRows", "placeRows"], stub: "home-look-rows.brs" });
-    assert.equal(r.cases, 4);
-    assert.ok(r.checks >= 19, `checks run: ${r.checks}`);
+    assert.equal(r.cases, 6);
+    assert.ok(r.checks >= 38, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });
 
@@ -53,11 +53,19 @@ test("home load: no focusable rows while loading; empty and failed loads reach t
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("home rows: the RowList in the monochrome look (96 px in, one focus cue, Inter row titles)", () => {
+test("home rows: the RowList in the monochrome look (80 px in, to the screen's right edge, one focus cue, Inter row titles)", () => {
     const x = read("src/components/home/HomeScreen.xml");
     const rows = /<RowList id="rows"[^>]*>/.exec(x)[0];
-    assert.match(rows, /translation="\[84,/, "96 px inset less the tile's half gap");
-    assert.match(rows, /rowLabelOffset="\[\[12,0\]\]"/, "row titles over the first card's edge");
+    const [, x0] = /translation="\[(\d+),/.exec(rows);
+    const [, w] = /itemSize="\[(\d+),/.exec(rows);
+    assert.equal(Number(x0) + 20, 80, "the first card 80 px in, after the tile's half gap");
+    assert.equal(Number(x0) + Number(w), 1920, "the rows run to the screen's right edge");
+    // the whole cards across (paging, HomeLook.spanOf, the picture buffer) are those of the 1728 px rows
+    for (const [tile, span] of [[400, 4], [216, 8], [192, 9]]) {
+        assert.equal(Math.floor(w / tile), span, `${tile} px tiles`);
+        assert.equal(Math.floor(1728 / tile), span, `${tile} px tiles before`);
+    }
+    assert.match(rows, /rowLabelOffset="\[\[20,0\]\]"/, "row titles in line with the first card");
     assert.match(rows, /drawFocusFeedback="false"/, "the card's lift is the only focus cue");
     assert.match(rows, /rowItemSpacing="\[\[0,0\]\]"/, "the 40 px gap is inside the tiles");
     assert.match(read("src/components/home/HomeScreen.bs"), /rowLabelFont = Theme\.monoFont\("semibold", mono\.type\.rowTitle\)/);
@@ -127,13 +135,12 @@ test("home OK: every card and the hero's info open the details page; the Play ke
     t.diagnostic(`${r.checks} checks passed`);
 });
 
-test("home cards: Home's rows and a library's Recommended shelves use HomeCard; the grids BrowseCard; the rest PosterItem", () => {
-    assert.match(read("src/components/home/HomeScreen.xml"), /<RowList id="rows"[^>]*itemComponentName="HomeCard"/);
-    // (review19 PR5) a library's Recommended shelves are rows of Home's cards; its grid and See All's draw BrowseCard
+test("home cards: Home's rows use HomeRowCard, a library's Recommended shelves HomeCard; the grids LibraryCard and BrowseCard; the rest PosterItem", () => {
+    assert.match(read("src/components/home/HomeScreen.xml"), /<RowList id="rows"[^>]*itemComponentName="HomeRowCard"/);
+    // (review19 PR5) a library's Recommended shelves are rows of Home's cards; its grid draws LibraryCard, See All's BrowseCard
     assert.match(read("src/components/library/LibraryScreen.xml"), /<RowList id="shelves"[^>]*itemComponentName="HomeCard"/);
-    for (const f of ["src/components/library/LibraryScreen.xml", "src/components/seeall/SeeAllScreen.xml"]) {
-        assert.match(read(f), /<MarkupGrid id="grid"[^>]*itemComponentName="BrowseCard"/, `${f}: BrowseCard grid`);
-    }
+    assert.match(read("src/components/library/LibraryScreen.xml"), /<MarkupGrid id="grid"[^>]*itemComponentName="LibraryCard"/);
+    assert.match(read("src/components/seeall/SeeAllScreen.xml"), /<MarkupGrid id="grid"[^>]*itemComponentName="BrowseCard"/);
     for (const f of ["src/components/search/SearchScreen.xml", "src/components/favorites/FavoritesScreen.xml"]) {
         assert.doesNotMatch(read(f), /HomeCard|BrowseCard/, `${f} unchanged`);
     }
@@ -159,7 +166,7 @@ const interWidth = (text, size, uri) => {
 test("home cards: Under Picture keeps S:E and the time left on a long resumed episode (HomeTask to HomeCard)", async (t) => {
     const r = await runHarness(t, {
         component: "components/tasks/HomeTask.brs", names: ["addRow", "homeCardsUnder", "markTextUnder"],
-        stub: "home-look-subline.brs", nodes: ["components/home/HomeCard", ...ui], measure: interWidth,
+        stub: "home-look-subline.brs", nodes: ["components/home/HomeCard", "components/home/HomeRowCard", ...ui], measure: interWidth,
     });
     assert.equal(r.cases, 3);
     assert.ok(r.checks >= 16, `checks run: ${r.checks}`);
@@ -172,7 +179,7 @@ test("home cards: Card Text On Picture puts the wide cards' caption on the art; 
             { component: "components/tasks/HomeTask.brs", names: ["addRow", "homeCardsUnder", "markTextUnder"] },
             { component: "components/home/HomeScreen.brs", names: ["sizeRows", "placeRows"] },
         ],
-        stub: "home-look-textlayout.brs", nodes: ["components/home/HomeCard", ...ui],
+        stub: "home-look-textlayout.brs", nodes: ["components/home/HomeCard", "components/home/HomeRowCard", ...ui],
     });
     assert.equal(r.cases, 9);
     assert.ok(r.checks >= 60, `checks run: ${r.checks}`);

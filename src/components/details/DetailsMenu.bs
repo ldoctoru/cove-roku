@@ -3,6 +3,12 @@ import "pkg:/source/Speak.bs"
 import "pkg:/source/UiKit.bs"
 
 sub init()
+    tn = Theme.tones()
+    mono = Theme.mono()
+    Theme.paint(m.top, [
+        ["bg", tn.menu], ["headTitle", tn.body], ["headSub", tn.second], ["headLine", mono.hairline],
+        ["caption", tn.heading], ["moreUp", tn.second], ["moreDown", tn.second]
+    ])
     m.panelGroup = m.top.findNode("panelGroup")
     m.bg = m.top.findNode("bg")
     m.rowsGroup = m.top.findNode("rows")
@@ -10,10 +16,11 @@ sub init()
     m.offset = 0
     m.visibleRows = 0
     m.rowH = 62
+    m.fillH = 56
     m.headH = 0
     m.spokeTitle = false
     m.spokenKey = ""
-    m.onFocus = "0x111111FF"
+    m.onFocus = mono.chrome.onFocus
     t = m.global.theme
     if t <> invalid and t.onFocus <> invalid then m.onFocus = t.onFocus
     m.top.observeField("focusedChild", "onFocusChanged")
@@ -26,13 +33,18 @@ function menuOptions() as object
 end function
 
 function isMono() as boolean
-    return m.top.look = "mono"
+    return m.top.look = "mono" or m.top.look = "library"
 end function
 
-' (review19 PR6) The monochrome panel: the raised surface, Inter type, rows 60 high
+' (review19 PR6) The monochrome panel: the raised surface, Inter type, rows 60 high (a library's: 57)
 sub styleMono()
     mono = Theme.mono()
     m.rowH = 60
+    m.fillH = 56
+    if m.top.look = "library"
+        m.rowH = 57
+        m.fillH = 52
+    end if
     m.bg.blendColor = mono.surfaceRaised
     m.bg.opacity = 0.97
     m.onFocus = mono.chrome.onFocus
@@ -127,6 +139,8 @@ end sub
 ' current choice), a thin line above a new group
 sub drawRows()
     opts = menuOptions()
+    tn = Theme.tones()
+    pal = Theme.mono()
     g = m.rowsGroup
     g.removeChildrenIndex(g.getChildCount(), 0)
     w = m.w
@@ -142,7 +156,7 @@ sub drawRows()
                 line.width = w - 48
                 line.height = 2
                 line.translation = [24, 0]
-                line.color = "0xFFFFFF1F"
+                line.color = pal.hairline
             end if
             mono = isMono()
             if focused
@@ -153,13 +167,13 @@ sub drawRows()
                 fill.translation = [12, 3]
                 if mono
                     ' (the pure white capsule, the page's focus cue)
-                    fill.uri = UiKit.capsule(56, "focus")
-                    fill.height = 56
+                    fill.uri = UiKit.capsule(m.fillH, "focus")
+                    fill.height = m.fillH
                     fill.translation = [12, 2]
                 end if
             end if
-            fg = "0xFFFFFFEB"
-            if m.top.mediaChoices then fg = "0xFFFFFFFF"
+            fg = tn.body
+            if m.top.mediaChoices then fg = pal.white
             if focused then fg = m.onFocus
             lbl = row.createChild("Label")
             if mono
@@ -168,11 +182,9 @@ sub drawRows()
                 if focused then weight = "semibold"
                 lbl.font = Theme.monoFont(weight, 26)
             else
-                f = createObject("roSGNode", "Font")
-                f.uri = "font:MediumSystemFontFile"
-                if focused then f.uri = "font:BoldSystemFontFile"
-                f.size = 26
-                lbl.font = f
+                weight = "medium"
+                if focused then weight = "bold"
+                lbl.font = Theme.monoFont(weight, 26)
             end if
             lbl.text = Util.toText(o.label)
             lbl.color = fg

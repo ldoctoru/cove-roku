@@ -9,8 +9,9 @@ namespace UiKit
     ' A pill's height, side padding and label size: "hero" (Resume, 76) or "small" (tool bar, 56)
     function pillSize(size as string) as object
         p = Theme.mono().pill
-        if size = "small" then return { h: p.smallHeight, padX: p.smallPadX, text: 24 }
-        return { h: p.height, padX: p.padX, text: 28 }
+        if size = "small" then return { h: p.smallHeight, padX: p.smallPadX, text: 24, weight: "semibold" }
+        if size = "compact" then return { h: p.compactHeight, padX: p.smallPadX, text: 24, weight: "medium" }
+        return { h: p.height, padX: p.padX, text: 28, weight: "semibold" }
     end function
 
     ' A label's text width in px, measured unconstrained on one line (0 for no text)
@@ -36,10 +37,15 @@ namespace UiKit
         return w
     end function
 
-    ' The capsule 9-patch for a height (56 or 76) and state ("rest", "sel", "focus"); a plain string, as a Poster's
+    ' The capsule 9-patch for a height (52, 56 or 76) and state ("rest", "sel", "focus"); a plain string, as a Poster's
     ' uri field takes no boxed roString
     function capsule(h as integer, state as string) as string
         img = Theme.mono().images
+        if h = 52
+            if state = "focus" then return img.capsuleFocus52
+            if state = "sel" then return img.capsuleSel52
+            return img.capsuleRest52
+        end if
         if h = 56
             if state = "focus" then return img.capsuleFocus56
             if state = "sel" then return img.capsuleSel56
@@ -108,14 +114,22 @@ namespace UiKit
         return i
     end function
 
-    ' Card art size: "poster" (rows, 176 x 264), "browse" (270 x 405) or "landscape" (360 x 200)
+    ' Card art size: "poster" (rows, 176 x 264), "browse" (270 x 405), "library" (260 x 390), "search" (240 x 360)
+    ' or "landscape" (360 x 200)
     function cardSize(kind as string) as object
         mono = Theme.mono()
         s = mono.poster
         if kind = "dense" then return { w: 168, h: 252 }
         if kind = "browse" then s = mono.posterBrowse
+        if kind = "library" then s = mono.posterLibrary
+        if kind = "search" then s = mono.posterSearch
         if kind = "landscape" then s = mono.landscape
         return { w: s.w, h: s.h }
+    end function
+
+    ' The posters of the library's grid look: the caption centred, 16 px under the card and down by the lift
+    function gridPoster(kind as string) as boolean
+        return kind = "library" or kind = "search"
     end function
 
     ' The art's rect: its own at rest; focused, the 1.05 lift, the same whole px on both sides (Theme.monoLift)
@@ -187,11 +201,18 @@ namespace UiKit
         return out
     end function
 
-    ' The two-line caption under h px of art: title (24, 30 high) 18 px under, second line (20, 26 high) 4 under
-    function captionLayout(h as integer) as object
-        titleY = h + 18
+    ' The two-line caption under h px of art: title (24, 30 high) gap px under, second line (20, 26 high) 4 under
+    function captionLayout(h as integer, gap = 18 as integer) as object
+        titleY = h + gap
         subY = titleY + 30 + 4
         return { titleY: titleY, subY: subY, total: subY + 26 }
+    end function
+
+    ' The caption's gap under a card of Home's rows or a grid poster, by its kind
+    function rowCaptionGap(kind as string) as integer
+        if kind = "landscape" then return 14
+        if gridPoster(kind) then return 16
+        return 22
     end function
 
     ' (review19 PR4) The caption on the art instead (Home's Card Text On Picture) for the (lifted) art rect r: the
@@ -292,18 +313,18 @@ namespace UiKit
             return { track: mono.selection, knob: mono.bg, knobX: knobX }
         end if
         if onLight
-            if isOn then return { track: "0x000000FF", knob: "0xFFFFFFFF", knobX: knobX }
-            return { track: "0x00000033", knob: "0x00000099", knobX: knobX }
+            if isOn then return { track: mono.black, knob: mono.white, knobX: knobX }
+            return { track: Theme.withAlpha(mono.black, "33"), knob: Theme.withAlpha(mono.black, "99"), knobX: knobX }
         end if
-        if isOn then return { track: "0xFFFFFFFF", knob: "0x000000FF", knobX: knobX }
-        return { track: "0xFFFFFF33", knob: "0xFFFFFFB3", knobX: knobX }
+        if isOn then return { track: mono.white, knob: mono.black, knobX: knobX }
+        return { track: Theme.withAlpha(mono.white, "33"), knob: Theme.withAlpha(mono.white, "B3"), knobX: knobX }
     end function
 
     ' A Settings row's colours: rest white 7 % with light text; focused white with black text (no scale)
     function settingsPaint(isFocused as boolean) as object
         mono = Theme.mono()
         if isFocused then return { fill: mono.chrome.focus, text: mono.chrome.onFocus, sub: mono.chrome.onFocus.left(8) + "99" }
-        subColor = "0xFFFFFF66"
+        subColor = mono.text3
         if mono.navy then subColor = mono.text2
         return { fill: mono.chrome.rest, text: mono.text, sub: subColor }
     end function

@@ -16,6 +16,9 @@ WHITE = (255, 255, 255)
 NINE = {
     "mono_outline_r12.9.png": ((12, 28), (12, 28)),
     "mono_shadow_r12.9.png": ((79, 81), (79, 81)),
+    "mono_capsule_rest_52.9.png": ((26, 78), (25, 27)),
+    "mono_capsule_sel_52.9.png": ((26, 78), (25, 27)),
+    "mono_capsule_focus_52.9.png": ((26, 78), (25, 27)),
     "mono_capsule_rest_56.9.png": ((28, 84), (27, 29)),
     "mono_capsule_sel_56.9.png": ((28, 84), (27, 29)),
     "mono_capsule_focus_56.9.png": ((28, 84), (27, 29)),
@@ -105,15 +108,15 @@ class CapsuleTests(unittest.TestCase):
     # The rim is the border over the fill (CSS paints the background under the border):
     # 7 % + 9 % -> 1 - 0.93 x 0.91 = 15.4 % (39); 14 % + 10 % -> 1 - 0.86 x 0.90 = 22.6 % (58)
     def test_rest_7_with_9_border(self) -> None:
-        for h in (56, 76):
+        for h in (52, 56, 76):
             self.check("mono_capsule_rest_%d.9.png" % h, h, 18, 39)
 
     def test_selected_14_with_10_border(self) -> None:
-        for h in (56, 76):
+        for h in (52, 56, 76):
             self.check("mono_capsule_sel_%d.9.png" % h, h, 36, 58)
 
     def test_focus_pure_white(self) -> None:
-        for h in (56, 76):
+        for h in (52, 56, 76):
             self.check("mono_capsule_focus_%d.9.png" % h, h, 255, 255)
 
 
@@ -137,10 +140,11 @@ class ProgressTests(unittest.TestCase):
 class StatusTests(unittest.TestCase):
     def test_no_green_art_in_package(self) -> None:
         for path in (ROOT / "src").rglob("*.png"):
-            # These three controls deliberately use the Navy teal palette.
+            # These controls deliberately use the Navy teal palette.
             # Their exact colours are verified below. Watch status stays neutral.
             if path.parent == UI and path.name in {
-                "navy_progress_fill_6.9.png", "navy_capsule_sel_56.9.png", "navy_capsule_sel_76.9.png"
+                "navy_progress_fill_6.9.png", "navy_capsule_sel_52.9.png", "navy_capsule_sel_56.9.png",
+                "navy_capsule_sel_76.9.png"
             }:
                 continue
             with self.subTest(path=path), Image.open(path) as image:
@@ -161,6 +165,16 @@ class StatusTests(unittest.TestCase):
         self.assertTrue(max(tick[:3]) < 60 and tick[3] == 255, tick)
         self.assertEqual(img.getpixel((0, 0))[3], 0)
 
+    def test_see_all_flat_disc_white_arrow(self) -> None:
+        img = load("mono_see_all_66.png")
+        self.assertEqual(img.size, (66, 66))
+        self.assertEqual(img.getpixel((0, 0))[3], 0, "round")
+        # one flat fill: the same white 10 % above, below and left of the arrow
+        for at in ((33, 8), (33, 57), (8, 33)):
+            self.assertEqual(img.getpixel(at), WHITE + (26,), at)
+        for at in ((28, 33), (44, 33)):
+            self.assertTrue(white(img.getpixel(at), 0) and img.getpixel(at)[3] >= 250, at)
+
     def test_count_and_resume(self) -> None:
         self.assertEqual(load("badge_capsule.9.png").getpixel((18, 18)), WHITE + (255,))
         ring = load("mono_ring_44_050.png")
@@ -168,8 +182,24 @@ class StatusTests(unittest.TestCase):
         self.assertGreater(ring.getpixel((41, 22))[3], 240)
         self.assertLess(ring.getpixel((2, 22))[3], 80)
 
+    def test_error_triangle(self) -> None:
+        img = load("mono_error_56.png")
+        self.assertEqual(img.size, (56, 48))
+        self.assertTrue(white(img.getpixel((10, 42))), "filled near its base")
+        self.assertEqual(img.getpixel((2, 4))[3], 0, "clear beside its tip")
+        self.assertLess(img.getpixel((28, 24))[3], 20, "the mark is cut out")
+        self.assertGreater(img.getpixel((28, 34))[3], 235, "between the bar and the dot")
+        self.assertLess(img.getpixel((28, 39))[3], 20, "the dot is cut out")
+
+    def test_spinner_is_a_flat_arc_on_a_faint_ring(self) -> None:
+        img = load("mono_spinner_128.png")
+        self.assertEqual(img.size, (128, 128))
+        self.assertGreater(img.getpixel((108, 19))[3], 245, "the arc, top right")
+        self.assertTrue(35 <= img.getpixel((19, 108))[3] <= 55, "the ring, bottom left")
+        self.assertEqual(img.getpixel((64, 64))[3], 0, "clear inside")
+
     def test_status_art_is_grayscale(self) -> None:
-        for n in [*NINE, "mono_check_30.png", "badge_capsule.9.png", "badge_watched.png",
+        for n in [*NINE, "mono_check_30.png", "mono_see_all_66.png", "mono_error_56.png", "mono_spinner_128.png", "badge_capsule.9.png", "badge_watched.png",
                   *(p.name for p in UI.glob("mono_ring_*.png"))]:
             with self.subTest(name=n):
                 img = load(n)
@@ -182,7 +212,7 @@ class StatusTests(unittest.TestCase):
 class NavyAssetTests(unittest.TestCase):
     def test_navy_surfaces_keep_the_same_dimensions(self):
         for state, rgb in (("rest", (35, 50, 69)), ("sel", (25, 60, 71))):
-            for height in (56, 76):
+            for height in (52, 56, 76):
                 name = f"navy_capsule_{state}_{height}.9.png"
                 image = load(name)
                 self.assertEqual(image.size, load(name.replace("navy_", "mono_")).size)

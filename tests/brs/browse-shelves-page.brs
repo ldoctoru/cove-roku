@@ -11,6 +11,7 @@ sub init()
     m.shelves.addFields({ rowItemSize: [], rowHeights: [], rowItemFocused: [0, 0] })
     m.shelves.addField("content", "node", false)
     m.status = m.top.createChild("Label")
+    m.status.addFields({ busy: false })
     m.status.visible = false
     m.view = "recommended"
     m.inSeg = false

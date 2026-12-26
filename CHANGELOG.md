@@ -2,6 +2,25 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.24.0] - 2026-12-26
+
+### Changed
+
+- Text that still used Roku's system font (the focused title on Home, the options menus, the library's Filters, Items without Poster, New Episodes, What's New, Chapters, player buttons, toasts, hints and error panels) is now Inter at the same size. Subtitles and their preview keep the Roku caption font.
+- Screens and panels take their colors from one set of tokens, so page titles, menu rows and second lines share the same white and grey. Navy and the Background choices keep their own colors.
+- The channel icon, the splash and the logo in page headers are flat and neutral: a dark grey tile with a white play mark and the name once, in Inter, on black instead of dark blue. The splash logo keeps its size and place.
+- Home rows have more room: the row title is 34 px above the cards instead of 12 and in line with the first card, which starts at x 80, and the rows run to the right edge of the screen. Titles under the cards are dimmer until a card has the focus, and move down with it. See All shows an arrow over its label. Dense Posters and Card Text On Picture follow the same spacing.
+- Library grids have slightly smaller posters (260 x 390) with more room between them. A focused poster lifts as on Home, and titles are centered under the posters. The Sort and Filters buttons are slimmer and sit lower, with the grid below them. Filters opens in the middle of the screen with a larger title, and Sort is a little wider. The letters at the right edge are small and faint, except the current one, which is larger on a round mark.
+- See All and the poster tabs of Favorites use the library's posters and spacing. See All has a smaller title with the count under it, and its grid starts lower. Favorites shows placeholder cards while it loads, and its empty messages are centered. Search shows larger posters (240 x 360), four across beside the keyboard and still in rows by kind. Before you type, and when nothing is found, its message is centered in the results area.
+
+- Errors show a triangle with a larger title and a dimmer second line, and empty pages a smaller title and text. Their buttons are the taller flat pills used on Home. The player's error box is as high as its message needs. Toasts and the Options hint use Inter SemiBold.
+- Home, a library's Recommended tab, Now Playing, New Episodes and a title opened without a preview show a turning ring while they load. Pages with placeholder cards keep those.
+- Roku's own dialogs (messages, keyboard, PIN) use the app's neutral grey and white. Their buttons and keys are unchanged.
+
+### Fixed
+
+- Errors use one color: the error panel's icon is the red used elsewhere instead of orange, the error line of Items without Poster is red too, and the "Autoplay may still start" note is the warning yellow.
+
 ## [1.23.0] - 2026-12-24
 
 ### Added

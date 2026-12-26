@@ -2,7 +2,6 @@ import "pkg:/source/Theme.bs"
 import "pkg:/source/UiKit.bs"
 import "pkg:/source/Util.bs"
 import "pkg:/source/NavUtil.bs"
-import "pkg:/source/HomeLook.bs"
 import "pkg:/source/BrowseLook.bs"
 import "pkg:/source/DetailsLook.bs"
 
@@ -14,7 +13,7 @@ import "pkg:/source/DetailsLook.bs"
 namespace SearchLook
 
     ' Search's groups, in screen order: Movies, then Series, then People (the mockup's), then Collections and
-    ' Episodes (kept). tile: "poster" (176 x 264), "person" (the round photo) or "landscape" (360 x 200)
+    ' Episodes (kept). tile: "poster" (240 x 360), "person" (the round photo) or "landscape" (360 x 200)
     function searchGroups() as object
         return [
             { key: "movies", title: "Movies", tile: "poster" },
@@ -54,15 +53,31 @@ namespace SearchLook
         return out
     end function
 
-    ' A results row's tile [w, h] (RowList rowItemSize) for its kind: Home's poster or wide tile (the card, the
-    ' 40 px gap, the lift room and the caption), a person's round photo tile (Settings → Cast & Crew Large: wider)
+    ' A results row's tile [w, h] (RowList rowItemSize) for its kind: Search's poster or the wide card's tile (the
+    ' card, the 40 px gap, the lift room and the caption), a person's round photo tile
+    ' (Settings → Cast & Crew Large: wider)
     function rowTile(tile as string, castLarge as boolean) as object
         if tile = "person"
             c = DetailsLook.castTile(castLarge)
             return [c.w, c.h]
         end if
-        t = HomeLook.tileSize(tile = "landscape")
+        kind = "search"
+        if tile = "landscape" then kind = "landscape"
+        t = BrowseLook.tileSize(kind)
         return [t.w, t.h]
+    end function
+
+    ' Where the results list sits on the page { x, y, w, h }: beside the keyboard, the first card at x 760 and four
+    ' posters ending at the right inset, or across the page (All groups), the first card at x 80 and as wide as six
+    ' library tiles. h: a poster row with its title
+    function resultsList(across as boolean) as object
+        x = 760 - BrowseLook.tileCardX()
+        w = 1920 - x
+        if across
+            x = BrowseLook.gridX()
+            w = BrowseLook.columns("library") * BrowseLook.tileSize("library").w
+        end if
+        return { x: x, y: 44, w: w, h: BrowseLook.tileSize("search").h + rowLabelH() }
     end function
 
     ' A group title's room above its row (Inter SemiBold 36)
@@ -70,11 +85,11 @@ namespace SearchLook
         return 52
     end function
 
-    ' The card a tile tileW wide holds: the wide card, the library's grid card, else the row poster
+    ' The card a tile tileW wide holds: the wide card, the library's grid card, else Search's poster
     function tileKind(tileW as integer) as string
         if tileW >= BrowseLook.tileSize("landscape").w then return "landscape"
-        if tileW >= BrowseLook.tileSize("browse").w then return "browse"
-        return "poster"
+        if tileW >= BrowseLook.tileSize("library").w then return "library"
+        return "search"
     end function
 
     ' The Favorites tabs (UiSegTabs): Movies, Series, Episodes, People, Collections
@@ -97,14 +112,14 @@ namespace SearchLook
         return "movies"
     end function
 
-    ' A Favorites tab's grid tile { w, h, columns }: the library's Browse card (6 across), the wide card for
+    ' A Favorites tab's grid tile { w, h, columns }: the library's card (6 across), the wide card for
     ' episodes (4 across), the round photo for people (as many as fit the 1800 px row)
     function gridTile(tabId as string, castLarge as boolean) as object
         if tabId = "people"
             c = DetailsLook.castTile(castLarge)
             return { w: c.w, h: c.h, columns: Int(1800 / c.w) }
         end if
-        kind = "browse"
+        kind = "library"
         if tabId = "episodes" then kind = "landscape"
         t = BrowseLook.tileSize(kind)
         return { w: t.w, h: t.h, columns: BrowseLook.columns(kind) }

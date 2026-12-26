@@ -18,6 +18,9 @@ const PYTHON = process.env.PYTHON || "python3";
 const EXPECTED = {
     "mono_outline_r12.9.png": [42, 42],
     "mono_shadow_r12.9.png": [162, 162],
+    "mono_capsule_rest_52.9.png": [106, 54],
+    "mono_capsule_sel_52.9.png": [106, 54],
+    "mono_capsule_focus_52.9.png": [106, 54],
     "mono_capsule_rest_56.9.png": [114, 58],
     "mono_capsule_sel_56.9.png": [114, 58],
     "mono_capsule_focus_56.9.png": [114, 58],
@@ -28,6 +31,9 @@ const EXPECTED = {
     "mono_progress_fill_6.9.png": [26, 8],
     "mono_badge_r6.9.png": [26, 26],
     "mono_check_30.png": [30, 30],
+    "mono_see_all_66.png": [66, 66],
+    "mono_error_56.png": [56, 48],
+    "mono_spinner_128.png": [128, 128],
 };
 const RINGS = Array.from({ length: 21 }, (_, i) => `mono_ring_44_${String(i * 5).padStart(3, "0")}.png`);
 

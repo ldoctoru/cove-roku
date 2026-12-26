@@ -887,6 +887,48 @@ def mono_check(size=30, disc=MONO_WHITE + (255,), tick=(0, 0, 0, 255)):
     return down(img, size, size)
 
 
+def mono_see_all(size=66):
+    """The See All tile's mark: a flat disc, white 10 % (a round button at rest), with a white arrow to the right."""
+    mask = Image.new("L", (size * S, size * S), 0)
+    n = size * S
+    ImageDraw.Draw(mask).ellipse([0, 0, n - 1, n - 1], fill=mono_alpha(10))
+    d = ImageDraw.Draw(mask)
+    w = 4 * S
+    tip, mid, head = 47 * S, n // 2, 10 * S
+    d.line([(20 * S, mid), (tip, mid)], fill=255, width=w)
+    d.line([(tip - head, mid - head), (tip, mid), (tip - head, mid + head)], fill=255, width=w, joint="curve")
+    for x, y in ((20 * S, mid), (tip, mid), (tip - head, mid - head), (tip - head, mid + head)):
+        d.ellipse([x - w // 2, y - w // 2, x + w // 2, y + w // 2], fill=255)
+    img = Image.new("RGBA", (size, size), MONO_WHITE + (0,))
+    img.putalpha(mask.resize((size, size), Image.LANCZOS))
+    return img
+
+
+def mono_error():
+    """The mark over an error: a filled triangle with round corners, 56 x 48, the "!" cut out of it (tinted by the app)."""
+    w, h = 56, 48
+    mask = Image.new("L", (w * S, h * S), 0)
+    d = ImageDraw.Draw(mask)
+    r = 5 * S
+    # the corners' centres: the shape grows by r around them and fills the box
+    pts = [(28 * S, 6.5 * S), (w * S - 1 - r, h * S - 1 - r), (r, h * S - 1 - r)]
+    d.polygon(pts, fill=255)
+    for i in range(3):
+        d.line([pts[i], pts[(i + 1) % 3]], fill=255, width=2 * r)
+    for x, y in pts:
+        d.ellipse([x - r, y - r, x + r, y + r], fill=255)
+    d.rounded_rectangle([25.5 * S, 15 * S, 30.5 * S, 31 * S], 2.5 * S, fill=0)
+    d.ellipse([25 * S, 36 * S, 31 * S, 42 * S], fill=0)
+    img = Image.new("RGBA", (w, h), MONO_WHITE + (0,))
+    img.putalpha(mask.resize((w, h), Image.LANCZOS))
+    return img
+
+
+def mono_spinner(size=128, width=10):
+    """The loading ring BusySpinner turns: a quarter arc on a faint ring, as the player's loading ring."""
+    return Image.alpha_composite(arc(size, width, 100, (255, 255, 255, 46)), arc(size, width, 25))
+
+
 def draw_mono():
     white = (255, 255, 255)
     save(mono_fixture_bright(), "mono_fixture_bright.png")
@@ -899,9 +941,9 @@ def draw_mono():
     # Card shadow: place at (x - 40, y - 40), size (w + 80, h + 80); the 2 px middle of an 80 px card stretches
     c = 80 + 2 * MONO_SHADOW_OUT
     save(nine(mono_shadow(), stretch_x=(c // 2 - 1, c // 2 + 1), stretch_y=(c // 2 - 1, c // 2 + 1)), "mono_shadow_r12.9.png")
-    # Capsules: tabs and small pills (56) and hero pills (76). Resting chrome white 7 % + 9 % border, selected
+    # Capsules: a library's buttons and panel rows (52), tabs and small pills (56) and hero pills (76). Resting chrome white 7 % + 9 % border, selected
     # 14 % + 10 % border, focused pure white (black content)
-    for h in (56, 76):
+    for h in (52, 56, 76):
         save(mono_capsule(h, 7, 9), "mono_capsule_rest_%d.9.png" % h)
         save(mono_capsule(h, 14, 10), "mono_capsule_sel_%d.9.png" % h)
         save(mono_capsule(h, 100, 0), "mono_capsule_focus_%d.9.png" % h)
@@ -917,12 +959,15 @@ def draw_mono():
          "mono_badge_r6.9.png")
     # Watched check, 30 px, 10 px in from the card's top-left
     save(mono_check(30), "mono_check_30.png")
+    save(mono_see_all(), "mono_see_all_66.png")
+    save(mono_error(), "mono_error_56.png")
+    save(mono_spinner(), "mono_spinner_128.png")
     ink = (6, 17, 27, 230)
     save(mono_check(30, ink, WHITE), "navy_check_30.png")
     save(nine(shape(24, 24, 6, ink), stretch_x=(6, 18), stretch_y=(6, 18)), "navy_badge_r6.9.png")
     save(nine(shape(24, 6, 3, (118, 235, 211, 255)), stretch_x=(3, 21), stretch_y=(2, 4)), "navy_progress_fill_6.9.png")
     save(nine(ring(40, 40, 12, 4, WHITE)), "navy_outline_r12.9.png")
-    for h in (56, 76):
+    for h in (52, 56, 76):
         for state, rgb in (("rest", (35, 50, 69)), ("sel", (25, 60, 71))):
             save(nine(shape(2*h, h, h//2, rgb + (255,)), stretch_x=(h//2, 3*h//2),
                       stretch_y=(h//2-1, h//2+1)), f"navy_capsule_{state}_{h}.9.png")

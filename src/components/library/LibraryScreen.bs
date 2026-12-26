@@ -16,6 +16,8 @@ import "pkg:/source/BrowseLook.bs"
 import "pkg:/source/PicBuffer.bs"
 
 sub init()
+    tn = Theme.tones()
+    Theme.paint(m.top, [["title", tn.title], ["info", tn.dim], ["status", tn.soft], ["letterText", tn.title]])
     m.grid = m.top.findNode("grid")
     m.status = m.top.findNode("status")
     m.errorPanel = m.top.findNode("errorPanel")
@@ -210,7 +212,7 @@ sub applyLayout()
         layoutHeader()
     else
         ' (the count at the right end of the pills' row)
-        info.height = 56
+        info.height = UiKit.pillSize("compact").h
         info.vertAlign = "center"
         info.horizAlign = "right"
         info.translation = [lay.infoX, lay.barY]
@@ -218,7 +220,7 @@ sub applyLayout()
     m.seg.translation = [lay.barX, lay.segY]
     b = m.top.findNode("bar")
     b.translation = [lay.barX, lay.barY]
-    tile = BrowseLook.tileSize("browse")
+    tile = BrowseLook.tileSize("library")
     m.grid.translation = [BrowseLook.gridX(), lay.gridY]
     m.grid.itemSize = [tile.w, tile.h]
     m.skeleton.translation = [lay.barX, lay.skeletonY]
@@ -604,9 +606,10 @@ sub openBarMenu(purpose as string, caption as string, options as object, selecte
     d.caption = caption
     d.title = caption
     d.purpose = purpose
+    d.look = "library"
     d.panelWidth = width
     d.selectedId = selectedId
-    d.anchor = [barPillX(m.barIdx), m.lay.barY + 64]
+    d.anchor = [barPillX(m.barIdx), m.lay.barY + UiKit.pillSize("compact").h + 8]
     d.options = options
     d.observeField("chosen", "onBarMenuChosen")
     d.observeField("cancelled", "closeBarMenu")
@@ -660,7 +663,7 @@ sub openSortMenu()
     for each s in ["name", "added", "year", "rating"]
         o.push({ id: s, label: LibGrid.sortName(s), checked: s = m.sort })
     end for
-    openBarMenu("sort", "Sort by", o, m.sort, 420)
+    openBarMenu("sort", "Sort by", o, m.sort, 460)
 end sub
 
 ' Another sort with its own direction, or the current sort again: the other direction
@@ -733,8 +736,6 @@ end function
 sub openFilterPanel(mode = "filters" as string)
     if m.filterPanel <> invalid then return
     p = createObject("roSGNode", "FilterPanel")
-    p.panelWidth = 700
-    p.anchor = [barPillX(m.barIdx), m.lay.barY + 68]
     m.panelMode = mode
     p.focusId = "show"
     if mode = "az" then p.focusId = "letter"
@@ -876,18 +877,19 @@ sub drawBar()
     ' (the button whose menu or panel is open stays lit, as in the mockup)
     openIdx = -1
     if m.inBar and (m.menu <> invalid or m.filterPanel <> invalid) then openIdx = m.barIdx
-    padX = UiKit.pillSize("small").padX
+    size = UiKit.pillSize("compact")
+    padX = size.padX
     for i = 0 to ids.count() - 1
         isFocus = (focused and i = m.barIdx) or i = openIdx
         active = (ids[i] = "sort" and not LibGrid.sortIsDefault(m.sort, m.order, m.defSort)) or (ids[i] = "filters" and nActive > 0)
         g = b.createChild("Group")
         bg = g.createChild("Poster")
         lab = g.createChild("Label")
-        ' (v1.8.3 H-7) one Font node for every pill; (review19 PR5) Inter SemiBold 24 on the 56 px capsules
-        if m.barFont = invalid then m.barFont = Theme.monoFont("semibold", 24)
+        ' (v1.8.3 H-7) one Font node for every pill
+        if m.barFont = invalid then m.barFont = Theme.monoFont(size.weight, size.text)
         lab.font = m.barFont
         lab.text = texts[i]
-        lab.height = 56
+        lab.height = size.h
         lab.vertAlign = "center"
         lab.translation = [padX, 0]
         pill = { id: ids[i], g: g, bg: bg, lab: lab, ch: invalid, dot: invalid, ic: invalid, active: active, x: 0, w: 0 }
@@ -915,24 +917,24 @@ sub drawBar()
             lab.translation = [padX + dotW, 0]
             edge = g.createChild("Poster")
             edge.uri = "pkg:/images/ui/dot_10.png"
-            edge.blendColor = "0x000000CC"
+            edge.blendColor = Theme.withAlpha(Theme.mono().black, "CC")
             edge.width = 12
             edge.height = 12
-            edge.translation = [padX - 5, 22]
+            edge.translation = [padX - 5, 20]
             dot = g.createChild("Poster")
             dot.uri = "pkg:/images/ui/dot_10.png"
             dot.width = 8
             dot.height = 8
-            dot.translation = [padX - 3, 24]
+            dot.translation = [padX - 3, 22]
             pill.dot = dot
         end if
         bg.width = w
-        bg.height = 56
+        bg.height = size.h
         ch = g.createChild("Poster")
         ch.uri = LibGrid.sortArrowIcon(m.sort, m.order)
         ch.width = 24
         ch.height = 24
-        ch.translation = [padX + dotW + Int(tw) + 10, 16]
+        ch.translation = [padX + dotW + Int(tw) + 10, 14]
         ch.visible = ids[i] = "sort"
         pill.ch = ch
         paintPill(pill, isFocus)
@@ -949,7 +951,7 @@ sub drawBar()
         leftCount = nActive
         for each label in summary.split(" · ")
             chip = b.createChild("UiPill")
-            chip.size = "small"
+            chip.size = "compact"
             chip.translation = [x, 0]
             chip.text = label
             if chip.controlWidth > room or (leftCount > 1 and chip.controlWidth + 100 > room)
@@ -1008,14 +1010,14 @@ sub moveBarFocus(newIdx as integer)
     speakBar(m.barTexts)
 end sub
 
-' (v1.8.3 H-7) One pill's look for its state: (review19 PR5) the monochrome capsules (UiKit.capsule 56: rest white
+' (v1.8.3 H-7) One pill's look for its state: (review19 PR5) the monochrome capsules (UiKit.capsule 52: rest white
 ' 7 % with its border, an active choice the selected 14 %, focused pure white with a black label and icons)
 sub paintPill(pill as object, isFocus as boolean)
     mono = Theme.mono()
     state = "rest"
     if pill.active then state = "sel"
     if isFocus then state = "focus"
-    uri = UiKit.capsule(56, state)
+    uri = UiKit.capsule(UiKit.pillSize("compact").h, state)
     if pill.bg.uri <> uri then pill.bg.uri = uri
     pill.bg.opacity = 1.0
     color = mono.text
@@ -1047,19 +1049,19 @@ sub shiftBar(focused as boolean)
     b.translation = [m.lay.barX + shift, b.translation[1]]
     ' (review19 PR3 round 3) the pills shown in their room only (x barX to barX + barRoom, the capsules' height):
     ' a long strip is cut there, clear of the count at the right end of the row (LibGrid.layout)
-    b.clippingRect = [-shift, -8, m.lay.barRoom, 72]
+    b.clippingRect = [-shift, -8, m.lay.barRoom, UiKit.pillSize("compact").h + 16]
 end sub
 
 ' The ••• pill: a capsule with the More icon (painted by paintPill)
 function drawMorePill(g as object, bg as object, lab as object) as object
     lab.text = ""
     bg.width = 76
-    bg.height = 56
+    bg.height = UiKit.pillSize("compact").h
     ic = g.createChild("Poster")
     ic.uri = "pkg:/images/ui/icon_dt_more_28.png"
     ic.width = 28
     ic.height = 28
-    ic.translation = [24, 14]
+    ic.translation = [24, 12]
     return ic
 end function
 
@@ -1262,8 +1264,10 @@ sub bindViewBackdrop()
 end sub
 
 ' (review19 PR5 round 3) The shared Loading... line: Recommended's while its shelves load and it is shown (the grid
-' has its loading cards), so a switch or the other view's answer never leaves it on the wrong view
+' has its loading cards), so a switch or the other view's answer never leaves it on the wrong view. Only
+' Recommended's has the spinner: it has no loading cards
 sub paintStatus()
+    m.status.busy = m.view = "recommended"
     m.status.visible = (m.view = "recommended" and m.shelvesState = "loading") or (m.view = "grid" and m.skeleton.active)
 end sub
 
@@ -1319,11 +1323,15 @@ end sub
 
 sub buildRail()
     m.railLabels = []
-    m.railFont = Theme.monoFont("medium", 20)
+    m.railAt = -1
+    look = BrowseLook.railLook()
+    m.railFont = Theme.monoFont("medium", look.rest)
+    m.railFontMarked = Theme.monoFont("medium", look.marked)
     sel = m.rail.createChild("Poster")
-    sel.uri = UiKit.capsule(56, "sel")
-    sel.width = 56
-    sel.height = 26
+    sel.uri = "pkg:/images/ui/white_circle_56.png"
+    sel.blendColor = Theme.mono().chrome.selected
+    sel.width = look.chip
+    sel.height = look.chip
     sel.visible = false
     m.railSel = sel
     letters = BrowseLook.railLetters()
@@ -1335,14 +1343,29 @@ sub buildRail()
         l.height = BrowseLook.railStep()
         l.horizAlign = "center"
         l.vertAlign = "center"
-        l.color = Theme.mono().tabRest
         l.translation = [0, i * BrowseLook.railStep()]
         m.railLabels.push(l)
+        paintRailLetter(i, false)
     end for
 end sub
 
-' The rail beside a Name-sorted or letter-filtered grid, the marked letter (BrowseLook.railIndex) white on the
-' selected capsule
+' One letter of the rail, marked or at rest (BrowseLook.railLook)
+sub paintRailLetter(i as integer, marked as boolean)
+    if i < 0 or i >= m.railLabels.count() then return
+    l = m.railLabels[i]
+    if marked
+        l.font = m.railFontMarked
+        l.color = Theme.mono().selection
+        l.opacity = 1.0
+    else
+        l.font = m.railFont
+        l.color = Theme.mono().text
+        l.opacity = BrowseLook.railLook().restOpacity
+    end if
+end sub
+
+' The rail beside a Name-sorted or letter-filtered grid, the marked letter (BrowseLook.railIndex) on its chip. Runs
+' on every focus move, so only the letters that change are painted
 sub paintRail()
     show = BrowseLook.railShown(m.view, m.sort, m.letter)
     m.rail.visible = show
@@ -1355,14 +1378,13 @@ sub paintRail()
         if letter = "" then letter = Items.letterOf("", Util.toText(c.title))
     end if
     at = BrowseLook.railIndex(m.letter, m.sort, letter)
-    mono = Theme.mono()
-    for i = 0 to m.railLabels.count() - 1
-        col = mono.tabRest
-        if i = at then col = mono.selection
-        m.railLabels[i].color = col
-    end for
+    if at = m.railAt then return
+    paintRailLetter(m.railAt, false)
+    paintRailLetter(at, true)
+    m.railAt = at
     m.railSel.visible = at >= 0
-    if at >= 0 then m.railSel.translation = [0, at * BrowseLook.railStep()]
+    chip = BrowseLook.railLook().chip
+    if at >= 0 then m.railSel.translation = [(56 - chip) \ 2, at * BrowseLook.railStep() + (BrowseLook.railStep() - chip) \ 2]
 end sub
 
 ' ---------------------------------------------------------------- (review19 PR5) Recommended's shelves
@@ -2002,7 +2024,7 @@ end sub
 ' The focus has rested on the grid: the cards past the rows on screen and the likely next title's backdrop
 sub onPicDue()
     if not m.top.visible or m.top.released = true or m.view <> "grid" or not m.grid.isInFocusChain() then return
-    sz = PicBuffer.browseSize(Int(m.grid.itemSize[0]))
+    sz = UiKit.cardSize("library")
     g = { cols: LibGrid.cols(), rows: Int(m.grid.numRows), w: sz.w, h: sz.h, style: Util.toText(m.global.backdropStyle), bdW: 1280, bdH: 720, shown: Util.toText(m.bdUrl) }
     m.picPool.plan = PicBuffer.gridPlan(m.grid.content, m.grid.itemFocused, m.picPrev, g)
 end sub

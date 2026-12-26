@@ -1,13 +1,13 @@
 ' (review19 PR5) The library and See All grid card: real BrowseCard nodes (the deployed components/library/BrowseCard,
 ' the MarkupGrid item of LibraryScreen and SeeAllScreen) around real UiCards, run by tests/scripts/browse-look.test.js.
-' A content node (as Items.node builds it) becomes a 270 x 405 Browse card in its 298 x 505 tile (a 400-wide tile: the
+' A content node (as Items.node builds it) becomes a 260 x 390 library card in its 300 x 488 tile (a 400-wide tile: the
 ' 360 x 200 wide card of a wide See All list); the resume capsule, the watched check, the unwatched count and Dim
 ' Watched from the node's own data (no NEW without data); a loading placeholder; a long title on one line at the
 ' card's width; the grid's focus fields lift the card by whole px with the outline (one cue, no blur); a live change
 ' (liveRev) and a recycled tile draw it again.
 sub Main()
     t_begin("browse-card")
-    t_case("movie_is_a_270_by_405_browse_card_with_the_resume_capsule")
+    t_case("movie_is_a_260_by_390_library_card_with_the_resume_capsule")
     t_bc_movie()
     t_case("watched_title_check_and_dim")
     t_bc_watched()
@@ -23,6 +23,10 @@ sub Main()
     t_bc_wide()
     t_case("live_change_and_recycled_tile_draw_again")
     t_bc_live()
+    t_case("library_card_260_by_390_with_a_centred_caption")
+    t_bc_library()
+    t_case("library_card_lifts_whole_px_and_its_caption_goes_down_with_it")
+    t_bc_library_focus()
     root = createObject("roSGNode", "ContentNode")
     root.addFields({ picturesHidden: false })
     parent = root
@@ -64,7 +68,7 @@ function t_bc_node(f as object) as object
 end function
 
 ' A BrowseCard as the MarkupGrid makes one: the tile's size, then the content (sizeFirst false: the other order)
-function t_bc_item(c as object, kind = "browse" as string, sizeFirst = true as boolean) as object
+function t_bc_item(c as object, kind = "library" as string, sizeFirst = true as boolean) as object
     s = BrowseLook_tileSize(kind)
     b = createObject("roSGNode", "BrowseCard")
     if sizeFirst
@@ -86,18 +90,18 @@ end function
 sub t_bc_movie()
     c = t_bc_node({ itemId: "m1", itemType: "Movie", title: "Iron Orchard", shortDescriptionLine2: "2020", progress: 0.45, resumable: true, hdPosterUrl: "http://srv/m1.jpg" })
     for each first in [true, false]
-        k = t_bc_card(t_bc_item(c, "browse", first))
+        k = t_bc_card(t_bc_item(c, "library", first))
         what = "size first"
         if not first then what = "content first"
         t_eq(k.subtype(), "UiCard", what + ": the PR2 card")
-        t_eq(k.kind, "browse", what + ": the Browse kind")
-        t_eq([k.controlWidth, k.cardHeight], [270, 405], what + ": 270 x 405")
+        t_eq(k.kind, "library", what + ": the library's kind")
+        t_eq([k.controlWidth, k.cardHeight], [260, 390], what + ": 260 x 390")
         t_eq(k.title, "Iron Orchard", what + ": its title")
         t_eq(k.sub, "2020", what + ": the year")
         t_eq(Int(k.progress * 100 + 0.5), 45, what + ": the inset resume capsule")
         t_ok(k.resume < 0, what + ": no ring on a poster")
         t_eq(k.uri, "http://srv/m1.jpg", what + ": its picture")
-        t_eq(k.translation, [14, 12], what + ": half the gap in, the lift room above")
+        t_eq(k.translation, [20, 12], what + ": half the gap in, the lift room above")
     end for
 end sub
 
@@ -135,9 +139,9 @@ sub t_bc_long()
     k = t_bc_card(t_bc_item(t_bc_node({ itemId: "m4", itemType: "Movie", title: long, shortDescriptionLine2: "2001" })))
     t_eq(k.title, long, "the whole title given")
     lb = k.getChild(1)
-    t_eq(lb.width, 270, "cut at the card's width")
+    t_eq(lb.width, 260, "cut at the card's width")
     t_ok(not lb.wrap, "on one line")
-    t_eq(k.getChild(2).width, 270, "the second line too")
+    t_eq(k.getChild(2).width, 260, "the second line too")
 end sub
 
 sub t_bc_focus()
@@ -149,10 +153,10 @@ sub t_bc_focus()
     t_ok(k.focused, "focused: lifted")
     o = k.findNode("outline")
     t_ok(o.visible, "the white outline")
-    t_eq(o.width, 270, "fixed outline in whole px (width)")
-    t_eq(o.height, 405, "fixed outline in whole px (height)")
-    t_eq(o.translation, [0, 0], "the same whole px each side")
-    t_eq(k.getChild(1).width, 270, "the caption keeps its size (no scale)")
+    t_eq(o.width, 274, "lifted 1.05 by whole px (width)")
+    t_eq(o.height, 410, "lifted 1.05 by whole px (height)")
+    t_eq(o.translation, [-7, -10], "the same whole px each side")
+    t_eq(k.getChild(1).width, 260, "the caption keeps its size (no scale)")
     b.focusPercent = 0.4
     t_ok(not k.focused, "moving away: not lifted (no half state)")
     b.focusPercent = 1.0
@@ -167,6 +171,55 @@ sub t_bc_wide()
     t_eq([k.controlWidth, k.cardHeight], [360, 200], "its size")
     t_eq(Int(k.resume * 100 + 0.5), 30, "the white resume ring")
     t_eq(k.sub, "S1:E2  ·  20m left", "episode and time left")
+end sub
+
+' A LibraryCard (a library's grid) in its tile
+function t_bc_lib(f as object) as object
+    s = BrowseLook_tileSize("library")
+    b = createObject("roSGNode", "LibraryCard")
+    b.width = s.w
+    b.height = s.h
+    b.itemContent = t_bc_node(f)
+    return b
+end function
+
+sub t_bc_library()
+    k = t_bc_card(t_bc_lib({ itemId: "m8", itemType: "Movie", title: "Iron Orchard", shortDescriptionLine2: "2020", progress: 0.45, resumable: true, hdPosterUrl: "http://srv/m8.jpg" }))
+    t_eq(k.kind, "library", "the library kind")
+    t_eq([k.controlWidth, k.cardHeight], [260, 390], "260 x 390")
+    art = k.getChild(0).getChild(2)
+    t_eq([art.loadWidth, art.loadHeight], [260, 390], "its picture decoded at that size")
+    t_eq(k.translation, [20, 12], "half the 40 px gap in, the lift room above")
+    t_eq(k.uri, "http://srv/m8.jpg", "its picture")
+    t_eq(Int(k.progress * 100 + 0.5), 45, "the resume capsule")
+    t_eq([k.title, k.sub], ["Iron Orchard", "2020"], "its caption")
+    title = k.getChild(1)
+    subLine = k.getChild(2)
+    t_eq([title.horizAlign, subLine.horizAlign], ["center", "center"], "centred")
+    t_eq([title.width, subLine.width], [260, 260], "across the card")
+    t_eq([title.translation, subLine.translation], [[0, 406], [0, 440]], "16 px under the card")
+    t_eq([title.color, subLine.color], [Theme_mono().text, Theme_mono().text3], "in the grid's usual shades")
+    sa = t_bc_card(t_bc_item(t_bc_node({ itemId: "m9", itemType: "Movie", title: "Blue Hour" })))
+    t_eq([sa.getChild(1).horizAlign, sa.getChild(1).translation], ["center", [0, 406]], "See All's card has the same caption")
+    ph = t_bc_card(t_bc_lib({ kind: "placeholder", itemId: "" }))
+    t_eq([ph.title, ph.cardHeight], ["", 390], "a loading card at the same size")
+end sub
+
+sub t_bc_library_focus()
+    b = t_bc_lib({ itemId: "m10", itemType: "Movie", title: "Dark Meridian", shortDescriptionLine2: "2022" })
+    k = t_bc_card(b)
+    b.gridHasFocus = true
+    b.focusPercent = 1.0
+    t_ok(k.focused, "focused")
+    o = k.getChild(0).getChild(11)
+    t_eq(o.id, "outline", "the outline")
+    t_eq([o.translation, o.width, o.height], [[-7, -10], 274, 410], "lifted 1.05 by whole px, centred")
+    t_eq([k.getChild(1).translation, k.getChild(2).translation], [[0, 416], [0, 450]], "the caption still 16 px under the picture")
+    s = BrowseLook_tileSize("library")
+    t_ok(k.translation[1] - 10 >= 0 and k.translation[1] + 450 + 26 <= s.h, "all of it inside the tile the grid clips to")
+    t_ok(k.translation[0] - 7 >= 0 and k.translation[0] - 7 + 274 <= s.w, "sideways too")
+    b.focusPercent = 0.0
+    t_eq([o.visible, k.getChild(1).translation], [false, [0, 406]], "back at rest")
 end sub
 
 sub t_bc_live()

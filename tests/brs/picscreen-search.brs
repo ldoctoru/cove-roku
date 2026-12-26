@@ -16,8 +16,10 @@ sub Main()
     onPicDue()
     p = m.picPool.plan
     t_ok(p <> invalid, "a plan")
-    t_eq(p.want[0].w, UiKit_cardSize(SearchLook_tileKind(216)).w, "the loadWidth CatalogTile gives a tile this wide")
-    t_eq(p.want[0].uri, "http://s/p/1_5", "5 across (1220 / 216), the focus on the third: 0..4 on screen, 5 next")
+    t_eq(p.want[0].w, 240, "the loadWidth of Search's poster")
+    t_eq(p.want[0].h, 360, "its loadHeight")
+    t_eq(p.want[0].bytes, 240 * 360 * 4, "decoded size")
+    t_eq(p.want[0].uri, "http://s/p/1_4", "4 across (1180 / 280), the focus on the third: 0..3 on screen, 4 next")
 
     t_case("the_look_ahead_follows_the_floating_focus_window")
     t_psr_setup()
@@ -25,23 +27,23 @@ sub Main()
         t_psr_touch(1, i)
     end for
     onPicDue()
-    t_eq(m.picPool.plan.want[0].uri, "http://s/p/1_8", "walked right to 7: 3..7 on screen, 8 next")
+    t_eq(m.picPool.plan.want[0].uri, "http://s/p/1_8", "walked right to 7: 4..7 on screen, 8 next")
     t_psr_touch(1, 6)
     t_psr_touch(1, 5)
     t_psr_touch(1, 4)
     t_psr_touch(1, 3)
     t_psr_touch(1, 2)
     onPicDue()
-    t_eq(m.picPool.plan.want[0].uri, "http://s/p/1_1", "back past the left edge: 2..6 on screen, 1 next")
+    t_eq(m.picPool.plan.want[0].uri, "http://s/p/1_1", "back past the left edge: 2..5 on screen, 1 next")
     t_psr_touch(2, 0)
     t_psr_touch(2, 1)
     onPicDue()
-    t_eq(m.picPool.plan.want[0].uri, "http://s/p/2_5", "another row keeps its own window")
+    t_eq(m.picPool.plan.want[0].uri, "http://s/p/2_4", "another row keeps its own window")
     m.grid.content = t_psr_root()
+    t_psr_touch(1, 2)
     t_psr_touch(1, 3)
-    t_psr_touch(1, 4)
     onPicDue()
-    t_eq(m.picPool.plan.want[0].uri, "http://s/p/1_5", "new results start their windows again (the old one, 2..6, would give 7)")
+    t_eq(m.picPool.plan.want[0].uri, "http://s/p/1_4", "new results start their windows again (the old one, 2..5, would give 6)")
 
     t_case("nothing_is_asked_for_while_hidden_closed_or_off_the_list")
     t_psr_setup()
@@ -78,7 +80,8 @@ sub t_psr_setup()
     m.picker = invalid
     m.wantBackdrop = ""
     m.focus = true
-    fake = { content: t_psr_root(), rowItemFocused: [1, 2], rowItemSize: [[216, 364]], itemSize: [1220, 416], numRows: 3, isInFocusChain: function() as boolean
+    results = SearchLook_resultsList(false)
+    fake = { content: t_psr_root(), rowItemFocused: [1, 2], rowItemSize: [SearchLook_rowTile("poster", false)], itemSize: [results.w, results.h], numRows: 3, isInFocusChain: function() as boolean
         return GetGlobalAA().focus
     end function }
     m.rows = fake
