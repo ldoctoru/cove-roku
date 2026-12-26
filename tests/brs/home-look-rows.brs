@@ -7,6 +7,10 @@ sub Main()
     t_begin("home-look-rows")
     t_case("tile_sizes_per_row_kind")
     t_hlr_sizes()
+    t_case("row_titles_in_line_with_the_first_card_and_34_px_above_it")
+    t_hlr_titles()
+    t_case("dense_posters_rows")
+    t_hlr_dense()
     t_case("first_row_fully_visible_under_the_hero")
     t_hlr_place()
     t_case("tall_hero_never_under_the_top_bar")
@@ -25,8 +29,9 @@ end function
 
 sub t_hlr_page(state as string, heroH as integer, heroCount as integer)
     m.rows = createObject("roSGNode", "Group")
-    m.rows.addFields({ rowHeights: [], rowItemSize: [] })
-    m.rows.translation = [84, 400]
+    m.rows.addFields({ rowHeights: [], rowItemSize: [], rowLabelOffset: [] })
+    m.rows.translation = [60, 400]
+    m.dense = false
     m.hero = createObject("roSGNode", "Group")
     m.hero.addFields({ controlHeight: heroH })
     m.heroGroup = createObject("roSGNode", "Group")
@@ -59,19 +64,50 @@ sub t_hlr_sizes()
     t_eq(s[1][0], 216, "posters: 176 card + 40 gap")
     t_eq(s[2][0], 400, "My Media: wide tiles")
     t_eq(s[3][0], 400, "Card Text Under Picture: the same wide tile")
-    t_eq(s[0][1], HomeLook_tileSize(true).h, "wide tile height")
-    t_eq(s[1][1], HomeLook_tileSize(false).h, "poster tile height")
+    t_eq(s[0][1], HomeLook_homeTile(true).h, "wide tile height")
+    t_eq(s[1][1], HomeLook_homeTile(false).h, "poster tile height")
     t_eq(m.rows.rowHeights[0], s[0][1], "row height = tile height")
     t_eq(m.rows.rowHeights[1], s[1][1], "poster row height")
+end sub
+
+' The RowList puts the title straight on the tile (offset y 0), so the room above the card in the tile is the gap
+sub t_hlr_titles()
+    t_hlr_page("hero", 442, 3)
+    sizeRows(t_hlr_content())
+    t_eq(HomeLook_homePadTop(), 34, "row title to card: 34 px")
+    t_ok(HomeLook_homePadTop() - Theme_monoLift(264) >= 20, "the lifted poster well clear of the title")
+    o = m.rows.rowLabelOffset
+    t_eq(o.count(), 4, "one title place per row")
+    for i = 0 to o.count() - 1
+        t_eq(m.rows.translation[0] + o[i][0], 80, "the title at the first card's x")
+        t_eq(o[i][1], 0, "the gap is the tile's")
+    end for
+    t_eq(HomeLook_homeTile(false).h, 34 + 264 + 22 + 60 + 10, "poster tile: gap, art, caption gap, two lines, 10 below")
+    t_eq(HomeLook_homeTile(true).h, 34 + 200 + 14 + 60 + 10, "wide tile")
+    t_eq(HomeLook_homeTile(true, true).h, 34 + 200 + 10, "wide tile, text on the picture")
+end sub
+
+sub t_hlr_dense()
+    t_hlr_page("hero", 442, 3)
+    m.dense = true
+    root = t_hlr_content()
+    root.getChild(1).createChild("ContentNode")
+    sizeRows(root)
+    s = m.rows.rowItemSize
+    t_eq(s[1], [192, 34 + 252 + 22 + 60 + 10], "nine posters: 168 x 252 card, 24 px gap, the same spacing")
+    t_eq(s[0], [400, HomeLook_homeTile(true).h], "wide rows keep their tile")
+    t_ok(root.getChild(1).getChild(0).densePoster, "the cards marked")
+    t_eq(m.rows.rowLabelOffset[1][0], 12, "the title in line with the dense card, 12 px into its tile")
+    t_eq(m.rows.rowLabelOffset[0][0], 20, "a wide row's with its own")
 end sub
 
 sub t_hlr_place()
     t_hlr_page("hero", 442, 3)
     sizeRows(t_hlr_content())
     y = m.rows.translation[1]
-    t_eq(m.rows.translation[0], 84, "rows 96 px in (the tile's 20 px half gap before the card)")
-    t_ok(y + 44 + HomeLook_tileSize(true).h <= 1080, "the first row (label + cards) fully on screen: ends at " + Util_toText(y + 44 + HomeLook_tileSize(true).h))
-    t_ok(y + 44 + HomeLook_tileSize(true).h + 36 + 44 < 1080, "second row artwork starts on screen")
+    t_eq(m.rows.translation[0] + 20, 80, "the first card 80 px in (the tile's 20 px half gap before the card)")
+    t_ok(y + 44 + HomeLook_homeTile(true).h <= 1080, "the first row (label + cards) fully on screen: ends at " + Util_toText(y + 44 + HomeLook_homeTile(true).h))
+    t_ok(y + 44 + HomeLook_homeTile(true).h + 36 + 44 < 1080, "second row artwork starts on screen")
     hy = m.heroGroup.translation[1]
     t_eq(m.heroGroup.translation[0], 96, "hero 96 px in")
     t_ok(hy + 442 <= y, "the hero ends above the first row")
@@ -83,7 +119,7 @@ sub t_hlr_place()
     sizeRows(root)
     py = m.rows.translation[1]
     t_ok(py < y, "a poster first row starts higher")
-    t_ok(py + 44 + HomeLook_tileSize(false).h <= 1080, "and is fully on screen")
+    t_ok(py + 44 + HomeLook_homeTile(false).h <= 1026, "and is fully inside action-safe")
 end sub
 
 sub t_hlr_tall()

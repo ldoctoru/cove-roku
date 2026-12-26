@@ -161,6 +161,16 @@ class StatusTests(unittest.TestCase):
         self.assertTrue(max(tick[:3]) < 60 and tick[3] == 255, tick)
         self.assertEqual(img.getpixel((0, 0))[3], 0)
 
+    def test_see_all_flat_disc_white_arrow(self) -> None:
+        img = load("mono_see_all_66.png")
+        self.assertEqual(img.size, (66, 66))
+        self.assertEqual(img.getpixel((0, 0))[3], 0, "round")
+        # one flat fill: the same white 10 % above, below and left of the arrow
+        for at in ((33, 8), (33, 57), (8, 33)):
+            self.assertEqual(img.getpixel(at), WHITE + (26,), at)
+        for at in ((28, 33), (44, 33)):
+            self.assertTrue(white(img.getpixel(at), 0) and img.getpixel(at)[3] >= 250, at)
+
     def test_count_and_resume(self) -> None:
         self.assertEqual(load("badge_capsule.9.png").getpixel((18, 18)), WHITE + (255,))
         ring = load("mono_ring_44_050.png")
@@ -169,7 +179,7 @@ class StatusTests(unittest.TestCase):
         self.assertLess(ring.getpixel((2, 22))[3], 80)
 
     def test_status_art_is_grayscale(self) -> None:
-        for n in [*NINE, "mono_check_30.png", "badge_capsule.9.png", "badge_watched.png",
+        for n in [*NINE, "mono_check_30.png", "mono_see_all_66.png", "badge_capsule.9.png", "badge_watched.png",
                   *(p.name for p in UI.glob("mono_ring_*.png"))]:
             with self.subTest(name=n):
                 img = load(n)

@@ -15,7 +15,7 @@ test("Home keeps two bounded buffers and clears the bar and hero", () => {
     const xml = read("home/HomeScreen.xml");
     assert.equal((xml.match(/loadWidth="1920" loadHeight="704"/g) || []).length, 2);
     assert.match(xml, /id="hero" translation="\[96,136\]"/);
-    assert.match(xml, /id="rows" translation="\[84,596\]"/);
+    assert.match(xml, /id="rows" translation="\[60,596\]"/);
 });
 
 test("season navigation keeps the delayed commit and pending Down", () => {

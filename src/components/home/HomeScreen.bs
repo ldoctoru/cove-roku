@@ -42,7 +42,7 @@ sub init()
     m.navLogged = ""
     ' (review19 PR4) the rows 80 px in (HomeLook), Inter SemiBold row titles; the hero (UiHero) 88 px in
     mono = Theme.mono()
-    m.rowsX = HomeLook.rowsX()
+    m.rowsX = HomeLook.homeRowsX()
     m.rows.rowLabelFont = Theme.monoFont("semibold", mono.type.rowTitle)
     m.rows.rowLabelColor = mono.text
     m.heroGroup = m.top.findNode("hero")
@@ -1855,18 +1855,21 @@ function clockText(secs as float) as string
     return out + Right("0" + ss.toStr(), 2)
 end function
 
-' (review19 PR4) Per row, HomeCard tiles (HomeLook.tileSize): 360 x 200 landscape cards for Continue Watching, Next
+' (review19 PR4) Per row, HomeRowCard tiles (HomeLook.homeTile): 360 x 200 landscape cards for Continue Watching, Next
 ' Up, wide rows and My Media's library tiles (Card Text Under Picture, the default: the title and second line under
 ' the picture; On Picture: on it, the tile without the caption's height, HomeLook.rowOnPicture), 176 x 264 posters
-' otherwise; then the hero and the rows are placed for the first row's height
+' otherwise, each row's title in line with its first card; then the hero and the rows are placed for the first
+' row's height
 sub sizeRows(content as object)
     heights = []
     sizes = []
+    labels = []
     for i = 0 to content.getChildCount() - 1
         row = content.getChild(i)
         wide = (row.hasField("landscape") and row.landscape = true) or (row.hasField("myMedia") and row.myMedia = true)
-        s = HomeLook.tileSize(wide, HomeLook.rowOnPicture(row))
-        if not wide and m.dense = true
+        s = HomeLook.homeTile(wide, HomeLook.rowOnPicture(row))
+        dense = not wide and m.dense = true
+        if dense
             s.w = 192
             s.h = s.h - 12
             for each child in row.getChildren(-1, 0)
@@ -1875,9 +1878,11 @@ sub sizeRows(content as object)
         end if
         sizes.push([s.w, s.h])
         heights.push(s.h)
+        labels.push([HomeLook.tileCardX(dense), 0])
     end for
     m.rows.rowHeights = heights
     m.rows.rowItemSize = sizes
+    m.rows.rowLabelOffset = labels
     m.firstTileH = 0
     if heights.count() > 0 then m.firstTileH = heights[0]
     placeRows()
@@ -1896,7 +1901,7 @@ sub placeRows()
     if m.slide.state = "running"
         if m.top.findNode("rowsMove").keyValue[1][1] <> p.rowsY then retargetSlide(p.rowsY)
     else
-        m.rows.translation = [HomeLook.rowsX(), p.rowsY]
+        m.rows.translation = [HomeLook.homeRowsX(), p.rowsY]
     end if
 end sub
 
