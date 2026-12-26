@@ -1,7 +1,7 @@
 ' (review19 PR5) Movies / Series / other libraries and See All in the monochrome look (source/BrowseLook.bs and the
 ' grid maths in source/LibGrid.bs): a library's cards 260 x 390 in 300 x 488 tiles (the card, the 40 px gap, the
-' whole-px lift room and the two-line caption), See All's and Favorites' 270 x 405 in 298 x 505, both 6 across from
-' x 80; wide See All cards 4 across; the page parts under the
+' whole-px lift room and the two-line caption), the same in See All and Favorites, 6 across from x 80; Search's
+' 240 x 360 in 280 x 458; wide See All cards 4 across; the page parts under the
 ' top bar with and without the Recommended / Browse / Collections tabs; the tabs a library gets; the Recommended
 ' shelves (existing presets, capped); the alphabet rail; the card view from existing data only (resume capsule,
 ' watched check, unwatched count, Dim Watched; no NEW without data); the paging maths over a 412-title library.
@@ -18,23 +18,20 @@ function t_bl_node(f as object) as object
 end function
 
 sub test_browse_tiles()
-    b = BrowseLook_tileSize("browse")
-    t_eq([b.cardW, b.cardH], [270, 405], "Browse card 270 x 405")
-    t_eq(b.w, 298, "tile: the card and the 28 px gap")
-    t_eq(b.h, 12 + 483 + 10, "tile: lift room above, the card with its two-line caption, room below")
-    t_ok(Theme_monoLift(405) <= BrowseLook_tilePadTop(), "the 1.05 lift fits above the card")
-    t_ok(Theme_monoLift(270) <= BrowseLook_tileCardX(), "and beside it")
     w = BrowseLook_tileSize("landscape")
-    t_eq([w.cardW, w.cardH, w.w], [360, 200, 400], "wide See All card 360 x 200 in a 400 tile")
-    t_eq(BrowseLook_columns("browse"), 6, "6 Browse cards across")
+    t_eq([w.cardW, w.cardH, w.w, w.h], [360, 200, 400, 300], "wide See All card 360 x 200 in a 400 x 300 tile")
     t_eq(BrowseLook_columns("landscape"), 4, "4 wide cards across")
-    t_eq(BrowseLook_gridX(), 66, "the grid 80 px in, less the tile's half gap")
-    t_eq(BrowseLook_gridX() + BrowseLook_tileCardX(), 80, "the first card at x 80")
-    right = BrowseLook_gridX() + BrowseLook_tileCardX() + 6 * b.w - 28
-    t_ok(right = 1920 - 80, "6 cards end inside the 80 px right inset (" + Util_toText(right) + ")")
-    t_eq(BrowseLook_cardKind(300), "browse", "a 300 tile: Browse card")
+    t_eq(BrowseLook_cardKind(300), "library", "a 300 tile: the library's card")
     t_eq(BrowseLook_cardKind(400), "landscape", "a 400 tile: wide card")
-    t_eq(BrowseLook_cardKind(0), "browse", "before the size is known: Browse")
+    t_eq(BrowseLook_cardKind(0), "library", "before the size is known: the library's card")
+end sub
+
+sub test_search_tiles()
+    s = BrowseLook_tileSize("search")
+    t_eq([s.cardW, s.cardH], [240, 360], "Search's poster 240 x 360")
+    t_eq([s.w, s.h], [280, 12 + 360 + 16 + 60 + 10], "the 40 px gap, the lift room, the caption 16 px under it")
+    t_ok(Theme_monoLift(360) <= BrowseLook_tilePadTop(), "the lift fits above the card")
+    t_ok(Theme_monoLift(360) <= BrowseLook_tilePadBottom(), "and its caption's step down inside the tile")
 end sub
 
 sub test_library_tiles()
@@ -43,12 +40,11 @@ sub test_library_tiles()
     t_eq(b.w, 300, "tile: the card and the 40 px gap")
     t_eq(b.h, 12 + 390 + 16 + 60 + 10, "tile: lift room, the card, the caption 16 px under it, room below")
     t_ok(Theme_monoLift(390) <= BrowseLook_tilePadTop(), "the lift fits above the card")
-    t_ok(Theme_monoLift(260) <= BrowseLook_tileCardX("library"), "and beside it")
+    t_ok(Theme_monoLift(260) <= BrowseLook_tileCardX(), "and beside it")
     t_ok(Theme_monoLift(390) <= BrowseLook_tilePadBottom(), "and the caption, down by the lift, stays inside the tile")
     t_eq(BrowseLook_columns("library"), 6, "6 across")
-    t_eq(BrowseLook_gridX("library") + BrowseLook_tileCardX("library"), 80, "the first card at x 80")
+    t_eq(BrowseLook_gridX() + BrowseLook_tileCardX(), 80, "the first card at x 80")
     t_eq(80 + 6 * b.w - 40, 1920 - 80, "6 cards end at the 80 px right inset")
-    t_eq(BrowseLook_tileSize("browse").w, 298, "See All and Favorites keep their tile")
 end sub
 
 sub test_library_audit_positions()
@@ -149,23 +145,23 @@ end sub
 
 sub test_browse_card_view_existing_data()
     mv = t_bl_node({ itemId: "m1", itemType: "Movie", title: "Iron Orchard", shortDescriptionLine2: "2020", progress: 0.45, resumable: true })
-    v = BrowseLook_cardView(mv, true, "browse")
-    t_eq(v.kind, "browse", "a Browse card")
+    v = BrowseLook_cardView(mv, true, "library")
+    t_eq(v.kind, "library", "a library card")
     t_eq(v.title, "Iron Orchard", "its title")
     t_eq(v.sub, "2020", "the year")
     t_eq(Int(v.progress * 100 + 0.5), 45, "the resume capsule from the resume point")
     t_ok(v.resume < 0, "no ring on a poster")
     t_ok(not v.placeholder, "a real card")
     w = t_bl_node({ itemId: "m2", itemType: "Movie", title: "Paper Moons", played: true })
-    v = BrowseLook_cardView(w, true, "browse")
+    v = BrowseLook_cardView(w, true, "library")
     t_ok(v.watched, "the watched check")
     t_ok(v.dim, "Dim Watched on: dimmed")
-    t_ok(not BrowseLook_cardView(w, false, "browse").dim, "Dim Watched off: full")
+    t_ok(not BrowseLook_cardView(w, false, "library").dim, "Dim Watched off: full")
     sr = t_bl_node({ itemId: "s1", itemType: "Series", title: "Glass Kingdom", unplayed: 7 })
-    t_eq(BrowseLook_cardView(sr, true, "browse").badge, "7", "the unwatched count")
-    t_eq(BrowseLook_cardView(t_bl_node({ itemId: "m3", itemType: "Movie", title: "Blue Hour" }), true, "browse").badge, "", "no NEW without data for it")
+    t_eq(BrowseLook_cardView(sr, true, "library").badge, "7", "the unwatched count")
+    t_eq(BrowseLook_cardView(t_bl_node({ itemId: "m3", itemType: "Movie", title: "Blue Hour" }), true, "library").badge, "", "no NEW without data for it")
     ph = t_bl_node({ kind: "placeholder", itemId: "" })
-    v = BrowseLook_cardView(ph, true, "browse")
+    v = BrowseLook_cardView(ph, true, "library")
     t_ok(v.placeholder, "a loading card")
     t_eq(v.title, "", "no caption on it")
     ep = t_bl_node({ itemId: "e1", itemType: "Episode", title: "Salt & Ember", landscape: true, episode: "S1:E2  ·  Tide", progress: 0.3, resumable: true, timeLeft: "20m left" })
@@ -173,9 +169,9 @@ sub test_browse_card_view_existing_data()
     t_eq(v.kind, "landscape", "a wide See All card")
     t_eq(Int(v.resume * 100 + 0.5), 30, "with the resume ring")
     t_eq(v.sub, "S1:E2  ·  20m left", "episode and time left")
-    v = BrowseLook_cardView(ep, true, "browse")
-    t_eq(v.kind, "browse", "the grid's own kind wins over the node's")
-    t_eq(BrowseLook_cardView(invalid, true, "browse").title, "", "no node: an empty card")
+    v = BrowseLook_cardView(ep, true, "library")
+    t_eq(v.kind, "library", "the grid's own kind wins over the node's")
+    t_eq(BrowseLook_cardView(invalid, true, "library").title, "", "no node: an empty card")
 end sub
 
 ' (400+ titles) the paging, placeholders, jumps and restore maths for 5 columns over a 412-title library

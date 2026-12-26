@@ -1,6 +1,6 @@
 // (review19 PR5) Movies / Series / other libraries and See All in the monochrome look, run on the deployed
 // components (build/staging) through the component harness with real SceneGraph nodes:
-// - the grid card (BrowseCard around the PR2 UiCard: 270 x 405, whole-px lift with the outline, no blur, existing
+// - the grid card (BrowseCard around the PR2 UiCard: 260 x 390, whole-px lift with the outline, no blur, existing
 //   data only), the Recommended shelves (existing presets, capped, loading / empty / error), and
 // - the global rule: OK on every media card list opens the details page and never plays (library, shelves, See All,
 //   the series page's episode cards and extras, Search, Favorites, a person, New); the Play key still plays.
@@ -15,7 +15,7 @@ const root = path.resolve(__dirname, "../..");
 const read = (p) => fs.readFileSync(path.join(root, p), "utf8");
 const noComments = (x) => x.replace(/<!--[\s\S]*?-->/g, "");
 
-test("browse card: content node to the 270 x 405 monochrome card, fixed outline, long titles, placeholders, live change", async (t) => {
+test("browse card: content node to the 260 x 390 monochrome card, fixed outline, long titles, placeholders, live change", async (t) => {
     const r = await runHarness(t, { component: "components/ui/UiCard.brs", names: [], stub: "browse-card.brs", nodes: ["components/library/BrowseCard", "components/library/LibraryCard", "components/ui/UiCard"] });
     assert.equal(r.cases, 10);
     assert.ok(r.checks >= 77, `checks run: ${r.checks}`);
@@ -142,7 +142,14 @@ test("library and See All grids: their card and tile, 6 across, 80 px in, no lis
     const sa = noComments(read("src/components/seeall/SeeAllScreen.xml"));
     const sg = /<MarkupGrid id="grid"[^>]*>/.exec(sa)[0];
     assert.match(sg, /itemComponentName="BrowseCard"/);
-    assert.match(sg, /itemSize="\[298,505\]"/);
+    assert.match(sg, /itemSize="\[300,488\]"/);
+    assert.match(sg, /translation="\[60,320\]"/, "the first card at x 80, y 332");
+    assert.match(sa, /<Skeleton id="skeleton" translation="\[80,332\]" rows="2" cols="6" cardW="260" cardH="390" stepX="300" stepY="488" \/>/, "its loading cards where the posters appear");
+    assert.match(sa, /<Label id="title" width="1684" height="68" translation="\[156,88\]" vertAlign="center"/);
+    assert.match(sa, /<Label id="info" width="1760" height="36" translation="\[80,184\]"/, "the count under the title");
+    const saBs = read("src/components/seeall/SeeAllScreen.bs");
+    assert.match(saBs, /findNode\("title"\)\.font = Theme\.monoFont\("semibold", 28\)/);
+    assert.match(saBs, /findNode\("info"\)\.font = Theme\.monoFont\("medium", 22\)/);
     assert.match(sg, /numColumns="6"/);
     assert.match(sg, /drawFocusFeedback="false"/);
     assert.match(sa, /<Animation id="bdFade"/, "See All's faint backdrop kept");
