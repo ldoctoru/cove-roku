@@ -15,6 +15,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Jumps in a video shorter than 5 seconds no longer aim before its start.
 - A voice "skip forward" or "skip back" said right after Left or Right counts from the place chosen on the timeline, not from the old position.
 - Play/Pause, OK and the voice command "pause" also pause while the video is buffering in the middle of playback.
+- Player: a new episode started by voice, the remote app or Up Next while the error panel shows now closes the panel and plays normally, instead of playing behind it.
+- Player: voice and transport commands no longer play, jump or show the controls underneath an open menu. "Next" closes the menu first, "stop" still leaves the player.
+- Player: a video you paused stays paused after a retry, also when the episode was picked from the Episodes list.
+- Player: a key pressed just as the player closes no longer starts another title.
+- Player: between two episodes, no progress report or watched mark goes out for the wrong one.
 
 ## [1.24.0] - 2026-12-26
 
