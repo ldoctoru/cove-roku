@@ -36,9 +36,8 @@ test("PlayTask: PLAYER-T-006, -070..-074, -076, -077 a failed or broken Playback
     assert.ok(!r.stdout.includes("t0ken"), "no token in the log");
 });
 
-// PLAYER-T-006 also expects the batched log lines to be sent. The error paths of work() return before Log.flush(), so
-// they aren't: a behaviour change, left to its own fix (PLAYER-068). Remove "todo" with it.
-test("PlayTask: PLAYER-T-006 the log is flushed after a failed start", { todo: "PLAYER-068: work() returns before Log.flush() on errors" }, async (t) => {
+// (the batched log lines are sent on the error paths of work() too)
+test("PlayTask: PLAYER-T-006 the log is flushed after a failed start", async (t) => {
     scriptedTransfer(t, server);
     await playTask(t, "play-failures-flush.brs");
 });

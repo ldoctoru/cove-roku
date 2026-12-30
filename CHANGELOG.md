@@ -10,6 +10,7 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Player: starting a title or closing a menu no longer reads the settings again when none changed, and the display check is remembered between titles.
 - Tests: the player's retries after an error, its error panel and failed or broken server answers are now checked by running them (no change in the app).
 - Subtitles menus: a picture subtitle (PGS, VobSub, DVB) now says that it converts the video, and that picture quality drops when the file is HDR or above 1080p.
+- Diagnostics: the last log lines of a failed playback start are no longer lost.
 
 ## [1.24.2] - 2026-12-30
 
