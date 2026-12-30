@@ -213,7 +213,16 @@ end sub
 
 ' Settings read once per title (P-3: each Prefs read opens the registry, and some ran every second);
 ' read again when a picker closes, since the player's menus can change them
+' (PLAYER-046) the copy on m.global is used while nothing was saved since it was read (Util.prefsRev)
 sub refreshPrefs()
+    rev = Util.prefsRev()
+    if rev >= 0
+        kept = m.global.playerPrefs
+        if Util.isAA(kept) and kept.rev = rev
+            m.pf = kept.pf
+            return
+        end if
+    end if
     m.pf = {
         ' (v1.3) Settings → Playback → Skip: "ask" / "auto" / "off" per segment kind (one registry read)
         seg: Prefs.segmentSkipAll(),
@@ -225,6 +234,9 @@ sub refreshPrefs()
         autoNext: Prefs.autoNext(),
         rewind: Prefs.rewindOnResume()
     }
+    if rev < 0 then return
+    if not m.global.hasField("playerPrefs") then m.global.addFields({ playerPrefs: {} })
+    m.global.playerPrefs = { rev: rev, pf: m.pf }
 end sub
 
 sub resetState()
@@ -1705,7 +1717,7 @@ end sub
 ' (v1.8.3 R-2) What this Roku + TV report, read once per player (logged once)
 function playerCaps() as object
     if m.devCaps = invalid
-        m.devCaps = DeviceCaps.get()
+        m.devCaps = DeviceCaps.cached()
         Log.line(DeviceCaps.capsLine(m.devCaps))
     end if
     return m.devCaps
@@ -4700,10 +4712,23 @@ sub placePlaybackInfo()
     modal = m.picker <> invalid or m.still.visible or m.errorBox.visible
     cue = m.subLayer.visible and m.subLayer.cueActive
     bounds = PlayerLook.infoBounds(m.upNext.visible, modal, m.osdShown, cue)
+    was = m.pbInfo.visible
     m.pbInfo.visible = bounds.visible
+    ' (PLAYER-042) hidden: no refresh and nothing to place until it shows again
+    if not bounds.visible
+        if m.pbTimer <> invalid then m.pbTimer.control = "stop"
+        return
+    end if
     m.pbInfo.translation = [bounds.x, bounds.y]
     if m.pbInfo.panelWidth <> bounds.w then m.pbInfo.panelWidth = bounds.w
     if m.pbInfo.maxRows <> bounds.rows then m.pbInfo.maxRows = bounds.rows
+    if was or m.pbTimer = invalid or m.closing then return
+    ' shown again: a refresh right after this callback (the player may be half-way through a change here), the
+    ' server asked too
+    m.pbTick = 2
+    m.pbTimer.control = "stop"
+    m.pbTimer.duration = 0.05
+    m.pbTimer.control = "start"
 end sub
 
 sub refreshPlaybackInfo()
@@ -4712,10 +4737,17 @@ sub refreshPlaybackInfo()
         m.pbTimer.control = "stop"
         return
     end if
+    placePlaybackInfo()
+    ' (turned on from a menu: filled once under it)
+    if not m.pbInfo.visible and m.pbTick > 0 then return
+    if m.pbTimer.duration < 1.5
+        m.pbTimer.control = "stop"
+        m.pbTimer.duration = 1.5
+        m.pbTimer.control = "start"
+    end if
     ' the server's view of a conversion (TranscodingInfo) every 3 s
     if m.pbTick mod 2 = 0 then askSessionInfo()
     m.pbTick = m.pbTick + 1
-    placePlaybackInfo()
     m.pbInfo.lines = playbackInfoLines()
 end sub
 

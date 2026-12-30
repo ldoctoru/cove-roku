@@ -31,6 +31,22 @@ namespace DeviceCaps
         return caps
     end function
 
+    ' (PLAYER-046) get() for the player's display check on the render thread: the answers kept on m.global, asked
+    ' again when the video mode or the display changed. The audio ones may be older (a receiver turned on since),
+    ' so the server's device profile (PlayTask) keeps using get().
+    function cached() as object
+        g = m.global
+        if g = invalid then return DeviceCaps.get()
+        di = createObject("roDeviceInfo")
+        key = Util.toText(di.getVideoMode()) + formatJson(di.getDisplayProperties())
+        kept = g.deviceCaps
+        if Util.isAA(kept) and kept.key = key then return kept.caps
+        caps = DeviceCaps.get()
+        if not g.hasField("deviceCaps") then g.addFields({ deviceCaps: {} })
+        g.deviceCaps = { key: key, caps: caps }
+        return caps
+    end function
+
     ' The HEVC conditions of the device profile (PL-12): 8-bit only without Main 10; within 1080p when only
     ' level 4.1 decodes; on Jellyfin (10.9+ VideoRangeType) no HDR the display can't show: HDR10 needs an
     ' HDR10 display (Roku's streaming specifications, getDisplayProperties().hdr10), HLG an HLG one, Dolby
