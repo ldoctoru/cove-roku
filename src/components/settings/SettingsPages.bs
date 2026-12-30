@@ -551,7 +551,16 @@ sub playbackRows(out as object)
     out.push(rChoice("defaultSpeed", "Default Speed", sp, Prefs.defaultSpeed()))
     out.push(rNote("Titles start at this speed on Rokus that can change it. The player's * menu changes it for one title."))
     out.push(rHead("Audio"))
-    out.push(rChoice("audioChannels", "Maximum Channels", [{ id: "auto", label: "Automatic" }, { id: "2", label: "Stereo (2.0)" }, { id: "6", label: "5.1" }, { id: "8", label: "7.1" }], Prefs.text("audioChannels", "auto")))
+    most = Prefs.audioChannels()
+    outNow = "auto"
+    if most > 0 then outNow = most.toStr()
+    out.push(rChoice("audioChannels", "Audio Output", [{ id: "auto", label: "Auto" }, { id: "2", label: "Stereo 2.0" }, { id: "6", label: "Surround 5.1" }, { id: "8", label: "Surround 7.1" }], outNow))
+    out.push(rNote("Auto keeps the track's own channels. The others are the most Cove asks for: a track with fewer channels stays as it is. Choose Stereo 2.0 for TV speakers or a stereo soundbar when voices are too quiet."))
+    ' (a surround limit makes no stereo)
+    out.push(rDim(rChoice("stereoProcessing", "Stereo Processing", [{ id: "auto", label: "Auto" }, { id: "device", label: "Prefer Device" }, { id: "server", label: "Prefer Server" }], Prefs.stereoProcessing()), most > 2))
+    out.push(rNote("Who mixes surround down to stereo. Auto: the server when Audio Output is Stereo 2.0. Prefer Device: the Roku or your TV / soundbar, from the original track. Prefer Server: the server always sends stereo, also with Audio Output on Auto. The video isn't converted for this."))
+    out.push(rSwitch("nativeStereo", "Prefer Native Stereo Track", Prefs.flagOn("nativeStereo", false)))
+    out.push(rNote("When stereo is played, starts a file's own stereo track in the same language, if it has one (never a commentary). A track you pick stays. This switch is for this profile only."))
     ac = [{ id: "auto", label: "Automatic" }, { id: "aac", label: "AAC" }]
     if Util.flag(m.caps, "ac3") then ac.push({ id: "ac3", label: "Dolby Digital (AC3)" })
     if Util.flag(m.caps, "eac3") then ac.push({ id: "eac3", label: "Dolby Digital Plus (E-AC3)" })
@@ -561,7 +570,8 @@ sub playbackRows(out as object)
     out.push(rDim(rSwitch("dtsPassthrough", "DTS Passthrough", Prefs.dtsPassthrough() and hasDts), not hasDts))
     dtsNote = "DTS Passthrough sends DTS unchanged to your receiver."
     if not hasDts then dtsNote = "This Roku reports no DTS decoder (a receiver or TV that takes DTS) on its HDMI, so the server converts DTS."
-    out.push(rNote("Stereo makes the server mix surround tracks down to 2 channels. Preferred Audio is what the server converts to when the Roku can't play a track as it is (e.g. TrueHD, DTS). " + dtsNote))
+    out.push(rSwitch("audioFallback", "Audio Compatibility Fallback", Prefs.flagOn("audioFallback", true)))
+    out.push(rNote("Audio Compatibility Fallback: when the Roku can't decode a track, the server converts only the audio, then to plain stereo, before the video is converted too. Preferred Audio is what the server converts to when the Roku can't play a track as it is (e.g. TrueHD, DTS). " + dtsNote))
     out.push(rHead("Automatically"))
     ' (v1.9.0 JF-8) the account's autoplay while it was never set here
     an = Prefs.autoNextFrom()

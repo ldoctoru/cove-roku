@@ -56,12 +56,14 @@ sub test_r7_startAudioPlan()
     t_eq(Playback_startAudioPlan(2, 1, "direct", false, false), "stream", "no audioTrack field: stream")
     t_eq(Playback_startAudioPlan(2, 1, "direct", true, true), "stream", "quality cap below the file: the server encodes")
     t_eq(Playback_startAudioPlan(0, -1, "direct", true, false), "inplace", "no default flag on the file, track 0 picked")
+    t_eq(Playback_startAudioPlan(2, 1, "direct", true, false, true), "stream", "more channels than Audio Output allows: the server mixes it")
 end sub
 
 sub test_r7_startAudioWhy()
     t_eq(Playback_startAudioWhy("remux", true, false), "request remux", "remux")
     t_eq(Playback_startAudioWhy("direct", false, false), "no in-place switch on this Roku", "no switch")
     t_eq(Playback_startAudioWhy("direct", true, true), "quality cap below the file", "cap")
+    t_eq(Playback_startAudioWhy("direct", true, false, true), "more channels than Audio Output allows", "channel limit")
     t_eq(Playback_startAudioWhy("direct", true, false), "direct play request", "direct")
 end sub
 

@@ -2,6 +2,7 @@ import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Api.bs"
 import "pkg:/source/Playback.bs"
+import "pkg:/source/AudioPolicy.bs"
 import "pkg:/source/Tracks.bs"
 import "pkg:/source/Subs.bs"
 import "pkg:/source/Items.bs"
@@ -36,6 +37,8 @@ sub init()
     m.convertMemo = {}
     ' titles (titleKey) whose audio this Roku couldn't decode: their streams never copy the audio
     m.audioMemo = {}
+    ' how far the audio compatibility fallback went, per title and track: { attempt, failed } (audioStepKey)
+    m.audioSteps = {}
     ' (v1.8.2 P-5) a quality picked in this player (* / Quality): the next titles it plays keep it
     m.sessionMaxBitrate = invalid
     m.loader = m.top.findNode("loader")
@@ -285,6 +288,8 @@ sub resetState()
     ' switched in place after the first frame of a Direct Play start (-1: none)
     m.audioAuto = false
     m.deferAudio = -1
+    ' (an in-place switch of the last title waiting for its check)
+    cancelAudioCheck()
     if m.methodTimer <> invalid then m.methodTimer.control = "stop"
     if m.playTask <> invalid then orphanPlayTask(m.playTask)
     m.playTask = invalid
@@ -636,6 +641,8 @@ sub chooseStartAudio()
     if langKey() <> "" then seriesLang = Prefs.seriesAudioLang(langKey())
     ' (v1.9.0 JF-3) on Jellyfin the server's own choice (remembered track, Original Language) after the series'
     pick = Tracks.startAudioPick(m.tracks, seriesLang, Tracks.serverAudioPref(m.top.server), Util.toText(m.top.server.type) = "jellyfin")
+    ' Settings → Prefer Native Stereo Track: the same language's stereo track
+    if AudioPolicy.prefersStereoTrack(DeviceCaps.audioRules()) then pick = Tracks.preferStereo(m.tracks, pick, Tracks.serverAudioPref(m.top.server))
     a = pick.index
     Log.line(Tracks.audioStartLine(pick) + " (file default " + Util.toText(m.opts.defaultAudio) + ")")
     if a >= 0 and a <> m.opts.defaultAudio
@@ -940,7 +947,9 @@ sub start(startSeconds as float, forceTranscode as boolean)
     ' (v1.8.7 JP-1) every start path (first start, Up Next, retries, audio / quality restarts) names the source
     if Util.toText(m.opts.sourceId) = "" then m.opts.sourceId = Playback.requestSourceId("", m.info)
     src = Playback.sourceOf(m.info, Util.toText(m.opts.sourceId))
-    m.opts.noAudioCopy = Util.flag(m.audioMemo, titleKey())
+    ' the audio settings and the Roku's audio output, read again for every start (AudioPolicy)
+    m.opts.audioRules = audioRulesNow()
+    m.opts.noAudioCopy = Util.flag(m.audioMemo, titleKey()) or m.opts.audioRules.attempt > 0
     m.opts.remux = not forceTranscode and (m.forceRemux = true or Playback.wantsMkvStream(src, Playback.mkvStreamOn()))
     ' (v1.8.7, decision 1a) a stream asked for because of the MKV setting (for the first-frame line)
     m.mkvByPref = not forceTranscode and m.forceRemux <> true and Playback.wantsMkvStream(src, Playback.mkvStreamOn())
@@ -949,6 +958,8 @@ sub start(startSeconds as float, forceTranscode as boolean)
     ' (v1.8.5 R-7) an automatic start audio that isn't the file's default: Direct Play + switch in place, or the
     ' server's stream with the track (before reqMode, which follows what is really asked)
     planStartAudio(forceTranscode)
+    ' (the track this request is about: a held-back one isn't)
+    m.opts.audioTrack = audioFacts(m.opts.audio)
     ' (v1.8.2 P-1) how this request asks, so a "no way to play" answer never leads to the same request again
     m.reqMode = Playback.requestMode(forceTranscode, m.opts)
     if m.forceRemux = true and not forceTranscode
@@ -978,16 +989,59 @@ sub planStartAudio(forceTranscode as boolean)
     m.opts.audio = want
     if m.audioAuto <> true or want < 0 or want = m.opts.defaultAudio then return
     ' (what this request would be without the other track: remux setting, burned-in subtitle, conversion)
-    probe = { audio: -1, sub: m.opts.sub, burn: m.opts.burn, defaultAudio: m.opts.defaultAudio, remux: Util.flag(m.opts, "remux") }
+    probe = { audio: -1, sub: m.opts.sub, burn: m.opts.burn, defaultAudio: m.opts.defaultAudio, remux: Util.flag(m.opts, "remux"), audioRules: m.opts.audioRules, audioTrack: audioFacts(-1) }
     mode = Playback.requestMode(forceTranscode, probe)
     canSwitch = m.video.hasField("availableAudioTracks") and m.video.hasField("audioTrack")
     overCap = Tracks.capForcesEncode(m.info, Util.toText(m.opts.sourceId), m.opts.maxBitrate)
-    plan = Playback.startAudioPlan(want, m.opts.defaultAudio, mode, canSwitch, overCap)
-    Log.line("Cove: audio start track " + Util.toText(want) + " (file default " + Util.toText(m.opts.defaultAudio) + "): " + plan + " (" + Playback.startAudioWhy(mode, canSwitch, overCap) + ")")
+    overLimit = AudioPolicy.overLimit(m.opts.audioRules, audioFacts(want))
+    plan = Playback.startAudioPlan(want, m.opts.defaultAudio, mode, canSwitch, overCap, overLimit)
+    Log.line("Cove: audio start track " + Util.toText(want) + " (file default " + Util.toText(m.opts.defaultAudio) + "): " + plan + " (" + Playback.startAudioWhy(mode, canSwitch, overCap, overLimit) + ")")
     if plan <> "inplace" then return
     m.opts.audio = -1
     m.deferAudio = want
 end sub
+
+' The facts of an audio track of the version playing (-1: the file's default)
+function audioFacts(index as integer) as object
+    i = index
+    if i < 0 then i = m.opts.defaultAudio
+    return AudioPolicy.trackOf(Playback.audioStreamOf(Playback.sourceOf(m.info, Util.toText(m.opts.sourceId)), i))
+end function
+
+' The rules this start decides its audio by: the settings, the Roku's audio output now, and how far the
+' compatibility fallback went for this track
+function audioRulesNow() as object
+    rules = DeviceCaps.audioRules()
+    done = m.audioSteps[audioStepKey()]
+    if Util.isAA(done)
+        rules.attempt = done.attempt
+        rules.failed = done.failed
+    end if
+    return rules
+end function
+
+function audioStepKey() as string
+    return titleKey() + "|a" + effectiveAudio().toStr()
+end function
+
+' Settings → Audio Compatibility Fallback, after a Video error that says the Roku couldn't decode the audio: the same
+' title at the same position with the audio in another codec, then in AAC stereo, the video still copied where it
+' can be. At most those two per title and track, for this player session. False: none left (or off), the usual
+' fallback goes on.
+function audioFallback(atSec as float) as boolean
+    s = m.session
+    if s = invalid or not Util.isAA(m.opts.audioRules) then return false
+    converted = Util.toText(s.method) <> "DirectPlay"
+    policy = Util.field(s, "audioPolicy")
+    attempt = AudioPolicy.nextAttempt(m.opts.audioRules, policy, converted)
+    if attempt = 0 then return false
+    failed = AudioPolicy.playedCodec(policy, converted)
+    m.audioSteps[audioStepKey()] = { attempt: attempt, failed: failed }
+    Log.line("Cove: audio fallback " + attempt.toStr() + " of 2 (the Roku couldn't decode " + failed + ") at " + Int(atSec).toStr() + " s; video " + videoErrorText())
+    restartAt(atSec)
+    Toasts.notify("Converting the audio after a playback error", "info")
+    return true
+end function
 
 ' (v1.8.5 R-7) First frame of a Direct Play start with a held-back audio track: switch it in place; when the
 ' Roku can't match it, the server's stream with the track (restartAt; the 2.5 s check restarts too)
@@ -1859,6 +1913,7 @@ sub onVideoError()
     atSec = Playback.errorResumeAt(m.video.position, m.subPos, m.startAt)
     ' (the server copies AAC into its stream too: the converted retry would fail the same way)
     if Playback.audioDecodeError(videoErrorText())
+        if audioFallback(atSec) then return
         m.audioMemo[titleKey()] = true
         Log.line("Cove: the audio can't be decoded: no audio copy in the next stream")
     end if
@@ -3039,6 +3094,11 @@ function switchAudioInPlace(index as integer) as boolean
     s = m.session
     if not m.started or s = invalid or Util.toText(s.method) <> "DirectPlay" then return false
     if not m.video.hasField("availableAudioTracks") or not m.video.hasField("audioTrack") then return false
+    ' (more channels than Settings → Audio Output allows: only the server can mix them down)
+    if AudioPolicy.overLimit(m.opts.audioRules, audioFacts(index))
+        Log.line("Cove: player audio track " + Util.toText(index) + " has more channels than Audio Output allows, restarting through the server")
+        return false
+    end if
     avail = m.video.availableAudioTracks
     trackId = Tracks.rokuAudioTrack(m.tracks.audio, index, avail)
     n = 0
@@ -3048,6 +3108,7 @@ function switchAudioInPlace(index as integer) as boolean
         return false
     end if
     m.audioSwitchId = trackId
+    m.audioSwitchSession = Util.toText(s.playSessionId)
     m.audioSwitchClock = createObject("roTimespan")
     m.video.audioTrack = trackId
     Log.line("Cove: player audio switched in place to track " + Util.toText(index) + " (Roku " + Util.toText(trackId) + ")")
@@ -3071,6 +3132,8 @@ sub onAudioSwitchCheck()
     want = Util.toText(m.audioSwitchId)
     if want = "" or not m.started or m.closing then return
     m.audioSwitchId = ""
+    ' (another session by now: its audio isn't this switch's)
+    if m.session = invalid or Util.toText(m.session.playSessionId) <> m.audioSwitchSession then return
     cur = ""
     if m.video.hasField("currentAudioTrack") then cur = Util.toText(m.video.currentAudioTrack)
     ms = 0
@@ -4910,7 +4973,10 @@ function playbackInfoLines() as object
         a = MediaInfo.streamAt(src, effectiveAudio())
         if a <> invalid and a.Type = "Audio"
             audioText = PlayerLook.trackText({ language: a.Language, codec: a.Codec, channels: a.Channels, displayTitle: a.DisplayTitle, index: a.Index })
-            out.push({ k: "Source audio", v: audioText })
+            track = AudioPolicy.trackOf(a)
+            out.push({ k: "Source audio", v: audioText + AudioPolicy.sourceExtras(track) })
+            ' (the decision for the track heard now: a switch in place keeps the session's rules)
+            if Util.isAA(Util.field(s, "audioPolicy")) then out.append(AudioPolicy.infoRows({ policy: AudioPolicy.forTrack(s.audioPolicy, track), method: s.method, negotiated: Util.field(s, "negotiatedChannels") }, ti))
         end if
     end if
     subText = "Off"
@@ -4940,7 +5006,8 @@ function playbackInfoLines() as object
         end if
         ch = Int(MediaInfo.toNumber(ti.AudioChannels))
         if ch > 0 then audioParts.push(ch.toStr() + " ch")
-        if audioParts.count() > 0 then out.push({ k: "Server audio", v: Util.join(audioParts, " · ") })
+        ' (Audio delivered above says it already when the session has its audio decision)
+        if audioParts.count() > 0 and not Util.isAA(Util.field(s, "audioPolicy")) then out.push({ k: "Server audio", v: Util.join(audioParts, " · ") })
         sb = MediaInfo.rateText(ti.Bitrate)
         if sb <> "" then out.push({ k: "Stream bitrate", v: sb })
         fps = MediaInfo.toNumber(ti.Framerate)

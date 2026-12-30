@@ -2,6 +2,26 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.25.0] - 2026-12-30
+
+### Added
+
+- Settings → Playback → Audio: **Stereo Processing** (Auto, Prefer Device, Prefer Server) says who mixes surround down to stereo.
+- Settings → Playback → Audio: **Prefer Native Stereo Track** (off, per profile) starts the file's own stereo track in the same language when stereo is played.
+- Settings → Playback → Audio: **Audio Compatibility Fallback** (on): when the Roku can't decode a track, the server converts only the audio, then to plain stereo, before the video is converted too.
+- Playback Info: the audio's source, what was requested, what the server delivers (Unknown when it doesn't say), why, and the output the Roku reports.
+- Docs: how Cove handles audio, with examples and limits (docs/audio-management.md).
+
+### Changed
+
+- Settings: Maximum Channels is now called **Audio Output** (Auto, Stereo 2.0, Surround 5.1, Surround 7.1). Your saved choice stays.
+
+### Fixed
+
+- Audio: with stereo chosen, a surround track in an MKV file or another language is no longer allowed to reach the Roku unmixed.
+- Audio: switching tracks during Direct Play no longer plays a track with more channels than the setting allows; the server mixes it down.
+- Player: the check after an audio switch can no longer restart the next title.
+
 ## [1.24.3] - 2026-12-30
 
 ### Fixed

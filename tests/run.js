@@ -33,6 +33,8 @@ const files = fs.readdirSync(TESTS).filter((f) => f.endsWith(".test.brs") && (!o
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "cove-tests-"));
 // (the interpreter's root holds only the manifest, so it doesn't scan the SceneGraph components)
 fs.copyFileSync(path.join(STAGING, "manifest"), path.join(tmp, "manifest"));
+// (server answers a test reads with ReadAsciiFile("pkg:/fixtures/<name>.json"))
+fs.cpSync(path.join(__dirname, "fixtures"), path.join(tmp, "fixtures"), { recursive: true });
 
 function capture() {
     let text = "";

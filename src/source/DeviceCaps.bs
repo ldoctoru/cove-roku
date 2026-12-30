@@ -1,4 +1,5 @@
 import "pkg:/source/Util.bs"
+import "pkg:/source/Prefs.bs"
 
 ' What this Roku can play. Later PRs build the server's device profile from it, so the server only converts what
 ' the Roku can't decode (e.g. the Streambar 9102 plays HEVC Main 10 / HDR10 up to 4K but H.264 only up to 1080p).
@@ -226,6 +227,23 @@ namespace DeviceCaps
     function canDecodeAudio(di as object, codec as string) as boolean
         r = di.canDecodeAudio({ codec: codec })
         return r <> invalid and Util.flag(r, "result")
+    end function
+
+    ' The audio output selected on the Roku, as it reports it: "Stereo" or "5.1 surround" ("" when it doesn't say). Not the
+    ' speakers: a TV or a soundbar behind it may do anything with the sound.
+    function audioOutput() as string
+        try
+            return Util.toText(createObject("roDeviceInfo").getAudioOutputChannel())
+        catch e
+            return ""
+        end try
+    end function
+
+    ' The audio settings with that report, read again for every start (a receiver can be turned on in between)
+    function audioRules() as object
+        rules = Prefs.audioRules()
+        rules.reported = DeviceCaps.audioOutput()
+        return rules
     end function
 
     function osVersion(di as object) as string

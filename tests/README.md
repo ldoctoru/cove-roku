@@ -5,6 +5,7 @@ run is in the main [README](../README.md#tests).
 
 - `brs/<name>.test.brs`: unit tests of the pure namespaces, run by `node tests/run.js <name>`.
 - `scripts/<name>.test.js`: Node tests and component harnesses, run by `node --test tests/scripts/<name>.test.js`.
+- `fixtures/*.json`: invented server answers (no real server, user or key), read as `pkg:/fixtures/<name>.json` by the unit tests.
 - `brs/*.brs` without `.test`: the stubs and cases of a harness; the first lines name the test that runs them.
 
 New tests: name the file after the area, not the version, and put the finding or test id in the case name
@@ -22,6 +23,7 @@ worktree per parallel run.
 | Player: reports, resume point, watched mark | playback-reports, engine131, v1103, v187 | player-reporting, player-failed-stop |
 | Player: stream choice, device profile | playback, h264level, devicecaps, aacprofile, v171-speed, v172, v183, v187 | |
 | Player: audio and subtitle choice | language-match, tracks, serieslangs, v173, v190-account | subtitle-owner |
+| Player: audio policy (stereo, surround limits, fallback, Playback Info) | audio-policy, audio-requests | player-fallback, player-failed-stop |
 | Player: subtitle parsing, clock, drawing | subs, v181, v191 | subtitle-layer, v1105-components |
 | Player: controls, seeking, Up Next, look | playerlook, playernav, playerstart, playerv13, playercleanup, bif-index, v152-player, v16-player | player-look, player-guards, player-seek-clamp, player-cleanup |
 | Bazarr | bazarr-auth, bazarr-entry, bazarr-errors, bazarr-match, bazarr-search, bazarr-translate | v111-bazarr |

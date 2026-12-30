@@ -36,7 +36,7 @@ sub test_overlay_clearance()
     end for
     t_eq(PlayerLook_infoBounds(true,false,false,false).y,70,"dock")
     t_eq(PlayerLook_infoBounds(false,false,false,false).w,940,"undock")
-    t_eq(PlayerLook_infoBounds(false,false,false,false).rows,21,"all rows without controls")
+    t_eq(PlayerLook_infoBounds(false,false,false,false).rows,26,"all rows without controls")
     for each card in [false,true]
         t_ok(not PlayerLook_infoBounds(card,true,false,false).visible,"modal things hide it")
         t_ok(not PlayerLook_infoBounds(card,true,true,true).visible,"modal over controls")

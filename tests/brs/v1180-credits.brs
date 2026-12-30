@@ -30,7 +30,7 @@ sub Main()
         t_ok(m.speakGuide.lines[0].instr("Back to Credits") >= 0,"Back explained")
         placePlaybackInfo()
         t_eq(m.pbInfo.translation,[96,70],"dock")
-        t_eq(m.pbInfo.maxRows,21,"all rows")
+        t_eq(m.pbInfo.maxRows,26,"all rows")
         m.subLayer.cueActive = true
         placePlaybackInfo()
         t_ok(m.pbInfo.visible,"shown over an active cue")
@@ -57,7 +57,7 @@ sub Main()
         end for
         placePlaybackInfo()
         t_ok(m.pbInfo.visible,"restored")
-        t_eq(m.pbInfo.maxRows,21,"all rows again")
+        t_eq(m.pbInfo.maxRows,26,"all rows again")
         m.osdShown = true
         m.upNext.visible = false
         placePlaybackInfo()
