@@ -5,6 +5,7 @@ const test = require("node:test");
 const { Writable } = require("node:stream");
 const brs = require("@rokucommunity/brs");
 const mocks = require("../brs-mocks");
+const { runHarness } = require("./component-harness");
 
 const root = path.resolve(__dirname, "../..");
 const staging = process.env.COVE_SUBTITLE_TEST_STAGING || path.join(root, "build/staging");
@@ -50,4 +51,15 @@ test("subtitle labels follow the resume clock and a replacement cue batch", asyn
         "Cove: subtitle layer cues 2 first 967.05 last 967.50",
         "Cove: subtitle layer drew first cue at 967.10",
     ]);
+});
+
+// (PLAYER-052) A word wider than the line is broken; lines that break at spaces stay as they were.
+test("subtitle lines: a word wider than the line is broken", async (t) => {
+    const r = await runHarness(t, {
+        parts: [{ component: "components/player/SubtitleLayer.brs", names: ["wrapLine", "textWidth"], optional: ["breakWord"] }],
+        stub: "subtitle-wrap.brs",
+        measure: (text) => text.length * 20,
+    });
+    assert.equal(r.cases, 3);
+    assert.equal(r.checks, 8);
 });

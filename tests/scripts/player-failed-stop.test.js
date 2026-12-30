@@ -18,9 +18,9 @@ const SUBS = ["startInMode", "start", "planStartAudio", "playbackInfoLines", "vi
     "resetSessionInfo", "sessionActive", "currentSessionReply", "updateSessionFacts",
     "recoveryCaps", "openRecoveryPicker", "dismissRecovery", "onRecoveryCancel", "onRecoveryPick", "retryFromPanel",
     "onErrorChoice", "onKeyEvent", "onFocusChanged", "onPbSession", "onMethodInfo", "report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
-    "onVideoError", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
+    "onVideoError", "videoErrorText", "titleKey", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
-    "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
+    "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos", "clampSeek"];
 
 test("player: failure reporting, quality recovery, session attribution and chapter seek guards", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/player-failed-stop-test-"));
@@ -71,6 +71,6 @@ test("player: failure reporting, quality recovery, session attribution and chapt
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 260, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 17);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 18);
     t.diagnostic(`${result[1]} checks passed`);
 });
