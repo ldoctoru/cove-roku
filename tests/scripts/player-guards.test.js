@@ -8,7 +8,7 @@ test("player: panels and closing guard title switches, transport commands and ke
         parts: [{
             component: "components/player/PlayerScreen.brs",
             names: ["handleTransport", "playNext", "playEpisode", "begin", "refreshPrefs", "resetState", "onKeyEvent",
-                "close", "discardPending", "stopEncoding", "encodingsPath", "stopEncodingFor", "markIfWatched", "report",
+                "close", "discardPending", "stopEncoding", "encodingsPath", "stopEncodingFor", "markIfWatched", "report", "cancelAudioCheck",
                 "onState", "closePicker", "noteInput", "seekBy", "jumpTo", "instantReplay", "useAction", "resumeVideo", "clampSeek"],
             optional: ["transportUnderPanel", "nowPlayingFacts", "hideErrorPanel"],
         }],

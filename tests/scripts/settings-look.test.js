@@ -64,7 +64,7 @@ function screenComponents() {
 
 const uiNodes = ["components/ui/UiToggle", "components/ui/UiTab"];
 
-test("settings registry and labels: every tab, row, default, choice and written value as at df85a52 except Graphite and updated navigation help", async (t) => {
+test("settings registry and labels: every tab, row, default, choice and written value as at df85a52 except Graphite, updated navigation help and the audio settings", async (t) => {
     const base = JSON.parse(fs.readFileSync(SNAPSHOT, "utf8"));
     assert.equal(base.base, "df85a52", "the snapshot was taken before the restyle");
     // Keep the historical snapshot intact and require the new swatch under the saved ID.
@@ -94,6 +94,26 @@ test("settings registry and labels: every tab, row, default, choice and written 
     assert.ok(settings >= 0);
     remote.splice(settings + 1, 0, "keys||Up / Down||||false|||On the overview, choose a category. Press OK or Right to open it.|");
     remote[settings + 6] = "keys||Back||||false|||Close a list or sub-list first. From a category or tabs, return to the overview. From the overview, close Settings.|";
+    // The audio settings: the saved values of audioChannels stay, its row has plain names; three new keys
+    const play = base.snap["page:playback"].lines;
+    const audioAt = play.findIndex((line) => line.startsWith("choice|audioChannels|"));
+    assert.ok(audioAt > 0);
+    play.splice(audioAt, 1,
+        "choice|audioChannels|Audio Output|Auto|auto||false||auto=Auto,2=Stereo 2.0,6=Surround 5.1,8=Surround 7.1||",
+        "note||Auto keeps the track's own channels. The others are the most Cove asks for: a track with fewer channels stays as it is. Choose Stereo 2.0 for TV speakers or a stereo soundbar when voices are too quiet.||||false||||",
+        "choice|stereoProcessing|Stereo Processing|Auto|auto||false||auto=Auto,device=Prefer Device,server=Prefer Server||",
+        "note||Who mixes surround down to stereo. Auto: the server when Audio Output is Stereo 2.0. Prefer Device: the Roku or your TV / soundbar, from the original track. Prefer Server: the server always sends stereo, also with Audio Output on Auto. The video isn't converted for this.||||false||||",
+        "switch|nativeStereo|Prefer Native Stereo Track|||false|false||||",
+        "note||When stereo is played, starts a file's own stereo track in the same language, if it has one (never a commentary). A track you pick stays. This switch is for this profile only.||||false||||");
+    const audioNote = play.findIndex((line) => line.startsWith("note||Stereo makes the server mix"));
+    play[audioNote] = play[audioNote].replace("Stereo makes the server mix surround tracks down to 2 channels.", "Audio Compatibility Fallback: when the Roku can't decode a track, the server converts only the audio, then to plain stereo, before the video is converted too.");
+    play.splice(audioNote, 0, "switch|audioFallback|Audio Compatibility Fallback|||true|false||||");
+    const written = (key, to, stored = key) => `${key}=${to} -> Cove/${stored}=<none>>${to} ; theme false ; action  ; `;
+    const saves = base.snap["apply:playback"].lines;
+    saves.splice(saves.indexOf(written("audioChannels", "8")) + 1, 0,
+        ...["auto", "device", "server"].map((v) => written("stereoProcessing", v)),
+        ...["on", "off"].map((v) => written("nativeStereo", v, "nativeStereo@u1")));
+    saves.splice(saves.indexOf(written("dtsPassthrough", "off")) + 1, 0, ...["on", "off"].map((v) => written("audioFallback", v)));
     const { snap, cases } = await settingsSnapshot(t);
     assert.equal(cases, 1);
     assert.deepEqual(Object.keys(snap).sort(), Object.keys(base.snap).sort(), "the same tabs and pages");
