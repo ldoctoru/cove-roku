@@ -44,6 +44,8 @@ sub work()
             r.cues = Subs.parseSrt(r.text)
             saveCached(req, r)
             r.text = invalid
+            ' (PLAYER-041) its player closed: nobody reads the cues
+            if m.top.discard = true then r.cues = invalid
         end if
         m.top.response = r
     catch e
@@ -97,6 +99,11 @@ sub saveCached(req as object, r as object)
     past = Util.toNumber(req.cacheIfPast)
     if past > 0 and lastEnd <= past then return
     if WriteAsciiFile(path, r.text) then r.savedTo = path
+    ' (PLAYER-041) closed while the file was being written
+    if m.top.discard = true
+        DeleteFile(path)
+        r.delete("savedTo")
+    end if
 end sub
 
 ' (v1.1.1) Api.execute with one timing line: "Cove: http GET /Users/x/Items 200 143" (ms, without a delay)

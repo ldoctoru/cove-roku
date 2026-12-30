@@ -292,6 +292,7 @@ sub resetState()
     ' (PLAYER-020) a jump set m.lastPos: 0 there is real, not "unknown"
     m.posKnown = false
     m.info = invalid
+    m.infoClock = invalid
     m.tracks = { sourceId: "", audio: [], subs: [] }
     m.versions = []
     m.marks = Tracks.markers({})
@@ -311,6 +312,11 @@ sub resetState()
     m.noticeTimer.control = "stop"
     m.tickDur = -1.0        ' (v1.1) the duration the chapter ticks on the bar were drawn for
     ownBuffer(0.0, false)
+    ' (PLAYER-024) of the earlier streams only the last one's id is kept: its late segments must still be told apart
+    if m.bufSessions.count() > 1
+        m.bufSessions = {}
+        m.bufSessions[m.bufSession] = true
+    end if
     m.top.findNode("ticks").removeChildrenIndex(m.top.findNode("ticks").getChildCount(), 0)
     m.introDismissed = false
     m.creditsDismissed = false
@@ -598,6 +604,8 @@ end sub
 
 sub requestInfo()
     it = m.top.item
+    ' (PLAYER-026) how old the tracks read here are (checkStreams)
+    m.infoClock = createObject("roTimespan")
     get("/Users/" + Util.toText(m.top.server.userId) + "/Items/" + it.id + "?Fields=Overview,MediaSources,MediaStreams,Chapters,Trickplay", { kind: "info", itemId: it.id, gen: m.visitGen })
 end sub
 
@@ -1306,7 +1314,7 @@ sub subSyncReport(rep as float, now as integer)
     if m.subJump = invalid and m.seekTarget < 0
         pj = SubSync.posJumpSec(sd.lastRep, sd.lastRepWall, rep, now, m.speed, 2.0)
         if pj <> 0
-            if SubSync.isDue(sd.posJumpLast, now, 5000)
+            if SubSync.isDue(sd.posJumpLast, now, 10000)
                 sd.posJumpLast = now
                 Log.line("Cove: video position jump " + SubSync.signedSec(pj) + " s (at " + SubSync.secText(rep) + ")")
             end if
@@ -1362,7 +1370,8 @@ sub onStreamSeg()
 end sub
 
 ' SubtitleLayer showed a cue: the clock that showed it against the video's own position (positionInfo, else
-' the last report plus the time since); once per 2 minutes, and whenever they differ by more than 250 ms
+' the last report plus the time since); once per 2 minutes, and when they differ by more than 250 ms (then at most
+' every 10 s)
 sub onCueShown()
     if m.sd = invalid or m.video.state <> "playing" then return
     now = m.sdWall.TotalMilliseconds()
@@ -1374,7 +1383,7 @@ sub onCueShown()
         if age > 2000 then age = 2000
         vid = m.video.position + m.speed * age / 1000.0
     end if
-    if not SubSync.cueDue(clockNow, vid, m.sd.cueLast, now, 120000, 2000) then return
+    if not SubSync.cueDue(clockNow, vid, m.sd.cueLast, now, 120000, 10000) then return
     m.sd.cueLast = now
     Log.line(SubSync.cueLine(m.subLayer.shownCue, clockNow, vid, m.subLayer.shownStart))
 end sub
@@ -4030,8 +4039,11 @@ sub showPreview(atSec as float, x as integer)
                 if not ba.readFile(th.path, start_, size) or ba.count() <> size then return
                 ' (v1.22.0) a frame that didn't write (storage full) is not cached: no broken picture, and the next look retries
                 if not ba.writeFile(f) then return
-                m.thumbFiles[f] = true
             end if
+            ' (PLAYER-012) only the newest frame files stay in tmp:
+            for each old in PlayerLook.thumbTouch(m.thumbFiles, f, 32)
+                DeleteFile(old)
+            end for
             img.width = 320
             img.height = 180
             img.translation = [0, 0]
@@ -4095,6 +4107,8 @@ sub close(atSec = -1.0 as float)
     if m.methodTimer <> invalid then m.methodTimer.control = "stop"
     if m.audioCheckTimer <> invalid then m.audioCheckTimer.control = "stop"
     if m.replayTimer <> invalid then m.replayTimer.control = "stop"
+    if m.pbTimer <> invalid then m.pbTimer.control = "stop"
+    if m.sleepTimer <> invalid then m.sleepTimer.control = "stop"
     m.audioSwitchId = ""
     ' (v1.10.3 PL-1) before the first frame the Video node reads 0: the last reported position, else the title's
     ' resume point, so Back while loading or after a failed start doesn't wipe it
@@ -4188,9 +4202,14 @@ end sub
 
 sub report(path as string, paused as boolean, atSec = -1 as float, failed = false as boolean)
     s = m.session
-    if s = invalid then return
     ' (PL-7: a Cinema Mode intro isn't reported, so the server doesn't mark it played or list it in the history)
-    if isIntro() then return
+    if s = invalid or isIntro()
+        ' (PLAYER-072) said in the log, but not every 10 s
+        why = "no play session"
+        if s <> invalid then why = "a Cinema Mode intro"
+        if path <> "/Sessions/Playing/Progress" then Log.line("Cove: player report " + path + " not sent (" + why + ")")
+        return
+    end if
     ' (v1.8.5 R-4, keeps v1.8.2 P-3) one Stopped per play session, whichever path (Back, restart, error, end)
     ' asks first; a new session (onStream) clears the flag
     if path = "/Sessions/Playing/Stopped"
@@ -4226,9 +4245,23 @@ sub get(path as string, tag as object)
 end sub
 
 ' (v1.10.5 CQ-01) The player closes: its downloads still running keep no file (ApiTask discard)
+' (PLAYER-041) Their answers no longer come here either, so a slow one doesn't keep the closed player in memory. The
+' ones still running move to the scene's "tasks" group (as fire's) to end on their own and delete their files
 sub discardPending()
+    late = []
     for each t in m.pending
         t.discard = true
+        ' (a subtitle file saved just before discard was set; a BIF's goes in clearThumbFiles)
+        saved = Util.toText(Util.field(t.request, "cacheTo"))
+        if saved <> "" then DeleteFile(saved)
+        late.push(t)
+    end for
+    for each t in [m.pbTask, m.methodTask, m.subSearchTask, m.streamsTask]
+        if t <> invalid then late.push(t)
+    end for
+    for each t in late
+        t.unobserveField("response")
+        if m.tasksHolder <> invalid and t.state <> "done" and t.state <> "stop" then m.tasksHolder.appendChild(t)
     end for
 end sub
 
@@ -5576,6 +5609,10 @@ end sub
 sub checkStreams(why as string)
     if m.top.item = invalid or Util.toText(m.top.item.id) = "" then return
     if m.streamsClock <> invalid and m.streamsClock.totalMilliseconds() < 5000 then return
+    ' (PLAYER-026) not right after this player read the same details itself
+    age = -1
+    if m.infoClock <> invalid then age = m.infoClock.totalMilliseconds()
+    if not PlayerLook.streamsCheckDue(why, age, m.tracks.audio.count() > 0) then return
     m.streamsClock = createObject("roTimespan")
     Log.line("Cove: player subtitles check (" + Util.toText(why) + ")")
     t = createObject("roSGNode", "ApiTask")

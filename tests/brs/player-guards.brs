@@ -26,6 +26,14 @@ sub Main()
     t_pg_close_before_begin()
     t_case("without a panel the commands are unchanged")
     t_pg_plain()
+    t_case("PLAYER-061 close stops the Playback info and sleep timers")
+    t_pg_close_timers()
+    t_case("PLAYER-041 a closed player lets go of its running requests")
+    t_pg_close_tasks()
+    t_case("PLAYER-024 stream sessions of earlier titles are dropped")
+    t_pg_sessions()
+    t_case("PLAYER-072 a report that isn't sent says why")
+    t_pg_report_silent()
     t_end()
 end sub
 
@@ -208,6 +216,93 @@ sub t_pg_plain()
     t_eq(m.top.item.id, "e2", "next: the next episode")
 end sub
 
+sub t_pg_close_timers()
+    t_player()
+    m.pbTimer = t_node("pbTimer")
+    m.sleepTimer = t_node("sleepTimer")
+    m.pbTimer.control = "start"
+    m.sleepTimer.control = "start"
+    close()
+    t_eq(m.pbTimer.control, "stop", "Playback info timer")
+    t_eq(m.sleepTimer.control, "stop", "sleep timer")
+    t_player()
+    m.pbTimer = invalid
+    m.sleepTimer = invalid
+    close()
+    t_eq(m.closing, true, "neither was made: closes the same")
+end sub
+
+sub t_pg_close_tasks()
+    t_player()
+    m.tasksHolder = { kept: [], appendChild: t_keep }
+    path = "tmp:/cove-cleanup-test.srt"
+    WriteAsciiFile(path, "x")
+    running = t_task("run", { cacheTo: path })
+    done = t_task("done", {})
+    m.pending = [running, done]
+    m.pbTask = t_task("run", {})
+    m.methodTask = t_task("run", {})
+    m.subSearchTask = t_task("run", {})
+    m.streamsTask = t_task("run", {})
+    close()
+    for each t in [running, done, m.pbTask, m.methodTask, m.subSearchTask, m.streamsTask]
+        t_eq(t.un_response, true, "its answer no longer comes to the player")
+    end for
+    t_eq(running.discard, true, "a download still running keeps no file")
+    t_eq(createObject("roByteArray").readFile(path), false, "a subtitle file already written is deleted")
+    t_eq(m.tasksHolder.kept.count(), 5, "the running ones end on their own in the scene, the finished one doesn't go there")
+    m.tasksHolder = invalid
+    for each k in ["pbTask", "methodTask", "subSearchTask", "streamsTask"]
+        m[k] = invalid
+    end for
+end sub
+
+function t_task(state as string, request as object) as object
+    return { state: state, request: request, discard: false, un_response: false, unobserveField: t_unobserve }
+end function
+sub t_keep(n as object)
+    m.kept.push(n)
+end sub
+
+sub t_pg_sessions()
+    t_player()
+    m.bufSessions = { a: true, b: true, c: true }
+    m.bufSession = "c"
+    resetState()
+    t_eq(m.bufSessions.count(), 1, "one left")
+    t_eq(m.bufSessions.doesExist("c"), true, "the last stream's, whose late segments must still be told apart")
+    m.bufSessions = {}
+    resetState()
+    t_eq(m.bufSessions.count(), 0, "none before the first segmented stream")
+end sub
+
+sub t_pg_report_silent()
+    t_player()
+    m.coveRing = []
+    m.session = invalid
+    report("/Sessions/Playing/Stopped", false)
+    t_eq(m.coveRing.count(), 1, "no session: one line")
+    t_ok(t_logged("no play session"), "no session: the reason")
+    report("/Sessions/Playing/Progress", false)
+    t_eq(m.coveRing.count(), 1, "not on every progress report")
+    t_player()
+    m.coveRing = []
+    m.intro = true
+    report("/Sessions/Playing", false)
+    t_eq(m.coveRing.count(), 1, "an intro: one line")
+    t_ok(t_logged("intro"), "an intro: the reason")
+    t_eq(t_sent("/Sessions/Playing"), 0, "and nothing sent, as before")
+    m.intro = false
+    m.coveRing = invalid
+end sub
+
+function t_logged(part as string) as boolean
+    for each entry in m.coveRing
+        if entry.instr(part) >= 0 then return true
+    end for
+    return false
+end function
+
 ' ---- helpers
 
 ' The new title's stream plays: onState must see its first frame
@@ -314,6 +409,7 @@ sub t_player()
     m.holdKey = ""
     m.subLang = ""
     m.subsOn = false
+    m.bufSessions = {}
     resetState()
     m.events = []
     m.next = { Id: "e2", Type: "Episode", SeriesName: "Show", Name: "Second" }
@@ -356,7 +452,7 @@ function speedSupported() as boolean
     return false
 end function
 function isIntro() as boolean
-    return false
+    return m.intro = true
 end function
 function effectiveAudio() as integer
     return -1

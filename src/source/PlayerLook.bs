@@ -258,6 +258,32 @@ namespace PlayerLook
         return "tmp:/cove-" + itemId + "-" + Util.toText(gen) + ".bif"
     end function
 
+    ' (PLAYER-012) The preview shows this frame file: marks it the newest of files (file → order) and forgets the ones
+    ' not looked at longest past cap; returns those, to delete
+    function thumbTouch(files as object, file as string, cap as integer) as object
+        newest = 0
+        for each f in files
+            if files[f] > newest then newest = files[f]
+        end for
+        files[file] = newest + 1
+        gone = []
+        while files.count() > cap
+            oldest = file
+            for each f in files
+                if files[f] < files[oldest] then oldest = f
+            end for
+            files.delete(oldest)
+            gone.push(oldest)
+        end while
+        return gone
+    end function
+
+    ' (PLAYER-026) Whether the player asks for the title's tracks again: at the first frame ("start") not when it read
+    ' them itself less than a minute ago (ageMs, -1: unknown, e.g. handed over by the details page); else always
+    function streamsCheckDue(why as string, ageMs as integer, hasTracks as boolean) as boolean
+        return why <> "start" or not hasTracks or ageMs < 0 or ageMs >= 60000
+    end function
+
     ' (round 1) A reply belongs to its owner: the same item and the same generation (an answer without a generation
     ' never does), so a late reply of the same title's earlier visit or load is told apart
     function ownedAnswer(tag as dynamic, itemId as string, gen as integer) as boolean

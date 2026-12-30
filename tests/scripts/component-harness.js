@@ -81,9 +81,11 @@ function deployedSources() {
 // noHostObserve: observeField / unobserveField called from the stub's Main (no component host in the interpreter)
 // are no-ops there and their errors are ignored, as in address-move.test.js; the caller checks the wiring itself
 // measure: (text, size, fontUri) => px, the device's text measurement for this run (measuringLabels)
-async function runHarness(t, { component, names, stub, parts, nodes, noHostObserve, measure }) {
+// replace: [[text, by], ...] swapped in the extracted subs (e.g. a createObject of a component the interpreter lacks)
+async function runHarness(t, { component, names, stub, parts, nodes, noHostObserve, measure, replace }) {
     const pkg = newPackage(t, nodes && nodes.length ? nodes : null);
-    const subs = deployedSubs(parts || [{ component, names }]);
+    const subs = deployedSubs(parts || [{ component, names }])
+        .map((code) => (replace || []).reduce((c, [text, by]) => c.replaceAll(text, by), code));
     const main = path.join(pkg, path.basename(stub));
     fs.writeFileSync(main, [fs.readFileSync(path.join(root, "tests/brs", stub), "utf8"), ...subs].join("\n"));
     if (measure) measuringLabels(t, measure);

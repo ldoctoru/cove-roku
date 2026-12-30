@@ -13,6 +13,12 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Player: a stop or progress report that couldn't reach the server, or that it was too busy to take, is sent again up to two times.
 - Player: after 5 minutes of normal playing, a new network hiccup retries the same stream first again, instead of going straight to a converted stream or the error panel.
 - Player: a video stuck loading for about 90 seconds in the middle of playback now retries, then shows the error panel, instead of an endless spinner.
+- Emby: seek thumbnails keep at most 32 pictures in the Roku's temporary storage, instead of one for every place looked at.
+- Player: leaving a video no longer keeps the closed player in memory until a slow download ends, and all its timers stop.
+- Player: the list of earlier streams kept for the timeline's buffer no longer grows with every title.
+- Player: the title's details are no longer asked for twice in the first seconds of playback when the player has just read them.
+- Diagnostics: more forms of tokens, passwords and sign-in headers are hidden in the log.
+- Diagnostics: the log says why a playback report was not sent, and subtitle sync lines come at most every 10 seconds.
 
 ## [1.24.1] - 2026-12-30
 
