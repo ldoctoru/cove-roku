@@ -11,6 +11,11 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Jellyfin: H.264 films above level 4.2 (5.0, 5.1) no longer ask for a server stream the Roku refuses ("invalid or corrupt playlist"), with Start MKV Files as a Stream on or when the audio has to be converted. The server now re-encodes their video in that stream. Films up to level 4.2 are still copied, and Direct Play of the file itself is unchanged. Needs Jellyfin 10.10 or later. Emby is unchanged.
+- Player: a new episode started by voice, the remote app or Up Next while the error panel shows now closes the panel and plays normally, instead of playing behind it.
+- Player: voice and transport commands no longer play, jump or show the controls underneath an open menu. "Next" closes the menu first, "stop" still leaves the player.
+- Player: a video you paused stays paused after a retry, also when the episode was picked from the Episodes list.
+- Player: a key pressed just as the player closes no longer starts another title.
+- Player: between two episodes, no progress report or watched mark goes out for the wrong one.
 
 ## [1.24.0] - 2026-12-26
 
