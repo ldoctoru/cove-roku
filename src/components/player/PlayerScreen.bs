@@ -279,6 +279,7 @@ sub resetState()
     m.retried = false
     ' (v1.8.3 R-3) the one same-stream retry after a mid-film error, per title
     m.sameRetried = false
+    m.health = invalid      ' what the 10 s tick has seen (checkHealth)
     ' (v1.8.2 P-1) how the last stream request asked ("direct" / "remux" / "convert"), a remux asked for after
     ' "no way to play", and the one automatic retry for that answer
     m.reqMode = "direct"
@@ -1213,6 +1214,7 @@ end sub
 ' Every seek / skip / jump: its target, for "seek landed" and the clock's guard (SC-3)
 sub noteJump(t as float)
     m.subJump = { at: t, wall: m.sdWall.TotalMilliseconds(), playing: false, ignored: false }
+    m.health = invalid
     ' (review19 PR7) the buffer drawn before the jump no longer applies (round 1: as ownBuffer for the stream in use,
     ' segments count from the target on)
     m.bufEnd = -1.0
@@ -1721,6 +1723,7 @@ sub onState()
     ' (v1.8.2 R-5) the state before this one, so an unpause is reported at once
     prevState = Util.toText(m.prevVideoState)
     m.prevVideoState = st
+    m.health = invalid
     if st = "playing" or st = "paused" then m.playState = st
     Log.line("Cove: video " + Util.toText(st))
     ' (v1.7.1 SP6-1) the same with ms, and the video mode when it changed
@@ -1849,6 +1852,39 @@ sub onEarlyEnd()
     showPlayError("The video stopped before its end.", atSec, "early end")
 end sub
 
+' Every 10 s: after 5 minutes of playing the automatic retries are available again; buffering stuck for 90 s is
+' handled as an error (true). Every state change and jump starts the count over
+function checkHealth() as boolean
+    if not m.started or m.closing or m.errorBox.visible or m.playTask <> invalid then return false
+    st = Util.toText(m.video.state)
+    ' (a pause asked for while buffering, or a jump still being chosen, isn't a stall)
+    if st = "buffering" and (m.video.control = "pause" or m.seekTarget >= 0) then st = "paused"
+    now = m.sdWall.TotalMilliseconds()
+    m.health = Playback.playHealth(m.health, st, m.video.position, now)
+    act = Playback.healthAction(m.health, now)
+    if act = "decay" and (m.sameRetried or m.retried)
+        Log.line("Cove: play retries available again after 5 min of playing")
+        m.sameRetried = false
+        m.retried = false
+    end if
+    if act <> "stall" then return false
+    onStall()
+    return true
+end function
+
+' The video buffered for 90 s without moving: the same steps as after a video error
+sub onStall()
+    m.health = invalid
+    m.failed = true
+    ' (the subtitle clock's position first: after a jump it is the target, the Video node may still have the old one)
+    atSec = Playback.errorResumeAt(m.subPos, m.video.position, m.startAt)
+    if errorFallback(atSec, "stall") then return
+    m.video.control = "stop"
+    stopEncoding()
+    ' (as an early end: Choose quality is offered too)
+    showPlayError("The video stopped loading.", atSec, "early end")
+end sub
+
 ' Every 10 s: progress while playing; while paused a ping plus the paused progress, so the server keeps
 ' its conversion running (it ends one after about a minute without news)
 sub onProgressTimer()
@@ -1866,6 +1902,7 @@ sub onProgressTimer()
         end if
         return
     end if
+    if checkHealth() then return
     ' (Settings → Playback → Ask if still watching after, 2 hours by default, without a key press: pause and
     ' ask, so a sleeping viewer doesn't stream all night; v1.0 F-11, read once per player). Episodes only:
     ' a movie is never interrupted (v1.0.1)

@@ -89,6 +89,36 @@ sub test_r3_errorAction()
     t_eq(Playback_errorAction(false, true, true), "panel", "converted retry failed: error panel")
 end sub
 
+' ---------------------------------------------------------------- PLAYER-010 / PLAYER-028 the 10 s health tick
+' Feeds [state, position, clock ms] ticks and gives the last tick's action
+function t183_health(ticks as object) as string
+    h = invalid
+    act = ""
+    for each k in ticks
+        h = Playback_playHealth(h, k[0], k[1], k[2])
+        act = Playback_healthAction(h, k[2])
+    end for
+    return act
+end function
+
+sub test_health_decay()
+    t_eq(t183_health([["playing", 10.0, 1000]]), "", "just playing")
+    t_eq(t183_health([["playing", 10.0, 1000], ["playing", 309.0, 300999]]), "", "a moment under 5 minutes")
+    t_eq(t183_health([["playing", 10.0, 1000], ["playing", 310.0, 301000]]), "decay", "5 minutes of playing")
+    t_eq(t183_health([["playing", 10.0, 1000], ["buffering", 200.0, 200000], ["playing", 210.0, 301000]]), "", "buffering in between: counts again")
+    t_eq(t183_health([["playing", 10.0, 1000], ["paused", 10.0, 2000], ["paused", 10.0, 900000]]), "", "paused time doesn't count")
+end sub
+
+sub test_health_stall()
+    t_eq(t183_health([["buffering", 50.0, 1000], ["buffering", 50.0, 90999]]), "", "a moment under 90 s")
+    t_eq(t183_health([["buffering", 50.0, 1000], ["buffering", 50.0, 91000]]), "stall", "90 s without progress")
+    t_eq(t183_health([["buffering", 50.0, 1000], ["buffering", 51.0, 60000], ["buffering", 51.0, 100000]]), "", "the position moved: counts again")
+    t_eq(t183_health([["buffering", 50.0, 1000], ["playing", 50.0, 60000], ["buffering", 50.0, 100000]]), "", "it played in between")
+    t_eq(t183_health([["paused", 50.0, 1000], ["paused", 50.0, 999000]]), "", "paused")
+    t_eq(t183_health([["stopped", 50.0, 1000], ["stopped", 50.0, 999000]]), "", "stopped")
+    t_eq(Playback_healthAction(invalid, 999000), "", "nothing seen yet")
+end sub
+
 ' ---------------------------------------------------------------- A-13 Now Playing push
 function t183_session(id as string, pos as dynamic, paused as boolean) as object
     return {

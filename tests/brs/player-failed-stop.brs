@@ -40,6 +40,12 @@ sub Main()
     t_recovery()
     t_case("aac decoder error: the converted retry doesn't copy the audio")
     t_aac_error()
+    t_case("PLAYER-010 five minutes of playing give the retries back")
+    t_decay()
+    t_case("PLAYER-028 a stall after the first frame takes the retry path")
+    t_stall()
+    t_case("PLAYER-028 no stall while paused, seeking, loading or closing")
+    t_noStall()
     t_case("session facts")
     t_facts()
     t_end()
@@ -112,6 +118,7 @@ sub t_player()
     m.replayTimer = invalid
     m.seekTarget = -1.0
     m.subLayer = { position: 0, clear: false }
+    m.health = invalid
 end sub
 
 ' The first frame showed and the video plays at 20:34.5
@@ -755,6 +762,96 @@ sub t_recovery()
     onWatchdog()
     t_eq(m.errorPanel.buttons.count(), 1, "minimum")
     t_ok(onKeyEvent("back", true) and m.closing, "Back leaves")
+end sub
+
+' The health tick with the state seen for this many ms already
+sub t_healthTick(st as string, ms as integer)
+    m.sdWall = { ms: ms, TotalMilliseconds: t_wallMs }
+    m.video.state = st
+    m.health = { state: st, at: m.video.position, since: 0 }
+    m.ended = checkHealth()
+end sub
+
+function t_wallMs() as integer
+    return m.ms
+end function
+
+sub t_decay()
+    ' a direct stream: the second blip, long after the first, is again the same stream
+    t_player()
+    t_playing()
+    m.sameRetried = true
+    t_healthTick("playing", 299000)
+    t_eq(m.sameRetried, true, "under 5 minutes: still used")
+    t_healthTick("playing", 300000)
+    t_eq(m.ended, false, "the tick goes on")
+    t_eq(m.sameRetried, false, "5 minutes: the retry is back")
+    m.video.state = "error"
+    onVideoError()
+    t_eq(m.convertMemo.count(), 0, "no conversion")
+    t_eq(m.sameRetried, true, "the same stream once more")
+    ' a converted stream: once more as it was, then the panel
+    t_player()
+    t_playing()
+    m.sameRetried = true
+    m.retried = true
+    m.convertMemo[titleKey()] = "convert"
+    t_healthTick("playing", 300000)
+    t_eq(m.retried, false, "converted: the retry is back")
+    m.video.state = "error"
+    onVideoError()
+    t_eq(m.errorBox.visible, false, "converted: no panel for an isolated blip")
+    startInMode(2500, "convert")
+    m.playTask = invalid
+    t_playing()
+    m.video.state = "error"
+    onVideoError()
+    t_eq(m.errorBox.visible, true, "converted: a second error soon after shows the panel")
+end sub
+
+sub t_stall()
+    t_player()
+    t_playing()
+    m.subPos = m.video.position
+    t_healthTick("buffering", 89000)
+    t_eq(m.ended, false, "under 90 s: nothing")
+    t_eq(t_stops().count(), 0, "under 90 s: no Stopped")
+    t_healthTick("buffering", 90000)
+    t_eq(m.ended, true, "90 s: handled")
+    t_eq(m.sameRetried, true, "first the same stream")
+    t_eq(m.errorBox.visible, false, "no panel yet")
+    t_eq(t_stops().count(), 1, "one Stopped")
+    t_eq(m.health = invalid, true, "the next stream counts from the start")
+    ' a jump that never landed resumes at its target, not at the old position
+    t_player()
+    t_playing()
+    m.subPos = 5000
+    m.sameRetried = true
+    m.retried = true
+    t_healthTick("buffering", 90000)
+    t_eq(m.errorBox.visible, true, "no retry left: the panel")
+    t_eq(m.errorAt, 5000, "at the jump's target")
+    t_eq(m.video.control, "stop", "the video is stopped")
+    t_eq(m.encodingStops, 1, "the conversion is ended once")
+end sub
+
+sub t_noStall()
+    for each what in ["paused", "pause asked", "scrubbing", "not started", "closing", "asking", "panel"]
+        t_player()
+        t_playing()
+        st = "buffering"
+        if what = "paused" then st = "paused"
+        if what = "pause asked" then m.video.control = "pause"
+        if what = "scrubbing" then m.seekTarget = 3000
+        if what = "not started" then m.started = false
+        if what = "closing" then m.closing = true
+        if what = "asking" then m.playTask = {}
+        if what = "panel" then m.errorBox.visible = true
+        t_healthTick(st, 600000)
+        t_eq(m.ended, false, what + ": nothing")
+        t_eq(t_stops().count(), 0, what + ": no Stopped")
+        t_eq(m.sameRetried, false, what + ": no retry used")
+    end for
 end sub
 
 sub t_facts()
