@@ -407,6 +407,7 @@ namespace Util
     function writeAll(pairs as object) as boolean
         owner = Util.storeOwner()
         if owner <> invalid then return owner.callFunc("coveStore", { op: "write", pairs: pairs }) = true
+        Util.prefsChanged()
         sec = createObject("roRegistrySection", "Cove")
         keys = []
         mine = {}
@@ -584,9 +585,28 @@ namespace Util
     function flushSection(sec as object) as boolean
         owner = Util.storeOwner()
         if owner <> invalid then return owner.callFunc("coveStore", { op: "flush" }) = true
+        Util.prefsChanged()
         if not Util.settle(sec) then return false
         return sec.flush()
     end function
+
+    ' (PLAYER-046) A number that changes with every save, reset or profile change (every one of them goes through
+    ' writeAll or flushSection) and with the account's settings (Account.writeSession), so a kept copy of settings
+    ' knows when to read again. -1: no m.global here (main(), tests), keep nothing.
+    function prefsRev() as integer
+        g = m.global
+        if g = invalid then return -1
+        rev = g.prefsRev
+        if rev = invalid then return 0
+        return rev
+    end function
+
+    sub prefsChanged()
+        rev = Util.prefsRev()
+        if rev < 0 then return
+        if not m.global.hasField("prefsRev") then m.global.addFields({ prefsRev: 0 })
+        m.global.prefsRev = rev + 1
+    end sub
 
     ' (v1.10.4 SE-04, round 2) A flush saves every key of the section written so far, so a Task flushing while
     ' the render thread is between the writes of one save (the active key and the list) would save half of it.

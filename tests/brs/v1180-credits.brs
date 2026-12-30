@@ -20,7 +20,7 @@ sub Main()
     m.still = {visible:false}
     m.errorBox = {visible:false}
     m.subLayer = {visible:true,cueActive:false}
-    m.pbInfo = {panelWidth:940}
+    m.pbInfo = {panelWidth:940,visible:true}
     for each look in ["episode","legacy"]
         m.cardLook = look
         m.cardCount = -1

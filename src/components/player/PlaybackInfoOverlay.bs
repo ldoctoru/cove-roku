@@ -13,9 +13,14 @@ end sub
 sub onLines()
     if m.top.lines = invalid then return
     w = m.top.panelWidth
+    ' (PLAYER-042) the player sets the lines every 1.5 s: nothing to do while they and the room stay the same
+    drawn = formatJson([w, m.top.maxRows, m.top.lines])
+    if m.drawn <> invalid and m.drawn = drawn then return
+    m.drawn = drawn
     m.top.findNode("bg").width = w
     m.top.findNode("hint").width = w - 380
-    m.rows.removeChildrenIndex(m.rows.getChildCount(), 0)
+    ' (the labels already there are used again, in order; what is left over goes at the end)
+    n = 0
     ' Preserve one line for every fact before spending spare rows on wrapping.
     spare = m.top.maxRows - m.top.lines.count()
     y = 0
@@ -23,32 +28,46 @@ sub onLines()
     for each l in m.top.lines
         if y >= m.top.maxRows * 32 then exit for
         if Util.toText(l.v).trim() <> ""
-            addRowLabel(Util.toText(l.k), 0, y, 234, tn.soft)
+            addRowLabel(n, Util.toText(l.k), 0, y, 234, tn.soft)
+            n = n + 1
             limit = 1
             if spare > 0 then limit = 2
             parts = Util.wrapLines(Util.toText(l.v), Int((w - 294) / 15), limit)
             if parts.count() > 1 then spare = spare - 1
             if parts.count() = 0 then parts = [""]
             for each part in parts
-                addRowLabel(part, 238, y, w - 294, tn.title)
+                addRowLabel(n, part, 238, y, w - 294, tn.title)
+                n = n + 1
                 y = y + 32
             end for
         end if
     end for
+    if m.rows.getChildCount() > n then m.rows.removeChildrenIndex(m.rows.getChildCount() - n, n)
     m.top.findNode("bg").height = 70 + y + 20
 end sub
 
-sub addRowLabel(text as string, x as integer, y as integer, w as integer, col as string)
-    lab = m.rows.createChild("Label")
-    f = createObject("roSGNode", "Font")
-    f.uri = "pkg:/fonts/Inter-Medium.ttf"
-    f.size = 24
-    lab.font = f
+' at: the label's place in the rows; one there already is used again. All share one Font node.
+sub addRowLabel(at as integer, text as string, x as integer, y as integer, w as integer, col as string)
+    if at < m.rows.getChildCount()
+        lab = m.rows.getChild(at)
+    else
+        if m.rowFont = invalid
+            m.rowFont = createObject("roSGNode", "Font")
+            m.rowFont.uri = "pkg:/fonts/Inter-Medium.ttf"
+            m.rowFont.size = 24
+        end if
+        lab = m.rows.createChild("Label")
+        lab.font = m.rowFont
+        lab.height = 32
+        lab.maxLines = 1
+    end if
     lab.color = col
     lab.width = w
-    lab.height = 32
-    if x > 0 then lab.horizAlign = "right"
+    if x > 0
+        lab.horizAlign = "right"
+    else
+        lab.horizAlign = "left"
+    end if
     lab.translation = [x, y]
-    lab.maxLines = 1
     lab.text = text
 end sub
