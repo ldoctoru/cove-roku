@@ -54,6 +54,7 @@ namespace Tracks
             else if kind = "Subtitle"
                 entry.isText = isTextCodec(Util.toText(s.Codec))
                 entry.forced = Util.flag(s, "IsForced")
+                entry.sdh = Util.flag(s, "IsHearingImpaired")
                 ' (v1.3.1 E-2) a file next to the video (.srt from Bazarr or Cove's subtitle search): loads at once,
                 ' while an embedded track is extracted from the whole file first
                 entry.external = Util.flag(s, "IsExternal")
@@ -80,26 +81,50 @@ namespace Tracks
     end function
 
     ' (v1.1) A commentary track, by its name (the servers have no flag for it): "Director's Commentary",
-    ' "Kommentar", "Commentaire", "Comentario", "Commento"
+    ' "Kommentar", "Commentaire", "Comentario", "Commento", "Comentariu" (PLAYER-004: or an audio description:
+    ' "Audio Description", "Descriere audio", "Descriptive", the word "AD" in capitals)
     function isCommentary(label as string) as boolean
         l = LCase(label)
-        for each w in ["commentary", "kommentar", "commentaire", "comentario", "commento"]
+        for each w in ["commentary", "kommentar", "commentaire", "comentario", "commento", "comentariu", "comentarii", "audio description", "audiodescription", "audiodeskription", "descriere audio", "descriptive"]
             if l.instr(w) >= 0 then return true
         end for
+        return Tracks.hasWord(label, "AD")
+    end function
+
+    ' Whether a word stands on its own in a text ("English (AD)", not "MAD" or "AD5"); case-sensitive
+    function hasWord(text as string, word as string) as boolean
+        letters = "abcdefghijklmnopqrstuvwxyz0123456789"
+        at = text.instr(word)
+        while at >= 0
+            before = ""
+            if at > 0 then before = LCase(text.mid(at - 1, 1))
+            after = LCase(text.mid(at + word.len(), 1))
+            if (before = "" or letters.instr(before) < 0) and (after = "" or letters.instr(after) < 0) then return true
+            at = text.instr(at + 1, word)
+        end while
         return false
     end function
 
     ' The codes of the language a code belongs to ("jpn" → ["jpn", "ja"]; "ro" → ["rum", "ron", ...]), by
-    ' Prefs.languages; [code] for one that isn't in that list, [] for ""
+    ' Prefs.languages; [code] for one that isn't in that list, [] for "". Regions don't count ("ro-RO" is "ro")
     function codesOfLanguage(code as string) as object
-        c = LCase(code.trim())
-        if c = "" then return []
-        for each l in Prefs.languages()
-            for each k in l.codes
-                if k = c then return l.codes
-            end for
+        return Prefs.codesOfLanguage(code)
+    end function
+
+    ' (PLAYER-003) A track's language tag is one of these codes, whatever its region
+    function languageIn(lang as dynamic, codes as object) as boolean
+        c = Prefs.baseLanguage(Util.toText(lang))
+        for each k in codes
+            if k = c then return true
         end for
-        return [c]
+        return false
+    end function
+
+    ' "pt_BR" → "pt-br"; "" for a tag without a region. A choice with a region takes its own region first
+    function regionTag(code as dynamic) as string
+        c = LCase(Util.toText(code).trim()).replace("_", "-")
+        if c.instr("-") > 0 then return c
+        return ""
     end function
 
     ' (v1.1) The audio track to start with. wanted: language codes in order (the series' last choice, the
@@ -116,8 +141,9 @@ namespace Tracks
         da = findAudio(t, d)
         if da = invalid or not isCommentary(da.label) then return d
         ' the default is a commentary: its language's first other track, else the first other track
+        codes = codesOfLanguage(da.language)
         for each a in t.audio
-            if not isCommentary(a.label) and a.language = da.language and da.language <> "" then return a.index
+            if not isCommentary(a.label) and languageIn(a.language, codes) then return a.index
         end for
         for each a in t.audio
             if not isCommentary(a.label) then return a.index
@@ -128,14 +154,16 @@ namespace Tracks
     ' (v1.9.0) The track in a language (its default-flagged one first, never a commentary); -1 for none
     function audioInLanguage(t as object, code as string) as integer
         codes = codesOfLanguage(code)
+        region = regionTag(code)
         hit = -1
+        exact = -1
         for each a in t.audio
-            if not isCommentary(a.label)
-                for each c in codes
-                    if a.language = c and (hit < 0 or a.isDefault) then hit = a.index
-                end for
+            if not isCommentary(a.label) and languageIn(a.language, codes)
+                if hit < 0 or a.isDefault then hit = a.index
+                if region <> "" and regionTag(a.language) = region and (exact < 0 or a.isDefault) then exact = a.index
             end if
         end for
+        if exact >= 0 then return exact
         return hit
     end function
 
@@ -155,7 +183,15 @@ namespace Tracks
             ua = Util.toNumber(t.userAudio)
             if ua >= 0 and findAudio(t, ua) <> invalid then return { index: ua, from: "server default" }
             sa = Util.toNumber(t.serverAudio)
-            if (Util.flag(pref, "originalLang") or Util.flag(pref, "rememberAudio")) and sa >= 0 and findAudio(t, sa) <> invalid then return { index: sa, from: "server default" }
+            if (Util.flag(pref, "originalLang") or Util.flag(pref, "rememberAudio")) and sa >= 0 and findAudio(t, sa) <> invalid
+                ' (PLAYER-004) not a track remembered from a hand pick: a commentary or audio description gives way
+                ' to its language's normal track
+                if not Util.flag(pref, "rememberAudio") and isCommentary(findAudio(t, sa).label)
+                    hit = Tracks.audioInLanguage(t, findAudio(t, sa).language)
+                    if hit >= 0 then sa = hit
+                end if
+                return { index: sa, from: "server default" }
+            end if
         end if
         for each w in Tracks.wantedAudio(t, "", pref)
             hit = Tracks.audioInLanguage(t, Util.toText(w))
@@ -236,26 +272,75 @@ namespace Tracks
     end function
 
     ' The subtitle for a language from Settings ("romanian"): by its codes (rum / ron / rom / ro ...), else by the
-    ' track's name ("Romanian (SRT)", "Română"). Within each, as Cove for macOS bestTextSub (v1.3.1 E-2): an
-    ' external text file first, then an embedded text track, then any (pictures). -1 if there is none.
-    function subForLanguage(t as object, langName as string) as integer
+    ' track's name ("Romanian (SRT)", "Română"). Within each, the best one (Tracks.bestSub). -1 if there is
+    ' none. textOnly: no picture tracks (the Roku's captions).
+    function subForLanguage(t as object, langName as string, textOnly = false as boolean) as integer
         codes = Prefs.codesFor(langName)
         name = LCase(langName)
-        for pass = 0 to 2
-            for each s in t.subs
-                if subPassOk(s, pass)
-                    for each c in codes
-                        if s.language = c then return s.index
-                    end for
-                end if
-            end for
+        byCode = []
+        byName = []
+        for each s in t.subs
+            if s.isText or not textOnly
+                if languageIn(s.language, codes) then byCode.push(s)
+                if LCase(s.label).instr(name) >= 0 then byName.push(s)
+            end if
         end for
-        for pass = 0 to 2
-            for each s in t.subs
-                if subPassOk(s, pass) and LCase(s.label).instr(name) >= 0 then return s.index
-            end for
+        hit = bestSub(byCode, regionTag(langName))
+        if hit >= 0 then return hit
+        return bestSub(byName, "")
+    end function
+
+    ' (PLAYER-005) The track to use among one language's subtitles; -1 for an empty list. Those of the chosen
+    ' region first, when there are any; then by subRank, the first in file order on a tie. kind: see subRank.
+    function bestSub(list as object, region as string, kind = "" as string) as integer
+        hit = -1
+        best = 0
+        for each s in list
+            r = subRank(s, kind)
+            if region <> "" and regionTag(s.language) <> region then r = r + 100
+            if hit < 0 or r < best
+                hit = s.index
+                best = r
+            end if
         end for
-        return -1
+        return hit
+    end function
+
+    ' (PLAYER-005) Lower is better: full text, SDH text, full pictures, SDH pictures (pictures make the server
+    ' convert the video), then forced ones, which only hold the foreign-language parts. Within text an external
+    ' file comes first (v1.3.1 E-2). kind "forced" / "sdh": the user's own choice of such a track goes first.
+    function subRank(s as object, kind as string) as integer
+        k = subVariant(s)
+        r = 0
+        if k = "sdh" then r = 2
+        if not s.isText then r = r + 4
+        if k = "forced" then r = r + 10
+        if s.isText and not Util.flag(s, "external") then r = r + 1
+        if kind <> "" and k = kind then r = r - 50
+        return r
+    end function
+
+    ' "forced" (the server's flag), "sdh" (the server's flag, or SDH / CC / HI / Hearing Impaired in its name)
+    ' or "full"
+    function subVariant(s as object) as string
+        if Util.flag(s, "forced") then return "forced"
+        label = Util.toText(s.label)
+        if Util.flag(s, "sdh") or LCase(label).instr("hearing impaired") >= 0 then return "sdh"
+        if hasWord(UCase(label), "SDH") or hasWord(label, "CC") or hasWord(label, "HI") then return "sdh"
+        return "full"
+    end function
+
+    ' (PLAYER-005) What the next episode keeps of the subtitle in use: its language, plus "+forced" for a forced
+    ' track, or "+sdh" for an SDH one taken although a full one was there. For startSub's sessionLang only.
+    function sessionSub(t as object, index as integer) as string
+        s = findSub(t, index)
+        if s = invalid then return ""
+        lang = Util.toText(s.language)
+        if lang = "" then return ""
+        k = subVariant(s)
+        if k = "forced" then return lang + "+forced"
+        if k = "sdh" and subVariant(findSub(t, subByCode(t, lang))) = "full" then return lang + "+sdh"
+        return lang
     end function
 
     ' The three passes over one language's subtitles: 0 external text, 1 any text, 2 anything
@@ -284,8 +369,8 @@ namespace Tracks
 
     ' (v1.8.7 JF-1) A forced subtitle in language subLang goes with audio in audioLang
     function forcedFits(subLang as string, audioLang as string) as boolean
-        sl = LCase(subLang.trim())
-        al = LCase(audioLang.trim())
+        sl = Prefs.baseLanguage(subLang)
+        al = Prefs.baseLanguage(audioLang)
         if sl = "" or sl = "und" or al = "" or al = "und" then return true
         for each c in codesOfLanguage(al)
             if c = sl then return true
@@ -305,20 +390,21 @@ namespace Tracks
     end function
 
     ' (v1.7.3 T-2) The subtitle in a language code, 2/3-letter aware ("en" finds "eng", "rum" finds "ron"/"ro"):
-    ' external text first, then embedded text, then any. -1 for none (or code "")
+    ' the best one (Tracks.bestSub). -1 for none (or code ""). The code may carry a kind: "ron+forced", "ron+sdh"
+    ' (Tracks.sessionSub)
     function subByCode(t as object, code as string) as integer
+        kind = ""
+        at = code.instr("+")
+        if at > 0
+            kind = code.mid(at + 1)
+            code = code.left(at)
+        end if
         codes = codesOfLanguage(code)
-        if codes.count() = 0 then return -1
-        for pass = 0 to 2
-            for each s in t.subs
-                if subPassOk(s, pass)
-                    for each c in codes
-                        if s.language = c then return s.index
-                    end for
-                end if
-            end for
+        list = []
+        for each s in t.subs
+            if languageIn(s.language, codes) then list.push(s)
         end for
-        return -1
+        return bestSub(list, regionTag(code), kind)
     end function
 
     ' (v1.7.3 T-1) The subtitle a title starts with, one order for the details page's pill and the player:
@@ -354,8 +440,8 @@ namespace Tracks
             if hit >= 0 then return { index: hit, from: "forced" }
         end if
         if pref = "" and rokuLang <> ""
-            hit = subForLanguage(t, rokuLang)
-            if hit >= 0 and findSub(t, hit).isText then return { index: hit, from: "roku" }
+            hit = subForLanguage(t, rokuLang, true)
+            if hit >= 0 then return { index: hit, from: "roku" }
         end if
         return { index: -1, from: "off" }
     end function
@@ -714,8 +800,8 @@ namespace Tracks
 
     ' (v1.6 P5-12) Two language codes name the same language ("" / "und" match anything)
     function sameLanguage(a as dynamic, b as dynamic) as boolean
-        x = LCase(Util.toText(a).trim())
-        y = LCase(Util.toText(b).trim())
+        x = Prefs.baseLanguage(Util.toText(a))
+        y = Prefs.baseLanguage(Util.toText(b))
         if x = "" or y = "" or x = "und" or y = "und" then return true
         for each k in codesOfLanguage(x)
             if k = y then return true

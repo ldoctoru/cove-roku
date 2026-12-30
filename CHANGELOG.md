@@ -2,6 +2,15 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Audio and subtitles: language tags with a region (`ro-RO`, `ro_RO`, `en-US`, `en-GB`) now count as their language, so the right audio and the forced subtitles start, and changing the audio needs no restart. If a file has two regions of a language, the one you chose comes first.
+- Audio: Romanian commentary ("Comentariu") and audio description tracks ("Audio Description", "Descriere audio", "Descriptive", "AD") no longer start on their own, unless the file has nothing else. You can still pick them in the Audio menu.
+- Subtitles: when a file has several tracks in your language, Cove starts the full one, then the one for the hearing impaired (SDH), and a forced one (foreign parts only) last. A text SDH track still comes before a full picture track, which would make the server convert the video. A forced or SDH track you pick is kept for the next episodes you play in a row.
+- Bazarr: search results whose language is a 3-letter code (`ron`, `rum`, `eng`) are no longer left out.
+
 ## [1.24.1] - 2026-12-30
 
 ### Changed
