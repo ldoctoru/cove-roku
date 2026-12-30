@@ -22,6 +22,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Play/Pause, OK and the voice command "pause" also pause while the video is buffering in the middle of playback.
 - Subtitles: a text subtitle that fails to download because of the sign-in, a missing file or a busy server no longer makes the server convert the whole video. The film plays on, and the Subtitles menu can try again.
 - When the server refuses to start a film, the message says why: not allowed for this profile, not found, too many requests, server busy or out of reach. "Not allowed" no longer starts a sign-in check.
+- Subtitles: text in braces or between < and > is no longer lost ("{MUSIC PLAYING}", "3 < 5 and 7 > 4"). Only real tags are removed.
+- Subtitles: HTML codes such as `&amp;`, `&quot;` and `&#39;` are shown as the characters they stand for.
+- Subtitles: a very large file (over 20,000 lines of dialogue or 5 million characters) is read only up to that size.
+- Subtitles: a word wider than the screen is broken onto the next line instead of running off the edges.
 
 ## [1.24.0] - 2026-12-26
 
