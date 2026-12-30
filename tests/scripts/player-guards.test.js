@@ -9,7 +9,7 @@ test("player: panels and closing guard title switches, transport commands and ke
             component: "components/player/PlayerScreen.brs",
             names: ["handleTransport", "playNext", "playEpisode", "begin", "refreshPrefs", "resetState", "onKeyEvent",
                 "close", "discardPending", "stopEncoding", "encodingsPath", "stopEncodingFor", "markIfWatched", "report",
-                "onState", "closePicker", "noteInput", "seekBy", "jumpTo", "instantReplay", "useAction", "resumeVideo"],
+                "onState", "closePicker", "noteInput", "seekBy", "jumpTo", "instantReplay", "useAction", "resumeVideo", "clampSeek"],
             optional: ["transportUnderPanel", "nowPlayingFacts", "hideErrorPanel"],
         }],
         stub: "player-guards.brs",
