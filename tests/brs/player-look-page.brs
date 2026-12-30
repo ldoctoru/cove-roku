@@ -242,6 +242,8 @@ function setup(a as object) as object
     m.upNext.visible = false
     m.seekTarget = -1.0
     m.holdKey = ""
+    ' (an earlier case may have closed the page; a closing player takes no keys)
+    m.closing = false
     m.trace = []
     buildTools()
     return rowInfo()

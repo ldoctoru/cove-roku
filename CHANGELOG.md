@@ -2,6 +2,32 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.24.1] - 2026-12-30
+
+### Changed
+
+- Diagnostics: the film start line also names the source video's level (H.264 `level 50` is 5.0) and the audio profile when the server knows it (`aac profile LC`).
+
+### Fixed
+
+- Films with AAC Main audio, which the Roku stops on with "Unsupported AAC stream": the server now converts their audio, and the converted retry after such an error no longer copies it.
+- Jellyfin: H.264 films above level 4.2 (5.0, 5.1) no longer ask for a server stream the Roku refuses ("invalid or corrupt playlist"), with Start MKV Files as a Stream on or when the audio has to be converted. The server now re-encodes their video in that stream. Films up to level 4.2 are still copied, and Direct Play of the file itself is unchanged. Needs Jellyfin 10.10 or later. Emby is unchanged.
+- Player: a new episode started by voice, the remote app or Up Next while the error panel shows now closes the panel and plays normally, instead of playing behind it.
+- Player: voice and transport commands no longer play, jump or show the controls underneath an open menu. "Next" closes the menu first, "stop" still leaves the player.
+- Player: a video you paused stays paused after a retry, also when the episode was picked from the Episodes list.
+- Player: a key pressed just as the player closes no longer starts another title.
+- Player: between two episodes, no progress report or watched mark goes out for the wrong one.
+- Picking a chapter that starts in the last 5 seconds no longer ends the video: it plays from 5 seconds before the end, like the other jumps.
+- Jumps in a video shorter than 5 seconds no longer aim before its start.
+- A voice "skip forward" or "skip back" said right after Left or Right counts from the place chosen on the timeline, not from the old position.
+- Play/Pause, OK and the voice command "pause" also pause while the video is buffering in the middle of playback.
+- Subtitles: a text subtitle that fails to download because of the sign-in, a missing file or a busy server no longer makes the server convert the whole video. The film plays on, and the Subtitles menu can try again.
+- When the server refuses to start a film, the message says why: not allowed for this profile, not found, too many requests, server busy or out of reach. "Not allowed" no longer starts a sign-in check.
+- Subtitles: text in braces or between < and > is no longer lost ("{MUSIC PLAYING}", "3 < 5 and 7 > 4"). Only real tags are removed.
+- Subtitles: HTML codes such as `&amp;`, `&quot;` and `&#39;` are shown as the characters they stand for.
+- Subtitles: a very large file (over 20,000 lines of dialogue or 5 million characters) is read only up to that size.
+- Subtitles: a word wider than the screen is broken onto the next line instead of running off the edges.
+
 ## [1.24.0] - 2026-12-26
 
 ### Changed

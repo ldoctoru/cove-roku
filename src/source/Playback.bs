@@ -56,9 +56,13 @@ namespace Playback
                 ]
             }
         ]
+        ' (Jellyfin only: Emby isn't verified and stays as it was)
+        if jellyfin then codecProfiles.push(h264HlsLevelProfile())
         ' (bit depth, a 1080p-only decoder, HDR / Dolby Vision the display lacks: DeviceCaps, PL-12)
         hevcConds = DeviceCaps.hevcConditions(caps, jellyfin)
         if hevcConds.count() > 0 then codecProfiles.push({ "Type": "Video", "Codec": "hevc", "Conditions": hevcConds })
+        ' (Emby and Jellyfin both document AudioProfile; not Direct Play in an AAC profile the Roku can't decode)
+        codecProfiles.push({ "Type": "VideoAudio", "Codec": "aac", "Conditions": [DeviceCaps.profileCondition("EqualsAny", "AudioProfile", Util.join(DeviceCaps.aacProfiles(), "|"))] })
         ' Settings → Playback → Audio → Maximum channels: a track with more is converted (downmixed) by the server
         if maxCh > 0 then codecProfiles.push({ "Type": "VideoAudio", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": maxCh.toStr(), "IsRequired": false }] })
         maxW = "1920"
@@ -84,6 +88,18 @@ namespace Playback
             "ResponseProfiles": [],
             "SubtitleProfiles": subtitleProfiles(),
             "MaxWidth": maxW
+        }
+    end function
+
+    ' H.264 above level 4.2 is re-encoded in an HLS stream instead of copied: a Streambar failed every playlist naming
+    ' level 5.0 / 5.1 (error -3, "corrupt playlist"), though it plays the same files directly. So this limit is
+    ' for HLS only: Jellyfin (10.10+) reads Container "hls" + SubContainer only while it builds an HLS stream, and a
+    ' file's own container (mkv, mp4, ts) never matches it. Value: the level x 10. IsRequired false only means that
+    ' a source whose level is unknown passes; a known level above the limit fails either way.
+    function h264HlsLevelProfile() as object
+        return {
+            "Type": "Video", "Codec": "h264", "Container": "hls", "SubContainer": "ts",
+            "Conditions": [{ "Condition": "LessThanEqual", "Property": "VideoLevel", "Value": "42", "IsRequired": false }]
         }
     end function
 
@@ -133,7 +149,9 @@ namespace Playback
         ' (v1.7.2 F-4) Emby burns a subtitle in only when the device profile leaves Encode as the only way: the
         ' SubtitleMethod=Encode URL parameter alone is ignored (it copied the video, no subtitle). Jellyfin: as before.
         if not jellyfin and burnsSub(opts) then dp["SubtitleProfiles"] = burnInProfiles()
-        return formatJson({ "DeviceProfile": dp, "SubtitleStreamIndex": serverSubtitleIndex(opts) })
+        body = { "DeviceProfile": dp, "SubtitleStreamIndex": serverSubtitleIndex(opts) }
+        if Util.flag(opts, "noAudioCopy") then body["AllowAudioStreamCopy"] = false
+        return formatJson(body)
     end function
 
     ' Both embedded and external text are fetched separately for SubtitleLayer.
@@ -176,7 +194,14 @@ namespace Playback
         ' AllowVideoStreamCopy / EnableDirectStream reaches the server as "false,true"
         ' (v1.8.2 R-1) the same for every other request that can't use the file itself (another audio track
         ' than the file's default on an MP4, a "remux" retry): EnableDirectPlay=false alone gave no conversion URL
-        if not forceTranscode and not burnsSub(opts) and noDirect then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
+        remux = not forceTranscode and not burnsSub(opts) and noDirect
+        if remux then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true"
+        ' (noAudioCopy: the Roku couldn't decode this title's audio, so a copy of it would fail again)
+        if Util.flag(opts, "noAudioCopy")
+            q = q + "&AllowAudioStreamCopy=false"
+        else if remux
+            q = q + "&AllowAudioStreamCopy=true"
+        end if
         return q
     end function
 
@@ -211,6 +236,15 @@ namespace Playback
         v = Util.toText(memo[key])
         if v = "remux" or v = "convert" then return v
         return "direct"
+    end function
+
+    ' A Video error text that says the Roku couldn't decode the audio ("decoder:pump:Unsupported AAC stream")
+    function audioDecodeError(text as string) as boolean
+        low = LCase(text)
+        for each s in ["unsupported aac", "unsupported audio", "audio decoder"]
+            if low.instr(s) >= 0 then return true
+        end for
+        return false
     end function
 
     ' (v1.8.2 P-2) The loader line for a start in this mode: only a forced conversion says "Converting"; any
@@ -360,6 +394,13 @@ namespace Playback
             t = Util.removeQuery(t, "SubtitleMethod")
         end if
         if opts.audio >= 0 then t = Util.setQuery(t, "AudioStreamIndex", opts.audio.toStr())
+        ' Jellyfin's HLS job copies any AAC track, whatever the device profile says about AudioProfile (it only
+        ' looks at codec, channels, rates): the URL has to forbid it. The video may still be copied.
+        aud = audioStreamOf(src, opts.audio)
+        if Util.flag(opts, "noAudioCopy") or DeviceCaps.badAac(aud)
+            t = Util.setQuery(t, "AllowAudioStreamCopy", "false")
+            Log.line("Cove: stream: audio converted, not copied (" + audioText(aud) + ")")
+        end if
         ' (v1.3.1 E-6) a forced conversion (the retry, a burned-in subtitle) at most 20 Mbit/s or the chosen
         ' quality: enough for 1080p H.264, the Roku's ceiling; a 4K source would otherwise come at up to ~100
         if forceTranscode or (opts.burn and opts.sub >= 0)
@@ -543,7 +584,11 @@ namespace Playback
         end if
         if aud = invalid then aud = firstAud
         if vid <> invalid
-            out = out + " " + LCase(Util.toText(vid.Codec)) + " " + Util.toText(Util.toNumber(vid.Width)) + "x" + Util.toText(Util.toNumber(vid.Height))
+            out = out + " " + LCase(Util.toText(vid.Codec))
+            ' (as the server stores it: H.264 50 = 5.0, HEVC 150 = 5.0)
+            level = Int(Util.toNumber(vid.Level))
+            if level > 0 then out = out + " level " + level.toStr()
+            out = out + " " + Util.toText(Util.toNumber(vid.Width)) + "x" + Util.toText(Util.toNumber(vid.Height))
             vr = Util.toText(vid.VideoRangeType)
             if vr = "" or LCase(vr) = "unknown" then vr = Util.toText(vid.VideoRange)
             if vr = "" then vr = "?"
@@ -557,11 +602,19 @@ namespace Playback
         end if
         out = out + " " + startMbit(sourceBitrate(src)) + " Mbit/s"
         if aud <> invalid
-            out = out + " audio " + LCase(Util.toText(aud.Codec)) + " " + Util.toText(Util.toNumber(aud.Channels)) + "ch"
+            out = out + " audio " + audioText(aud) + " " + Util.toText(Util.toNumber(aud.Channels)) + "ch"
         else
             out = out + " audio none"
         end if
         out = out + " tracks a" + na.toStr() + " s" + ns.toStr() + " resume " + Int(resumeSecs).toStr() + " s"
+        return out
+    end function
+
+    ' "aac profile LC"; "aac" when the server doesn't know the profile
+    function audioText(aud as dynamic) as string
+        if not Util.isAA(aud) then return "?"
+        out = LCase(Util.toText(aud.Codec))
+        if Util.toText(aud.Profile) <> "" then out = out + " profile " + Util.toText(aud.Profile)
         return out
     end function
 
@@ -722,19 +775,25 @@ namespace Playback
 
     ' The codec of the audio track played: stream index audioIndex, else the file's default (else the first)
     function audioCodecOf(src as object, audioIndex as integer) as string
-        if not Util.isAA(src) or type(src.MediaStreams) <> "roArray" then return ""
-        first = ""
-        flagged = ""
+        aud = audioStreamOf(src, audioIndex)
+        if aud = invalid then return ""
+        return LCase(Util.toText(aud.Codec))
+    end function
+
+    ' The audio track played, as audioCodecOf picks it; invalid when there is none
+    function audioStreamOf(src as object, audioIndex as integer) as dynamic
+        if not Util.isAA(src) or type(src.MediaStreams) <> "roArray" then return invalid
+        first = invalid
+        flagged = invalid
         for each s in src.MediaStreams
             if Util.isAA(s) and Util.toText(s.Type) = "Audio"
-                c = LCase(Util.toText(s.Codec))
-                if audioIndex >= 0 and Util.toNumber(s.Index) = audioIndex then return c
-                if first = "" then first = c
-                if flagged = "" and Util.flag(s, "IsDefault") then flagged = c
+                if audioIndex >= 0 and Util.toNumber(s.Index) = audioIndex then return s
+                if first = invalid then first = s
+                if flagged = invalid and Util.flag(s, "IsDefault") then flagged = s
             end if
         end for
-        if audioIndex >= 0 then return ""
-        if flagged <> "" then return flagged
+        if audioIndex >= 0 then return invalid
+        if flagged <> invalid then return flagged
         return first
     end function
 
@@ -844,13 +903,14 @@ namespace Playback
 
     ' (v1.3.1 E-3) What to do with one subtitle download: "use" (cues came), "askAll" (the first part failed
     ' or was empty: ask for the whole track), "keep" (the whole track failed after the first part: keep it),
-    ' "burnIn" (the server can't send it as text: HTTP error), "failed" (no answer in time or empty: playback
-    ' goes on without; burning in would need the same slow extraction). As Cove for macOS cueStep.
+    ' "burnIn" (the server can't send it as text: HTTP 400, 415 or 501), "failed" (no answer in time, empty, or
+    ' any other HTTP error, such as a refused sign-in, a missing file or a busy server: playback goes on without;
+    ' burning in would convert the whole video for it).
     function cueStep(code as integer, cueCount as integer, piece as boolean, haveCues as boolean) as string
         if code >= 200 and code < 400 and cueCount > 0 then return "use"
         if piece then return "askAll"
         if haveCues then return "keep"
-        if code >= 400 then return "burnIn"
+        if code = 400 or code = 415 or code = 501 then return "burnIn"
         return "failed"
     end function
 
