@@ -61,6 +61,8 @@ namespace Playback
         ' (bit depth, a 1080p-only decoder, HDR / Dolby Vision the display lacks: DeviceCaps, PL-12)
         hevcConds = DeviceCaps.hevcConditions(caps, jellyfin)
         if hevcConds.count() > 0 then codecProfiles.push({ "Type": "Video", "Codec": "hevc", "Conditions": hevcConds })
+        ' (Emby and Jellyfin both document AudioProfile; not Direct Play in an AAC profile the Roku can't decode)
+        codecProfiles.push({ "Type": "VideoAudio", "Codec": "aac", "Conditions": [DeviceCaps.profileCondition("EqualsAny", "AudioProfile", Util.join(DeviceCaps.aacProfiles(), "|"))] })
         ' Settings → Playback → Audio → Maximum channels: a track with more is converted (downmixed) by the server
         if maxCh > 0 then codecProfiles.push({ "Type": "VideoAudio", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": maxCh.toStr(), "IsRequired": false }] })
         maxW = "1920"
@@ -147,7 +149,9 @@ namespace Playback
         ' (v1.7.2 F-4) Emby burns a subtitle in only when the device profile leaves Encode as the only way: the
         ' SubtitleMethod=Encode URL parameter alone is ignored (it copied the video, no subtitle). Jellyfin: as before.
         if not jellyfin and burnsSub(opts) then dp["SubtitleProfiles"] = burnInProfiles()
-        return formatJson({ "DeviceProfile": dp, "SubtitleStreamIndex": serverSubtitleIndex(opts) })
+        body = { "DeviceProfile": dp, "SubtitleStreamIndex": serverSubtitleIndex(opts) }
+        if Util.flag(opts, "noAudioCopy") then body["AllowAudioStreamCopy"] = false
+        return formatJson(body)
     end function
 
     ' Both embedded and external text are fetched separately for SubtitleLayer.
@@ -190,7 +194,14 @@ namespace Playback
         ' AllowVideoStreamCopy / EnableDirectStream reaches the server as "false,true"
         ' (v1.8.2 R-1) the same for every other request that can't use the file itself (another audio track
         ' than the file's default on an MP4, a "remux" retry): EnableDirectPlay=false alone gave no conversion URL
-        if not forceTranscode and not burnsSub(opts) and noDirect then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true&AllowAudioStreamCopy=true"
+        remux = not forceTranscode and not burnsSub(opts) and noDirect
+        if remux then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true"
+        ' (noAudioCopy: the Roku couldn't decode this title's audio, so a copy of it would fail again)
+        if Util.flag(opts, "noAudioCopy")
+            q = q + "&AllowAudioStreamCopy=false"
+        else if remux
+            q = q + "&AllowAudioStreamCopy=true"
+        end if
         return q
     end function
 
@@ -225,6 +236,15 @@ namespace Playback
         v = Util.toText(memo[key])
         if v = "remux" or v = "convert" then return v
         return "direct"
+    end function
+
+    ' A Video error text that says the Roku couldn't decode the audio ("decoder:pump:Unsupported AAC stream")
+    function audioDecodeError(text as string) as boolean
+        low = LCase(text)
+        for each s in ["unsupported aac", "unsupported audio", "audio decoder"]
+            if low.instr(s) >= 0 then return true
+        end for
+        return false
     end function
 
     ' (v1.8.2 P-2) The loader line for a start in this mode: only a forced conversion says "Converting"; any
@@ -374,6 +394,13 @@ namespace Playback
             t = Util.removeQuery(t, "SubtitleMethod")
         end if
         if opts.audio >= 0 then t = Util.setQuery(t, "AudioStreamIndex", opts.audio.toStr())
+        ' Jellyfin's HLS job copies any AAC track, whatever the device profile says about AudioProfile (it only
+        ' looks at codec, channels, rates): the URL has to forbid it. The video may still be copied.
+        aud = audioStreamOf(src, opts.audio)
+        if Util.flag(opts, "noAudioCopy") or DeviceCaps.badAac(aud)
+            t = Util.setQuery(t, "AllowAudioStreamCopy", "false")
+            Log.line("Cove: stream: audio converted, not copied (" + audioText(aud) + ")")
+        end if
         ' (v1.3.1 E-6) a forced conversion (the retry, a burned-in subtitle) at most 20 Mbit/s or the chosen
         ' quality: enough for 1080p H.264, the Roku's ceiling; a 4K source would otherwise come at up to ~100
         if forceTranscode or (opts.burn and opts.sub >= 0)
@@ -575,11 +602,19 @@ namespace Playback
         end if
         out = out + " " + startMbit(sourceBitrate(src)) + " Mbit/s"
         if aud <> invalid
-            out = out + " audio " + LCase(Util.toText(aud.Codec)) + " " + Util.toText(Util.toNumber(aud.Channels)) + "ch"
+            out = out + " audio " + audioText(aud) + " " + Util.toText(Util.toNumber(aud.Channels)) + "ch"
         else
             out = out + " audio none"
         end if
         out = out + " tracks a" + na.toStr() + " s" + ns.toStr() + " resume " + Int(resumeSecs).toStr() + " s"
+        return out
+    end function
+
+    ' "aac profile LC"; "aac" when the server doesn't know the profile
+    function audioText(aud as dynamic) as string
+        if not Util.isAA(aud) then return "?"
+        out = LCase(Util.toText(aud.Codec))
+        if Util.toText(aud.Profile) <> "" then out = out + " profile " + Util.toText(aud.Profile)
         return out
     end function
 
@@ -740,19 +775,25 @@ namespace Playback
 
     ' The codec of the audio track played: stream index audioIndex, else the file's default (else the first)
     function audioCodecOf(src as object, audioIndex as integer) as string
-        if not Util.isAA(src) or type(src.MediaStreams) <> "roArray" then return ""
-        first = ""
-        flagged = ""
+        aud = audioStreamOf(src, audioIndex)
+        if aud = invalid then return ""
+        return LCase(Util.toText(aud.Codec))
+    end function
+
+    ' The audio track played, as audioCodecOf picks it; invalid when there is none
+    function audioStreamOf(src as object, audioIndex as integer) as dynamic
+        if not Util.isAA(src) or type(src.MediaStreams) <> "roArray" then return invalid
+        first = invalid
+        flagged = invalid
         for each s in src.MediaStreams
             if Util.isAA(s) and Util.toText(s.Type) = "Audio"
-                c = LCase(Util.toText(s.Codec))
-                if audioIndex >= 0 and Util.toNumber(s.Index) = audioIndex then return c
-                if first = "" then first = c
-                if flagged = "" and Util.flag(s, "IsDefault") then flagged = c
+                if audioIndex >= 0 and Util.toNumber(s.Index) = audioIndex then return s
+                if first = invalid then first = s
+                if flagged = invalid and Util.flag(s, "IsDefault") then flagged = s
             end if
         end for
-        if audioIndex >= 0 then return ""
-        if flagged <> "" then return flagged
+        if audioIndex >= 0 then return invalid
+        if flagged <> invalid then return flagged
         return first
     end function
 

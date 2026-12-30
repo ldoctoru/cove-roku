@@ -38,6 +38,8 @@ sub Main()
     t_pfs_started_chapters()
     t_case("recovery panel and picker")
     t_recovery()
+    t_case("aac decoder error: the converted retry doesn't copy the audio")
+    t_aac_error()
     t_case("session facts")
     t_facts()
     t_end()
@@ -88,6 +90,7 @@ sub t_player()
     m.pausedByPicker = false
     m.pauseOnStart = false
     m.convertMemo = {}
+    m.audioMemo = {}
     m.sd = { segSince: 0 }
     m.subJump = invalid
     m.status = { visible: true }
@@ -161,20 +164,12 @@ end sub
 sub rememberMode(mode as string)
 end sub
 
-function titleKey() as string
-    return "i1|ms1"
-end function
-
 function isIntro() as boolean
     return false
 end function
 
 function effectiveAudio() as integer
     return -1
-end function
-
-function videoErrorText() as string
-    return "(test)"
 end function
 
 sub orphanPlayTask(t as object)
@@ -294,6 +289,47 @@ sub t_pfs_prefirst_video_error()
     t_ok(t_at("start") >= 0, "a converted retry started")
     if t_at("start") >= 0 then t_eq(m.events[t_at("start")].mode, "convert", "converted")
     t_failedStop(2400, "video error before the first frame")
+end sub
+
+sub t_aac_error()
+    ' an ordinary error: the retry may copy the audio
+    t_player()
+    m.video.errorMsg = "malformed data"
+    onVideoError()
+    t_ok(not Util_flag(m.events[t_at("start")].options, "noAudioCopy"), "other error: audio copy allowed")
+    ' the Roku's AAC error before the first frame
+    t_player()
+    m.video.errorCode = -5
+    m.video.errorMsg = "malformed data"
+    m.video.errorStr = "decoder:pump:Unsupported AAC stream"
+    onVideoError()
+    t_eq(m.events[t_at("start")].mode, "convert", "converted retry")
+    t_ok(Util_flag(m.events[t_at("start")].options, "noAudioCopy"), "without audio copy")
+    ' the retry fails too: the panel, no other request
+    m.playTask = invalid
+    n = m.events.count()
+    onVideoError()
+    t_ok(m.errorBox.visible, "then the error panel")
+    for i = n to m.events.count() - 1
+        t_ok(m.events[i].kind <> "start", "no second retry")
+    end for
+    ' the title started again later in this player (fresh options), and another version of it
+    m.errorBox.visible = false
+    m.opts = { maxBitrate: 0, burn: false, sub: -1, audio: -1, defaultAudio: -1, sourceId: "ms1" }
+    start(0, true)
+    t_ok(Util_flag(m.opts, "noAudioCopy"), "remembered for this title")
+    m.playTask = invalid
+    m.opts.sourceId = "ms2"
+    start(0, true)
+    t_ok(not Util_flag(m.opts, "noAudioCopy"), "not for another version")
+    ' the error comes only from the converted stream: Try Again asks without audio copy
+    t_player()
+    m.retried = true
+    m.video.errorStr = "decoder:pump:Unsupported AAC stream"
+    onVideoError()
+    t_ok(m.errorBox.visible and t_at("start") = -1, "already converted: the panel")
+    retryFromPanel("retry")
+    t_ok(Util_flag(m.events[t_at("start")].options, "noAudioCopy"), "Try Again: without audio copy")
 end sub
 
 sub t_pfs_prefirst_watchdog()
