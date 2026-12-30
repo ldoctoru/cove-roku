@@ -20,6 +20,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Jumps in a video shorter than 5 seconds no longer aim before its start.
 - A voice "skip forward" or "skip back" said right after Left or Right counts from the place chosen on the timeline, not from the old position.
 - Play/Pause, OK and the voice command "pause" also pause while the video is buffering in the middle of playback.
+- Subtitles: a text subtitle that fails to download because of the sign-in, a missing file or a busy server no longer makes the server convert the whole video. The film plays on, and the Subtitles menu can try again.
+- When the server refuses to start a film, the message says why: not allowed for this profile, not found, too many requests, server busy or out of reach. "Not allowed" no longer starts a sign-in check.
 
 ## [1.24.0] - 2026-12-26
 

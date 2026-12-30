@@ -65,7 +65,15 @@ sub test_cueStep()
     t_eq(Playback_cueStep(404, 0, true, false), "askAll", "first-part route missing (older server): the whole track")
     t_eq(Playback_cueStep(200, 900, false, true), "use", "whole track came")
     t_eq(Playback_cueStep(-1, 0, false, true), "keep", "whole track timed out after the first part: keep it")
-    t_eq(Playback_cueStep(500, 0, false, false), "burnIn", "the server can't send it as text: burn in")
+    ' (PLAYER-002) only a refusal of the format itself leads to burn-in (a full video conversion)
+    for each code in [400, 415, 501]
+        t_eq(Playback_cueStep(code, 0, false, false), "burnIn", "the server can't send it as text (" + code.toStr() + "): burn in")
+        t_eq(Playback_cueStep(code, 0, true, false), "askAll", "the first part refused (" + code.toStr() + "): the whole track first")
+        t_eq(Playback_cueStep(code, 0, false, true), "keep", "the rest refused (" + code.toStr() + "): keep the first part")
+    end for
+    for each code in [401, 403, 404, 408, 429, 500, 502, 503, 504]
+        t_eq(Playback_cueStep(code, 0, false, false), "failed", "HTTP " + code.toStr() + ": a note, no burn-in")
+    end for
     t_eq(Playback_cueStep(-1, 0, false, false), "failed", "no answer in time: a note, no burn-in")
 end sub
 

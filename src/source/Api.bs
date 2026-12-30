@@ -69,6 +69,8 @@ namespace Api
         ' (the sign-in checks themselves, and logouts, are handled where they are sent)
         kind = Util.toText(Util.field(req.tag, "kind"))
         if kind = "validate" or kind = "resumeCheck" or kind = "authExpired" or kind = "authCheck" or kind = "logout" or kind = "moveCheck" then return
+        ' (a 403 for a film start means this profile may not play it, not that its sign-in ended: that is a 401)
+        if kind = "playbackInfo" and code = 403 then return
         if m.global = invalid or not m.global.hasField("authRefused") then return
         m.global.authRefused = { origin: Util.originOf(Util.toText(req.url)), code: code, n: Rnd(1000000) }
     end sub
@@ -600,6 +602,19 @@ namespace Api
         if res.code > 0 then return "The server answered with error " + Util.toText(res.code) + "."
         if res.error <> "" then return res.error
         return "No connection to the server."
+    end function
+
+    ' Why the server refused to start a film (PlaybackInfo); anything not named here as describeFailure says it
+    function describePlayFailure(res as object) as string
+        code = Util.toNumber(res.code)
+        shown = " (" + Util.toText(res.code) + ")."
+        if code = 403 then return "This profile isn't allowed to play it" + shown
+        if code = 404 then return "The video wasn't found on the server" + shown
+        if code = 429 then return "The server is getting too many requests" + shown + " Try again in a moment."
+        if code = 502 or code = 504 then return "The server can't be reached right now" + shown + " Try again in a moment."
+        if code = 503 then return "The server is busy or starting up" + shown + " Try again in a moment."
+        if code >= 500 then return "The server ran into a problem" + shown
+        return describeFailure(res)
     end function
 
     ' ---------------------------------------------------------------- v1.6 CORE
