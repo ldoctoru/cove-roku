@@ -18,7 +18,7 @@ const SUBS = ["startInMode", "start", "planStartAudio", "playbackInfoLines", "vi
     "resetSessionInfo", "sessionActive", "currentSessionReply", "updateSessionFacts",
     "recoveryCaps", "openRecoveryPicker", "dismissRecovery", "onRecoveryCancel", "onRecoveryPick", "retryFromPanel",
     "onErrorChoice", "onKeyEvent", "onFocusChanged", "onPbSession", "onMethodInfo", "report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
-    "onVideoError", "videoErrorText", "titleKey", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
+    "onVideoError", "videoErrorText", "titleKey", "onEarlyEnd", "checkHealth", "onStall", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
     "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos", "clampSeek"];
 
@@ -71,6 +71,14 @@ test("player: failure reporting, quality recovery, session attribution and chapt
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 260, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 18);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 21);
     t.diagnostic(`${result[1]} checks passed`);
+});
+
+// PLAYER-010 / PLAYER-028: the 10 s timer runs the health check, and a state change, a jump and a new title restart it
+test("player: the health check is wired", () => {
+    const player = fs.readFileSync(path.join(staging, "components/player/PlayerScreen.brs"), "utf8");
+    const body = (name) => player.match(new RegExp(`^sub ${name}\\(.*?^end sub`, "ms"))[0];
+    assert.match(body("onProgressTimer"), /if checkHealth\(\) then/);
+    for (const name of ["onState", "noteJump", "resetState"]) assert.match(body(name), /m\.health = invalid/, name);
 });

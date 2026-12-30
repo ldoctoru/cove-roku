@@ -11,6 +11,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Player: a playback error in the middle of a film no longer reports the whole session as failed, so Jellyfin saves the position.
 - Player: a position the Roku reads as 0 no longer clears the resume point, and Start Over followed by Back now does.
 - Player: a stop or progress report that couldn't reach the server, or that it was too busy to take, is sent again up to two times.
+- Player: after 5 minutes of normal playing, a new network hiccup retries the same stream first again, instead of going straight to a converted stream or the error panel.
+- Player: a video stuck loading for about 90 seconds in the middle of playback now retries, then shows the error panel, instead of an endless spinner.
 
 ## [1.24.1] - 2026-12-30
 

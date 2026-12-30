@@ -322,6 +322,22 @@ namespace Playback
         return "convert"
     end function
 
+    ' What the 10 s player tick has seen without a break: { state, at (position), since (clock ms) }. A new state
+    ' starts over, and so does buffering whose position moved
+    function playHealth(h as dynamic, state as string, position as float, nowMs as integer) as object
+        if h <> invalid and h.state = state and (state <> "buffering" or h.at = position) then return h
+        return { state: state, at: position, since: nowMs }
+    end function
+
+    ' "decay" after 5 minutes of playing (the automatic retries are available again), "stall" after 90 s of
+    ' buffering at one position, else ""
+    function healthAction(h as dynamic, nowMs as integer) as string
+        if h = invalid then return ""
+        if h.state = "playing" and nowMs - h.since >= 300000 then return "decay"
+        if h.state = "buffering" and nowMs - h.since >= 90000 then return "stall"
+        return ""
+    end function
+
     ' (v1.8.2 P-5) The quality for a title started inside the player (next episode, Up Next, Previous /
     ' Next, Episodes): the one picked in this player session, else the Settings default
     function sessionBitrate(defaultBitrate as integer, sessionPick as dynamic) as integer
