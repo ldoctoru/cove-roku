@@ -2,6 +2,12 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Subtitles menus: a picture subtitle (PGS, VobSub, DVB) now says that it converts the video, and that picture quality drops when the file is HDR or above 1080p.
+
 ## [1.24.2] - 2026-12-30
 
 ### Fixed

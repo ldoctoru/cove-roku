@@ -2,6 +2,7 @@ import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Playback.bs"
 import "pkg:/source/Account.bs"
+import "pkg:/source/MediaInfo.bs"
 
 ' Audio and subtitle tracks, intro / credits markers and quality choices for one item.
 namespace Tracks
@@ -37,6 +38,7 @@ namespace Tracks
         if Util.field(ud, "SubtitleStreamIndex") <> invalid then t.userSub = Util.toNumber(ud.SubtitleStreamIndex)
         if type(streams) <> "roArray" then streams = it.MediaStreams
         if type(streams) <> "roArray" then return t
+        t.lossyConvert = isAbove1080Sdr(streams)
         for each s in streams
             kind = Util.toText(s.Type)
             label = Util.toText(s.DisplayTitle)
@@ -69,6 +71,32 @@ namespace Tracks
             end if
         end for
         return t
+    end function
+
+    ' (PLAYER-006) An HDR video or one above 1080p: converted for an image subtitle, it comes out as 1080p without HDR
+    function isAbove1080Sdr(streams as object) as boolean
+        for each s in streams
+            if Util.toText(s.Type) = "Video"
+                return MediaInfo.rangeFact(s) <> "" or Util.toNumber(s.Width) > 1920 or Util.toNumber(s.Height) > 1080
+            end if
+        end for
+        return false
+    end function
+
+    ' (PLAYER-006) The player's Subtitles menu: what picking this track does to the picture; "" for a text track
+    function convertHint(t as object, s as object) as string
+        if s.isText then return ""
+        if Util.flag(t, "lossyConvert") then return "Converts the video and lowers picture quality"
+        return "The server converts the video"
+    end function
+
+    ' (PLAYER-006) The same in a row of the details page's Subtitles menu. The label itself stays as it is: it is
+    ' part of the track's identity
+    function subMenuLabel(t as object, s as object) as string
+        if s.isText then return s.label
+        note = "(converts the video)"
+        if Util.flag(t, "lossyConvert") then note = "(converts, lower quality)"
+        return s.label.replace("(burned in)", note)
     end function
 
     ' The file's default audio track (what the Roku plays without the server: direct play)

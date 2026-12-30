@@ -44,6 +44,8 @@ sub Main()
     t_pl_still()
     t_case("subtitle_panel_choices_keys_and_look")
     t_pl_subs()
+    t_case("the Subtitles menu: a picture subtitle says it converts the video")
+    t_pl_subs_hint()
     t_case("audio_picker_opt_in_look")
     t_pl_picker()
     t_case("info_rows_fit_above_transport")
@@ -459,6 +461,33 @@ sub t_pl_subs()
     _brs_.triggerKeyEvent("OK", false)
     t_eq(s.chosen.purpose, "subpanel", "a style choice")
     t_eq(s.chosen.id, "s", "Small")
+end sub
+
+' (PLAYER-006) A picture subtitle's hint takes the panel's hint line while its row is focused
+sub t_pl_subs_hint()
+    s = createObject("roSGNode", "SubtitlePanel")
+    s.tracks = [{ id: "-1", label: "Off" }, { id: "3", label: "English", hint: "Converts it" }]
+    s.selectedId = "-1"
+    s.styles = [{ key: "size", label: "Text size", options: [{ id: "s", label: "Small" }], current: "s" }]
+    s.ready = true
+    scene = createObject("roSGNode", "PlayerLookScene")
+    scene.appendChild(s)
+    usual = "Check = active   ·   Left / Right to switch columns"
+    hint = s.getChild(2)
+    t_eq(hint.text, usual, "Off: the usual hint")
+    s.setFocus(true)
+    _brs_.triggerKeyEvent("down", true)
+    _brs_.triggerKeyEvent("down", false)
+    t_eq(hint.text, "Converts it", "the picture subtitle focused: its hint")
+    _brs_.triggerKeyEvent("right", true)
+    _brs_.triggerKeyEvent("right", false)
+    t_eq(hint.text, usual, "the Style column: the usual hint")
+    _brs_.triggerKeyEvent("left", true)
+    _brs_.triggerKeyEvent("left", false)
+    t_eq(hint.text, "Converts it", "back on it")
+    _brs_.triggerKeyEvent("up", true)
+    _brs_.triggerKeyEvent("up", false)
+    t_eq(hint.text, usual, "on Off again")
 end sub
 
 sub t_pl_picker()
