@@ -153,6 +153,23 @@ namespace DeviceCaps
         return "Cove: device caps hdr=" + Util.join(hdr, ",") + " dv=" + Util.toText(Util.flag(caps, "dolbyVision")) + " mode=" + Util.toText(caps.videoMode) + " hevc10=" + Util.toText(Util.flag(caps, "hevc10"))
     end function
 
+    ' The AAC profiles this Roku plays, in ffprobe's names (as both servers store them). Roku's streaming
+    ' specifications name AAC-LC and HE-AACv2 (whose decoder covers HE-AAC); AAC Main stops with "Unsupported AAC stream"
+    function aacProfiles() as object
+        return ["LC", "HE-AAC", "HE-AACv2"]
+    end function
+
+    ' An audio stream (MediaStreams entry) in an AAC profile the Roku can't decode; an unknown profile counts as playable
+    function badAac(stream as dynamic) as boolean
+        if not Util.isAA(stream) or LCase(Util.toText(stream.Codec)) <> "aac" then return false
+        given = LCase(Util.toText(stream.Profile))
+        if given = "" then return false
+        for each p in aacProfiles()
+            if LCase(p) = given then return false
+        end for
+        return true
+    end function
+
     function profileCondition(cond as string, prop as string, value as string) as object
         return { "Condition": cond, "Property": prop, "Value": value, "IsRequired": false }
     end function
