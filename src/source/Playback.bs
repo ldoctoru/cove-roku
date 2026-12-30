@@ -824,11 +824,11 @@ namespace Playback
         return ""
     end function
 
-    ' Seconds → server ticks (100 ns), as a 64-bit number
+    ' Seconds → server ticks (100 ns), as a 64-bit number, to the nearest 0.1 s
     function ticks(secs as float) as longinteger
-        whole = Int(secs)
-        if whole < 0 then whole = 0
-        return whole * 10000000&
+        tenths = Int(secs * 10 + 0.5)
+        if tenths < 0 then tenths = 0
+        return tenths * 1000000&
     end function
 
     ' Server ticks (number or text) → seconds
@@ -863,11 +863,24 @@ namespace Playback
     ' (v1.10.3 PL-1) Where the player stops, for the Stopped report on Back. Before the first frame the Video
     ' node reads 0: the last position reported for this title, else the title's own resume point (itemStartSecs,
     ' before Rewind on resume), so Back while loading or after a failed start keeps Continue Watching as it was
-    function stopPositionSecs(started as boolean, videoPos as float, lastPos as float, itemStartSecs as float) as float
-        if started then return videoPos
-        if lastPos > 0 then return lastPos
+    ' (PLAYER-020) started, but the node reads 0 (after a stop, the end or an error): the same. positionKnown: a jump
+    ' set lastPos, so 0 there is real (Start over) and the resume point no longer counts
+    function stopPositionSecs(started as boolean, videoPos as float, lastPos as float, itemStartSecs as float, positionKnown = false as boolean) as float
+        if started and videoPos > 0 then return videoPos
+        if lastPos > 0 or positionKnown then return lastPos
         if itemStartSecs > 0 then return itemStartSecs
         return 0.0
+    end function
+
+    ' (PLAYER-009) A playback report that certainly didn't reach the server or that it turned down for now, so it may
+    ' go again: not started (-1), no address / connection / TLS (curl's -5, -6, -7, -35), 429, 500, 502, 503. Not
+    ' after a timeout or a connection lost midway: the server may have taken it
+    function reportUndelivered(r as object) as boolean
+        if Util.flag(r, "timedOut") then return false
+        for each code in [-1, -5, -6, -7, -35, 429, 500, 502, 503]
+            if r.code = code then return true
+        end for
+        return false
     end function
 
     ' (v1.10.3 PL-2) Seek keys (Left / Right and their hold repeats, Rewind / Fast forward, Instant Replay, the

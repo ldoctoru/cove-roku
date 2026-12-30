@@ -26,6 +26,7 @@ sub work()
             alt.delay = 0
             r = timedExecute(alt)
         end if
+        r = resendReport(req, r)
         ' (v1.8.7 JP-8) a follow-up request only when this one failed (the player's Jellyfin Stopped report: the
         ' DELETE that ends the conversion, which the server already does itself after a Stopped)
         if Util.isAA(req.onFail) and (r.code < 200 or r.code >= 300)
@@ -59,6 +60,19 @@ sub work()
     ' (v1.7.1 NV6-2) the batched log lines left
     Log.flush()
 end sub
+
+' (PLAYER-009) A playback report that didn't get through goes again after each wait (ms) of req.retryWaits, until
+' the server answers or the player drops it (discard: a newer report replaces it)
+function resendReport(req as object, r as object) as object
+    if type(req.retryWaits) <> "roArray" then return r
+    for each ms in req.retryWaits
+        if m.top.discard or not Playback.reportUndelivered(r) then return r
+        sleep(ms)
+        if m.top.discard then return r
+        r = timedExecute(req)
+    end for
+    return r
+end function
 
 ' (v1.3.1 E-10) req.readFrom → { code 200, text } from tmp:/, or code -2 when the file is gone
 function readCached(req as object) as object

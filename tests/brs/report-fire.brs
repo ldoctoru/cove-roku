@@ -1,0 +1,15 @@
+sub Main()
+    t_begin("report-fire")
+    scene = createObject("roSGScreen").createScene("ReportScene")
+    p = scene.findNode("page")
+    p.server = { type: "emby", url: "http://nas:8096", userId: "u1", token: "t" }
+    t_case("which reports are sent again, and what a newer report drops")
+    t_eq(p.callFunc("send", { path: "/Sessions/Playing", item: "e1" }), "Playing 0,", "Start: once")
+    t_eq(p.callFunc("send", { path: "/Sessions/Playing/Progress", item: "e1" }), "Playing 0,Progress 2,", "Progress: two retries")
+    t_eq(p.callFunc("send", { path: "/Sessions/Playing/Progress", item: "e1" }), "Playing 0,xProgress 2,Progress 2,", "a newer Progress drops the older one's retries")
+    t_eq(p.callFunc("send", { path: "/Sessions/Playing/Ping?PlaySessionId=ps1", item: "e1" }), "Playing 0,xProgress 2,Progress 2,Ping?PlaySessionId=ps1 0,", "Ping: once, drops nothing")
+    t_eq(p.callFunc("send", { path: "/Sessions/Playing/Stopped", item: "e1" }), "Playing 0,xProgress 2,xProgress 2,Ping?PlaySessionId=ps1 0,Stopped 2,", "Stopped: two retries, no Progress after it")
+    t_eq(p.callFunc("send", { path: "/Sessions/Playing", item: "e2" }), "Playing 0,xProgress 2,xProgress 2,Ping?PlaySessionId=ps1 0,Stopped 2,Playing 0,", "another title starts: the old Stopped is still wanted")
+    t_eq(p.callFunc("send", { path: "/Sessions/Playing", item: "e1" }), "Playing 0,xProgress 2,xProgress 2,Ping?PlaySessionId=ps1 0,xStopped 2,Playing 0,Playing 0,", "the same title plays again: its old Stopped is dropped")
+    t_end()
+end sub

@@ -288,6 +288,8 @@ sub resetState()
     m.closing = false
     m.failed = false
     m.lastPos = 0
+    ' (PLAYER-020) a jump set m.lastPos: 0 there is real, not "unknown"
+    m.posKnown = false
     m.info = invalid
     m.tracks = { sourceId: "", audio: [], subs: [] }
     m.versions = []
@@ -1213,6 +1215,8 @@ end sub
 ' Every seek / skip / jump: its target, for "seek landed" and the clock's guard (SC-3)
 sub noteJump(t as float)
     m.subJump = { at: t, wall: m.sdWall.TotalMilliseconds(), playing: false, ignored: false }
+    m.lastPos = t
+    m.posKnown = true
     ' (review19 PR7) the buffer drawn before the jump no longer applies (round 1: as ownBuffer for the stream in use,
     ' segments count from the target on)
     m.bufEnd = -1.0
@@ -1959,11 +1963,12 @@ sub placeErrorBox()
 end sub
 
 ' (v1.10.3 JX-6) The Stopped report of a session that ended in a playback error (error panel, converted retry,
-' same-stream retry), sent before a retry replaces the session: Failed, at the real position once a frame
-' showed, else where the title was (the last reported position or its resume point, as close() reports it)
+' same-stream retry), sent before a retry replaces the session: at the real position once a frame showed, else
+' Failed, where the title was (the last reported position or its resume point, as close() reports it)
+' (PLAYER-019: not Failed after a frame: Jellyfin doesn't save the position of a failed session)
 sub reportFailedStop(atSec as float)
-    if not m.started then atSec = Playback.stopPositionSecs(false, 0, m.lastPos, Util.toNumber(m.top.item.start))
-    report("/Sessions/Playing/Stopped", false, atSec, true)
+    if not m.started then atSec = Playback.stopPositionSecs(false, 0, m.lastPos, Util.toNumber(m.top.item.start), m.posKnown = true)
+    report("/Sessions/Playing/Stopped", false, atSec, not m.started)
 end sub
 
 sub onErrorChoice(ev as object)
@@ -2669,6 +2674,9 @@ sub playEpisode(n as dynamic)
     if m.started
         report("/Sessions/Playing/Stopped", false)
         markIfWatched(m.video.position)
+    else if Playback.stopReportDue(m.session <> invalid, m.stopReported = true)
+        ' (PLAYER-013) before the first frame too, as close() (0: report finds the position)
+        report("/Sessions/Playing/Stopped", false, 0)
     end if
     ' (the old title is over: until begin runs, no progress report and no watched mark under the new title's id)
     m.started = false
@@ -3034,6 +3042,9 @@ sub restartAt(atSec as float)
         reportFailedStop(atSec)
     else if m.started
         report("/Sessions/Playing/Stopped", false, atSec)
+    else if Playback.stopReportDue(m.session <> invalid, m.stopReported = true)
+        ' (PLAYER-013) before the first frame too, as close() (0: report finds the position)
+        report("/Sessions/Playing/Stopped", false, 0)
     end if
     stopEncoding()
     m.video.control = "stop"
@@ -4050,7 +4061,12 @@ sub close(atSec = -1.0 as float)
     m.audioSwitchId = ""
     ' (v1.10.3 PL-1) before the first frame the Video node reads 0: the last reported position, else the title's
     ' resume point, so Back while loading or after a failed start doesn't wipe it
-    if atSec <= 0 then atSec = Playback.stopPositionSecs(m.started, m.video.position, m.lastPos, Util.toNumber(m.top.item.start))
+    if atSec <= 0
+        seen = m.video.position
+        ' (PLAYER-020) Start over a moment ago: the node may still read the place left
+        if m.subJump <> invalid and m.subJump.at <= 0 and not m.subJump.playing then seen = 0
+        atSec = Playback.stopPositionSecs(m.started, seen, m.lastPos, Util.toNumber(m.top.item.start), m.posKnown = true)
+    end if
     ' (v1.10.3 JX-6) a start that failed (error panel, video error) is reported as failed
     failed = Playback.stopFailed(m.started, m.failed or m.errorBox.visible)
     m.video.control = "stop"
@@ -4148,7 +4164,8 @@ sub report(path as string, paused as boolean, atSec = -1 as float, failed = fals
         m.stopReported = true
     end if
     if atSec < 0 then atSec = m.video.position
-    if atSec > 0 then m.lastPos = atSec
+    ' (PLAYER-020) a 0 that isn't known to be real: the last position, else the resume point
+    m.lastPos = Playback.stopPositionSecs(true, atSec, m.lastPos, Util.toNumber(m.top.item.start), m.posKnown = true)
     ' (v1.8.1 T-4) with the audio and subtitle tracks playing (-1: subtitles off), for the server's Now Playing
     subIndex = -1
     if m.opts <> invalid then subIndex = m.opts.sub
@@ -4322,6 +4339,16 @@ sub fire(method as string, path as string, body as string, delay = 0 as integer,
     req = { method: method, url: Util.toText(m.top.server.url) + path, headers: Api.headers(m.top.server, true), body: body, delay: delay, tag: { kind: "fire" } }
     if fallbackPath <> "" then req.fallbackUrl = Util.toText(m.top.server.url) + fallbackPath
     if onFailPath <> "" then req.onFail = { method: "DELETE", url: Util.toText(m.top.server.url) + onFailPath }
+    if holder <> invalid and Left(path, 17) = "/Sessions/Playing" and Left(path, 22) <> "/Sessions/Playing/Ping"
+        ' (PLAYER-009) Progress and Stopped: at most two more tries (ApiTask resendReport)
+        item = Util.toText(m.top.server.url) + "/" + Util.toText(m.session.itemId)
+        dropOldReports(holder, item)
+        if path <> "/Sessions/Playing"
+            req.tag.report = path
+            req.tag.item = item
+            req.retryWaits = [2000, 5000]
+        end if
+    end if
     t.request = req
     if holder = invalid
         ' (no scene any more: keep it referenced here instead)
@@ -4334,6 +4361,18 @@ sub fire(method as string, path as string, body as string, delay = 0 as integer,
     end for
     holder.appendChild(t)
     t.control = "RUN"
+end sub
+
+' (PLAYER-009) A new report goes out: older ones aren't sent again. Any Progress (none may follow a Stopped), and
+' the Stopped of the same title (it would put an old position back); another title's Stopped still counts
+sub dropOldReports(holder as object, item as string)
+    for i = 0 to holder.getChildCount() - 1
+        t = holder.getChild(i)
+        req = t.request
+        if Util.isAA(req) and Util.isAA(req.tag) and Util.toText(req.tag.report) <> ""
+            if req.tag.report = "/Sessions/Playing/Progress" or req.tag.item = item then t.discard = true
+        end if
+    end for
 end sub
 
 ' The scene's "tasks" group, saved while the player is on screen: a late answer after Back runs on a node

@@ -138,8 +138,10 @@ end sub
 sub t_pg_paused_by_picker()
     t_player()
     m.pausedByPicker = true
+    m.posKnown = true
     playEpisode(m.next)
     begin()
+    t_eq(m.posKnown, false, "PLAYER-020 a new title's position isn't known yet")
     t_eq(m.pausedByPicker, false, "a new title starts without it")
     t_eq(Playback_keepPauseOnRestart(true, "paused", m.pausedByPicker), true, "the user's pause survives a retry")
 end sub
