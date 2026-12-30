@@ -90,7 +90,8 @@ test("player overlay: late thumbnail answers and the preview's picture", async (
                 name: "PlayerThumbPage", stub: "player-thumb-page.brs", children: groupXml(xml, "osd"),
                 iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
                     + '<function name="load" /><function name="deliver" /><function name="state" /><function name="leave" /><function name="seek" />'
-                    + '<function name="newTitle" /><function name="stream" /><function name="blockFrame" /><function name="cachedFrames" />',
+                    + '<function name="newTitle" /><function name="stream" /><function name="blockFrame" /><function name="cachedFrames" />'
+                    + '<function name="longBif" /><function name="framesOnDisk" />',
                 parts: [{
                     component: player,
                     names: ["loadThumbs", "onResponse", "onBif", "clearThumbFiles", "showPreview", "releasePreview",
@@ -105,7 +106,7 @@ test("player overlay: late thumbnail answers and the preview's picture", async (
             },
         ],
     });
-    assert.equal(r.cases, 10);
+    assert.equal(r.cases, 11);
     assert.ok(r.checks >= 47, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
 });

@@ -25,6 +25,39 @@ sub test_redact()
     t_ok(Util_redact("a?api_key=SECRET1&b=2&api_key=SECRET2").instr("SECRET") < 0, "every occurrence")
 end sub
 
+' (PLAYER-021) every form a secret can take in a URL, a header or a body
+sub test_redact_shapes()
+    q = chr(34)
+    b = chr(92)
+    rows = [
+        ["AccessToken" + b + q + ":" + b + q + "S3CR" + b + q + "," + b + q + "Id" + b + q + ":1", "AccessToken" + b + q + ":" + b + q + "***" + b + q + "," + b + q + "Id" + b + q + ":1", "escaped JSON"],
+        ["Token=" + b + q + "S3CR" + b + q + ", Device=x", "Token=" + b + q + "***" + b + q + ", Device=x", "escaped header"],
+        ["Pw" + b + q + ":" + b + q + "S3" + b + b + b + q + "CR" + b + q + "}", "Pw" + b + q + ":" + b + q + "***" + b + q + "}", "escaped JSON, a quote in the password"],
+        ["/QuickConnect/Connect?Secret=S3CR&x=1", "/QuickConnect/Connect?Secret=***&x=1", "Quick Connect secret"],
+        ["{" + q + "Secret" + q + ":" + q + "S3CR" + q + "}", "{" + q + "Secret" + q + ":" + q + "***" + q + "}", "Secret JSON"],
+        ["{" + q + "Username" + q + ":" + q + "ann" + q + "," + q + "Pw" + q + ":" + q + "S3CR, a" + b + q + "S3CR" + q + "}", "{" + q + "Username" + q + ":" + q + "ann" + q + "," + q + "Pw" + q + ":" + q + "***" + q + "}", "password with spaces and quotes"],
+        [q + "NewPw" + q + ": " + q + "S3CR" + q, q + "NewPw" + q + ": " + q + "***" + q, "NewPw"],
+        ["password=S3CR&user=ann", "password=***&user=ann", "form body"],
+        [q + "Pw" + q + ":" + q + "S3CR cut off", q + "Pw" + q + ":" + q + "***", "a text cut before the closing quote"],
+        ["X-API-KEY: S3CR", "X-API-KEY: ***", "X-API-KEY"],
+        ["X-MediaBrowser-Token: S3CR", "X-MediaBrowser-Token: ***", "X-MediaBrowser-Token"],
+        ["Token=%22S3CR%22&x=1", "Token=***&x=1", "encoded quotes"],
+        ["url=a%3Fapi_key%3DS3CR&x=1", "url=a%3Fapi_key%3D***&x=1", "encoded query"],
+        ["Authorization: Basic S3CR==", "Authorization: Basic ***", "Basic"],
+        [q + "Authorization" + q + ":" + q + "Bearer S3CR.x" + q, q + "Authorization" + q + ":" + q + "Bearer ***" + q, "Bearer"],
+        ["Cookie: session=S3CR; b=S3CR", "Cookie: ***", "Cookie"],
+        ["GET https://ann:S3CR@nas.example.com:8920/x", "GET https://***@nas.example.com:8920/x", "sign-in in an address"],
+        ["https:" + b + "/" + b + "/ann:S3CR@nas/x", "https:" + b + "/" + b + "/***@nas/x", "the same in JSON"]
+    ]
+    for each row in rows
+        t_eq(Util_redact(row[0]), row[1], row[2])
+        t_eq(Util_redact(row[1]), row[1], row[2] + ": twice changes nothing")
+    end for
+    for each plain in ["Cove: http GET /Users/x/Items 200 143", "Cove: basic subtitles shown", "mail a@b.c http://h/x@y", "keyboard: on", "pw 120", "Cove: hls segment 4 start 1.00"]
+        t_eq(Util_redact(plain), plain, "unchanged: " + plain)
+    end for
+end sub
+
 sub test_originOf()
     t_eq(Util_originOf("https://Media.Example.com/emby"), "https://media.example.com:443", "https default port")
     t_eq(Util_originOf("http://192.168.1.5:8096/web/index.html"), "http://192.168.1.5:8096", "port kept")

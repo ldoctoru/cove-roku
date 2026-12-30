@@ -63,7 +63,10 @@ end sub
 ' (the ApiTask: its request, and discard as the player sets it)
 sub runSubTask(req as object)
     m.reqs.push(req)
-    m.pending.push({ request: req, discard: false, isSameNode: t_sr_sameNode })
+    m.pending.push({ request: req, discard: false, state: "run", isSameNode: t_sr_sameNode, unobserveField: t_sr_unobserve })
+end sub
+
+sub t_sr_unobserve(name as string)
 end sub
 
 function t_sr_sameNode(other as dynamic) as boolean
