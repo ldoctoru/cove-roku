@@ -2,6 +2,28 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Player: leaving a title for another one, or restarting it, before its first picture now also tells the server that it stopped.
+- Player: positions sent to the server are exact to 0.1 s instead of cut to whole seconds.
+- Player: a playback error in the middle of a film no longer reports the whole session as failed, so Jellyfin saves the position.
+- Player: a position the Roku reads as 0 no longer clears the resume point, and Start Over followed by Back now does.
+- Player: a stop or progress report that couldn't reach the server, or that it was too busy to take, is sent again up to two times.
+- Player: after 5 minutes of normal playing, a new network hiccup retries the same stream first again, instead of going straight to a converted stream or the error panel.
+- Player: a video stuck loading for about 90 seconds in the middle of playback now retries, then shows the error panel, instead of an endless spinner.
+- Emby: seek thumbnails keep at most 32 pictures in the Roku's temporary storage, instead of one for every place looked at.
+- Player: leaving a video no longer keeps the closed player in memory until a slow download ends, and all its timers stop.
+- Player: the list of earlier streams kept for the timeline's buffer no longer grows with every title.
+- Player: the title's details are no longer asked for twice in the first seconds of playback when the player has just read them.
+- Diagnostics: more forms of tokens, passwords and sign-in headers are hidden in the log.
+- Diagnostics: the log says why a playback report was not sent, and subtitle sync lines come at most every 10 seconds.
+- Audio and subtitles: language tags with a region (`ro-RO`, `ro_RO`, `en-US`, `en-GB`) now count as their language, so the right audio and the forced subtitles start, and changing the audio needs no restart. If a file has two regions of a language, the one you chose comes first.
+- Audio: Romanian commentary ("Comentariu") and audio description tracks ("Audio Description", "Descriere audio", "Descriptive", "AD") no longer start on their own, unless the file has nothing else. You can still pick them in the Audio menu.
+- Subtitles: when a file has several tracks in your language, Cove starts the full one, then the one for the hearing impaired (SDH), and a forced one (foreign parts only) last. A text SDH track still comes before a full picture track, which would make the server convert the video. A forced or SDH track you pick is kept for the next episodes you play in a row.
+- Bazarr: search results whose language is a 3-letter code (`ron`, `rum`, `eng`) are no longer left out.
+
 ## [1.24.1] - 2026-12-30
 
 ### Changed

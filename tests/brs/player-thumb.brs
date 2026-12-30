@@ -24,6 +24,8 @@ sub Main()
     t_pt_same_version()
     t_case("failed_frame_write_is_not_marked_cached")
     t_pt_failed_write()
+    t_case("frame_files_are_capped")
+    t_pt_frame_cap()
     t_case("version_without_tiles")
     p = t_pt_page()
     p.callFunc("newTitle", "i1")
@@ -184,4 +186,29 @@ sub t_pt_failed_write()
     t_eq(p.callFunc("cachedFrames", invalid), 1, "the retry writes it")
     t_ok(r.uri.instr("_1.jpg") > 0, "and shows it")
     p.callFunc("seek", { at: -1.0 })
+end sub
+
+' (PLAYER-012) A scrub over 100 frames leaves the newest 32 files; one looked at again stays, one evicted is written again
+sub t_pt_frame_cap()
+    p = t_pt_page()
+    p.callFunc("newTitle", "i1")
+    p.callFunc("longBif", 100)
+    for i = 0 to 31
+        p.callFunc("seek", { at: i * 10.0 })
+    end for
+    t_eq(p.callFunc("framesOnDisk", 100), 32, "all of the first 32")
+    p.callFunc("seek", { at: 0.0 })
+    p.callFunc("seek", { at: 320.0 })
+    t_eq(p.callFunc("framesOnDisk", 1), 1, "the frame looked at again is kept")
+    t_eq(p.callFunc("framesOnDisk", 2), 1, "the oldest one goes")
+    for i = 33 to 99
+        p.callFunc("seek", { at: i * 10.0 })
+    end for
+    t_eq(p.callFunc("framesOnDisk", 100), 32, "files left after 100 frames")
+    t_eq(p.callFunc("cachedFrames", invalid), 32, "frames counted as cached")
+    r = p.callFunc("seek", { at: 50.0 })
+    t_ok(r.uri.instr("_5.jpg") > 0, "an evicted frame shows again")
+    t_eq(p.callFunc("framesOnDisk", 6), 1, "from a new file")
+    p.callFunc("leave", invalid)
+    t_eq(p.callFunc("cachedFrames", invalid), 0, "none left after Back")
 end sub

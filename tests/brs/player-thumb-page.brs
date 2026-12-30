@@ -161,3 +161,32 @@ end sub
 function cachedFrames() as integer
     return m.thumbFiles.count()
 end function
+
+' (PLAYER-012) A BIF of n frames (one every 10 s, 8 bytes each) loaded for the title
+sub longBif(n as integer)
+    path = "tmp:/cove-long-test.bif"
+    b = createObject("roByteArray")
+    times = []
+    offsets = []
+    for i = 0 to n
+        times.push(i * 10000)
+        offsets.push(i * 8)
+        if i < n
+            for k = 1 to 8
+                b.push(i mod 256)
+            end for
+        end if
+    end for
+    b.writeFile(path)
+    m.thumbs = { kind: "bif", path: path, times: times, offsets: offsets }
+    m.thumbShown = -1
+end sub
+
+' (PLAYER-012) How many of the first n frame files are in tmp:
+function framesOnDisk(n as integer) as integer
+    c = 0
+    for i = 0 to n - 1
+        if fileExists("tmp:/cove_th" + m.thumbGen.toStr() + "_" + i.toStr() + ".jpg") then c = c + 1
+    end for
+    return c
+end function

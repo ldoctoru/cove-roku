@@ -14,6 +14,6 @@ test("player: panels and closing guard title switches, transport commands and ke
         }],
         stub: "player-guards.brs",
     });
-    assert.equal(result.cases, 11);
+    assert.equal(result.cases, 15);
     t.diagnostic(`${result.checks} checks passed`);
 });
