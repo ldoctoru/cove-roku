@@ -11,6 +11,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Jellyfin: H.264 films above level 4.2 (5.0, 5.1) no longer ask for a server stream the Roku refuses ("invalid or corrupt playlist"), with Start MKV Files as a Stream on or when the audio has to be converted. The server now re-encodes their video in that stream. Films up to level 4.2 are still copied, and Direct Play of the file itself is unchanged. Needs Jellyfin 10.10 or later. Emby is unchanged.
+- Subtitles: text in braces or between < and > is no longer lost ("{MUSIC PLAYING}", "3 < 5 and 7 > 4"). Only real tags are removed.
+- Subtitles: HTML codes such as `&amp;`, `&quot;` and `&#39;` are shown as the characters they stand for.
+- Subtitles: a very large file (over 20,000 lines of dialogue or 5 million characters) is read only up to that size.
+- Subtitles: a word wider than the screen is broken onto the next line instead of running off the edges.
 
 ## [1.24.0] - 2026-12-26
 

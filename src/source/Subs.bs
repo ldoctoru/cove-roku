@@ -1,6 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Prefs.bs"
 import "pkg:/source/Account.bs"
+import "pkg:/source/Log.bs"
 
 ' Subtitles drawn by Cove (as on the Mac, Sources/Views.swift subtitleLayer): the server's SRT is parsed into
 ' cues on a Task thread (ApiTask with parse "srt"), and player/SubtitleLayer shows the one for the position,
@@ -14,17 +15,20 @@ namespace Subs
     ' (v1.8.1 L-5) A cue starts only at a valid timing line (its number or WebVTT identifier just before it is
     ' not text) and runs up to the next one: a blank line inside the text is a line break, a text line with
     ' "-->" in it stays text. WebVTT NOTE / STYLE / REGION blocks after a blank line end the cue's text.
-    function parseSrt(text as dynamic) as object
+    ' most, mostChars: how much of a very large file is read, from its start (a film has a few thousand cues, a
+    ' karaoke track can have 100,000)
+    function parseSrt(text as dynamic, most = 20000 as integer, mostChars = 5000000 as integer) as object
         cues = []
         if text = invalid or text = "" then return cues
-        ' (<i>, <font ...>, {\an8} and other tags are dropped)
-        tags = createObject("roRegex", "<[^>]*>|\{[^}]*\}", "")
+        tags = createObject("roRegex", tagPattern(), "i")
         ' (a UTF-8 byte order mark at the start)
         if Asc(text) = 65279 then text = text.mid(1)
+        cut = text.len() > mostChars
+        if cut then text = text.left(mostChars)
         lines = text.replace(chr(13), "").split(chr(10))
         n = lines.count()
         i = 0
-        while i < n
+        while i < n and cues.count() < most
             arrow = lines[i].instr("-->")
             if arrow > 0 and isTiming(lines[i], arrow)
                 s = srtTime(lines[i].left(arrow))
@@ -52,7 +56,7 @@ namespace Subs
                 end if
                 out = []
                 for each l in buf
-                    if l <> "" then l = tags.replaceAll(l, "").trim()
+                    if l <> "" then l = decodeEntities(tags.replaceAll(l, "")).trim()
                     if l <> "" then out.push(l)
                 end for
                 if out.count() > 0 and e > s then cues.push({ s: s, e: e, t: Util.join(out, chr(10)) })
@@ -60,8 +64,82 @@ namespace Subs
                 i++
             end if
         end while
+        if i < n or cut then Log.line("Cove: subtitle file too large, only its first " + cues.count().toStr() + " cues are used")
         cues.sortBy("s")
         return cues
+    end function
+
+    ' The tags dropped from a cue's text. Other text in braces or between < and > stays: {MUSIC PLAYING}, "3 < 5".
+    function tagPattern() as string
+        ' <i>, </b>, <br/>, <c.yellow>, <span style=...>
+        html = "</?(?:i|b|u|s|c|v|p|br|em|strong|span|div|ruby|rt|lang)(?:\.[^\s<>]*)?(?:\s+[^\s<>=]+\s*=[^<>]*)?\s*/?>"
+        ' <font ...>, and WebVTT's <v Name>, <lang en> and <00:00:01.500>
+        html = html + "|</?font(?:\s[^<>]*)?/?>|<(?:v|lang)(?:\.[^\s<>]*)?\s[^<>]*>|<[0-9:]+\.[0-9]{3}>"
+        ' ASS overrides {\an8}, and MicroDVD codes {y:i} {c:$0000FF} {s:20}
+        return html + "|\{\\[^}]*\}|\{(?:y:[ibus,]+|c:\$[0-9a-f]+|s:[0-9]+)\}"
+    end function
+
+    ' "Tom &amp; Jerry" → "Tom & Jerry", each entity once; an unknown one stays as it is
+    function decodeEntities(x as string) as string
+        at = x.instr("&")
+        if at < 0 then return x
+        out = ""
+        done = 0
+        while at >= 0
+            semi = x.instr(at, ";")
+            if semi < 0 then exit while
+            ch = entityText(x.mid(at + 1, semi - at - 1))
+            if ch = invalid
+                out = out + x.mid(done, at + 1 - done)
+                done = at + 1
+            else
+                out = out + x.mid(done, at - done) + ch
+                done = semi + 1
+            end if
+            at = x.instr(done, "&")
+        end while
+        return out + x.mid(done)
+    end function
+
+    ' The text of an entity's name ("amp", "#39", "#x27"), or invalid. A no-break space is a plain space, and the
+    ' invisible direction marks are dropped (a font without them draws a box).
+    function entityText(name as string) as dynamic
+        if name = "amp" then return "&"
+        if name = "lt" then return "<"
+        if name = "gt" then return ">"
+        if name = "quot" then return chr(34)
+        if name = "apos" then return "'"
+        if name = "nbsp" then return " "
+        if name = "lrm" or name = "rlm" then return ""
+        if name.left(1) <> "#" then return invalid
+        code = entityCode(LCase(name.mid(1)))
+        if code = 160 then return " "
+        if code = 8206 or code = 8207 then return ""
+        ' (control characters, surrogates and numbers past Unicode aren't text)
+        if code < 32 or (code >= 127 and code < 160) or (code >= 55296 and code <= 57343) or code > 1114111 then return invalid
+        return chr(code)
+    end function
+
+    ' "537" or "x219" → 537; -1 when it isn't a number
+    function entityCode(digits as string) as integer
+        base = 10
+        if digits.left(1) = "x"
+            base = 16
+            digits = digits.mid(1)
+        end if
+        if digits = "" or digits.len() > 7 then return -1
+        code = 0
+        for k = 1 to digits.len()
+            d = Asc(Mid(digits, k, 1)) - 48
+            ' (a to f)
+            if d >= 49 and d <= 54 and base = 16
+                d = d - 39
+            else if d < 0 or d > 9
+                return -1
+            end if
+            code = code * base + d
+        end for
+        return code
     end function
 
     ' (v1.8.1 L-5) "00:01:02,500 --> 00:01:04,000 X1:10": a time on both sides of the arrow (at, zero-based)
