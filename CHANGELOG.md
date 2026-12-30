@@ -11,6 +11,8 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Jellyfin: H.264 films above level 4.2 (5.0, 5.1) no longer ask for a server stream the Roku refuses ("invalid or corrupt playlist"), with Start MKV Files as a Stream on or when the audio has to be converted. The server now re-encodes their video in that stream. Films up to level 4.2 are still copied, and Direct Play of the file itself is unchanged. Needs Jellyfin 10.10 or later. Emby is unchanged.
+- Subtitles: a text subtitle that fails to download because of the sign-in, a missing file or a busy server no longer makes the server convert the whole video. The film plays on, and the Subtitles menu can try again.
+- When the server refuses to start a film, the message says why: not allowed for this profile, not found, too many requests, server busy or out of reach. "Not allowed" no longer starts a sign-in check.
 
 ## [1.24.0] - 2026-12-26
 
