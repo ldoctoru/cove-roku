@@ -20,7 +20,7 @@ const SUBS = ["startInMode", "start", "planStartAudio", "playbackInfoLines", "vi
     "onErrorChoice", "onKeyEvent", "onFocusChanged", "onPbSession", "onMethodInfo", "report", "reportFailedStop", "retryConverted", "restartAt", "showPlayError", "onWatchdog",
     "onVideoError", "onEarlyEnd", "errorFallback", "close", "discardPending", "markIfWatched",
     // (PL-2) the chapter tools and the delayed jump
-    "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos"];
+    "cancelAudioCheck", "switchAudioInPlace", "onAudioSwitchCheck", "selectReplaySub", "loadTextSub", "onPicked", "seekToChapter", "jumpChapter", "applySeek", "currentPos", "clampSeek"];
 
 test("player: failure reporting, quality recovery, session attribution and chapter seek guards", async (t) => {
     const pkg = fs.mkdtempSync(path.join(root, "build/player-failed-stop-test-"));

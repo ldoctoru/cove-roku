@@ -16,6 +16,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Player: a video you paused stays paused after a retry, also when the episode was picked from the Episodes list.
 - Player: a key pressed just as the player closes no longer starts another title.
 - Player: between two episodes, no progress report or watched mark goes out for the wrong one.
+- Picking a chapter that starts in the last 5 seconds no longer ends the video: it plays from 5 seconds before the end, like the other jumps.
+- Jumps in a video shorter than 5 seconds no longer aim before its start.
+- A voice "skip forward" or "skip back" said right after Left or Right counts from the place chosen on the timeline, not from the old position.
+- Play/Pause, OK and the voice command "pause" also pause while the video is buffering in the middle of playback.
 
 ## [1.24.0] - 2026-12-26
 
