@@ -11,6 +11,10 @@ This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - Jellyfin: H.264 films above level 4.2 (5.0, 5.1) no longer ask for a server stream the Roku refuses ("invalid or corrupt playlist"), with Start MKV Files as a Stream on or when the audio has to be converted. The server now re-encodes their video in that stream. Films up to level 4.2 are still copied, and Direct Play of the file itself is unchanged. Needs Jellyfin 10.10 or later. Emby is unchanged.
+- Picking a chapter that starts in the last 5 seconds no longer ends the video: it plays from 5 seconds before the end, like the other jumps.
+- Jumps in a video shorter than 5 seconds no longer aim before its start.
+- A voice "skip forward" or "skip back" said right after Left or Right counts from the place chosen on the timeline, not from the old position.
+- Play/Pause, OK and the voice command "pause" also pause while the video is buffering in the middle of playback.
 
 ## [1.24.0] - 2026-12-26
 
