@@ -2,6 +2,12 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Fixed
+
+- Tests: the player's retries after an error, its error panel and failed or broken server answers are now checked by running them (no change in the app).
+
 ## [1.24.2] - 2026-12-30
 
 ### Fixed
