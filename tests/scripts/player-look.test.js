@@ -74,9 +74,18 @@ test("player overlay: golden keys, one cue, title, scrubber, Up Next, still watc
             },
         ],
     });
-    assert.equal(r.cases, 22);
+    assert.equal(r.cases, 23);
     assert.ok(r.checks >= 175, `checks run: ${r.checks}`);
     t.diagnostic(`${r.checks} checks passed`);
+});
+
+// (PLAYER-006) Both Subtitles menus (the player's, the details page's) are given the wording for a picture subtitle
+test("subtitles menus: a picture subtitle says it converts the video", () => {
+    const menu = read(`build/staging/${player}`).match(/^sub openSubsMenu\(\)\n[\s\S]*?^end sub/m);
+    assert.ok(menu, "the deployed openSubsMenu");
+    assert.match(menu[0], /PlayerLook_trackText\(s, "Converts video"\)/);
+    assert.match(menu[0], /Tracks_convertHint\(m\.tracks, s\)/);
+    assert.match(read("build/staging/components/details/DetailsScreen.brs"), /label: Tracks_subMenuLabel\(m\.tracks, s\)/);
 });
 
 // (review19 PR7) Late seek-thumbnail answers through the real response observer: an earlier load of the same title,

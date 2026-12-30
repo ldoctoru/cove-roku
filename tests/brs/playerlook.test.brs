@@ -258,3 +258,36 @@ sub test_player_track_facts()
     t_eq(PlayerLook_trackText(t.audio[0]), "English · AC3 · 6 ch · Commentary", "actual channel count")
     t_eq(PlayerLook_trackText({ index: 4 }), "Track 4", "missing metadata")
 end sub
+
+' (PLAYER-006) A film with one text and one picture subtitle, and this video stream
+function t_imageSubTracks(video as object) as object
+    video.Type = "Video"
+    return Tracks_fromItem({ MediaSources: [{ Id: "s1", MediaStreams: [
+        video,
+        { Type: "Subtitle", Index: 2, Language: "eng", Codec: "subrip", DisplayTitle: "English (SUBRIP)" },
+        { Type: "Subtitle", Index: 3, Language: "eng", Codec: "PGSSUB", DisplayTitle: "English (PGSSUB)" }
+    ] }] })
+end function
+
+sub t_imageSubCase(video as object, hint as string, note as string, name as string)
+    t = t_imageSubTracks(video)
+    t_eq(PlayerLook_trackText(t.subs[1], "Converts video"), "English · PGSSUB · Converts video · (…", name + ": the player's row")
+    t_eq(Tracks_convertHint(t, t.subs[1]), hint, name + ": the player's hint")
+    t_eq(Tracks_subMenuLabel(t, t.subs[1]), "English (PGSSUB)  (" + note + ")", name + ": the details row")
+    t_eq(PlayerLook_trackText(t.subs[0], "Converts video"), "English · SRT · (SUBRIP)", name + ": a text track's row")
+    t_eq(Tracks_convertHint(t, t.subs[0]), "", name + ": a text track has no hint")
+    t_eq(Tracks_subMenuLabel(t, t.subs[0]), "English (SUBRIP)", name + ": a text track's details row")
+end sub
+
+sub test_image_subtitle_says_it_converts()
+    plain = "The server converts the video"
+    lower = "Converts the video and lowers picture quality"
+    t_imageSubCase({ Width: 1920, Height: 1080, VideoRange: "SDR" }, plain, "converts the video", "SDR 1080p")
+    t_imageSubCase({ Width: 1920, Height: 1080, VideoRangeType: "HDR10" }, lower, "converts, lower quality", "HDR 1080p")
+    t_imageSubCase({ Width: 3840, Height: 1600, VideoRange: "SDR" }, lower, "converts, lower quality", "SDR 4K")
+    t_imageSubCase({ Width: 3840, Height: 2160, VideoRangeType: "DOVI" }, lower, "converts, lower quality", "Dolby Vision 4K")
+    t_imageSubCase({}, plain, "converts the video", "unknown video")
+    t = t_imageSubTracks({ Width: 3840, Height: 2160 })
+    t_eq(t.subs[1].label, "English (PGSSUB)  (burned in)", "the track's own label (its identity) stays")
+    t_eq(PlayerLook_trackText(t.subs[1]), "English · PGSSUB · Burned in · (PGSSU…", "Playback info stays")
+end sub
