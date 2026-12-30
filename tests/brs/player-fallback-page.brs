@@ -1,7 +1,7 @@
 ' (PLAYER-069) The player page of tests/brs/player-fallback.brs: the deployed PlayerScreen subs, and stand-ins for what
 ' they call around the fallback chain. Requests, reports and stray key actions go into m.global.trail, in order.
 sub init()
-    if not m.global.hasField("trail") then m.global.addFields({ trail: "" })
+    if not m.global.hasField("trail") then m.global.addFields({ trail: "", request: {} })
     m.video = m.top.findNode("video")
     m.keys = m.top.findNode("keys")
     m.errorBox = m.top.findNode("errorBox")
@@ -24,6 +24,17 @@ sub setup(a as object)
     if a.burn = true then m.opts.sub = 2
     m.info = invalid
     m.tracks = invalid
+    ' (a film with these audio tracks: [index, codec, channels, language], the first one the default)
+    if a.audio <> invalid
+        streams = []
+        for each au in a.audio
+            streams.push({ Type: "Audio", Index: au[0], Codec: au[1], Channels: au[2], Language: au[3], IsDefault: streams.count() = 0 })
+        end for
+        m.info = { MediaSources: [{ Id: "ms1", Container: "mp4", MediaStreams: streams }] }
+        m.tracks = Tracks_fromItem(m.info, "ms1")
+        m.opts.defaultAudio = a.audio[0][0]
+        if a.pick <> invalid then m.opts.audio = a.pick
+    end if
     m.marks = { credits: 0 }
     m.session = invalid
     m.stoppedSession = ""
@@ -31,6 +42,9 @@ sub setup(a as object)
     m.stopReported = false
     m.convertMemo = {}
     m.audioMemo = {}
+    m.audioSteps = {}
+    m.audioAuto = a.auto = true
+    m.global.request = {}
     m.devCaps = {}
     m.nsRetried = false
     m.retried = false
@@ -74,7 +88,9 @@ end sub
 sub answer(a as object)
     m.sessions = m.sessions + 1
     m.video.state = "buffering"
-    m.playTask.stream = { url: "http://nas:8096/v", headers: [], streamFormat: a.format, method: a.method, mediaSourceId: m.opts.sourceId, playSessionId: "ps" + m.sessions.toStr() }
+    ' (with the audio decision PlayTask adds, for a Roku with Dolby and no DTS)
+    planned = Playback_audioPlan(m.playTask.options, { ac3: true, eac3: true }, m.top.server.type = "jellyfin")
+    m.playTask.stream = { url: "http://nas:8096/v", headers: [], streamFormat: a.format, method: a.method, mediaSourceId: m.opts.sourceId, playSessionId: "ps" + m.sessions.toStr(), audioPolicy: planned.audioPolicy }
 end sub
 
 ' ... or it fails (as PlayTask sets it: the kind first)
@@ -105,10 +121,32 @@ sub onVideoState()
     if m.video.state = "error" then onState()
 end sub
 
+sub output(a as object)
+    Util_writeText("audioChannels", a.value)
+end sub
+
+sub fallbackOff(a as object)
+    Util_writeText("audioFallback", a.value)
+end sub
+
 ' The same film again from a menu: another quality, or another version (a.source)
 sub restart(a as object)
     if a.source <> invalid then m.opts.sourceId = a.source
+    if a.audio <> invalid then m.opts.audio = a.audio
+    if a.paused = true
+        ' (only paused, no restart)
+        m.playState = "paused"
+        if a.sub_ <> invalid then m.opts.sub = a.sub_
+        return
+    end if
     restartAt(a.at)
+end sub
+
+' The title is asked for again while its request is still out; the old request answers afterwards
+sub lateAnswer(a as object)
+    old = m.playTask
+    restartAt(a.at)
+    old.stream = { url: "http://nas:8096/old", headers: [], streamFormat: "hls", method: "Transcode", mediaSourceId: "ms1", playSessionId: "psOld" }
 end sub
 
 function look(_a as object) as object
@@ -116,10 +154,13 @@ function look(_a as object) as object
     for each b in m.errorPanel.buttons
         ids = ids + b.id + " "
     end for
+    session = ""
+    if m.session <> invalid then session = m.session.playSessionId
     return {
-        trail: m.global.trail.trim(), panel: m.errorBox.visible, focused: m.errorPanel.isInFocusChain(), keysFocused: m.keys.isInFocusChain(),
+        session: session, trail: m.global.trail.trim(), panel: m.errorBox.visible, focused: m.errorPanel.isInFocusChain(), keysFocused: m.keys.isInFocusChain(),
         text: m.errorPanel.message, buttons: ids.trim(), index: m.errorPanel.index, asking: m.playTask <> invalid,
-        startAt: m.startAt, closing: m.closing, closeTimer: m.closeTimer.control, watchdog: m.watchdog.control, sub_: m.opts.sub, burn: m.opts.burn, orphans: m.orphans.count()
+        startAt: m.startAt, closing: m.closing, closeTimer: m.closeTimer.control, watchdog: m.watchdog.control, sub_: m.opts.sub, burn: m.opts.burn, orphans: m.orphans.count(),
+        request: m.global.request, audio: m.opts.audio, defer: m.deferAudio, pauseOnStart: m.pauseOnStart, steps: m.audioSteps.count()
     }
 end function
 
@@ -198,10 +239,6 @@ end sub
 
 sub releaseCardStills()
 end sub
-
-function effectiveAudio() as integer
-    return -1
-end function
 
 sub noteInput()
 end sub

@@ -1,0 +1,398 @@
+import "pkg:/source/Util.bs"
+import "pkg:/source/Playback.bs"
+import "pkg:/source/DeviceCaps.bs"
+import "pkg:/source/MediaInfo.bs"
+
+' The one place that decides how a title's audio is played: which track facts count, what the server is asked to do
+' with the audio and why (docs/audio-management.md). Pure: everything comes in as plain values, nothing is read from the
+' registry, the device or the network. The same decision builds the PlaybackInfo request (Playback.profile / infoBody /
+' infoQuery), the stream URL (Playback.streamFrom), the in-place switch (Playback.startAudioPlan) and Playback Info.
+'
+' rules (Prefs.audioRules, DeviceCaps.audioRules): { channels: 0 | 2 | 6 | 8 (Audio Output), processing: "auto" | "device" |
+'   "server" (Stereo Processing), codec, dts, nativeStereo, fallback, reported: GetAudioOutputChannel's text,
+'   attempt: 0 | 1 | 2 (the compatibility fallback's step for this track), failed: the codec that couldn't be decoded }
+' track (trackOf): { index, codec, profile, channels, layout, language, sampleRate, bitrate }, zero / "" when unknown
+namespace AudioPolicy
+
+    ' ---------------------------------------------------------------- facts
+
+    ' A server's MediaStreams entry → the facts used here (never invalid)
+    function trackOf(stream as dynamic) as object
+        out = { index: -1, codec: "", profile: "", channels: 0, layout: "", language: "", sampleRate: 0, bitrate: 0 }
+        if not Util.isAA(stream) then return out
+        if stream.Index <> invalid then out.index = Int(Util.toNumber(stream.Index))
+        out.codec = LCase(Util.toText(stream.Codec).trim())
+        out.profile = Util.toText(stream.Profile)
+        out.layout = Util.toText(stream.ChannelLayout)
+        out.channels = channelCount(stream.Channels, out.layout)
+        out.language = LCase(Util.toText(stream.Language))
+        out.sampleRate = Int(Util.toNumber(stream.SampleRate))
+        out.bitrate = Int(Util.toNumber(stream.BitRate))
+        return out
+    end function
+
+    ' Channels, else what the layout says ("5.1(side)" → 6); 0 when neither is known
+    function channelCount(channels as dynamic, layout as string) as integer
+        n = Int(Util.toNumber(channels))
+        if n > 0 then return n
+        name = LCase(layout).trim()
+        if name.startsWith("stereo") then return 2
+        if name.startsWith("mono") then return 1
+        for each known in [["7.1", 8], ["6.1", 7], ["5.1", 6], ["5.0", 5], ["2.1", 3], ["2.0", 2]]
+            if name.startsWith(known[0]) then return known[1]
+        end for
+        return 0
+    end function
+
+    ' ---------------------------------------------------------------- the settings, read as rules
+
+    ' Real stereo is wanted from the server: Audio Output on Stereo 2.0 (unless Prefer Device leaves the mix to the
+    ' Roku), or Prefer Server while Audio Output is Auto. A surround limit (5.1, 7.1) keeps its channels.
+    function explicitStereo(rules as dynamic) as boolean
+        ch = Util.toNumber(Util.field(rules, "channels"))
+        how = Util.toText(Util.field(rules, "processing"))
+        if ch = 2 then return how <> "device"
+        return ch = 0 and how = "server"
+    end function
+
+    ' The most channels the server may send; 0 = no limit
+    function limitOf(rules as dynamic) as integer
+        if attemptOf(rules) >= 2 or explicitStereo(rules) then return 2
+        ch = Int(Util.toNumber(Util.field(rules, "channels")))
+        if ch = 6 or ch = 8 then return ch
+        return 0
+    end function
+
+    function attemptOf(rules as dynamic) as integer
+        return Int(Util.toNumber(Util.field(rules, "attempt")))
+    end function
+
+    ' Stereo is what will be heard: asked for, or (Auto) what the Roku reports. "Stereo" is only the output selected on
+    ' the Roku, not the speakers, so on Auto it ranks tracks for Prefer Native Stereo and never forces a conversion.
+    function wantsStereo(rules as dynamic) as boolean
+        if explicitStereo(rules) then return true
+        ch = Util.toNumber(Util.field(rules, "channels"))
+        if ch = 0 then return LCase(Util.toText(Util.field(rules, "reported"))) = "stereo"
+        return ch = 2
+    end function
+
+    ' Settings → Prefer Native Stereo Track applies to this start
+    function prefersStereoTrack(rules as dynamic) as boolean
+        return Util.flag(rules, "nativeStereo") and wantsStereo(rules)
+    end function
+
+    ' ---------------------------------------------------------------- one track against the rules
+
+    ' More channels than the limit (an unknown count isn't over it)
+    function overLimit(rules as dynamic, track as dynamic) as boolean
+        most = limitOf(rules)
+        return most > 0 and Util.toNumber(Util.field(track, "channels")) > most
+    end function
+
+    ' Cove itself has to ask for a conversion of this track's audio (the file can't be used as it is and the audio must
+    ' not be copied): real stereo from a multichannel track, or a step of the compatibility fallback. Everything else
+    ' is left to the server and the device profile.
+    function mustConvert(rules as dynamic, track as dynamic) as boolean
+        if attemptOf(rules) > 0 then return true
+        return limitOf(rules) = 2 and overLimit(rules, track)
+    end function
+
+    ' The audio may not be copied into the stream (opts: a request's options, Playback.options)
+    function forbidsCopy(opts as dynamic) as boolean
+        return Util.flag(opts, "noAudioCopy") or mustConvert(Util.field(opts, "audioRules"), Util.field(opts, "audioTrack"))
+    end function
+
+    ' ---------------------------------------------------------------- the decision
+
+    ' what: { rules, track, caps, jellyfin, noCopy } →
+    ' { sourceCodec, sourceChannels, sourceLayout, outputMode, outputChannels (the limit, 0 = none), preferredCodec,
+    '   targets (codecs a conversion may use, in order), maxChannels (the stream profile's, as text), targetCodec,
+    '   targetChannels (what is expected to arrive, 0 = unknown), processingMode: "device" | "server",
+    '   requiresAudioConversion, forced (mustConvert), allowVideoStreamCopy (the audio never forbids it), allowAudioStreamCopy,
+    '   selectedAudioStreamIndex, reason, what }
+    function decide(what as object) as object
+        rules = what.rules
+        track = what.track
+        if not Util.isAA(track) then track = trackOf(invalid)
+        most = limitOf(rules)
+        attempt = attemptOf(rules)
+        playable = track.codec = "" or contains(directCodecs(what.caps, rules), track.codec)
+        ' (Prefer Device: the Roku mixes what it can play; what it can't play is converted to stereo at once)
+        toStereo = most = 2 or (Util.toNumber(Util.field(rules, "channels")) = 2 and not playable)
+        forced = mustConvert(rules, track)
+        targets = targetCodecs(rules, what.caps, toStereo, forced, track.codec)
+        maxText = "2"
+        if not toStereo
+            maxText = Playback.transcodeChannels(most, targets[0], Util.flag(what, "jellyfin"))
+            ' (a real conversion: both servers' Dolby encoders stop at 5.1, and nothing is copied that needs "8")
+            if attempt = 1 and maxText.toInt() > 6 then maxText = "6"
+        end if
+        badProfile = DeviceCaps.badAac({ Codec: track.codec, Profile: track.profile })
+        converts = forced or Util.flag(what, "noCopy") or not playable or badProfile or overLimit(rules, track)
+        d = {
+            sourceCodec: track.codec, sourceChannels: track.channels, sourceLayout: track.layout,
+            outputMode: outputModeOf(rules), outputChannels: most,
+            preferredCodec: targets[0], targets: targets, maxChannels: maxText,
+            targetCodec: track.codec, targetChannels: track.channels,
+            processingMode: "device",
+            requiresAudioConversion: converts, forced: forced,
+            allowVideoStreamCopy: true,
+            allowAudioStreamCopy: not (forced or Util.flag(what, "noCopy") or badProfile),
+            selectedAudioStreamIndex: track.index,
+            what: what
+        }
+        if converts
+            d.processingMode = "server"
+            d.targetCodec = targets[0]
+            ' (never more than the source has)
+            d.targetChannels = 0
+            if track.channels > 0 then d.targetChannels = smaller(track.channels, maxText.toInt())
+        end if
+        d.reason = reasonOf(d, rules, playable, badProfile)
+        return d
+    end function
+
+    ' The same decision for another track (switched in place, or read from the server's answer)
+    function forTrack(policy as object, track as object) as object
+        w = policy.what
+        return decide({ rules: w.rules, track: track, caps: w.caps, jellyfin: w.jellyfin, noCopy: w.noCopy })
+    end function
+
+    ' The audio codecs this Roku plays from the file. DTS: Settings → DTS Passthrough, and only when the Roku says the
+    ' receiver / TV takes it.
+    function directCodecs(caps as dynamic, rules as dynamic) as object
+        out = ["aac", "mp3", "flac"]
+        if Util.flag(caps, "eac3") then out.push("eac3")
+        if Util.flag(caps, "ac3") then out.push("ac3")
+        if Util.flag(rules, "dts") and Util.flag(caps, "dts")
+            out.push("dts")
+            out.push("dca")
+        end if
+        return out
+    end function
+
+    ' The codecs a conversion may use, the wanted one first: surround codecs first so a 5.1 / 7.1 track keeps its
+    ' channels, AAC first for stereo; Settings → Preferred Audio goes to the front when this Roku plays it.
+    ' forced: the source's own codec goes unless it is AAC (a copy of it must not slip through), and so does the codec that failed.
+    function targetCodecs(rules as dynamic, caps as dynamic, toStereo as boolean, forced as boolean, source as string) as object
+        attempt = attemptOf(rules)
+        if attempt >= 2 then return ["aac"]
+        found = []
+        if toStereo then found.push("aac")
+        if Util.flag(caps, "eac3") then found.push("eac3")
+        if Util.flag(caps, "ac3") then found.push("ac3")
+        if not toStereo then found.push("aac")
+        pref = Util.toText(Util.field(rules, "codec"))
+        if contains(found, pref)
+            ordered = [pref]
+            for each c in found
+                if c <> pref then ordered.push(c)
+            end for
+            found = ordered
+        end if
+        if not forced then return found
+        drop = [Util.toText(Util.field(rules, "failed"))]
+        ' (an AAC source stays with AAC: the channel limit keeps it from being copied)
+        if source <> "aac" then drop.push(source)
+        ' (a Roku that can't decode Dolby Digital won't decode the newer one either)
+        if attempt = 1 and contains(drop, "ac3") then drop.push("eac3")
+        kept = []
+        for each c in found
+            if not contains(drop, c) then kept.push(c)
+        end for
+        ' (AAC can always be made: a source in AAC is encoded again)
+        if kept.count() = 0 then return ["aac"]
+        return kept
+    end function
+
+    function outputModeOf(rules as dynamic) as string
+        ch = Util.toNumber(Util.field(rules, "channels"))
+        if ch = 2 then return "stereo"
+        if ch = 6 then return "surround51"
+        if ch = 8 then return "surround71"
+        return "auto"
+    end function
+
+    ' Why, in plain words (Playback Info and the log)
+    function reasonOf(d as object, rules as dynamic, playable as boolean, badProfile as boolean) as string
+        attempt = attemptOf(rules)
+        src = codecName(d.sourceCodec)
+        if attempt >= 2 then return "Converted audio failed too: plain AAC stereo"
+        if attempt = 1 then return "The Roku couldn't decode the audio: another format"
+        if d.forced then return "Stereo output: the server mixes " + channelName(d.sourceChannels) + " down"
+        if Util.flag(d.what, "noCopy") then return "The Roku couldn't decode the audio: not copied"
+        if d.sourceCodec = "" and d.sourceChannels = 0 then return "No facts about this track: the server decides"
+        if not playable then return "This Roku doesn't play " + src
+        if badProfile then return "This Roku doesn't play this kind of " + src
+        if d.outputChannels > 0
+            if d.sourceChannels = 0 then return "Channel count unknown: the server applies the limit"
+            if d.sourceChannels > d.outputChannels then return "Above the " + channelName(d.outputChannels) + " limit"
+            if d.outputChannels = 2 then return "The track is already stereo"
+            return "Within the " + channelName(d.outputChannels) + " limit"
+        end if
+        if d.outputMode = "stereo" then return "Prefer Device: the Roku or your equipment mixes it"
+        return "Automatic: the track is kept as it is"
+    end function
+
+    ' ---------------------------------------------------------------- the stream URL
+
+    ' The stream URL of a forced stereo conversion. Only parameters documented for each server: AudioChannels,
+    ' MaxAudioChannels, AudioBitrate and AudioSampleRate on both, TranscodingMaxAudioChannels on Jellyfin (on Emby only
+    ' when its own URL has it already).
+    function stereoUrl(url as string, jellyfin as boolean) as string
+        out = Util.setQuery(url, "MaxAudioChannels", "2")
+        out = Util.setQuery(out, "AudioChannels", "2")
+        if jellyfin or Playback.urlParam(url, "TranscodingMaxAudioChannels") <> "" then out = Util.setQuery(out, "TranscodingMaxAudioChannels", "2")
+        out = Util.setQuery(out, "AudioBitrate", "256000")
+        return Util.setQuery(out, "AudioSampleRate", "48000")
+    end function
+
+    ' The channel limit the server itself wrote into its stream URL (before Cove changes it); 0 = it doesn't say
+    function urlChannels(url as string) as integer
+        least = 0
+        for each name in ["AudioChannels", "MaxAudioChannels", "TranscodingMaxAudioChannels"]
+            n = Playback.urlParam(url, name).toInt()
+            if n > 0 and (least = 0 or n < least) then least = n
+        end for
+        return least
+    end function
+
+    ' ---------------------------------------------------------------- the compatibility fallback
+
+    ' The next step after "the Roku can't decode this audio": 1 = another codec, 2 = AAC stereo, 0 = none left (the
+    ' usual fallback goes on). converted: the stream that failed came through the server.
+    function nextAttempt(rules as dynamic, policy as dynamic, converted as boolean) as integer
+        if not Util.flag(rules, "fallback") then return 0
+        attempt = attemptOf(rules)
+        if attempt >= 2 then return 0
+        ' (that was AAC stereo already: the same request again would fail the same way)
+        if converted and Util.isAA(policy) and policy.requiresAudioConversion and not policy.allowAudioStreamCopy
+            if policy.targetCodec = "aac" and policy.targetChannels > 0 and policy.targetChannels <= 2 then return 0
+        end if
+        return attempt + 1
+    end function
+
+    ' The codec the Roku was given: the conversion's, or the track's own
+    function playedCodec(policy as dynamic, converted as boolean) as string
+        if not Util.isAA(policy) then return ""
+        if converted and policy.requiresAudioConversion then return policy.targetCodec
+        return policy.sourceCodec
+    end function
+
+    ' ---------------------------------------------------------------- log and Playback Info
+
+    ' "Cove: audio policy track 1 truehd 8ch eng -> aac 2ch (output stereo, processing auto, reported Stereo, attempt 0,
+    ' copy no): ..."
+    function logLine(d as object) as string
+        rules = d.what.rules
+        copyText = "yes"
+        if not d.allowAudioStreamCopy then copyText = "no"
+        rep = Util.toText(Util.field(rules, "reported"))
+        if rep = "" then rep = "unknown"
+        tr = d.what.track
+        lang = Util.toText(Util.field(tr, "language"))
+        if lang = "" then lang = "?"
+        return "Cove: audio policy track " + d.selectedAudioStreamIndex.toStr() + " " + shortFact(d.sourceCodec, d.sourceChannels) + " " + lang + " -> " + shortFact(d.targetCodec, d.targetChannels) + " (output " + d.outputMode + ", processing " + Util.toText(Util.field(rules, "processing")) + ", reported " + rep + ", attempt " + attemptOf(rules).toStr() + ", copy " + copyText + "): " + d.reason
+    end function
+
+    function shortFact(codec as string, channels as integer) as string
+        c = codec
+        if c = "" then c = "?"
+        if channels <= 0 then return c + " ?ch"
+        return c + " " + channels.toStr() + "ch"
+    end function
+
+    ' Playback Info's audio rows below Source audio: [{ k, v }]. Requested, delivered and device-reported facts stay
+    ' apart: what the server doesn't report is Unknown, never the requested value.
+    ' s: { policy, method, negotiated }; ti: the server's TranscodingInfo or invalid
+    function infoRows(s as object, ti as dynamic) as object
+        d = s.policy
+        rules = d.what.rules
+        rep = Util.toText(Util.field(rules, "reported"))
+        if rep = "" then rep = "Unknown"
+        return [
+            { k: "Audio requested", v: requestedText(d, Int(Util.toNumber(s.negotiated))) },
+            { k: "Audio delivered", v: deliveredText(Util.toText(s.method), ti) },
+            { k: "Processing", v: processingText(Util.toText(s.method), ti) },
+            { k: "Audio reason", v: d.reason },
+            { k: "Audio device", v: "Reported Output: " + rep + " · Physical Speakers: Unknown" }
+        ]
+    end function
+
+    ' "Stereo 2.0 · convert to AAC 2.0" / "Auto · keep Dolby Digital+ 5.1"
+    function requestedText(d as object, negotiated as integer) as string
+        names = { auto: "Auto", stereo: "Stereo 2.0", surround51: "Surround 5.1 at most", surround71: "Surround 7.1 at most" }
+        parts = [names[d.outputMode]]
+        how = Util.toText(Util.field(d.what.rules, "processing"))
+        if how = "device" then parts.push("Prefer Device")
+        if how = "server" then parts.push("Prefer Server")
+        verb = "keep "
+        if d.requiresAudioConversion then verb = "convert to "
+        parts.push((verb + codecName(d.targetCodec) + " " + channelName(d.targetChannels)).trim())
+        if d.requiresAudioConversion and negotiated > 0 then parts.push("server's limit " + channelName(negotiated))
+        return Util.join(parts, " · ")
+    end function
+
+    function deliveredText(method as string, ti as dynamic) as string
+        if method = "DirectPlay" then return "The original track (direct play)"
+        if not Util.isAA(ti) then return "Unknown (not reported)"
+        parts = []
+        if Util.toText(ti.AudioCodec) <> "" then parts.push(codecName(LCase(Util.toText(ti.AudioCodec))))
+        ch = Int(Util.toNumber(ti.AudioChannels))
+        if ch > 0 then parts.push(channelName(ch))
+        br = MediaInfo.rateText(ti.AudioBitrate)
+        if br <> "" then parts.push(br)
+        if parts.count() = 0 then return "Unknown (not reported)"
+        return Util.join(parts, " · ")
+    end function
+
+    function processingText(method as string, ti as dynamic) as string
+        if method = "DirectPlay" then return "Audio: direct · Video: direct"
+        return "Audio: " + howText(ti, "IsAudioDirect", "server conversion") + " · Video: " + howText(ti, "IsVideoDirect", "transcode")
+    end function
+
+    ' (a missing flag is unknown, not "converted")
+    function howText(ti as dynamic, name as string, converted as string) as string
+        v = Util.field(ti, name)
+        if v = invalid then return "unknown"
+        if Util.flag(ti, name) then return "copy"
+        return converted
+    end function
+
+    ' " · 48 kHz · 640 kbps" after Source audio's own text
+    function sourceExtras(track as object) as string
+        out = ""
+        if track.sampleRate > 0
+            khz = Int(track.sampleRate / 100 + 0.5)
+            out = " · " + (khz \ 10).toStr()
+            if khz mod 10 > 0 then out = out + "." + (khz mod 10).toStr()
+            out = out + " kHz"
+        end if
+        br = MediaInfo.rateText(track.bitrate)
+        if br <> "" then out = out + " · " + br
+        return out
+    end function
+
+    function codecName(codec as string) as string
+        if codec = "" then return "Unknown codec"
+        return MediaInfo.audioFormatName({ Codec: codec })
+    end function
+
+    ' 6 → "5.1"; "" when unknown
+    function channelName(channels as integer) as string
+        return MediaInfo.channelText({ Channels: channels })
+    end function
+
+    function contains(list as object, value as string) as boolean
+        for each v in list
+            if v = value then return true
+        end for
+        return false
+    end function
+
+    function smaller(a as integer, b as integer) as integer
+        if a < b then return a
+        return b
+    end function
+
+end namespace

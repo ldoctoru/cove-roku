@@ -21,7 +21,7 @@ test("player: the fallback chain, its limits and the error panel's keys", async 
             {
                 name: "VideoStub", extends: "Node", stub: "empty.brs",
                 iface: fields(["state:string", "position:float", "duration:float", "errorMsg:string", "errorStr:string", "errorCode:integer",
-                    "errorInfo:assocarray", "control:string", "content:node", "suppressCaptions:boolean"]),
+                    "errorInfo:assocarray", "control:string", "content:node", "suppressCaptions:boolean", "availableAudioTracks:array", "audioTrack:string", "currentAudioTrack:string"]),
             },
             {
                 name: "PlayTask", extends: "Node", stub: "player-fallback-task.brs",
@@ -31,11 +31,11 @@ test("player: the fallback chain, its limits and the error panel's keys", async 
             {
                 name: "FallbackPage", stub: "player-fallback-page.brs", stubSources: ["Toasts.brs"],
                 iface: '<field id="item" type="assocarray" /><field id="server" type="assocarray" />'
-                    + ["setup", "answer", "fail", "frame", "videoError", "restart", "look"].map((f) => `<function name="${f}" />`).join(""),
+                    + ["setup", "answer", "output", "fallbackOff", "fail", "frame", "videoError", "restart", "lateAnswer", "look"].map((f) => `<function name="${f}" />`).join(""),
                 children: '<VideoStub id="video" /><Group id="keys" focusable="true" />' + errorBox,
                 parts: [{
                     component: "components/player/PlayerScreen.brs",
-                    names: ["start", "planStartAudio", "startInMode", "startTitle", "playerCaps", "titleKey", "rememberMode", "resetSessionInfo",
+                    names: ["start", "planStartAudio", "audioFacts", "audioRulesNow", "audioStepKey", "audioFallback", "effectiveAudio", "switchAudioInPlace", "applyDeferredAudio", "startInMode", "startTitle", "playerCaps", "titleKey", "rememberMode", "resetSessionInfo",
                         "onPlayError", "onStream", "orphanPlayTask", "onOrphanStream", "onState", "onVideoError", "videoErrorText",
                         "errorFallback", "retryConverted", "restartAt", "cancelAudioCheck", "onWatchdog",
                         "showPlayError", "placeErrorBox", "recoveryCaps", "onErrorChoice", "retryFromPanel", "clearSubs", "clearSubText",
@@ -46,7 +46,7 @@ test("player: the fallback chain, its limits and the error panel's keys", async 
             { name: "FallbackScene", extends: "Scene", stub: "empty.brs", children: '<FallbackPage id="page" />' },
         ],
     });
-    assert.equal(r.cases, 18);
+    assert.equal(r.cases, 25);
     assert.ok(!r.stdout.includes("t0ken"), "no token in the log");
     t.diagnostic(`${r.checks} checks passed`);
 });

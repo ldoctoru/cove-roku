@@ -18,6 +18,9 @@ sub work()
             if Servers.isJellyfin(srv) then how = "Jellyfin: SubtitleMethod=Encode"
             Log.line("Cove: subtitle burn-in requested for track " + Util.toText(opts.sub) + " (" + how + ", forced " + Util.toText(m.top.forceTranscode) + ")")
         end if
+        ' (the one audio decision of this session, with the Roku's answers of now)
+        opts = Playback.audioPlan(opts, caps, Servers.isJellyfin(srv))
+        Log.line(AudioPolicy.logLine(opts.audioPolicy))
         Log.line(Playback.playbackInfoLine(opts))
         url = Util.toText(srv.url) + "/Items/" + m.top.itemId + "/PlaybackInfo?" + Playback.infoQuery(srv, m.top.forceTranscode, opts)
         r = Api.execute({ method: "POST", url: url, headers: Api.headers(srv, true), body: Playback.infoBody(caps, opts, Servers.isJellyfin(srv)), timeout: 30000, tag: { kind: "playbackInfo" } })
@@ -46,6 +49,7 @@ sub work()
             return
         end if
         Log.line("Cove: play " + Util.toText(s.method) + " (" + Util.toText(s.streamFormat) + ", source video " + Util.toText(s.sourceVideoCodec) + ")")
+        s.audioPolicy = opts.audioPolicy
         m.top.stream = s
     catch e
         Log.line("Cove: PlayTask failed: " + Util.redact(Util.toText(e.message)))

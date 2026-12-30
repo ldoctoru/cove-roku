@@ -48,6 +48,10 @@ sub Main()
     t_noStall()
     t_case("session facts")
     t_facts()
+    t_case("Audio Output limit: a picked track above it isn't switched in place")
+    t_audio_limit()
+    t_case("the check after an in-place switch belongs to its session")
+    t_audio_staleCheck()
     t_end()
 end sub
 
@@ -97,6 +101,8 @@ sub t_player()
     m.pauseOnStart = false
     m.convertMemo = {}
     m.audioMemo = {}
+    m.audioSteps = {}
+    m.audioAuto = false
     m.sd = { segSince: 0 }
     m.subJump = invalid
     m.status = { visible: true }
@@ -176,8 +182,16 @@ function isIntro() as boolean
 end function
 
 function effectiveAudio() as integer
-    return -1
+    if m.opts.audio >= 0 then return m.opts.audio
+    return m.opts.defaultAudio
 end function
+
+function langKey() as string
+    return ""
+end function
+
+sub resumeAfterPicker()
+end sub
 
 sub orphanPlayTask(t as object)
 end sub
@@ -301,6 +315,8 @@ sub t_pfs_prefirst_video_error()
 end sub
 
 sub t_aac_error()
+    ' (Audio Compatibility Fallback off: the chain as before it; with it: tests/brs/player-fallback.brs)
+    CreateObject("roRegistrySection", "Cove").write("audioFallback", "off")
     ' an ordinary error: the retry may copy the audio
     t_player()
     m.video.errorMsg = "malformed data"
@@ -560,6 +576,69 @@ end sub
 function t_hasField(name as string) as boolean
     return m.doesExist(name)
 end function
+
+sub t_output(channels as string)
+    CreateObject("roRegistrySection", "Cove").write("audioChannels", channels)
+end sub
+
+' A Direct Play film with English 5.1 (2), English stereo (3) and Romanian 5.1 (4); the Roku lists the same three
+sub t_audio_film(channels as string)
+    t_player()
+    t_playing()
+    t_output(channels)
+    streams = []
+    m.video.availableAudioTracks = []
+    for each a in [[2, "eac3", 6, "eng"], [3, "aac", 2, "eng"], [4, "ac3", 6, "rum"]]
+        streams.push({ Type: "Audio", Index: a[0], Codec: a[1], Channels: a[2], Language: a[3], IsDefault: a[0] = 3 })
+        m.video.availableAudioTracks.push({ Track: a[0].toStr(), Language: a[3] })
+    end for
+    m.info = { MediaSources: [{ Id: "ms1", Container: "mp4", MediaStreams: streams }] }
+    m.tracks = Tracks_fromItem(m.info, "ms1")
+    m.opts.defaultAudio = 3
+    m.opts.audioRules = Prefs_audioRules()
+    m.video.hasField = t_hasField
+    m.video.audioTrack = ""
+    m.video.currentAudioTrack = ""
+    m.audioCheckTimer = t_timer()
+    m.collection = invalid
+    m.top.server.id = "s1"
+end sub
+
+sub t_audio_limit()
+    for each c in [["2", 2, false], ["2", 4, false], ["6", 2, true], ["auto", 2, true], ["bogus", 4, true]]
+        t_audio_film(c[0])
+        what = "Audio Output " + c[0] + ", track " + c[1].toStr() + ": "
+        onPicked({ data: { purpose: "audio", id: c[1].toStr() }, getData: t_getData })
+        t_eq(m.opts.audio, c[1], what + "the picked track is kept")
+        t_eq(m.video.audioTrack <> "", c[2], what + "switched in place")
+        t_eq(t_at("start") < 0, c[2], what + "or a new session")
+        if not c[2] and t_at("start") >= 0 then t_eq(m.events[t_at("start")].at, 1234.5, what + "at the same position")
+    end for
+    ' stereo to stereo stays in place
+    t_audio_film("2")
+    m.opts.audio = 2
+    m.opts.defaultAudio = 2
+    onPicked({ data: { purpose: "audio", id: "3" }, getData: t_getData })
+    t_eq([m.video.audioTrack, t_at("start")], ["3", -1], "a stereo track: in place")
+    ' paused before the pick: the new session comes back paused
+    t_audio_film("2")
+    m.playState = "paused"
+    onPicked({ data: { purpose: "audio", id: "4" }, getData: t_getData })
+    t_eq(m.pauseOnStart, true, "paused stays paused")
+    t_output("auto")
+end sub
+
+' (the timer of a switch in the last title, firing in the next one that already plays)
+sub t_audio_staleCheck()
+    t_audio_film("auto")
+    t_ok(switchAudioInPlace(2), "switched")
+    m.session = { itemId: "i2", mediaSourceId: "ms9", playSessionId: "ps9", method: "DirectPlay", streamFormat: "mp4" }
+    m.video.currentAudioTrack = "1"
+    m.opts.audio = -1
+    onAudioSwitchCheck()
+    t_eq(t_at("start"), -1, "the next title isn't restarted")
+    t_eq(m.audioSwitchId, "", "the check is over")
+end sub
 
 sub t_audio_replacement()
     for each mode in ["same", "quality", "convert"]

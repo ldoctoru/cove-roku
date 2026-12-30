@@ -49,6 +49,7 @@ namespace Tracks
             entry = { index: s.Index, label: label.trim(), language: LCase(Util.toText(s.Language)), isDefault: Util.flag(s, "IsDefault") }
             entry.codec = Util.toText(s.Codec)
             entry.channels = Util.toNumber(s.Channels)
+            entry.bitrate = Util.toNumber(s.BitRate)
             entry.trackTitle = Util.toText(s.Title)
             entry.displayTitle = Util.toText(s.DisplayTitle)
             if kind = "Audio"
@@ -228,9 +229,53 @@ namespace Tracks
         return { index: Tracks.startAudio(t, []), from: "file" }
     end function
 
+    ' Settings → Prefer Native Stereo Track: startAudioPick's answer, or the stereo track of the same language in its
+    ' place ({ ..., stereo: true }). Only within that language (its region first), never a commentary, an audio
+    ' description or a music-only track, and not when the server remembered this title's track (a hand pick).
+    ' Then a codec the Roku plays from the file, the default flag and the bitrate decide.
+    function preferStereo(t as object, pick as object, pref as dynamic) as object
+        cur = findAudio(t, pick.index)
+        if cur = invalid or isCommentary(cur.label) then return pick
+        if pick.from = "server default" and (pick.index = Util.toNumber(t.userAudio) or Util.flag(pref, "rememberAudio")) then return pick
+        ch = Util.toNumber(cur.channels)
+        if ch = 1 or ch = 2 then return pick
+        lang = Prefs.baseLanguage(cur.language)
+        if lang = "" or lang = "und" then return pick
+        codes = codesOfLanguage(lang)
+        best = invalid
+        bestPoints = 0
+        for each a in t.audio
+            if Util.toNumber(a.channels) = 2 and languageIn(a.language, codes) and not isCommentary(a.label) and not isMusicOnly(a.label)
+                points = 0
+                if regionTag(a.language) = regionTag(cur.language) then points = points + 8
+                codec = LCase(Util.toText(a.codec))
+                if codec = "aac" or codec = "ac3" or codec = "eac3" or codec = "flac" or codec = "mp3" then points = points + 4
+                if a.isDefault then points = points + 2
+                if best <> invalid and Util.toNumber(a.bitrate) > Util.toNumber(best.bitrate) then points = points + 1
+                if best = invalid or points > bestPoints
+                    best = a
+                    bestPoints = points
+                end if
+            end if
+        end for
+        if best = invalid then return pick
+        return { index: best.index, from: pick.from, stereo: true }
+    end function
+
+    ' A track without the dialogue, by its name ("Isolated Score", "Music and Effects")
+    function isMusicOnly(label as string) as boolean
+        l = LCase(label)
+        for each w in ["isolated", "music only", "score only", "music and effects", "music & effects", "karaoke"]
+            if l.instr(w) >= 0 then return true
+        end for
+        return Tracks.hasWord(label, "M&E")
+    end function
+
     ' (v1.9.0 JF-3) "Cove: audio start 4 from server default"
     function audioStartLine(pick as object) as string
-        return "Cove: audio start " + Util.toText(pick.index) + " from " + Util.toText(pick.from)
+        note = ""
+        if Util.flag(pick, "stereo") then note = ", its native stereo track"
+        return "Cove: audio start " + Util.toText(pick.index) + " from " + Util.toText(pick.from) + note
     end function
 
     ' (v1.9.0 JF-3) The subtitle the server remembered for this title on Jellyfin (-1 = none / Emby)

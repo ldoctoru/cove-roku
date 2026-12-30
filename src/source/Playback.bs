@@ -4,6 +4,7 @@ import "pkg:/source/DeviceCaps.bs"
 import "pkg:/source/Api.bs"
 import "pkg:/source/Servers.bs"
 import "pkg:/source/Log.bs"
+import "pkg:/source/AudioPolicy.bs"
 
 ' What to ask the server for and how to play what it returns. The device profile is built from what this Roku
 ' reports (DeviceCaps), so the server only converts what the Roku can't play. Streambar 9102: HEVC Main 10 /
@@ -11,38 +12,17 @@ import "pkg:/source/Log.bs"
 namespace Playback
 
     ' Quoted keys keep their case in the JSON sent to the server (unquoted AA keys are lower-cased)
-    function profile(caps as object, maxBitrate as integer, jellyfin = false as boolean) as object
+    ' policy: AudioPolicy's decision for this request (invalid: the settings alone, no track known)
+    function profile(caps as object, maxBitrate as integer, jellyfin = false as boolean, policy = invalid as dynamic) as object
         video = ["h264"]
         if caps.hevc then video.push("hevc")
-        audio = ["aac", "mp3", "flac"]
-        if caps.eac3 then audio.push("eac3")
-        if caps.ac3 then audio.push("ac3")
-        ' Settings → Playback → Audio → DTS passthrough (only when the Roku says the receiver / TV takes DTS)
-        if Prefs.dtsPassthrough() and Util.flag(caps, "dts")
-            audio.push("dts")
-            audio.push("dca")
-        end if
-        maxCh = Prefs.audioChannels()
-        ' Converted audio: surround codecs first, so a 5.1 / 7.1 track keeps its channels; AAC first for stereo
-        tAudio = []
-        if maxCh = 2 then tAudio.push("aac")
-        if caps.eac3 then tAudio.push("eac3")
-        if caps.ac3 then tAudio.push("ac3")
-        if maxCh <> 2 then tAudio.push("aac")
-        ' Settings → Playback → Audio → Convert to: that codec first, when this Roku plays it
-        pref = Prefs.audioCodec()
-        playable = false
-        for each a in tAudio
-            if a = pref then playable = true
-        end for
-        if playable
-            ordered = [pref]
-            for each a in tAudio
-                if a <> pref then ordered.push(a)
-            end for
-            tAudio = ordered
-        end if
-        tCh = transcodeChannels(maxCh, tAudio[0], jellyfin)
+        ' (the audio part: AudioPolicy)
+        ap = policy
+        if not Util.isAA(ap) then ap = AudioPolicy.decide({ rules: Prefs.audioRules(), track: invalid, caps: caps, jellyfin: jellyfin, noCopy: false })
+        audio = AudioPolicy.directCodecs(caps, ap.what.rules)
+        maxCh = ap.outputChannels
+        tAudio = ap.targets
+        tCh = ap.maxChannels
         ' Copy HEVC into the HLS stream when possible; when the server must encode it uses the first: H.264
         tVideo = "h264"
         if caps.hevc then tVideo = "h264,hevc"
@@ -63,7 +43,7 @@ namespace Playback
         if hevcConds.count() > 0 then codecProfiles.push({ "Type": "Video", "Codec": "hevc", "Conditions": hevcConds })
         ' (Emby and Jellyfin both document AudioProfile; not Direct Play in an AAC profile the Roku can't decode)
         codecProfiles.push({ "Type": "VideoAudio", "Codec": "aac", "Conditions": [DeviceCaps.profileCondition("EqualsAny", "AudioProfile", Util.join(DeviceCaps.aacProfiles(), "|"))] })
-        ' Settings → Playback → Audio → Maximum channels: a track with more is converted (downmixed) by the server
+        ' Settings → Playback → Audio → Audio Output: a track with more is converted (downmixed) by the server
         if maxCh > 0 then codecProfiles.push({ "Type": "VideoAudio", "Conditions": [{ "Condition": "LessThanEqual", "Property": "AudioChannels", "Value": maxCh.toStr(), "IsRequired": false }] })
         maxW = "1920"
         if caps.fourK then maxW = "3840"
@@ -103,7 +83,7 @@ namespace Playback
         }
     end function
 
-    ' (v1.8.7 JP-4) The stream profile's MaxAudioChannels. Settings → Maximum channels wins; on Auto "6", except on
+    ' (v1.8.7 JP-4) The stream profile's MaxAudioChannels. Settings → Audio Output wins; on Auto "6", except on
     ' Jellyfin with E-AC3 as the first conversion codec: "8", so a 7.1 track in a server stream (Start MKV Files
     ' as a Stream, another audio track) is copied instead of re-encoded to 5.1 (measured on Jellyfin 12.4; the
     ' server itself keeps an E-AC3 / AC3 encode at 5.1). AAC or AC3 first: "6". Emby stays at "6": not measured
@@ -145,13 +125,29 @@ namespace Playback
 
     ' JSON for POST /Items/{id}/PlaybackInfo
     function infoBody(caps as object, opts as object, jellyfin = false as boolean) as string
-        dp = profile(caps, bitrateOf(opts), jellyfin)
+        opts = audioPlan(opts, caps, jellyfin)
+        dp = profile(caps, bitrateOf(opts), jellyfin, opts.audioPolicy)
         ' (v1.7.2 F-4) Emby burns a subtitle in only when the device profile leaves Encode as the only way: the
         ' SubtitleMethod=Encode URL parameter alone is ignored (it copied the video, no subtitle). Jellyfin: as before.
         if not jellyfin and burnsSub(opts) then dp["SubtitleProfiles"] = burnInProfiles()
         body = { "DeviceProfile": dp, "SubtitleStreamIndex": serverSubtitleIndex(opts) }
-        if Util.flag(opts, "noAudioCopy") then body["AllowAudioStreamCopy"] = false
+        if AudioPolicy.forbidsCopy(opts) then body["AllowAudioStreamCopy"] = false
+        ' (explicit stereo: also as the request's own limit, both servers' PlaybackInfo reads it)
+        if opts.audioPolicy.outputChannels = 2 then body["MaxAudioChannels"] = 2
         return formatJson(body)
+    end function
+
+    ' A request's options with the audio decision (audioPolicy) for its track; the options of a decided request come back
+    ' as they are. A track Cove has the server convert is named, so the server's own default can't replace it.
+    function audioPlan(opts as object, caps as object, jellyfin as boolean) as object
+        if Util.isAA(Util.field(opts, "audioPolicy")) then return opts
+        out = {}
+        out.append(opts)
+        rules = Util.field(opts, "audioRules")
+        if not Util.isAA(rules) then rules = Prefs.audioRules()
+        out.audioPolicy = AudioPolicy.decide({ rules: rules, track: Util.field(opts, "audioTrack"), caps: caps, jellyfin: jellyfin, noCopy: Util.flag(opts, "noAudioCopy") })
+        if out.audioPolicy.forced and opts.audio < 0 then out.audio = opts.defaultAudio
+        return out
     end function
 
     ' Both embedded and external text are fetched separately for SubtitleLayer.
@@ -196,8 +192,9 @@ namespace Playback
         ' than the file's default on an MP4, a "remux" retry): EnableDirectPlay=false alone gave no conversion URL
         remux = not forceTranscode and not burnsSub(opts) and noDirect
         if remux then q = q + "&EnableDirectStream=false&AllowVideoStreamCopy=true"
-        ' (noAudioCopy: the Roku couldn't decode this title's audio, so a copy of it would fail again)
-        if Util.flag(opts, "noAudioCopy")
+        ' (the Roku couldn't decode this title's audio, so a copy of it would fail again; or stereo is asked for and
+        ' the track has more channels: AudioPolicy)
+        if AudioPolicy.forbidsCopy(opts)
             q = q + "&AllowAudioStreamCopy=false"
         else if remux
             q = q + "&AllowAudioStreamCopy=true"
@@ -292,17 +289,19 @@ namespace Playback
     ' "inplace" (Direct Play of the file, the Roku switches to the track after the first frame) or "stream"
     ' (the server's stream carries the track: the request isn't Direct Play anyway (remux setting, burned-in
     ' subtitle, conversion), the Video node can't switch tracks, or the quality cap makes the server encode)
-    function startAudioPlan(track as integer, defaultAudio as integer, mode as string, canSwitch as boolean, overCap as boolean) as string
+    ' overLimit: the track has more channels than Settings → Audio Output allows (only the server can reduce them)
+    function startAudioPlan(track as integer, defaultAudio as integer, mode as string, canSwitch as boolean, overCap as boolean, overLimit = false as boolean) as string
         if track < 0 or track = defaultAudio then return "default"
-        if mode <> "direct" or not canSwitch or overCap then return "stream"
+        if mode <> "direct" or not canSwitch or overCap or overLimit then return "stream"
         return "inplace"
     end function
 
     ' (v1.8.5 R-7) The reason for startAudioPlan's answer, for the log
-    function startAudioWhy(mode as string, canSwitch as boolean, overCap as boolean) as string
+    function startAudioWhy(mode as string, canSwitch as boolean, overCap as boolean, overLimit = false as boolean) as string
         if mode <> "direct" then return "request " + mode
         if not canSwitch then return "no in-place switch on this Roku"
         if overCap then return "quality cap below the file"
+        if overLimit then return "more channels than Audio Output allows"
         return "direct play request"
     end function
 
@@ -363,7 +362,12 @@ namespace Playback
         base = Util.toText(server.url)
         key = tokenParam(server)
         container = LCase(Util.toText(src.Container))
-        noDirect = noDirectOf(forceTranscode, opts)
+        ' (the track as the answer describes it, when the item's details didn't)
+        aud = audioStreamOf(src, opts.audio)
+        track = AudioPolicy.trackOf(aud)
+        if track.channels = 0 and Util.isAA(Util.field(opts, "audioTrack")) then track = opts.audioTrack
+        rules = Util.field(opts, "audioRules")
+        noDirect = noDirectOf(forceTranscode, opts) or AudioPolicy.mustConvert(rules, track)
         if not noDirect and Util.flag(src, "SupportsDirectPlay") and container <> ""
             fmt = "mp4"
             if container.instr("mkv") >= 0 or container.instr("matroska") >= 0 then fmt = "mkv"
@@ -412,10 +416,14 @@ namespace Playback
         if opts.audio >= 0 then t = Util.setQuery(t, "AudioStreamIndex", opts.audio.toStr())
         ' Jellyfin's HLS job copies any AAC track, whatever the device profile says about AudioProfile (it only
         ' looks at codec, channels, rates): the URL has to forbid it. The video may still be copied.
-        aud = audioStreamOf(src, opts.audio)
-        if Util.flag(opts, "noAudioCopy") or DeviceCaps.badAac(aud)
+        r.negotiatedChannels = AudioPolicy.urlChannels(t)
+        if Util.flag(opts, "noAudioCopy") or DeviceCaps.badAac(aud) or AudioPolicy.mustConvert(rules, track)
             t = Util.setQuery(t, "AllowAudioStreamCopy", "false")
             Log.line("Cove: stream: audio converted, not copied (" + audioText(aud) + ")")
+            if AudioPolicy.limitOf(rules) = 2 and track.channels > 2
+                t = AudioPolicy.stereoUrl(t, Servers.isJellyfin(server))
+                Log.line("Cove: stream: stereo asked for, the server's own limit was " + r.negotiatedChannels.toStr() + " channels (0 = not said)")
+            end if
         end if
         ' (v1.3.1 E-6) a forced conversion (the retry, a burned-in subtitle) at most 20 Mbit/s or the chosen
         ' quality: enough for 1080p H.264, the Roku's ceiling; a 4K source would otherwise come at up to ~100
@@ -476,6 +484,8 @@ namespace Playback
     ' file's default, or (v1.7.1 SP6-3) a large MKV started as a stream (opts.remux, Settings → Playback)
     function noDirectOf(forceTranscode as boolean, opts as object) as boolean
         if forceTranscode or Util.flag(opts, "remux") then return true
+        ' (its audio has to be converted: the file as it is would play it unchanged. The video may still be copied.)
+        if AudioPolicy.mustConvert(Util.field(opts, "audioRules"), Util.field(opts, "audioTrack")) then return true
         return (opts.burn and opts.sub >= 0) or (opts.audio >= 0 and opts.audio <> opts.defaultAudio)
     end function
 
