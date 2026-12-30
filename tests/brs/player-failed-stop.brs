@@ -12,11 +12,11 @@ sub Main()
     t_pfs_prefirst_watchdog()
     t_case("prefirst_after_restart_uses_last_position")
     t_pfs_prefirst_last_position()
-    t_case("started_video_error_same_retry_failed_stop")
+    t_case("started_video_error_same_retry_plain_stop")
     t_pfs_started_same_retry()
-    t_case("started_second_error_converted_retry_failed_stop")
+    t_case("started_second_error_converted_retry_plain_stop")
     t_pfs_started_converted_retry()
-    t_case("started_error_panel_failed_stop_once")
+    t_case("started_error_panel_plain_stop_once")
     t_pfs_started_panel()
     t_case("prefirst_error_panel_failed_stop_before_try_again")
     t_pfs_prefirst_panel()
@@ -40,6 +40,12 @@ sub Main()
     t_recovery()
     t_case("aac decoder error: the converted retry doesn't copy the audio")
     t_aac_error()
+    t_case("PLAYER-010 five minutes of playing give the retries back")
+    t_decay()
+    t_case("PLAYER-028 a stall after the first frame takes the retry path")
+    t_stall()
+    t_case("PLAYER-028 no stall while paused, seeking, loading or closing")
+    t_noStall()
     t_case("session facts")
     t_facts()
     t_end()
@@ -112,6 +118,7 @@ sub t_player()
     m.replayTimer = invalid
     m.seekTarget = -1.0
     m.subLayer = { position: 0, clear: false }
+    m.health = invalid
 end sub
 
 ' The first frame showed and the video plays at 20:34.5
@@ -261,6 +268,8 @@ sub t_plainStop(secs as float, what as string)
     if stops.count() <> 1 then return
     t_eq(stops[0].body.Failed, invalid, what + ": no Failed key")
     t_eq(stops[0].body.PositionTicks, Playback_ticks(secs), what + ": at " + Int(secs).toStr() + " s")
+    started = t_at("start")
+    if started >= 0 then t_ok(t_at("fire") < started, what + ": sent before the new stream")
 end sub
 
 ' The PlayedItems marks sent (the real markIfWatched)
@@ -355,7 +364,7 @@ sub t_pfs_started_same_retry()
     onVideoError()
     t_ok(t_at("start") >= 0, "the same stream started again")
     if t_at("start") >= 0 then t_eq(m.events[t_at("start")].mode, "title", "the same stream (restartAt)")
-    t_failedStop(1234.5, "a mid-film error")
+    t_plainStop(1234.5, "a mid-film error (PLAYER-019: it played, not Failed)")
 end sub
 
 sub t_pfs_started_converted_retry()
@@ -365,14 +374,14 @@ sub t_pfs_started_converted_retry()
     onVideoError()
     t_ok(t_at("start") >= 0, "a converted retry started")
     if t_at("start") >= 0 then t_eq(m.events[t_at("start")].mode, "convert", "converted")
-    t_failedStop(1234.5, "a second mid-film error")
+    t_plainStop(1234.5, "a second mid-film error")
     m.events = []
     t_player()
     t_playing()
     m.subPos = 6000
     m.video.position = 6000
     onEarlyEnd()
-    t_failedStop(6000, "an early end")
+    t_plainStop(6000, "an early end")
 end sub
 
 sub t_pfs_started_panel()
@@ -382,7 +391,7 @@ sub t_pfs_started_panel()
     onVideoError()
     t_eq(t_at("start"), -1, "no retry left: the error panel")
     t_ok(m.errorBox.visible, "the error panel shows")
-    t_failedStop(1234.5, "the error panel")
+    t_plainStop(1234.5, "the error panel")
     ' (Back from the panel: no second Stopped)
     close()
     t_eq(t_stops().count(), 1, "Back after the panel: still one Stopped")
@@ -429,10 +438,10 @@ sub t_pfs_user_restart()
     restartAt(m.video.position)
     t_plainStop(1234.5, "a restart while playing")
     t_ok(t_at("fire") < t_at("start"), "a restart: Stopped before the new stream, as before")
-    ' (and while loading: no Stopped, as before)
+    ' (PLAYER-013: and while loading, at the resume point)
     t_player()
     restartAt(0)
-    t_eq(t_stops().count(), 0, "a restart while loading: no Stopped, as before")
+    t_plainStop(2400, "a restart while loading")
     t_ok(t_at("start") >= 0, "a restart while loading: the new stream")
 end sub
 
@@ -468,7 +477,7 @@ sub t_pfs_panel_back_credits()
     onVideoError()
     t_ok(m.errorBox.visible, "the error panel shows after a mid-credits error")
     close()
-    t_failedStop(6200, "the error panel in the credits")
+    t_plainStop(6200, "the error panel in the credits")
     t_eq(t_marks().count(), 0, "Back from the error panel in the credits: not marked watched")
 end sub
 
@@ -708,7 +717,7 @@ sub t_recovery()
             t_eq(t_stops().count(), 1, "one failed stop")
             t_eq(m.encodingStops, 1, "one encoding cleanup")
             if early
-                t_failedStop(1234.5, "early stop at last anchor")
+                t_plainStop(1234.5, "early stop at last anchor")
             else
                 t_failedStop(2400, "protect resume before first frame")
             end if
@@ -755,6 +764,96 @@ sub t_recovery()
     onWatchdog()
     t_eq(m.errorPanel.buttons.count(), 1, "minimum")
     t_ok(onKeyEvent("back", true) and m.closing, "Back leaves")
+end sub
+
+' The health tick with the state seen for this many ms already
+sub t_healthTick(st as string, ms as integer)
+    m.sdWall = { ms: ms, TotalMilliseconds: t_wallMs }
+    m.video.state = st
+    m.health = { state: st, at: m.video.position, since: 0 }
+    m.ended = checkHealth()
+end sub
+
+function t_wallMs() as integer
+    return m.ms
+end function
+
+sub t_decay()
+    ' a direct stream: the second blip, long after the first, is again the same stream
+    t_player()
+    t_playing()
+    m.sameRetried = true
+    t_healthTick("playing", 299000)
+    t_eq(m.sameRetried, true, "under 5 minutes: still used")
+    t_healthTick("playing", 300000)
+    t_eq(m.ended, false, "the tick goes on")
+    t_eq(m.sameRetried, false, "5 minutes: the retry is back")
+    m.video.state = "error"
+    onVideoError()
+    t_eq(m.convertMemo.count(), 0, "no conversion")
+    t_eq(m.sameRetried, true, "the same stream once more")
+    ' a converted stream: once more as it was, then the panel
+    t_player()
+    t_playing()
+    m.sameRetried = true
+    m.retried = true
+    m.convertMemo[titleKey()] = "convert"
+    t_healthTick("playing", 300000)
+    t_eq(m.retried, false, "converted: the retry is back")
+    m.video.state = "error"
+    onVideoError()
+    t_eq(m.errorBox.visible, false, "converted: no panel for an isolated blip")
+    startInMode(2500, "convert")
+    m.playTask = invalid
+    t_playing()
+    m.video.state = "error"
+    onVideoError()
+    t_eq(m.errorBox.visible, true, "converted: a second error soon after shows the panel")
+end sub
+
+sub t_stall()
+    t_player()
+    t_playing()
+    m.subPos = m.video.position
+    t_healthTick("buffering", 89000)
+    t_eq(m.ended, false, "under 90 s: nothing")
+    t_eq(t_stops().count(), 0, "under 90 s: no Stopped")
+    t_healthTick("buffering", 90000)
+    t_eq(m.ended, true, "90 s: handled")
+    t_eq(m.sameRetried, true, "first the same stream")
+    t_eq(m.errorBox.visible, false, "no panel yet")
+    t_eq(t_stops().count(), 1, "one Stopped")
+    t_eq(m.health = invalid, true, "the next stream counts from the start")
+    ' a jump that never landed resumes at its target, not at the old position
+    t_player()
+    t_playing()
+    m.subPos = 5000
+    m.sameRetried = true
+    m.retried = true
+    t_healthTick("buffering", 90000)
+    t_eq(m.errorBox.visible, true, "no retry left: the panel")
+    t_eq(m.errorAt, 5000, "at the jump's target")
+    t_eq(m.video.control, "stop", "the video is stopped")
+    t_eq(m.encodingStops, 1, "the conversion is ended once")
+end sub
+
+sub t_noStall()
+    for each what in ["paused", "pause asked", "scrubbing", "not started", "closing", "asking", "panel"]
+        t_player()
+        t_playing()
+        st = "buffering"
+        if what = "paused" then st = "paused"
+        if what = "pause asked" then m.video.control = "pause"
+        if what = "scrubbing" then m.seekTarget = 3000
+        if what = "not started" then m.started = false
+        if what = "closing" then m.closing = true
+        if what = "asking" then m.playTask = {}
+        if what = "panel" then m.errorBox.visible = true
+        t_healthTick(st, 600000)
+        t_eq(m.ended, false, what + ": nothing")
+        t_eq(t_stops().count(), 0, what + ": no Stopped")
+        t_eq(m.sameRetried, false, what + ": no retry used")
+    end for
 end sub
 
 sub t_facts()

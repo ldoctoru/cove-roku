@@ -131,11 +131,25 @@ namespace Util
         return url.left(q) + "?" + join(kept, "&")
     end function
 
-    ' Text for the debug console with access tokens hidden: api_key=… in URLs (also inside an error sentence),
-    ' Token="…" / X-Emby-Token: … headers and "AccessToken":"…" in JSON
+    ' Text for the debug console with secrets hidden: api_key=, Token=, Secret=, Pw / password (URLs, headers, form
+    ' bodies, JSON, also JSON escaped inside a text), Basic / Bearer / Cookie headers, user:password@ in an address
     function redact(text as string) as string
-        re = CreateObject("roRegex", "(api_key|apikey|token)([""']?\s*[=:]\s*[""']?)[^&\s""',;}]+", "i")
-        return re.replaceAll(text, "\1\2***")
+        ' (most lines hold none of these: one look)
+        if not CreateObject("roRegex", "key|token|secret|passw|pw|authorization|bearer|cookie|@", "i").isMatch(text) then return text
+        q = "\\*[""']?\s*"
+        ' the name, then = or : (as they are or URL-encoded)
+        name = "((?:api[_-]?key|token|secret|passw(?:or)?d(?:md5|sha1)?|\b(?:current|new)?pw)" + q + "(?:[=:]|%3D|%3A)\s*"
+        out = text
+        ' "value" up to its closing quote (\" inside it is part of it), or to the end of a cut text
+        out = CreateObject("roRegex", name + """)[^""\\]*(?:\\.[^""\\]*)*", "i").replaceAll(out, "\1***")
+        out = CreateObject("roRegex", name + "')[^'\\]*(?:\\.[^'\\]*)*", "i").replaceAll(out, "\1***")
+        ' \"value\" in escaped JSON
+        out = CreateObject("roRegex", name + "\\+[""'])[^""\\]*(?:\\\\\\?.[^""\\]*)*", "i").replaceAll(out, "\1***")
+        ' value without quotes
+        out = CreateObject("roRegex", name + ")[^&\s""',;}\\][^&\s""',;}]*", "i").replaceAll(out, "\1***")
+        out = CreateObject("roRegex", "((?:\bbearer|authorization" + q + "[=:]\s*" + q + "basic)(?:\s+|%20))[^\s""'\\,;&]+", "i").replaceAll(out, "\1***")
+        out = CreateObject("roRegex", "(cookie" + q + ":\s*" + q + ")[^\s""'\\][^\r\n""\\]*", "i").replaceAll(out, "\1***")
+        return CreateObject("roRegex", "(:\\?/\\?/)[^/\s""'?#\\]+@", "i").replaceAll(out, "\1***@")
     end function
 
     function appVersion() as string

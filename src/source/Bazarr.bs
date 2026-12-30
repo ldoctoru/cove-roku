@@ -1,6 +1,7 @@
 import "pkg:/source/Util.bs"
 import "pkg:/source/Log.bs"
 import "pkg:/source/BazarrAuth.bs"
+import "pkg:/source/Prefs.bs"
 
 ' (v1.11) Bazarr: Settings → Connect → Bazarr keeps its address, user name and password in the registry key
 ' "bazarr" ({ url, user, pass }, one JSON value, shared by every profile like the servers), saved with
@@ -346,20 +347,22 @@ namespace Bazarr
         out.push({ code2: code, name: name })
     end sub
 
-    ' Whether a search result's language ("en", "pt-BR", "eng", "en:hi") is the chosen one (code2)
+    ' Whether a search result's language ("en", "pt-BR", "eng", "en:hi") is the chosen one (code2), by the codes
+    ' the tracks use (Prefs.codesOfLanguage)
     function sameLanguage(resultLang as dynamic, code2 as string) as boolean
         r = LCase(Util.toText(resultLang))
         c = LCase(code2)
         if r = "" or c = "" then return false
         if r = c then return true
-        for each sep in [":", "-", "_"]
-            at = r.instr(sep)
-            if at > 0 then r = r.left(at)
+        at = r.instr(":")
+        if at > 0 then r = r.left(at)
+        ' (Bazarr's own codes: "pb" / "pob" Portuguese (Brazil), "zt" / "zht" Chinese Traditional)
+        if c = "pb" and (r.startsWith("pt-br") or r = "pob") then return true
+        if c = "zt" and (r.startsWith("zh-t") or r = "zht") then return true
+        r = Prefs.baseLanguage(r)
+        for each k in Prefs.codesOfLanguage(c)
+            if k = r then return true
         end for
-        if r = c then return true
-        ' (Bazarr's own codes: "pb" Portuguese (Brazil), "zt" Chinese Traditional)
-        if c = "pb" and LCase(Util.toText(resultLang)).startsWith("pt-br") then return true
-        if c = "zt" and LCase(Util.toText(resultLang)).startsWith("zh-t") then return true
         return false
     end function
 

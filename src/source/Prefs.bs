@@ -747,19 +747,19 @@ namespace Prefs
         for each k in plan.del
             if not values.doesExist(k) then sec.delete(k)
         end for
-        failed = {}
+        notCopied = {}
         for each c in plan.copy
-            if not sec.write(c.to, values[c.from]) then failed[c.from] = true
+            if not sec.write(c.to, values[c.from]) then notCopied[c.from] = true
         end for
         for each k in fromKeys
-            if failed.doesExist(k)
+            if notCopied.doesExist(k)
                 ' (a copy didn't fit: the shared value stays for the others, this profile gets its default)
                 if p <> "" then sec.write(PrefScope.keyOf(k, p), "")
             else
                 sec.delete(k)
             end if
         end for
-        Log.line("Cove: reset all settings: " + Util.toText(plan.del.count()) + " keys, " + Util.toText(plan.copy.count()) + " kept for other profiles (" + Util.toText(failed.count()) + " failed)")
+        Log.line("Cove: reset all settings: " + Util.toText(plan.del.count()) + " keys, " + Util.toText(plan.copy.count()) + " kept for other profiles (" + Util.toText(notCopied.count()) + " failed)")
         if sec.exists("newMedia")
             raw = sec.read("newMedia")
             store = invalid
@@ -815,12 +815,38 @@ namespace Prefs
         ]
     end function
 
-    ' Codes for a language name ("romanian" -> ["rum", "ron", ...]); the name itself if it isn't in the list
+    ' (PLAYER-003) A language tag without its region, lower case: "ro-RO" / "ro_RO" -> "ro", "eng-US" -> "eng"
+    function baseLanguage(code as string) as string
+        c = LCase(code.trim())
+        for each sep in ["-", "_"]
+            at = c.instr(sep)
+            if at > 0 then c = c.left(at)
+        end for
+        return c
+    end function
+
+    ' (PLAYER-003) Every code of the language a tag belongs to ("ro-RO", "ron" -> ["rum", "ron", ...]): the one
+    ' lookup for audio, subtitles and Bazarr. [its base code] for one that isn't in the list, [] for ""
+    function codesOfLanguage(code as string) as object
+        c = Prefs.baseLanguage(code)
+        if c = "" then return []
+        for each l in Prefs.languages()
+            for each k in l.codes
+                if k = c then return l.codes
+            end for
+        end for
+        return [c]
+    end function
+
+    ' Codes for a language name ("romanian" -> ["rum", "ron", ...]); a server code that isn't a name: its
+    ' language's codes; else the name itself
     function codesFor(langName as string) as object
         want = LCase(langName)
         for each l in languages()
             if LCase(l.name) = want then return l.codes
         end for
+        codes = Prefs.codesOfLanguage(want)
+        if codes.count() > 0 then return codes
         return [want]
     end function
 

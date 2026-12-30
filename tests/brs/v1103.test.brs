@@ -32,11 +32,11 @@ end sub
 
 sub test_v1103_pl1_normal_stop_unchanged()
     t_eq(Playback_stopPositionSecs(true, 1234.5, 1200, 2400), 1234.5, "playing: the Video node's position")
-    t_eq(Playback_stopPositionSecs(true, 0, 1200, 2400), 0, "playing at 0: unchanged (report() keeps the last position)")
+    t_eq(Playback_stopPositionSecs(true, 0, 1200, 2400), 1200, "the node reads 0: the last position (PLAYER-020)")
     text = Playback_reportBody(t_v1103_session(), 1234.5, false, 2, 3)
     t_eq(text.instr("Failed"), -1, "no Failed key on a normal stop")
     body = ParseJson(text)
-    t_eq(body.PositionTicks, 12340000000&, "position in ticks")
+    t_eq(body.PositionTicks, 12345000000&, "position in ticks")
     t_eq(body.AudioStreamIndex, 2, "audio index kept")
     t_eq(body.SubtitleStreamIndex, 3, "subtitle index kept")
 end sub
