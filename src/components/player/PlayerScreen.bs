@@ -1920,7 +1920,10 @@ sub onVideoError()
     if errorFallback(atSec, "video error") then return
     m.video.control = "stop"
     stopEncoding()
-    showPlayError("This video can't be played on this Roku. " + Util.redact(Util.toText(m.video.errorMsg)) + "  (" + Util.toText(m.video.errorCode) + ")", atSec, "video error")
+    ' (audio the Roku can't decode isn't a matter of speed)
+    method = Util.toText(Util.field(m.session, "method"))
+    if Playback.audioDecodeError(videoErrorText()) then method = ""
+    showPlayError(Playback.stopText("video error", method) + " " + Util.redact(Util.toText(m.video.errorMsg)) + "  (" + Util.toText(m.video.errorCode) + ")", atSec, "video error")
 end sub
 
 ' (v1.5.2 P5-8) The stream ended early: once, a converted retry from the last position; then the error panel
@@ -1929,7 +1932,7 @@ sub onEarlyEnd()
     atSec = Playback.errorResumeAt(0, m.subPos, m.startAt)
     if errorFallback(atSec, "early end") then return
     stopEncoding()
-    showPlayError("The video stopped before its end.", atSec, "early end")
+    showPlayError(Playback.stopText("early end", Util.toText(Util.field(m.session, "method"))), atSec, "early end")
 end sub
 
 ' Every 10 s: after 5 minutes of playing the automatic retries are available again; buffering stuck for 90 s is
@@ -1962,7 +1965,7 @@ sub onStall()
     m.video.control = "stop"
     stopEncoding()
     ' (as an early end: Choose quality is offered too)
-    showPlayError("The video stopped loading.", atSec, "early end")
+    showPlayError(Playback.stopText("stall", Util.toText(Util.field(m.session, "method"))), atSec, "early end")
 end sub
 
 ' Every 10 s: progress while playing; while paused a ping plus the paused progress, so the server keeps
@@ -2021,7 +2024,7 @@ sub onWatchdog()
     end if
     m.video.control = "stop"
     stopEncoding()
-    showPlayError("The server didn't start the video.", atSec, "no start")
+    showPlayError(Playback.stopText("no start", Util.toText(Util.field(m.session, "method"))), atSec, "no start")
 end sub
 
 ' (v1.3.1 E-7) After the automatic converted retry: the reason with Try Again (converted, at the same
@@ -4941,6 +4944,7 @@ function playbackInfoLines() as object
         if Util.toText(s.streamFormat) <> "" then method = method + " · " + UCase(Util.toText(s.streamFormat))
         out.push({ k: "Play method", v: method })
     end if
+    out.push({ k: "Connection", v: MediaInfo.connectionText(Util.toText(Util.field(m.top.server, "url"))) })
     if m.opts.maxBitrate <> invalid
         cap = Tracks.qualityLabel(m.opts.maxBitrate)
         if m.opts.maxBitrate > 0 and cap = "Automatic" then cap = MediaInfo.rateText(m.opts.maxBitrate)

@@ -2,6 +2,20 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.25.1] - 2026-12-31
+
+### Changed
+
+- Player: when a video the server was converting stalls or fails for good, the message now says that the server or the connection may be too slow, and what to try.
+- Playback Info: a new Connection row says Local network, Remote or Unknown, judged only by the server's address.
+- Diagnostics: the log lines for finding servers and loading Home no longer hold the server's name or address.
+
+### Fixed
+
+- Settings → Playback: the note at the top now says that Prefer Native Stereo Track is per profile.
+- Title pages: ⋯ More → Playback Info shows the file's path to administrators only, as About does.
+- Docs: the privacy policy and the README name the right Settings tabs (Connect, General → Appearance).
+
 ## [1.25.0] - 2026-12-30
 
 ### Added

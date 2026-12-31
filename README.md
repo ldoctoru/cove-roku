@@ -10,6 +10,10 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 
 [Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [Changelog](CHANGELOG.md)
 
+## Documentation
+
+Installing, every setting, troubleshooting by symptom, and how to report a problem: [docs/README.md](docs/README.md).
+
 ## Features
 
 **Look and screenshots**
@@ -20,7 +24,7 @@ Screenshots from earlier versions may show a sidebar. Since 1.13.0, navigation r
 - **Movies and Series** pair recommended rows with a larger Browse grid. The selected card lifts slightly and has a white outline. White rings show resume progress, and white badges mark new, 4K or watched titles.
 - **Details** keeps Play in focus when you open a title. The **Player** puts a white timeline and chapter marks above the controls.
 - **Search, Favorites, Now Playing and Settings** use the same dark backgrounds, Inter lettering and white focus cues.
-- Library pages show a faint picture of the focused title in the background, fading softly as you move. **Backdrop style** (Settings → Appearance, per profile): Dim or Off (no backdrop pictures).
+- Library pages show a faint picture of the focused title in the background, fading softly as you move. **Backdrop style** (Settings → General → Appearance, per profile): Dim or Off (no backdrop pictures).
 
 **Servers and sign-in**
 - Emby and Jellyfin servers, several at a time. Sign in with user name and password, or with **Quick Connect** on Jellyfin.
