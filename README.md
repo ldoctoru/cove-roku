@@ -10,6 +10,10 @@ Cove has no accounts, analytics, ads or tracking. It talks only to the servers y
 
 [Latest release](https://github.com/ldoctoru/cove-roku/releases/latest) · [Changelog](CHANGELOG.md)
 
+## Documentation
+
+Installing, every setting, troubleshooting by symptom, and how to report a problem: [docs/README.md](docs/README.md).
+
 ## Features
 
 **Look and screenshots**
