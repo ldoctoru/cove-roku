@@ -117,6 +117,38 @@ namespace MediaInfo
         return method
     end function
 
+    ' Playback Info's Connection row, read from the server's address alone (nothing is asked or measured): a home
+    ' network address, any other one, or "Unknown" for what isn't an address. A public name can lead to a home
+    ' server and a Tailscale address (100.64/10, .ts.net) can be anywhere: both count as Remote
+    function connectionText(url as string) as string
+        near = "Local network (by address)"
+        far = "Remote (by address)"
+        authority = LCase(Util.hostPortPart(url.trim()))
+        if not CreateObject("roRegex", "^(\[[^\[\]]+\]|[^:\[\]]+)(:[0-9]{1,5})?$", "").isMatch(authority) then return "Unknown"
+        host = Util.hostOf(authority)
+        if host.instr(":") >= 0
+            if not CreateObject("roRegex", "^[0-9a-f:.]+(%.+)?$", "").isMatch(host) or host = "::" then return "Unknown"
+            ' (an IPv4 address written as IPv6)
+            if not host.startsWith("::ffff:") or host.instr(".") < 0
+                if Util.isPrivateHost(host) then return near
+                return far
+            end if
+            host = host.mid(7)
+        end if
+        if host.right(1) = "." then host = host.left(host.len() - 1)
+        if not CreateObject("roRegex", "^[a-z0-9_-]+(\.[a-z0-9_-]+)*$", "").isMatch(host) then return "Unknown"
+        ' (a last part that is a number: an IPv4 address or nothing valid)
+        ip = Util.ipv4Parts(host)
+        if ip = invalid and CreateObject("roRegex", "(^|\.)([0-9]+|0x[0-9a-f]*)$", "").isMatch(host) then return "Unknown"
+        if ip <> invalid
+            if ip[0] = 0 then return "Unknown"
+            if ip[0] = 100 then return far
+        end if
+        if host.right(7) = ".ts.net" then return far
+        if Util.isPrivateHost(host) then return near
+        return far
+    end function
+
     ' TranscodeReasons (array, or the comma list from the stream URL) → "Video codec not supported, ..."
     function reasonsLabel(reasons as dynamic) as string
         list = []

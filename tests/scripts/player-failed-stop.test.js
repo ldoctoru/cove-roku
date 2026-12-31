@@ -71,7 +71,7 @@ test("player: failure reporting, quality recovery, session attribution and chapt
     assert.ok(result, "the harness finished");
     assert.equal(result[2], "0");
     assert.ok(Number(result[1]) >= 260, `checks run: ${result[1]}`);
-    assert.equal((stdout.match(/^CASE /gm) || []).length, 23);
+    assert.equal((stdout.match(/^CASE /gm) || []).length, 25);
     t.diagnostic(`${result[1]} checks passed`);
 });
 

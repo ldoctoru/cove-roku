@@ -96,6 +96,8 @@ test("settings registry and labels: every tab, row, default, choice and written 
     remote[settings + 6] = "keys||Back||||false|||Close a list or sub-list first. From a category or tabs, return to the overview. From the overview, close Settings.|";
     // The audio settings: the saved values of audioChannels stay, its row has plain names; three new keys
     const play = base.snap["page:playback"].lines;
+    assert.equal(play[0], "note||These settings are for every profile on this Roku.||||false||||");
+    play[0] = "note||Prefer Native Stereo Track is for Ann. The other settings are for every profile on this Roku.||||false||||";
     const audioAt = play.findIndex((line) => line.startsWith("choice|audioChannels|"));
     assert.ok(audioAt > 0);
     play.splice(audioAt, 1,
