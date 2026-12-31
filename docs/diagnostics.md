@@ -25,6 +25,7 @@ Open **Settings → About → Diagnostics**. Up and Down scroll, Rewind and Fast
 **During playback:** press **✱** and choose **Show Playback Info**. Choose **Hide Playback Info** to close it.
 
 **On a film's or episode's page:** **⋯ More → Playback Info** lists the file and all its tracks before you play.
+The file's path is shown only to server administrators whose profile has no rating limit, as in **About** on the same page.
 
 A row shows only when there is something to say. Many need the server to report on its conversion.
 
@@ -96,9 +97,10 @@ Open an issue at <https://github.com/ldoctoru/cove-roku/issues> with:
 Cove hides access tokens, API keys, passwords and sign-in headers in its log. Look anyway before you post, because an issue is public, and Cove **doesn't**
 hide these:
 
-- your server's name and address, and the Roku's IP address;
+- your server's name and address, and the Roku's IP address. The Diagnostics page shows them in its Server and This Roku sections. The log lines for
+  finding servers and loading Home don't hold them, but a few others still can, such as switching profiles or the live connection;
 - your user name and profile;
-- the titles you opened or played, and the file's path in Playback Info on a title's page.
+- the titles you opened or played, and, for an administrator, the file's path in Playback Info and About on a title's page.
 
 Cover or delete what you don't want to share. Never send a password, a PIN or a token.
 
