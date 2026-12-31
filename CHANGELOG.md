@@ -2,6 +2,13 @@
 
 This project follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Changed
+
+- Player: when a video the server was converting stalls or fails for good, the message now says that the server or the connection may be too slow, and what to try.
+- Playback Info: a new Connection row says Local network, Remote or Unknown, judged only by the server's address.
+
 ## [1.25.0] - 2026-12-30
 
 ### Added

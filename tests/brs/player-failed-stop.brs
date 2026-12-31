@@ -44,10 +44,14 @@ sub Main()
     t_decay()
     t_case("PLAYER-028 a stall after the first frame takes the retry path")
     t_stall()
+    t_case("the panel after a stall or a failed retry says why")
+    t_stopTexts()
     t_case("PLAYER-028 no stall while paused, seeking, loading or closing")
     t_noStall()
     t_case("session facts")
     t_facts()
+    t_case("Playback Info: the connection row, within the panel's rows")
+    t_connectionRow()
     t_case("Audio Output limit: a picked track above it isn't switched in place")
     t_audio_limit()
     t_case("the check after an in-place switch belongs to its session")
@@ -916,6 +920,34 @@ sub t_stall()
     t_eq(m.encodingStops, 1, "the conversion is ended once")
 end sub
 
+' The error panel's text for each play method and cause, no retry left
+sub t_stopTexts()
+    for each method in ["Transcode", "DirectStream", "DirectPlay"]
+        for each why in ["stall", "video error", "early end", "no start", "audio error"]
+            t_player()
+            m.sameRetried = true
+            m.retried = true
+            m.session.method = method
+            if why <> "no start" then t_playing()
+            m.video.errorMsg = "Decoder failed"
+            m.video.errorCode = -3
+            if why = "audio error" then m.video.errorMsg = "Unsupported audio format"
+            if why = "stall" then t_healthTick("buffering", 90000)
+            if why = "early end" then onEarlyEnd()
+            if why = "no start" then onWatchdog()
+            if why = "video error" or why = "audio error" then onVideoError()
+            text = m.errorPanel.message
+            what = method + ", " + why + ": " + text
+            t_eq(m.errorBox.visible, true, "the panel, " + what)
+            t_eq(m.errorPanel.buttons[0].id, "retry", "Try Again first, " + what)
+            blamed = text.instr("convert") >= 0 and text.instr("connection") >= 0 and text.instr("Quality menu") >= 0
+            t_eq(blamed, method <> "DirectPlay" and why <> "audio error", what)
+            if why = "video error" then t_ok(text.instr("Decoder failed  (-3)") > 0, "the Roku's reason stays, " + what)
+            if why = "stall" and method = "DirectPlay" then t_ok(text.startsWith("The video stopped loading. Retry from"), "as before, " + what)
+        end for
+    end for
+end sub
+
 sub t_noStall()
     for each what in ["paused", "pause asked", "scrubbing", "not started", "closing", "asking", "panel"]
         t_player()
@@ -934,6 +966,49 @@ sub t_noStall()
         t_eq(m.sameRetried, false, what + ": no retry used")
     end for
 end sub
+
+' The row's place, and every row a conversion can have at once: within the 26 the panel shows
+sub t_connectionRow()
+    t_player()
+    m.playTask = invalid
+    m.speed = 1.5
+    m.speedId = "1.5"
+    m.tracks = { subs: [] }
+    m.top.item.title = "Film"
+    m.session.method = "Transcode"
+    m.session.url = "http://nas:8096/v?TranscodeReasons=VideoCodecNotSupported"
+    m.session.audioPolicy = Playback_audioPlan({ audio: -1 }, {}, false).audioPolicy
+    m.info = { MediaSources: [{ Id: "ms1", Container: "mkv", Size: 9000000000#, Bitrate: 9000000, MediaStreams: [{ Type: "Video", Index: 0, Codec: "hevc", Width: 3840, Height: 2160 }, { Type: "Audio", Index: 1, Codec: "ac3", Channels: 6, IsDefault: true }] }] }
+    m.opts.defaultAudio = 1
+    m.pbServer = { itemId: "i1", info: { VideoCodec: "h264", AudioCodec: "aac", AudioChannels: 2, Width: 1920, Height: 1080, Bitrate: 8000000, Framerate: 60, CompletionPercentage: 40 } }
+    m.video.hasField = t_yesField
+    m.video.getField = t_videoField
+    lines = playbackInfoLines()
+    keys = []
+    for each l in lines
+        keys.push(l.k)
+    end for
+    t_eq([keys[0], keys[1], keys[2]], ["Title", "Play method", "Connection"], "near the top")
+    t_eq(lines[2].v, "Local network (by address)", "from the server's address")
+    t_eq(keys.count(), 25, "every row there is: " + FormatJson(keys))
+    t_ok(keys.count() <= PlayerLook_infoBounds(false, false, false, false).rows, "all fit without the controls")
+    t_eq(keys[keys.count() - 1], "Speed", "the last one too")
+    m.session.method = "DirectPlay"
+    m.top.server.url = "https://emby.example.com"
+    t_eq(playbackInfoLines()[2], { k: "Connection", v: "Remote (by address)" }, "direct play, a domain")
+    m.top.server.url = ""
+    t_eq(playbackInfoLines()[2].v, "Unknown", "no address")
+end sub
+
+function t_yesField(_name as string) as boolean
+    return true
+end function
+
+function t_videoField(name as string) as dynamic
+    if name = "streamInfo" then return { streamBitrate: 8000000, measuredBitrate: 20000000, isUnderrun: true }
+    if name = "streamingSegment" then return { segBitrateBps: 8000000, width: 1920, height: 1080 }
+    return "h264"
+end function
 
 sub t_facts()
     t_player()
